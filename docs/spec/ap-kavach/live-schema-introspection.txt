@@ -1,0 +1,515 @@
+# Live schema introspection — fresh migrated PostgreSQL 16, 2026-12-01T18:40Z
+# Source: migrations on branch feat/ap-kavach-foundations (dopams 65, forensic 47, social_media 68, platform 4 migrations applied)
+
+## dopams :: organization_unit
+                           Table "public.organization_unit"
+     Column     |           Type           | Collation | Nullable |      Default       
+----------------+--------------------------+-----------+----------+--------------------
+ unit_id        | uuid                     |           | not null | uuid_generate_v4()
+ name           | character varying(256)   |           | not null | 
+ code           | character varying(64)    |           | not null | 
+ parent_unit_id | uuid                     |           |          | 
+ created_at     | timestamp with time zone |           | not null | now()
+ unit_type      | text                     |           |          | 
+ level          | integer                  |           |          | 0
+ path           | text                     |           |          | 
+ is_active      | boolean                  |           | not null | true
+Indexes:
+    "organization_unit_pkey" PRIMARY KEY, btree (unit_id)
+    "idx_org_unit_active" btree (is_active) WHERE is_active = true
+    "idx_org_unit_path" btree (path) WHERE path IS NOT NULL
+    "idx_org_unit_type" btree (unit_type) WHERE unit_type IS NOT NULL
+    "organization_unit_code_key" UNIQUE CONSTRAINT, btree (code)
+Check constraints:
+    "organization_unit_unit_type_check" CHECK (unit_type = ANY (ARRAY['STATE'::text, 'ZONE'::text, 'DISTRICT'::text, 'POLICE_STATION'::text, 'UNIT'::text]))
+Foreign-key constraints:
+    "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+Referenced by:
+    TABLE "access_justification" CONSTRAINT "access_justification_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "alert" CONSTRAINT "alert_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "dopams_case" CONSTRAINT "dopams_case_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "escalation_request" CONSTRAINT "escalation_request_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "lead" CONSTRAINT "lead_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "organization_unit" CONSTRAINT "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "subject_profile" CONSTRAINT "subject_profile_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "trend_detection" CONSTRAINT "trend_detection_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "trend_spike_alert" CONSTRAINT "trend_spike_alert_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "user_account" CONSTRAINT "user_account_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+
+
+## dopams :: user_account
+                                      Table "public.user_account"
+        Column         |           Type           | Collation | Nullable |           Default            
+-----------------------+--------------------------+-----------+----------+------------------------------
+ user_id               | uuid                     |           | not null | uuid_generate_v4()
+ username              | character varying(128)   |           | not null | 
+ password_hash         | character varying(256)   |           | not null | 
+ full_name             | character varying(256)   |           | not null | 
+ user_type             | character varying(32)    |           | not null | 'OFFICER'::character varying
+ email                 | character varying(256)   |           |          | 
+ phone                 | character varying(20)    |           |          | 
+ is_active             | boolean                  |           | not null | true
+ created_at            | timestamp with time zone |           | not null | now()
+ updated_at            | timestamp with time zone |           | not null | now()
+ unit_id               | uuid                     |           |          | 
+ failed_login_attempts | integer                  |           | not null | 0
+ locked_until          | timestamp with time zone |           |          | 
+ last_failed_login     | timestamp with time zone |           |          | 
+ email_enc             | bytea                    |           |          | 
+ phone_enc             | bytea                    |           |          | 
+ mfa_enabled           | boolean                  |           | not null | false
+ mfa_secret_enc        | bytea                    |           |          | 
+ mfa_backup_codes_enc  | bytea                    |           |          | 
+ mfa_enrolled_at       | timestamp with time zone |           |          | 
+ tokens_revoked_before | timestamp with time zone |           |          | 
+Indexes:
+    "user_account_pkey" PRIMARY KEY, btree (user_id)
+    "user_account_username_key" UNIQUE CONSTRAINT, btree (username)
+Foreign-key constraints:
+    "user_account_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+Referenced by:
+    TABLE "access_justification" CONSTRAINT "access_justification_supervisor_id_fkey" FOREIGN KEY (supervisor_id) REFERENCES user_account(user_id)
+    TABLE "access_justification" CONSTRAINT "access_justification_user_id_fkey" FOREIGN KEY (user_id) REFERENCES user_account(user_id)
+    TABLE "alert" CONSTRAINT "alert_acknowledged_by_fkey" FOREIGN KEY (acknowledged_by) REFERENCES user_account(user_id)
+    TABLE "alert" CONSTRAINT "alert_assigned_to_fkey" FOREIGN KEY (assigned_to) REFERENCES user_account(user_id)
+    TABLE "alert_share" CONSTRAINT "alert_share_shared_by_fkey" FOREIGN KEY (shared_by) REFERENCES user_account(user_id)
+    TABLE "alert_suppression_rule" CONSTRAINT "alert_suppression_rule_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "auth_token_denylist" CONSTRAINT "auth_token_denylist_user_id_fkey" FOREIGN KEY (user_id) REFERENCES user_account(user_id)
+    TABLE "config_version" CONSTRAINT "config_version_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
+    TABLE "config_version" CONSTRAINT "config_version_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "custody_event" CONSTRAINT "custody_event_actor_id_fkey" FOREIGN KEY (actor_id) REFERENCES user_account(user_id)
+    TABLE "dopams_case" CONSTRAINT "dopams_case_assigned_to_fkey" FOREIGN KEY (assigned_to) REFERENCES user_account(user_id)
+    TABLE "dopams_case" CONSTRAINT "dopams_case_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "drug_role_classification" CONSTRAINT "drug_role_classification_reviewed_by_fkey" FOREIGN KEY (reviewed_by) REFERENCES user_account(user_id)
+    TABLE "entity_note" CONSTRAINT "entity_note_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "escalation_request" CONSTRAINT "escalation_request_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
+    TABLE "escalation_request" CONSTRAINT "escalation_request_requested_by_fkey" FOREIGN KEY (requested_by) REFERENCES user_account(user_id)
+    TABLE "evidence_legal_hold" CONSTRAINT "evidence_legal_hold_held_by_fkey" FOREIGN KEY (held_by) REFERENCES user_account(user_id)
+    TABLE "evidence_legal_hold" CONSTRAINT "evidence_legal_hold_released_by_fkey" FOREIGN KEY (released_by) REFERENCES user_account(user_id)
+    TABLE "export_log" CONSTRAINT "export_log_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "lead" CONSTRAINT "lead_assigned_to_fkey" FOREIGN KEY (assigned_to) REFERENCES user_account(user_id)
+    TABLE "lead" CONSTRAINT "lead_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "legal_mapping_rule" CONSTRAINT "legal_mapping_rule_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
+    TABLE "legal_mapping_rule" CONSTRAINT "legal_mapping_rule_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "memo" CONSTRAINT "memo_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
+    TABLE "memo" CONSTRAINT "memo_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "notification" CONSTRAINT "notification_user_id_fkey" FOREIGN KEY (user_id) REFERENCES user_account(user_id)
+    TABLE "nps_candidate" CONSTRAINT "nps_candidate_reviewed_by_fkey" FOREIGN KEY (reviewed_by) REFERENCES user_account(user_id)
+    TABLE "saved_search" CONSTRAINT "saved_search_user_id_fkey" FOREIGN KEY (user_id) REFERENCES user_account(user_id)
+    TABLE "scheduled_report" CONSTRAINT "scheduled_report_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "slang_dictionary" CONSTRAINT "slang_dictionary_reviewed_by_fkey" FOREIGN KEY (reviewed_by) REFERENCES user_account(user_id)
+    TABLE "slang_dictionary" CONSTRAINT "slang_dictionary_submitted_by_fkey" FOREIGN KEY (submitted_by) REFERENCES user_account(user_id)
+    TABLE "source_document" CONSTRAINT "source_document_uploaded_by_fkey" FOREIGN KEY (uploaded_by) REFERENCES user_account(user_id)
+    TABLE "subject_profile" CONSTRAINT "subject_profile_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
+    TABLE "task" CONSTRAINT "task_assignee_user_id_fkey" FOREIGN KEY (assignee_user_id) REFERENCES user_account(user_id)
+    TABLE "trend_spike_alert" CONSTRAINT "trend_spike_alert_acknowledged_by_fkey" FOREIGN KEY (acknowledged_by) REFERENCES user_account(user_id)
+    TABLE "user_role" CONSTRAINT "user_role_user_id_fkey" FOREIGN KEY (user_id) REFERENCES user_account(user_id)
+
+
+## dopams :: model_registry
+                                Table "public.model_registry"
+         Column         |           Type           | Collation | Nullable |      Default      
+------------------------+--------------------------+-----------+----------+-------------------
+ model_id               | uuid                     |           | not null | gen_random_uuid()
+ model_name             | text                     |           | not null | 
+ model_type             | text                     |           | not null | 
+ version                | text                     |           | not null | 
+ description            | text                     |           |          | 
+ status                 | text                     |           | not null | 'DRAFT'::text
+ config                 | jsonb                    |           |          | '{}'::jsonb
+ performance_metrics    | jsonb                    |           |          | '{}'::jsonb
+ training_data_summary  | jsonb                    |           |          | '{}'::jsonb
+ created_by             | uuid                     |           |          | 
+ activated_at           | timestamp with time zone |           |          | 
+ retired_at             | timestamp with time zone |           |          | 
+ created_at             | timestamp with time zone |           |          | now()
+ updated_at             | timestamp with time zone |           |          | now()
+ is_production          | boolean                  |           |          | false
+ min_accuracy_threshold | numeric(5,4)             |           |          | 0.80
+ fallback_model_id      | uuid                     |           |          | 
+Indexes:
+    "model_registry_pkey" PRIMARY KEY, btree (model_id)
+    "idx_model_production" btree (is_production) WHERE is_production = true
+    "idx_model_registry_name" btree (model_name)
+    "idx_model_registry_status" btree (status)
+    "idx_model_registry_type" btree (model_type)
+    "model_registry_model_name_version_key" UNIQUE CONSTRAINT, btree (model_name, version)
+Check constraints:
+    "model_registry_status_check" CHECK (status = ANY (ARRAY['DRAFT'::text, 'TESTING'::text, 'ACTIVE'::text, 'DEPRECATED'::text, 'RETIRED'::text]))
+Foreign-key constraints:
+    "model_registry_fallback_model_id_fkey" FOREIGN KEY (fallback_model_id) REFERENCES model_registry(model_id)
+Referenced by:
+    TABLE "model_evaluation" CONSTRAINT "model_evaluation_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+    TABLE "model_prediction_log" CONSTRAINT "model_prediction_log_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+    TABLE "model_registry" CONSTRAINT "model_registry_fallback_model_id_fkey" FOREIGN KEY (fallback_model_id) REFERENCES model_registry(model_id)
+
+
+## dopams :: model_evaluation
+                            Table "public.model_evaluation"
+     Column      |           Type           | Collation | Nullable |      Default      
+-----------------+--------------------------+-----------+----------+-------------------
+ evaluation_id   | uuid                     |           | not null | gen_random_uuid()
+ model_id        | uuid                     |           | not null | 
+ evaluation_type | text                     |           | not null | 'MANUAL'::text
+ dataset_name    | text                     |           |          | 
+ dataset_size    | integer                  |           |          | 
+ metrics         | jsonb                    |           |          | '{}'::jsonb
+ notes           | text                     |           |          | 
+ evaluated_by    | uuid                     |           |          | 
+ created_at      | timestamp with time zone |           |          | now()
+Indexes:
+    "model_evaluation_pkey" PRIMARY KEY, btree (evaluation_id)
+    "idx_model_evaluation_model" btree (model_id)
+Check constraints:
+    "model_evaluation_evaluation_type_check" CHECK (evaluation_type = ANY (ARRAY['MANUAL'::text, 'AUTOMATED'::text, 'AB_TEST'::text]))
+Foreign-key constraints:
+    "model_evaluation_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+
+
+## dopams :: model_prediction_log
+                        Table "public.model_prediction_log"
+    Column    |           Type           | Collation | Nullable |      Default      
+--------------+--------------------------+-----------+----------+-------------------
+ log_id       | uuid                     |           | not null | gen_random_uuid()
+ model_id     | uuid                     |           | not null | 
+ input_hash   | text                     |           |          | 
+ prediction   | jsonb                    |           |          | 
+ actual_label | text                     |           |          | 
+ is_correct   | boolean                  |           |          | 
+ latency_ms   | integer                  |           |          | 
+ created_at   | timestamp with time zone |           |          | now()
+Indexes:
+    "model_prediction_log_pkey" PRIMARY KEY, btree (log_id)
+    "idx_prediction_log_model" btree (model_id)
+    "idx_prediction_log_time" btree (created_at DESC)
+Foreign-key constraints:
+    "model_prediction_log_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+
+
+## dopams :: legal_mapping
+                                   Table "public.legal_mapping"
+      Column      |           Type           | Collation | Nullable |           Default            
+------------------+--------------------------+-----------+----------+------------------------------
+ mapping_id       | uuid                     |           | not null | gen_random_uuid()
+ entity_type      | text                     |           | not null | 
+ entity_id        | uuid                     |           | not null | 
+ statute_id       | uuid                     |           | not null | 
+ mapping_source   | text                     |           |          | 'AUTO'::text
+ confidence       | numeric(5,2)             |           |          | 
+ confirmed        | boolean                  |           |          | false
+ confirmed_by     | uuid                     |           |          | 
+ confirmed_at     | timestamp with time zone |           |          | 
+ created_at       | timestamp with time zone |           |          | now()
+ rule_id          | uuid                     |           |          | 
+ provision_code   | character varying(100)   |           |          | 
+ rationale_text   | text                     |           |          | 
+ confidence_score | numeric(5,2)             |           |          | 
+ reviewer_status  | character varying(20)    |           |          | 'PENDING'::character varying
+ reviewed_by      | uuid                     |           |          | 
+ reviewed_at      | timestamp with time zone |           |          | 
+Indexes:
+    "legal_mapping_pkey" PRIMARY KEY, btree (mapping_id)
+    "idx_legal_mapping_entity" btree (entity_type, entity_id)
+    "idx_legal_mapping_reviewer" btree (reviewer_status)
+    "idx_legal_mapping_rule_ref" btree (rule_id)
+Check constraints:
+    "legal_mapping_mapping_source_check" CHECK (mapping_source = ANY (ARRAY['AUTO'::text, 'MANUAL'::text]))
+Foreign-key constraints:
+    "legal_mapping_rule_id_fkey" FOREIGN KEY (rule_id) REFERENCES legal_mapping_rule(rule_id)
+    "legal_mapping_statute_id_fkey" FOREIGN KEY (statute_id) REFERENCES statute_library(statute_id)
+
+
+## dopams :: escalation_request
+                                Table "public.escalation_request"
+     Column      |           Type           | Collation | Nullable |           Default            
+-----------------+--------------------------+-----------+----------+------------------------------
+ escalation_id   | uuid                     |           | not null | gen_random_uuid()
+ alert_id        | uuid                     |           | not null | 
+ requested_by    | uuid                     |           | not null | 
+ approved_by     | uuid                     |           |          | 
+ status          | character varying(16)    |           | not null | 'PENDING'::character varying
+ reason          | text                     |           | not null | 
+ decision_reason | text                     |           |          | 
+ unit_id         | uuid                     |           |          | 
+ created_at      | timestamp with time zone |           | not null | now()
+ updated_at      | timestamp with time zone |           | not null | now()
+Indexes:
+    "escalation_request_pkey" PRIMARY KEY, btree (escalation_id)
+    "idx_escalation_request_alert" btree (alert_id)
+    "idx_escalation_request_status" btree (status) WHERE status::text = 'PENDING'::text
+Check constraints:
+    "escalation_request_status_check" CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying]::text[]))
+Foreign-key constraints:
+    "escalation_request_alert_id_fkey" FOREIGN KEY (alert_id) REFERENCES alert(alert_id)
+    "escalation_request_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
+    "escalation_request_requested_by_fkey" FOREIGN KEY (requested_by) REFERENCES user_account(user_id)
+    "escalation_request_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+
+
+## dopams :: classification_result
+                           Table "public.classification_result"
+       Column       |           Type           | Collation | Nullable |      Default      
+--------------------+--------------------------+-----------+----------+-------------------
+ classification_id  | uuid                     |           | not null | gen_random_uuid()
+ entity_type        | text                     |           | not null | 
+ entity_id          | uuid                     |           | not null | 
+ category           | text                     |           |          | 
+ risk_score         | numeric(5,2)             |           |          | 0
+ risk_factors       | jsonb                    |           |          | '[]'::jsonb
+ classified_by      | text                     |           |          | 'SYSTEM'::text
+ analyst_override   | boolean                  |           |          | false
+ override_by        | uuid                     |           |          | 
+ override_reason    | text                     |           |          | 
+ created_at         | timestamp with time zone |           |          | now()
+ updated_at         | timestamp with time zone |           |          | now()
+ pipeline_metadata  | jsonb                    |           |          | '{}'::jsonb
+ review_status      | text                     |           |          | 'PENDING'::text
+ review_recommended | boolean                  |           |          | false
+ confidence_band    | text                     |           |          | 
+Indexes:
+    "classification_result_pkey" PRIMARY KEY, btree (classification_id)
+    "idx_classification_confidence_band" btree (confidence_band) WHERE confidence_band IS NOT NULL
+    "idx_classification_entity" btree (entity_type, entity_id)
+    "idx_classification_entity_unique" UNIQUE, btree (entity_type, entity_id)
+    "idx_classification_review_status" btree (review_status) WHERE review_status = 'PENDING'::text
+    "idx_classification_risk" btree (risk_score DESC)
+
+
+## forensic :: organization_unit
+                           Table "public.organization_unit"
+     Column     |           Type           | Collation | Nullable |      Default       
+----------------+--------------------------+-----------+----------+--------------------
+ unit_id        | uuid                     |           | not null | uuid_generate_v4()
+ name           | character varying(256)   |           | not null | 
+ code           | character varying(64)    |           | not null | 
+ parent_unit_id | uuid                     |           |          | 
+ created_at     | timestamp with time zone |           | not null | now()
+Indexes:
+    "organization_unit_pkey" PRIMARY KEY, btree (unit_id)
+    "organization_unit_code_key" UNIQUE CONSTRAINT, btree (code)
+Foreign-key constraints:
+    "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+Referenced by:
+    TABLE "evidence_source" CONSTRAINT "evidence_source_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "forensic_case" CONSTRAINT "forensic_case_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "organization_unit" CONSTRAINT "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "user_account" CONSTRAINT "user_account_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+
+
+## forensic :: legal_mapping
+                              Table "public.legal_mapping"
+      Column      |           Type           | Collation | Nullable |      Default      
+------------------+--------------------------+-----------+----------+-------------------
+ mapping_id       | uuid                     |           | not null | gen_random_uuid()
+ entity_type      | text                     |           | not null | 
+ entity_id        | uuid                     |           | not null | 
+ statute_id       | uuid                     |           | not null | 
+ mapping_source   | text                     |           |          | 'AUTO'::text
+ confidence       | numeric(5,2)             |           |          | 
+ confirmed        | boolean                  |           |          | false
+ confirmed_by     | uuid                     |           |          | 
+ confirmed_at     | timestamp with time zone |           |          | 
+ created_at       | timestamp with time zone |           |          | now()
+ rationale        | text                     |           |          | 
+ state_id         | text                     |           |          | 'SUGGESTED'::text
+ rejected_by      | uuid                     |           |          | 
+ rejected_at      | timestamp with time zone |           |          | 
+ rejection_reason | text                     |           |          | 
+ approved_by      | uuid                     |           |          | 
+ approved_at      | timestamp with time zone |           |          | 
+Indexes:
+    "legal_mapping_pkey" PRIMARY KEY, btree (mapping_id)
+    "idx_legal_mapping_entity" btree (entity_type, entity_id)
+    "idx_legal_mapping_pending" btree (state_id) WHERE state_id = 'PENDING_APPROVAL'::text
+    "idx_legal_mapping_state" btree (state_id)
+Check constraints:
+    "legal_mapping_mapping_source_check" CHECK (mapping_source = ANY (ARRAY['AUTO'::text, 'MANUAL'::text]))
+    "legal_mapping_state_id_check" CHECK (state_id = ANY (ARRAY['SUGGESTED'::text, 'CONFIRMED'::text, 'REJECTED'::text, 'PENDING_APPROVAL'::text]))
+Foreign-key constraints:
+    "legal_mapping_statute_id_fkey" FOREIGN KEY (statute_id) REFERENCES statute_library(statute_id)
+
+
+## forensic :: model_registry
+                                Table "public.model_registry"
+        Column         |           Type           | Collation | Nullable |      Default      
+-----------------------+--------------------------+-----------+----------+-------------------
+ model_id              | uuid                     |           | not null | gen_random_uuid()
+ model_name            | text                     |           | not null | 
+ model_type            | text                     |           | not null | 
+ version               | text                     |           | not null | 
+ description           | text                     |           |          | 
+ status                | text                     |           | not null | 'DRAFT'::text
+ config                | jsonb                    |           |          | '{}'::jsonb
+ performance_metrics   | jsonb                    |           |          | '{}'::jsonb
+ training_data_summary | jsonb                    |           |          | '{}'::jsonb
+ created_by            | uuid                     |           |          | 
+ activated_at          | timestamp with time zone |           |          | 
+ retired_at            | timestamp with time zone |           |          | 
+ created_at            | timestamp with time zone |           |          | now()
+ updated_at            | timestamp with time zone |           |          | now()
+Indexes:
+    "model_registry_pkey" PRIMARY KEY, btree (model_id)
+    "idx_model_registry_name" btree (model_name)
+    "idx_model_registry_status" btree (status)
+    "idx_model_registry_type" btree (model_type)
+    "model_registry_model_name_version_key" UNIQUE CONSTRAINT, btree (model_name, version)
+Check constraints:
+    "model_registry_status_check" CHECK (status = ANY (ARRAY['DRAFT'::text, 'TESTING'::text, 'ACTIVE'::text, 'DEPRECATED'::text, 'RETIRED'::text]))
+Referenced by:
+    TABLE "model_evaluation" CONSTRAINT "model_evaluation_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+    TABLE "model_prediction_log" CONSTRAINT "model_prediction_log_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+
+
+## social_media :: organization_unit
+                           Table "public.organization_unit"
+     Column     |           Type           | Collation | Nullable |      Default       
+----------------+--------------------------+-----------+----------+--------------------
+ unit_id        | uuid                     |           | not null | uuid_generate_v4()
+ name           | character varying(256)   |           | not null | 
+ unit_type      | character varying(64)    |           | not null | 
+ parent_unit_id | uuid                     |           |          | 
+ is_active      | boolean                  |           | not null | true
+ created_at     | timestamp with time zone |           | not null | now()
+ tier_level     | text                     |           |          | 
+Indexes:
+    "organization_unit_pkey" PRIMARY KEY, btree (unit_id)
+Check constraints:
+    "organization_unit_tier_level_check" CHECK (tier_level = ANY (ARRAY['NATIONAL'::text, 'STATE'::text, 'DISTRICT'::text, 'LOCAL'::text]))
+Foreign-key constraints:
+    "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+Referenced by:
+    TABLE "case_record" CONSTRAINT "case_record_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "data_retention_policy" CONSTRAINT "data_retention_policy_jurisdiction_id_fkey" FOREIGN KEY (jurisdiction_id) REFERENCES organization_unit(unit_id)
+    TABLE "detection_trend" CONSTRAINT "detection_trend_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "evidence_item" CONSTRAINT "evidence_item_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "organization_unit" CONSTRAINT "organization_unit_parent_unit_id_fkey" FOREIGN KEY (parent_unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "platform_preservation_request" CONSTRAINT "platform_preservation_request_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "report_instance" CONSTRAINT "report_instance_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "shared_trend_snapshot" CONSTRAINT "shared_trend_snapshot_source_unit_id_fkey" FOREIGN KEY (source_unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "sm_alert" CONSTRAINT "sm_alert_escalated_from_unit_id_fkey" FOREIGN KEY (escalated_from_unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "sm_alert" CONSTRAINT "sm_alert_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+    TABLE "user_account" CONSTRAINT "user_account_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+
+
+## social_media :: legal_mapping
+                                   Table "public.legal_mapping"
+      Column      |           Type           | Collation | Nullable |           Default            
+------------------+--------------------------+-----------+----------+------------------------------
+ mapping_id       | uuid                     |           | not null | gen_random_uuid()
+ entity_type      | text                     |           | not null | 
+ entity_id        | uuid                     |           | not null | 
+ statute_id       | uuid                     |           | not null | 
+ mapping_source   | text                     |           |          | 'AUTO'::text
+ confidence       | numeric(5,2)             |           |          | 
+ confirmed        | boolean                  |           |          | false
+ confirmed_by     | uuid                     |           |          | 
+ confirmed_at     | timestamp with time zone |           |          | 
+ created_at       | timestamp with time zone |           |          | now()
+ rule_id          | uuid                     |           |          | 
+ provision_code   | character varying(100)   |           |          | 
+ rationale_text   | text                     |           |          | 
+ confidence_score | numeric(5,2)             |           |          | 
+ reviewer_status  | character varying(20)    |           |          | 'PENDING'::character varying
+ reviewed_by      | uuid                     |           |          | 
+ reviewed_at      | timestamp with time zone |           |          | 
+Indexes:
+    "legal_mapping_pkey" PRIMARY KEY, btree (mapping_id)
+    "idx_legal_mapping_entity" btree (entity_type, entity_id)
+    "idx_legal_mapping_reviewer" btree (reviewer_status)
+    "idx_legal_mapping_rule_ref" btree (rule_id)
+Check constraints:
+    "legal_mapping_mapping_source_check" CHECK (mapping_source = ANY (ARRAY['AUTO'::text, 'MANUAL'::text]))
+    "legal_mapping_reviewer_status_check" CHECK (reviewer_status::text = ANY (ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying]::text[]))
+Foreign-key constraints:
+    "legal_mapping_rule_id_fkey" FOREIGN KEY (rule_id) REFERENCES legal_mapping_rule(rule_id)
+    "legal_mapping_statute_id_fkey" FOREIGN KEY (statute_id) REFERENCES statute_library(statute_id)
+
+
+## social_media :: model_registry
+                                Table "public.model_registry"
+        Column         |           Type           | Collation | Nullable |      Default      
+-----------------------+--------------------------+-----------+----------+-------------------
+ model_id              | uuid                     |           | not null | gen_random_uuid()
+ model_name            | text                     |           | not null | 
+ model_type            | text                     |           | not null | 
+ version               | text                     |           | not null | 
+ description           | text                     |           |          | 
+ status                | text                     |           | not null | 'DRAFT'::text
+ config                | jsonb                    |           |          | '{}'::jsonb
+ performance_metrics   | jsonb                    |           |          | '{}'::jsonb
+ training_data_summary | jsonb                    |           |          | '{}'::jsonb
+ created_by            | uuid                     |           |          | 
+ activated_at          | timestamp with time zone |           |          | 
+ retired_at            | timestamp with time zone |           |          | 
+ created_at            | timestamp with time zone |           |          | now()
+ updated_at            | timestamp with time zone |           |          | now()
+Indexes:
+    "model_registry_pkey" PRIMARY KEY, btree (model_id)
+    "idx_model_registry_name" btree (model_name)
+    "idx_model_registry_status" btree (status)
+    "idx_model_registry_type" btree (model_type)
+    "model_registry_model_name_version_key" UNIQUE CONSTRAINT, btree (model_name, version)
+Check constraints:
+    "model_registry_status_check" CHECK (status = ANY (ARRAY['DRAFT'::text, 'TESTING'::text, 'ACTIVE'::text, 'DEPRECATED'::text, 'RETIRED'::text]))
+Referenced by:
+    TABLE "model_evaluation" CONSTRAINT "model_evaluation_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+    TABLE "model_prediction_log" CONSTRAINT "model_prediction_log_model_id_fkey" FOREIGN KEY (model_id) REFERENCES model_registry(model_id)
+
+
+## policing_platform :: platform.platform_user
+                                                                            Table "platform.platform_user"
+     Column      |           Type           | Collation | Nullable |                                                     Default                                                      
+-----------------+--------------------------+-----------+----------+------------------------------------------------------------------------------------------------------------------
+ user_id         | text                     |           | not null | 
+ username        | text                     |           | not null | 
+ password_hash   | text                     |           | not null | 
+ totp_secret     | text                     |           | not null | 
+ display_name    | text                     |           | not null | 
+ persona         | text                     |           | not null | 
+ tenant_id       | text                     |           | not null | 
+ org_id          | text                     |           | not null | 
+ unit_ids        | text[]                   |           | not null | '{}'::text[]
+ org_scope       | text                     |           | not null | 
+ jurisdiction    | jsonb                    |           | not null | 
+ clearance       | jsonb                    |           | not null | 
+ assignment      | jsonb                    |           | not null | '{"case_ids": [], "queue_ids": [], "domain_wide": false, "evidence_ids": [], "jurisdiction_wide": false}'::jsonb
+ purpose_allowed | text[]                   |           | not null | '{}'::text[]
+ status          | text                     |           | not null | 'active'::text
+ created_at      | timestamp with time zone |           | not null | now()
+ updated_at      | timestamp with time zone |           | not null | now()
+Indexes:
+    "platform_user_pkey" PRIMARY KEY, btree (user_id)
+    "platform_user_username_key" UNIQUE CONSTRAINT, btree (username)
+Check constraints:
+    "platform_user_status_ck" CHECK (status = ANY (ARRAY['active'::text, 'disabled'::text]))
+Referenced by:
+    TABLE "platform.platform_user_entitlement" CONSTRAINT "platform_user_entitlement_user_id_fkey" FOREIGN KEY (user_id) REFERENCES platform.platform_user(user_id) ON DELETE CASCADE
+
+
+## policing_platform :: platform.app_registry
+                              Table "platform.app_registry"
+           Column            |           Type           | Collation | Nullable | Default 
+-----------------------------+--------------------------+-----------+----------+---------
+ app_id                      | text                     |           | not null | 
+ module                      | text                     |           | not null | 
+ domain                      | text                     |           | not null | 
+ label                       | text                     |           | not null | 
+ state                       | text                     |           | not null | 
+ description                 | text                     |           | not null | 
+ launch_url                  | text                     |           |          | 
+ status_reason_code          | text                     |           | not null | 
+ platform_claim_gate_status  | text                     |           | not null | 
+ server_side_claims_enforced | boolean                  |           | not null | false
+ gate_evidence_ref           | text                     |           | not null | 
+ gate_checked_at             | timestamp with time zone |           | not null | 
+ created_at                  | timestamp with time zone |           | not null | now()
+ updated_at                  | timestamp with time zone |           | not null | now()
+Indexes:
+    "app_registry_pkey" PRIMARY KEY, btree (app_id)
+    "app_registry_state_idx" btree (state, domain)
+Check constraints:
+    "app_registry_gate_status_ck" CHECK (platform_claim_gate_status = ANY (ARRAY['passed'::text, 'pending'::text, 'failed'::text]))
+    "app_registry_state_ck" CHECK (state = ANY (ARRAY['planned'::text, 'pilot'::text, 'available'::text, 'blocked'::text]))
+    "inactive_apps_do_not_launch_ck" CHECK ((state = ANY (ARRAY['planned'::text, 'blocked'::text])) AND launch_url IS NULL OR (state = ANY (ARRAY['pilot'::text, 'available'::text])))
+    "launch_requires_platform_claim_gate_ck" CHECK (launch_url IS NULL OR (state = ANY (ARRAY['pilot'::text, 'available'::text])) AND platform_claim_gate_status = 'passed'::text AND server_side_claims_enforced = true)
+

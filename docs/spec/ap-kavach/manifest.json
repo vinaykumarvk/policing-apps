@@ -1,0 +1,219 @@
+{
+  "project": "ap-kavach-phase-0-1",
+  "source": "docs/requirements/ap-kavach-phase-0-1.md",
+  "selected_path": "full",
+  "classified_at": "2026-12-01",
+  "branch": "feat/ap-kavach-foundations",
+  "stages": {
+    "classification": {
+      "status": "complete",
+      "artefact": "docs/spec/ap-kavach/process-classification.md"
+    },
+    "requirements": {
+      "status": "complete",
+      "gate": "A",
+      "artefact": "docs/spec/ap-kavach/requirements.md",
+      "version": "1.6"
+    },
+    "data_model": {
+      "status": "in_review",
+      "gate": "B",
+      "artefacts": [
+        "docs/spec/ap-kavach/data-model/DATA_MODEL.md",
+        "docs/spec/ap-kavach/data-model/schema-cctns-sim.sql",
+        "docs/spec/ap-kavach/data-model/schema-kavach.sql",
+        "docs/spec/ap-kavach/data-model/schema-ai-signoff.sql",
+        "docs/spec/ap-kavach/data-model/schema-amendments.sql"
+      ],
+      "caveats_discharged": [
+        "CAV-004",
+        "CAV-006"
+      ]
+    },
+    "architecture": {
+      "status": "pending"
+    },
+    "contracts": {
+      "status": "pending",
+      "gate": "C"
+    },
+    "gap_analysis": {
+      "status": "pending"
+    },
+    "ux_handoff": {
+      "status": "pending"
+    },
+    "lld": {
+      "status": "pending"
+    },
+    "acceptance": {
+      "status": "pending"
+    },
+    "phased_plan": {
+      "status": "pending"
+    },
+    "pipeline": {
+      "status": "pending"
+    },
+    "implementation": {
+      "status": "not_started"
+    }
+  },
+  "caveats": [
+    {
+      "id": "CAV-001",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-002",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-003",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-004",
+      "discharge_by": "Stage 2"
+    },
+    {
+      "id": "CAV-005",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-006",
+      "discharge_by": "Stage 2"
+    },
+    {
+      "id": "CAV-007",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-008",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-009",
+      "discharge_by": "Stage 7"
+    }
+  ],
+  "quarantined": [],
+  "gates": {
+    "A": {
+      "signed_off": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 6,
+            "CONDITIONAL": 6,
+            "INFO": 7
+          },
+          "remediated_in": "1.1",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "docs/spec/ap-kavach/requirements.md",
+              "docs/requirements/ap-kavach-phase-0-1.md",
+              "docs/spec/ap-kavach/manifest.json"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        },
+        {
+          "attempt": 2,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 8,
+            "CONDITIONAL": 8,
+            "INFO": 5
+          },
+          "remediated_in": "1.3",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "docs/spec/ap-kavach/requirements.md",
+              "docs/requirements/ap-kavach-phase-0-1.md",
+              "docs/spec/ap-kavach/manifest.json",
+              "docs/agent-insights/ap-kavach.md"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        },
+        {
+          "attempt": 3,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 1,
+            "CONDITIONAL": 7,
+            "INFO": 5
+          },
+          "remediated_in": "1.5",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "docs/spec/ap-kavach/requirements.md",
+              "docs/requirements/ap-kavach-phase-0-1.md",
+              "docs/spec/ap-kavach/manifest.json",
+              "docs/agent-insights/ap-kavach.md"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        },
+        {
+          "attempt": 4,
+          "verdict": "CONDITIONAL",
+          "findings": {
+            "BLOCK": 0,
+            "CONDITIONAL": 2,
+            "INFO": 6
+          },
+          "remediated_in": "1.6",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "docs/spec/ap-kavach/requirements.md",
+              "docs/requirements/ap-kavach-phase-0-1.md",
+              "docs/spec/ap-kavach/manifest.json",
+              "docs/agent-insights/ap-kavach.md"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        }
+      ],
+      "escalation": {
+        "at": "2026-12-02",
+        "reason": "remediation budget (3 attempts) exhausted",
+        "operator_decision": "run attempt 4",
+        "user_decisions": [
+          {
+            "id": "UD-001",
+            "date": "2026-12-02",
+            "decision": "For testing, accept all types of images and send them unmasked to the vision API; revisit before production (BR-G2, AC-006-4)."
+          }
+        ]
+      },
+      "verdict": "CONDITIONAL",
+      "by": "fresh-subagent",
+      "at": "2026-12-02",
+      "caveats": [
+        "CAV-008",
+        "CAV-009"
+      ]
+    }
+  },
+  "advisory": {
+    "ledger": "docs/agent-insights/ap-kavach.md",
+    "insights": 10,
+    "accepted": 10
+  }
+}
