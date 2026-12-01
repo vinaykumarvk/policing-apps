@@ -4,7 +4,7 @@
 # Any transition an LLD or implementation needs that is not listed here is a contract defect (amend + Gate C).
 contract:
   id: CONTRACT-STATE-MACHINES
-  version: 3
+  version: 5
   source_requirement: [FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, "requirements.md §5"]
   depends_on: [CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -13,7 +13,7 @@ contract:
 machines:
   # ───────────────────────────── ai_output ─────────────────────────────
   - id: SM-AI-OUTPUT
-    version: 1
+    version: 3
     source_requirement: [AC-012-1, AC-012-3, AC-012-4, AC-012-5, "§5 row 9"]
     depends_on: [SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE]
     status: active
@@ -29,14 +29,15 @@ machines:
       - {name: REJECTED, initial: false, terminal: true, description: "signed REJECT; never usable"}
       - {name: EXPIRED, initial: false, terminal: true, description: "expires_at passed while pending (patrol recommendations at end of shift); never usable"}
     usable_states: {function: "ai_output_is_usable(output_id)", rule: "INFORMATIONAL, or SIGNED_CONCUR/SIGNED_MODIFIED with an ai_signoff row whose decision is CONCUR/MODIFY"}
+    usable_payload: {source: "requirements.md §9 AMB-18", SIGNED_CONCUR: "the original ai_output.payload is usable", SIGNED_MODIFIED: "ONLY ai_signoff.modified_payload is usable — the original payload must never be used downstream", REJECTED: "never usable", EXPIRED: "never usable", INFORMATIONAL: "payload usable without sign-off"}
     creation:
       trigger: trg_ai_output_insert (BEFORE INSERT, ai_output_insert_fn)
       rule: "status := INFORMATIONAL if ai_output_type.informational else PENDING_REVIEW — client-supplied status ignored; requested_by normalised lower(btrim()); created_at := now()"
       rejects: [{condition: "type.requires_expiry AND expires_at IS NULL", error: AI_OUTPUT_EXPIRY_REQUIRED}]
     transitions:
-      - {id: T-AO-01, from: PENDING_REVIEW, to: SIGNED_CONCUR, trigger: "INSERT ai_signoff (decision CONCUR) → trg_ai_signoff_apply (AFTER INSERT) updates status", actor: "signer meeting SR-SIGNER", guard: "ai_output_update_guard_fn finds ai_signoff row with decision CONCUR", enforced_by: db, side_effects: ["legacy app state set in same txn (e.g. forensic legal_mapping CONFIRMED)", "audit signoff.submit"]}
-      - {id: T-AO-02, from: PENDING_REVIEW, to: SIGNED_MODIFIED, trigger: "INSERT ai_signoff (decision MODIFY)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision MODIFY and modified_payload NOT NULL", enforced_by: db, side_effects: ["audit signoff.submit"]}
-      - {id: T-AO-03, from: PENDING_REVIEW, to: REJECTED, trigger: "INSERT ai_signoff (decision REJECT)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision REJECT", enforced_by: db, side_effects: ["legacy app state REJECTED in same txn", "audit signoff.submit"]}
+      - {id: T-AO-01, from: PENDING_REVIEW, to: SIGNED_CONCUR, trigger: "INSERT ai_signoff (decision CONCUR) → trg_ai_signoff_apply (AFTER INSERT) updates status", actor: "signer meeting SR-SIGNER", guard: "ai_output_update_guard_fn finds ai_signoff row with decision CONCUR", enforced_by: db, side_effects: ["signOffAndApply(): legacyStateRegistry[subject_ref table].apply(CONCUR) in the SAME transaction (e.g. legal_mapping CONFIRMED, alert ESCALATED + unit move); trg_gate → ai_gate_enforce inserts ai_output_use (SM-LEGACY-GATE T-LG-03)", "audit signoff.submit"]}
+      - {id: T-AO-02, from: PENDING_REVIEW, to: SIGNED_MODIFIED, trigger: "INSERT ai_signoff (decision MODIFY)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision MODIFY and modified_payload NOT NULL; type allows MODIFY (AI_SIGNOFF_MODIFY_NOT_ALLOWED, application)", enforced_by: db, side_effects: ["signOffAndApply(): legacy apply(MODIFY) incl. modified fields (legal_mapping statute_id/provision_code) in the same transaction; ai_output_use row", "audit signoff.submit"]}
+      - {id: T-AO-03, from: PENDING_REVIEW, to: REJECTED, trigger: "INSERT ai_signoff (decision REJECT)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision REJECT", enforced_by: db, side_effects: ["signOffAndApply(): legacy reject state (REJECTED / reviewer_status REJECTED / FALSE_POSITIVE / pending cleared) in the same transaction; not gated, no ai_output_use row", "audit signoff.submit"]}
       - {id: T-AO-04, from: PENDING_REVIEW, to: EXPIRED, trigger: "ai_output_expire_due() sweep (each app's scheduler) or direct UPDATE", actor: "system scheduler", guard: "OLD.expires_at IS NOT NULL AND OLD.expires_at <= now()", enforced_by: db, side_effects: ["recommendation becomes EXPIRED (derived)"]}
       - {id: T-AO-05, from: PENDING_REVIEW, to: PENDING_REVIEW, trigger: "UPDATE with unchanged status and unchanged content", actor: any, guard: "no-op (guard returns NEW)", enforced_by: db, side_effects: []}
     forbidden:
@@ -48,12 +49,13 @@ machines:
       - {from: PENDING_REVIEW, to: [SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED, INFORMATIONAL], condition: "status differs from the one implied by the sign-off decision", error: AI_OUTPUT_STATUS_MISMATCH, enforced_by: db}
       - {from: PENDING_REVIEW, to: EXPIRED, condition: "expires_at IS NULL or in the future", error: AI_OUTPUT_NOT_EXPIRED, enforced_by: db}
     compensation:
-      - "Sign-off write fails (§5 row 9): the whole transaction (ai_signoff insert + status update + legacy state) rolls back; output stays PENDING_REVIEW; API returns AI_SIGNOFF_WRITE_FAILED; no downstream action."
+      - "Sign-off write fails (§5 row 9): the whole transaction (ai_signoff insert + status update + legacy state) rolls back; output stays PENDING_REVIEW; API returns AI_SIGNOFF_WRITE_FAILED (or the AI_GATE_* / AI_SIGNOFF_* code); no downstream action."
+      - "Single write path (Gate C F-002): ai_signoff is inserted ONLY by signOffAndApply(); an output whose subject_ref table has no legacyStateRegistry entry is refused before insert (INTERNAL_ERROR, server defect), so no output is ever signed without its legacy state being applied."
       - "Expiry never relies on a rolled-back update (DATA_MODEL §8 F-009)."
 
   # ───────────────────────────── ai_signoff ─────────────────────────────
   - id: SM-AI-SIGNOFF
-    version: 1
+    version: 2
     source_requirement: [AC-012-2, AC-012-3, AC-012-5]
     depends_on: [SM-AI-OUTPUT]
     status: active
@@ -68,8 +70,8 @@ machines:
       - id: T-SO-01
         from: ABSENT
         to: RECORDED
-        trigger: "INSERT ai_signoff via packages/ai-signoff signOff() (POST /api/v1/ai-outputs/{id}/signoff)"
-        actor: "officer meeting SR-SIGNER (rank/node from active posting)"
+        trigger: "INSERT ai_signoff ONLY via packages/ai-signoff signOffAndApply() — for every caller: generic POST /api/v1/ai-outputs/{id}/signoff, subject route /api/v1/ai-outputs/subjects/{subjectRef}/signoff, kavach federated forward, and every legacy endpoint (API-LEG-*). legacyStateRegistry is looked up BEFORE the insert (absent → INTERNAL_ERROR); lazyRaise runs in the same transaction"
+        actor: "authenticated human officer, on their own request, meeting SR-SIGNER (posting from verified token claims); never a service, system or batch principal (AMB-17)"
         guard: "trg_ai_signoff_validate (BEFORE INSERT): output PENDING_REVIEW; not expired; lower(btrim(signer)) <> requested_by; output.node_path <@ signer_node_path; signer_rank_level >= type.min_rank_level; CHECK basis >= 20 chars with two words of >= 3 letters; CHECK MODIFY needs modified_payload"
         enforced_by: db
         side_effects: ["signed_at := now() (client value ignored — no backdating)", "signer_user_id normalised", "trg_ai_signoff_apply sets ai_output.status (SM-AI-OUTPUT T-AO-01..03)"]
@@ -82,6 +84,7 @@ machines:
       - {from: ABSENT, to: RECORDED, condition: "basis CHECK fails", error: AI_SIGNOFF_BASIS_INVALID, enforced_by: db}
       - {from: ABSENT, to: RECORDED, condition: "MODIFY without modified_payload", error: AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, enforced_by: db}
       - {from: ABSENT, to: RECORDED, condition: "no active posting with a rank (API, before insert)", error: SIGNER_POSTING_REQUIRED, enforced_by: application}
+      - {from: ABSENT, to: RECORDED, condition: "principal is a service, system or batch identity (svc_*, system:*) or no human officer session/delegation (AMB-17)", error: FORBIDDEN, enforced_by: application}
       - {from: RECORDED, to: "*", condition: "UPDATE or DELETE", error: AI_SIGNOFF_IMMUTABLE, enforced_by: db}
       - {from: RECORDED, to: "(truncated)", condition: "TRUNCATE", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
     compensation:
@@ -113,9 +116,69 @@ machines:
       - {from: "(none)", to: "reserved AC-012-1 name not protected", error: AI_OUTPUT_TYPE_FLAGS_INVALID, enforced_by: db}
       - {from: "*", to: "(audit row changed)", condition: "UPDATE/DELETE on ai_output_type_audit", error: AUDIT_APPEND_ONLY, enforced_by: db}
 
+  # ───────────────────────────── legacy approval rows (12 tables, 3 DBs) ─────────────────────────────
+  - id: SM-LEGACY-GATE
+    version: 2
+    source_requirement: [AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §3–§5", "Gate C F-001"]
+    depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF]
+    status: active
+    entity: "AI-originated legacy approval row (parameterised by table)"
+    table: "dopams: alert, legal_mapping, unocross_draft, classification_result, escalation_request; forensic: legal_mapping, ai_finding, report; social_media: sm_alert, legal_mapping, report_instance, classification_result"
+    column: "ai_output_id link + the per-table approval predicate below; ai_output_use ledger"
+    ddl: data-model/schema-ai-signoff-links.sql
+    note: "DB rules run in ai_gate_enforce (SECURITY DEFINER) from each table's trg_gate (schema-ai-signoff-links.sql, incl. sm_alert.escalation_source + sm_alert_escalation_source_check, the DOPAMS alert escalation columns and the RULE_ENGINE mapping_source widening in schema-amendments.sql)."
+    states:
+      - {name: OFFICER_ORIGIN, initial: true, terminal: false, description: "row is officer-originated per the origin predicate; not gated"}
+      - {name: AI_UNLINKED, initial: true, terminal: false, description: "AI-originated, no ai_output_id (legacy rows at cutover are raised lazily)"}
+      - {name: AI_LINKED, initial: false, terminal: false, description: "AI-originated, linked to its own output (subject_ref = '<table>:<pk>'), not approved"}
+      - {name: AI_APPROVED, initial: false, terminal: false, description: "approval event happened with a usable output; ai_output_use row written (output consumed)"}
+      - {name: AI_REJECTED, initial: false, terminal: false, description: "linked to an output signed REJECT; the link is kept so the row records which AI output was rejected; not approvable with it (output not usable)"}
+    predicates:
+      - {table: dopams.alert, types: [ESCALATION], approval_event: "enter ESCALATED%, or while escalated unit_id changes / escalation_level rises with pending_approval not true", ai_origin: "always (no trustworthy marker)", unit: unit_id, legacy_states: [OPEN, ESCALATED]}
+      - {table: social_media.sm_alert, types: [ESCALATION], escalation_open: "pending_approval = true OR state_id LIKE 'ESCALATED%'", approval_event: "enter ESCALATED / ESCALATED_SUPERVISOR / ESCALATED_CONTROL_ROOM, or while escalated unit_id changes / escalation_level rises with pending_approval not true", ai_origin: "escalation_source = 'AI' or NULL; only AI-sourced escalations are gated. SLA (S-2) and OFFICER (S-1, S-5) escalations are NOT AI outputs: nothing is raised and their approval is not gated", origin_rule: "while an escalation is open, escalation_source cannot change (AI→SLA/OFFICER, incl. NULL→SLA/OFFICER, refused as AI_GATE_ORIGIN_ONE_WAY — also inside the approving statement); when no escalation is open, a new request states its source (AI | SLA | OFFICER, CHECK sm_alert_escalation_source_check)", unit: unit_id, legacy_states: [NEW, ESCALATED, ESCALATED_SUPERVISOR, ESCALATED_CONTROL_ROOM]}
+      - {table: "legal_mapping (dopams, forensic, social_media)", types: [LEGAL_SECTION_SUGGESTION], approval_event: "confirmed false→true; reviewer_status→APPROVED; forensic state_id→CONFIRMED or approved_by set; or confirmed_by/at (+ forensic approved_by/at) re-stamped on an approved row", ai_origin: "mapping_source IS DISTINCT FROM 'MANUAL' (AUTO, RULE_ENGINE, NULL)", unit: "polymorphic entity unit (ai_gate_entity_unit)", legacy_states: [SUGGESTED, CONFIRMED, REJECTED, PENDING_APPROVAL, PENDING, APPROVED]}
+      - {table: dopams.unocross_draft, types: [DRAFTED_DOCUMENT], approval_event: "state APPROVED, or approved_by/at set or re-stamped", ai_origin: always, unit: "every unit in linked_subjects", legacy_states: [DRAFT, PENDING_APPROVAL, APPROVED, REJECTED]}
+      - {table: forensic.report, types: [DRAFTED_DOCUMENT], approval_event: "state APPROVED/PUBLISHED, or approved_by/approved_at/published_at set or re-stamped", ai_origin: "ai_assisted (forced true when linked; one-way)", unit: forensic_case.unit_id, legacy_states: [DRAFT, APPROVED, PUBLISHED]}
+      - {table: social_media.report_instance, types: [DRAFTED_DOCUMENT], approval_event: "state APPROVED/EXPORTED, approved_by set or re-stamped, or first exported_at", ai_origin: "ai_assisted (one-way)", unit: "unit_id (falls back to the case unit)", legacy_states: [DRAFT, APPROVED, EXPORTED]}
+      - {table: forensic.ai_finding, types: [SUSPECT_LINK, RISK_FLAG], approval_event: "NOT CONFIRMED/ESCALATED → CONFIRMED/ESCALATED (FALSE_POSITIVE, NEEDS_REVIEW not gated)", ai_origin: always, unit: forensic_case.unit_id, legacy_states: [UNREVIEWED, CONFIRMED, ESCALATED, NEEDS_REVIEW, FALSE_POSITIVE]}
+      - {table: social_media.classification_result, types: [RISK_FLAG], approval_event: "review_status→REVIEWED", ai_origin: "classified_by_llm IS NOT FALSE, or classified_by NULL/'SYSTEM' (combined; LLM→rules reclassify stays AI)", unit: "polymorphic entity unit", legacy_states: [AUTO_ACCEPTED, NEEDS_REVIEW, REVIEWED, AUTO_REJECTED]}
+      - {table: dopams.classification_result, types: [RISK_FLAG], approval_event: "none (origin and link rules only)", ai_origin: "classified_by NULL or 'SYSTEM'", unit: "polymorphic entity unit", legacy_states: [PENDING]}
+      - {table: dopams.escalation_request, types: [ESCALATION], approval_event: "status→APPROVED (dead table, gated as a side door)", ai_origin: always, unit: unit_id, legacy_states: [PENDING, APPROVED, REJECTED]}
+    transitions:
+      - {id: T-LG-01, from: AI_UNLINKED, to: AI_LINKED, trigger: "pattern A: raiseOutput(subjectRef '<table>:<pk>') + UPDATE ai_output_id in one txn (or lazily inside the sign-off txn)", actor: "app (system requester or requesting officer)", guard: "output type in the table's types (AI_GATE_TYPE_MISMATCH); subject_ref = '<table>:<pk>' (AI_GATE_SUBJECT_MISMATCH)", enforced_by: db}
+      - {id: T-LG-02, from: OFFICER_ORIGIN, to: OFFICER_ORIGIN, trigger: "officer-authored row approved (MANUAL mapping, OFFICER/SLA escalation)", actor: officer, guard: "origin predicate false", enforced_by: db, side_effects: ["no output needed, no ai_output_use"]}
+      - {id: T-LG-03, from: AI_LINKED, to: AI_APPROVED, trigger: "approval event inside signOffAndApply() (legacy apply of a CONCUR/MODIFY sign-off)", actor: "signer meeting SR-SIGNER", guard: "linked output usable (AI_GATE_SIGNOFF_REQUIRED); every unit path <@ output node, or state node when unmapped (AI_GATE_UNIT_MISMATCH); output not consumed by another subject (AI_GATE_OUTPUT_CONSUMED; same subject + same txn allowed for two-statement approvals F-7/S-13)", enforced_by: db, side_effects: ["INSERT ai_output_use (output_id, subject_ref, txn, db_role, app_user_id)"]}
+      - {id: T-LG-04, from: AI_APPROVED, to: AI_APPROVED, trigger: "next escalation step (S-3) with a fresh output, link swapped in the approving UPDATE", actor: "signer meeting SR-SIGNER", guard: "the statement is itself an approval event; new output usable, unit covered, not consumed", enforced_by: db, side_effects: ["new ai_output_use row"]}
+      - {id: T-LG-05, from: AI_APPROVED, to: AI_LINKED, trigger: "un-approve keeping the link (e.g. un-confirm, report back to DRAFT)", actor: app, guard: "link unchanged", enforced_by: db, side_effects: ["re-approval needs a new output: the consumed one fails AI_GATE_OUTPUT_CONSUMED"]}
+      - {id: T-LG-06, from: AI_LINKED, to: AI_REJECTED, trigger: "REJECT sign-off via signOffAndApply() + legacy reject state (F-3, S-4, D-3, F-6 FALSE_POSITIVE)", actor: "signer meeting SR-SIGNER", guard: "rejects are not gated; ai_output_id is KEPT (Gate C att. 2 F-004 decision)", enforced_by: application, side_effects: ["no ai_output_use row"]}
+      - {id: T-LG-07, from: AI_REJECTED, to: AI_LINKED, trigger: "a new output is raised for the row and the link swapped (pattern A; e.g. a new escalation request or re-suggestion)", actor: app, guard: "row not approved, so the link is not frozen; new output type/subject checks (AI_GATE_TYPE_MISMATCH / AI_GATE_SUBJECT_MISMATCH)", enforced_by: db}
+      - {id: T-LG-08, from: OFFICER_ORIGIN, to: OFFICER_ORIGIN, trigger: "sm_alert: a NEW escalation request while none is open states its source (SLA from the scheduler S-2, OFFICER from S-1/S-5): no output raised, approval not gated", actor: "SLA scheduler / officer", guard: "no escalation open; escalation_source in (SLA, OFFICER)", enforced_by: db}
+      - {id: T-LG-09, from: [OFFICER_ORIGIN, AI_UNLINKED, AI_REJECTED], to: AI_LINKED, trigger: "sm_alert: a NEW AI-sourced escalation request while none is open (escalation_source = AI), raise + link in the same transaction", actor: "app (system requester)", guard: "no escalation open (otherwise a source change is refused)", enforced_by: db}
+    forbidden:
+      - {from: [AI_UNLINKED, AI_LINKED, AI_APPROVED, AI_REJECTED], to: OFFICER_ORIGIN, condition: "relabel AI→officer (AUTO/RULE_ENGINE/NULL→MANUAL, SYSTEM/LLM→human, ai_assisted true→false); for sm_alert: any escalation_source change while an escalation is open", error: AI_GATE_ORIGIN_ONE_WAY, enforced_by: db}
+      - {from: AI_REJECTED, to: AI_APPROVED, condition: "approve with the rejected output still linked (not usable)", error: AI_GATE_SIGNOFF_REQUIRED, enforced_by: db}
+      - {from: AI_APPROVED, to: "*", condition: "clear or swap ai_output_id in a statement that is not itself an approval event", error: AI_GATE_LINK_FROZEN, enforced_by: db}
+      - {from: [AI_UNLINKED, AI_LINKED], to: AI_APPROVED, condition: "no link, or linked output not signed CONCUR/MODIFY", error: AI_GATE_SIGNOFF_REQUIRED, enforced_by: db}
+      - {from: AI_LINKED, to: AI_APPROVED, condition: "output node does not cover the row's unit (unmapped unit needs a state-node output)", error: AI_GATE_UNIT_MISMATCH, enforced_by: db}
+      - {from: AI_LINKED, to: AI_APPROVED, condition: "output already used for another approval / another transaction", error: AI_GATE_OUTPUT_CONSUMED, enforced_by: db}
+      - {from: AI_UNLINKED, to: AI_LINKED, condition: "output of a type not allowed for the table", error: AI_GATE_TYPE_MISMATCH, enforced_by: db}
+      - {from: AI_UNLINKED, to: AI_LINKED, condition: "output subject_ref is not '<table>:<pk>' of this row (or NULL)", error: AI_GATE_SUBJECT_MISMATCH, enforced_by: db}
+      - {from: "*", to: "(ledger changed)", condition: "UPDATE/DELETE on ai_output_use", error: AI_GATE_USE_APPEND_ONLY, enforced_by: db}
+      - {from: "*", to: "(truncated)", condition: "TRUNCATE ai_output_use or a gate table", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
+    application_transitions:
+      - {id: A-LG-01, path: F-1, rule: "forensic PATCH /legal/mappings/{id}/confirm applies state_id='CONFIRMED', approved_by/at together with confirmed=true (one confirmed meaning)", enforced_by: application}
+      - {id: A-LG-02, path: D-4, rule: "ESCALATE action on an alert whose state_id = 'ESCALATED' is refused", error: CONFLICT, enforced_by: application}
+      - {id: A-LG-03, path: "D-5, S-6", rule: "system AUTO_ESCALATE of an AI-sourced alert is raise-only: the output is raised (requested_by system:<app>:workflow) and linked; the alert state does not change until an officer signs. SLA escalations (S-2, escalation_source = SLA) raise NOTHING and are not gated (not AI outputs)", enforced_by: application}
+      - {id: A-LG-04, path: "S-1..S-6", rule: "sm_alert.escalation_source is stated by each new request when no escalation is open (AI | SLA | OFFICER; SLA only from the SLA scheduler, OFFICER only from an officer action); while an escalation is open it cannot change", error: AI_GATE_ORIGIN_ONE_WAY, enforced_by: "db (gate_alert_escalation_fn) + application"}
+      - {id: A-LG-05, path: F-6, rule: "finding FALSE_POSITIVE = REJECT sign-off + transition in one transaction (not gated)", enforced_by: application}
+      - {id: A-LG-06, path: "D-12, F-7, S-13, D-14, S-14", rule: "DRAFTED_DOCUMENT: payload.contentHash must equal sha256(content_jsonb) before sign-off and on save with outputId; MODIFY not allowed", error: CONFLICT, enforced_by: application}
+      - {id: A-LG-07, path: all, rule: "MODIFY only for LEGAL_SECTION_SUGGESTION (statuteId) and PATROL_RECOMMENDATION (LLD §5.1)", error: AI_SIGNOFF_MODIFY_NOT_ALLOWED, enforced_by: application}
+      - {id: A-LG-08, path: "F-6, D-5, S-6, F-7, S-13", rule: "workflow engine errors pass through as 409", error: INVALID_STATE, enforced_by: application}
+      - {id: A-LG-09, path: "F-6, D-5, S-6, F-7, S-13", rule: "unknown transitionId", error: TRANSITION_NOT_FOUND, enforced_by: application}
+
   # ───────────────────────────── alert ─────────────────────────────
   - id: SM-ALERT
-    version: 2
+    version: 3
     source_requirement: [AC-011-2, AC-010-3, "OI-09 decision"]
     depends_on: [ENV-ALERT_AUTO_CLOSE_DAYS]
     status: active
@@ -123,7 +186,7 @@ machines:
     table: kavach.alert
     column: status
     ddl: data-model/schema-kavach.sql
-    note: "No DDL trigger guards alert.status (CHECK only); all transitions are enforced in kavach-api. One alert per rule per window: UNIQUE (rule_id, window_from). The DDL has acknowledged_by/at but no closed_by/closed_at: the closing actor (user id or 'system') and time are recorded in kavach.audit_event (action alert.close / alert.auto_close); adding closed_by/closed_at columns to kavach.alert is recommended to the data-model owner."
+    note: "No DDL trigger guards alert.status (CHECK only); all transitions are enforced in kavach-api. One alert per rule per window: UNIQUE (rule_id, window_from). kavach.alert.closed_by / closed_at record who closed it (officer id or 'system')."
     who: "any officer at or above the alert's node (alert.node_path <@ ANY(caller.scope_paths)) may acknowledge or close (OI-09 decision)"
     activity: "last_activity = greatest(raised_at, acknowledged_at, time of the latest analytics.fir_event that matches the alert's rule (crime heads, area) after raised_at)"
     states:
@@ -132,10 +195,10 @@ machines:
       - {name: CLOSED, initial: false, terminal: true, description: "closed by an officer or auto-closed by the system; no further changes"}
     transitions:
       - {id: T-AL-01, from: OPEN, to: ACKNOWLEDGED, trigger: "POST /api/v1/alerts/{id}/acknowledge", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = OPEN (conditional UPDATE … WHERE status='OPEN')", enforced_by: application, side_effects: ["acknowledged_by, acknowledged_at := caller, now()", "audit alert.acknowledge"]}
-      - {id: T-AL-02, from: ACKNOWLEDGED, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = ACKNOWLEDGED", enforced_by: application, side_effects: ["audit alert.close (actor = caller)"]}
-      - {id: T-AL-03, from: OPEN, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = OPEN", enforced_by: application, side_effects: ["acknowledged_by/at stay NULL", "audit alert.close (actor = caller)"]}
-      - {id: T-AL-04, from: OPEN, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["audit alert.auto_close with actor_user_id = 'system'"]}
-      - {id: T-AL-05, from: ACKNOWLEDGED, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["audit alert.auto_close with actor_user_id = 'system'"]}
+      - {id: T-AL-02, from: ACKNOWLEDGED, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = ACKNOWLEDGED", enforced_by: application, side_effects: ["closed_by := caller, closed_at := now()", "audit alert.close (actor = caller)"]}
+      - {id: T-AL-03, from: OPEN, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = OPEN", enforced_by: application, side_effects: ["acknowledged_by/at stay NULL", "closed_by := caller, closed_at := now()", "audit alert.close (actor = caller)"]}
+      - {id: T-AL-04, from: OPEN, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["closed_by := 'system', closed_at := now()", "audit alert.auto_close with actor_user_id = 'system'"]}
+      - {id: T-AL-05, from: ACKNOWLEDGED, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["closed_by := 'system', closed_at := now()", "audit alert.auto_close with actor_user_id = 'system'"]}
     forbidden:
       - {from: ACKNOWLEDGED, to: OPEN, error: ALERT_STATUS_INVALID, enforced_by: application}
       - {from: CLOSED, to: [OPEN, ACKNOWLEDGED, CLOSED], error: ALERT_STATUS_INVALID, enforced_by: application}
@@ -174,7 +237,7 @@ machines:
 
   # ───────────────────────────── evaluation_run ─────────────────────────────
   - id: SM-EVALUATION-RUN
-    version: 2
+    version: 3
     source_requirement: [AC-013-2, AC-013-3]
     depends_on: []
     status: active
@@ -193,15 +256,15 @@ machines:
     transitions:
       - {id: T-ER-01, from: RUNNING, to: COMPLETED, trigger: "evaluate.py writes evaluation_metric (+ fairness_metric for person-level models) then sets status, passed, finished_at, uat_report_uri", actor: evaluate.py, guard: "every applicable metric computed; dataset_provenance recorded", enforced_by: application, side_effects: ["passed = true -> SM-MODEL-VERSION T-MV-01", "passed = false -> T-MV-02 (CANDIDATE) or T-MV-04 (APPROVED); MODEL_BELOW_THRESHOLD; CI fails"]}
       - {id: T-ER-02, from: RUNNING, to: FAILED, trigger: "evaluate.py exception handler", actor: evaluate.py, guard: "status = RUNNING", enforced_by: application, side_effects: ["finished_at := now()", "model_version unchanged", "CI fails (no verdict is not a pass)"]}
-      - {id: T-ER-03, from: RUNNING, to: ABORTED, trigger: "operator cancel, or kavach-api worker watchdog for runs RUNNING longer than EVALUATION_RUN_TIMEOUT_S", actor: "platform_administrator / kavach-api worker", guard: "status = RUNNING", enforced_by: application, side_effects: ["finished_at := now()", "model_version unchanged", "CI fails"]}
+      - {id: T-ER-03, from: RUNNING, to: ABORTED, trigger: "POST /api/v1/evaluation/runs/{evalRunId}/cancel (platform_administrator), or kavach-api worker watchdog for runs RUNNING longer than EVALUATION_RUN_TIMEOUT_S", actor: "platform_administrator / kavach-api worker", guard: "status = RUNNING", enforced_by: application, side_effects: ["finished_at := now()", "model_version unchanged", "CI fails"]}
     forbidden:
-      - {from: [COMPLETED, FAILED, ABORTED], to: "*", condition: "status, metrics or passed changed after finish", error: CONFLICT, enforced_by: application}
+      - {from: [COMPLETED, FAILED, ABORTED], to: "*", condition: "status, metrics or passed changed after finish (incl. cancel of a finished run)", error: CONFLICT, enforced_by: application}
       - {from: RUNNING, to: COMPLETED, condition: "passed left NULL", error: CONFLICT, enforced_by: application}
       - {from: RUNNING, to: RUNNING, condition: "second run for same model_version + eval_set while one is RUNNING", error: EVALUATION_RUN_IN_PROGRESS, enforced_by: application}
 
   # ───────────────────────────── recommendation ─────────────────────────────
   - id: SM-RECOMMENDATION
-    version: 2
+    version: 3
     source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-5]
     depends_on: [SM-AI-OUTPUT]
     status: active
@@ -233,7 +296,7 @@ machines:
     transitions:
       - {id: T-RC-01, from: PENDING_SIGNOFF, to: SIGNED, trigger: "sign-off CONCUR/MODIFY (SM-AI-OUTPUT T-AO-01/02)", actor: "officer rank >= 4 (SP/CP) in scope, not the requester", guard: SR-SIGNER, enforced_by: db, side_effects: []}
       - {id: T-RC-02, from: PENDING_SIGNOFF, to: REJECTED, trigger: "sign-off REJECT (T-AO-03)", actor: "same", guard: SR-SIGNER, enforced_by: db, side_effects: []}
-      - {id: T-RC-03, from: PENDING_SIGNOFF, to: EXPIRED, trigger: "end of shift sweep (T-AO-04)", actor: scheduler, guard: "expires_at <= now()", enforced_by: db, side_effects: []}
+      - {id: T-RC-03, from: PENDING_SIGNOFF, to: EXPIRED, trigger: "end of shift sweep (T-AO-04); shift ends in Asia/Kolkata: MORNING 14:00, EVENING 22:00, NIGHT 06:00 next day (AMB-29)", actor: scheduler, guard: "expires_at <= now()", enforced_by: db, side_effects: []}
       - {id: T-RC-04, from: SIGNED, to: ISSUED, trigger: "POST /api/v1/recommendations/{id}/issue → INSERT recommendation_issue", actor: "officer DISTRICT level or above in scope", guard: "trg_recommendation_issue_guard: output_id = recommendation.output_id; ai_output_is_usable; composite FK (signoff_id, output_id) → ai_signoff", enforced_by: db, side_effects: ["issued_at := now()", "audit recommendation.issue", "SHO stations see it (SR-RECO-SHO)"]}
     forbidden:
       - {from: [PENDING_SIGNOFF, REJECTED, EXPIRED], to: ISSUED, error: RECOMMENDATION_NOT_SIGNED, enforced_by: db}

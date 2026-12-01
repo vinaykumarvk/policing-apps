@@ -1,7 +1,7 @@
 # Requirements — AP KAVACH Phase 0 + Phase 1
 
-Version 1.7 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
-v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
+Version 1.8 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
+v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.8: resolves the 30 acceptance-oracle ambiguities (§9). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
 
 Conventions: FR = functional requirement, AC = acceptance criterion (each testable), BR = business rule. "Synthetic" = generated or public data; no department data exists.
 
@@ -306,3 +306,41 @@ On-prem LLMs; real CCTNS, ICJS, NAPIX, Shakti and any other real external interf
 | FR-014 | P1 recommendations | M1.6 |
 | FR-015 | P1 security baseline | X11, X3 |
 | FR-016 | P1 Telugu | X12 |
+
+
+## 9. Acceptance-oracle resolutions (v1.8, 2026-12-02)
+
+The acceptance generator (docs/spec/ap-kavach/acceptance/) found 30 places where an AC had no objective pass/fail. Each is resolved here; the decision is normative for the AC it names. Items marked **(operator may override)** are defaults chosen by the lifecycle conductor.
+
+| ID | AC | Resolution |
+|---|---|---|
+| AMB-01 | AC-002-2 | "Oracle-style": table and column names UPPER_SNAKE_CASE, ≤ 30 characters, tables prefixed `T_`, master tables `M_`; code values are short uppercase codes (≤ 10 chars) with a master table per code set. The data dictionary lists the convention. |
+| AMB-02 | AC-002-5 | Generated identifiers must be structurally invalid or from reserved ranges: Aadhaar-like fail Verhoeff; PAN-like use the fourth character `X` (not issued); phone numbers use the `+91 90000 0xxxx` test block; vehicle numbers use the `AP 00` series; bank accounts carry a `TEST` IFSC prefix; names come from a synthetic name list combined at random (a name alone is not an identifier). |
+| AMB-03 | AC-002-7 | Relative ±10% (generated share within 0.9–1.1 × published share), against NCRB *Crime in India* 2022, Andhra Pradesh state tables for IPC/BNS crime heads; the generator card pins table numbers. Heads with published share < 1% are exempt. |
+| AMB-04 | AC-002-1 | Station area = the station's polygon in `analytics.area_boundary` when present; otherwise a 3 km radius around the station's coordinates (synthetic, recorded as such). |
+| AMB-05 | AC-005-1 | Each evaluation question carries its expected route (SQL / DOCS / BOTH) in `eval_question`; route accuracy ≥ 90% on the set. |
+| AMB-06 | §5, AC-005-1 | Retrieval outage: answer from SQL only when the question is SQL-routable, with the notice `RETRIEVAL_UNAVAILABLE` shown; DOCS-only questions fail with `RETRIEVAL_UNAVAILABLE`. |
+| AMB-07 | AC-006-1 | 10 MB = 10,485,760 bytes (MiB); larger is rejected. |
+| AMB-08 | AC-006-4 | `IMAGE_POLICY=restricted`: images are rejected with `IMAGE_POLICY_RESTRICTED` (no external vision call) until an on-prem vision model is configured. `testing` (current, UD-001) accepts all images. |
+| AMB-09 | AC-006-2 | An uploaded image and its analysis are readable by the uploader and by officers whose posting covers the uploader's node at upload time; nobody else. |
+| AMB-10 | AC-007-1 | Fresh VM: 8 vCPU, 32 GB RAM, 200 GB SSD, Ubuntu 24.04 LTS, outbound internet for image pulls. **(operator may override)** |
+| AMB-11 | AC-007-2 | Answers must be correct: each matches its expected result recorded in the rehearsal set. |
+| AMB-12 | AC-007-3/4 | Rehearsal passes at ≥ 9/10 correct answers and all scripted flows completing; the "presentation" point is scored by a human reviewer and recorded in the rehearsal result. **(operator may override)** |
+| AMB-13 | AC-008-4 | Additional charge: scope is the union of all active postings' nodes; rank for signing is per posting (contracts SU-AI-SIGNOFF). |
+| AMB-14 | AC-009-1 | `mode=real` without a configured real endpoint fails at startup with `CONNECTOR_NOT_CONFIGURED`; never falls back to the simulator. |
+| AMB-15 | AC-010-5 | Hotspot precision @ top decile: unit = H3 resolution-8 cell; cells ranked by predicted risk; precision = share of top-decile cells with ≥ 1 held-out FIR; PAI threshold ≥ 2.0. |
+| AMB-16 | AC-011-2 | Rule's node = the node of the rule's area. Alerts go to officers whose posting covers that node **and** to officers posted at nodes inside the rule's area (so CI/SHO within the area receive them). |
+| AMB-17 | AC-012-3 | "Cannot be auto-populated": every sign-off row requires an authenticated human officer's own request; no service, system or batch principal can create one; the UI preselects no decision and pre-fills no basis. |
+| AMB-18 | AC-012-1/2 | REJECT: the output is never usable. MODIFY: only the modified payload is usable. CONCUR: the original payload is usable. |
+| AMB-19 | AC-015-1 | External = every port the bundle publishes on the host; only 443 (and 80 for an HTTP→HTTPS redirect that serves nothing else) may be published; Kafka/PostgreSQL/MinIO are not published. |
+| AMB-20 | AC-015-4 | Field encryption: DOPAMS PII fields (done) plus the `kavach.image_upload` object key metadata; the simulator holds only synthetic data and is exempt. Disk encryption: LUKS2 AES-256 on the volume holding Docker volumes and PostgreSQL data, verified by `cryptsetup status` in the release checklist (discharges CAV-009). **(operator may override)** |
+| AMB-21 | AC-015-5 | Environment is `NODE_ENV`; any value other than `development` or `test` is "outside local development"; `AUTH_DIRECT_LOGIN=true` there is refused at startup (LLD FR-001). |
+| AMB-22 | BR-G2 | Mask before any cloud LLM text call: person names, Aadhaar-like, PAN-like, phone, email, street address, vehicle registration, bank account. Answers are unmasked server-side only for users whose scope covers the record. |
+| AMB-23 | AC-004-1, AC-006-1 | Query console and image analysis: Analysts and all officer roles at their own node (§1 is not exclusive; UX Q-001). |
+| AMB-24 | AC-012-2 | Basis: ≥ 20 characters and two runs of ≥ 3 non-space, non-punctuation, non-digit characters separated by whitespace (Telugu-safe; DDL `ai_signoff` CHECK). |
+| AMB-25 | NFR-1/3 | Load profile: 5-minute warm-up, then 15 minutes at the NFR concurrency, ≥ 1,000 requests per measured endpoint, request mix as in `contracts/nfr-thresholds.yaml`. |
+| AMB-26 | AC-013-3 | Evaluation CI job runs on every pull request touching `services/analytics` or prompts, and nightly; failure blocks merge. |
+| AMB-27 | AC-001-2 | Test config sets `AUTH_DIRECT_LOGIN=true` with `NODE_ENV=test`; FR-015 tests prove the default is off (LLD FR-001, CAV-008). |
+| AMB-28 | AC-011-5 | Manual check against the Survey of India political map, recorded with reviewer and date; boundary source licence verified before sign-off. |
+| AMB-29 | AC-012-5, AC-014-1 | Shifts (Asia/Kolkata): MORNING 06:00–14:00, EVENING 14:00–22:00, NIGHT 22:00–06:00. |
+| AMB-30 | AC-012-6 | Existing approval screens stay, and gain the decision and basis fields (LLD FR-012). |

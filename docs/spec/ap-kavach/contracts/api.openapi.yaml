@@ -25,11 +25,14 @@ info:
     v4 (2026-12-02): Gate C fixes — single sign-off write path signOffAndApply (F-002), legacy approval endpoints
     (F-003, `x-breaking-change: true`), per-posting claims (F-006), delegation exchange needs the kavach service
     credential (F-005), DOCUMENT_DUPLICATE (F-012), per-source queue cursors (F-016).
+    v5 (2026-12-02): Gate C attempt 2 — EdDSA-signed launch and delegation tokens + JWKS (F-001), session-mode
+    minting only for aud = kavach (F-010), legal-mapping read and subject sign-off routes (F-011), evaluation cancel
+    (F-012), declared responses for every listed error code (F-005), per-series metrics (F-007).
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 4
+    version: 5
     source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
@@ -275,14 +278,17 @@ paths:
       operationId: kavachPlatformSso
       summary: Exchange a single-use platform launch token for a kavach session
       description: |
-        Same contract as the existing dopams/forensic/social-media exchange (HMAC token, audience `kavach`,
+        Same contract as the dopams/forensic/social-media exchange: the launch token is a JWS signed by platform-api
+        with EdDSA (Ed25519, `alg` pinned to EdDSA, `kid` required) and verified against the platform JWKS
+        (GET /api/v1/platform/.well-known/jwks.json, PLATFORM_TOKEN_JWKS_URL) — no shared HMAC secret (Gate C att. 2
+        F-001); HS256, alg = none, an unknown kid or any non-platform key → PLATFORM_SSO_TOKEN_INVALID. Audience `kavach`,
         60 s TTL, nonce recorded in sso_launch_nonce, exact-username mapping, no fallback account). The launch
         token additionally carries `j` (ltree jurisdiction paths of the active postings, used for scope) and
         `postings` ([{path, rank, rank_level, designation}] — one entry per active posting incl. additional charge;
         rank_level null for analyst) (ADR-K8/K9, Gate C F-006); `d` stays the display name. The local session
         copies them and expires after <= 15 minutes (renewal = re-launch through the platform). A user with empty `j`
         and no platform-wide role gets SCOPE_NOT_RESOLVED. The request also carries the aud=kavach delegation token
-        minted at launch (OI-01a decision): kavach-api verifies it (HS256, aud = kavach, unexpired) and requires
+        minted at launch (OI-01a decision): kavach-api verifies it (EdDSA via JWKS, aud = kavach, unexpired) and requires
         sub = launch token u (DELEGATION_SUBJECT_MISMATCH otherwise), then keeps it server-side with the session as the
         subject_token for exchanges. It is never returned to the browser again; kavach-ui removes the fragment with
         history.replaceState before any other script runs (Gate C F-005). On logout kavach-api discards the stored
@@ -293,7 +299,7 @@ paths:
       security: []
       x-service: kavach-api
       x-auth: public
-      x-contract: {id: API-KAV-AUTH-001, version: 4, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_SSO_SECRET, SU-SCOPE-BINDER, INT-PLATFORM-SSO], status: active}
+      x-contract: {id: API-KAV-AUTH-001, version: 5, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_TOKEN_JWKS_URL, SU-SCOPE-BINDER, INT-PLATFORM-SSO, API-PLAT-010], status: active}
       x-error-codes: [VALIDATION_ERROR, PLATFORM_SSO_NOT_CONFIGURED, PLATFORM_SSO_TOKEN_INVALID, PLATFORM_SSO_TOKEN_REPLAYED, PLATFORM_SSO_NO_LOCAL_USER, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_SUBJECT_MISMATCH, RATE_LIMITED]
       requestBody:
         required: true
@@ -364,7 +370,7 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-CFG-001, version: 1, source_requirement: [AC-006-1, AC-006-4, BR-G2, "ux/handoff.md Q-004"], depends_on: [ENV-IMAGE_POLICY, ENV-LLM_VISION_MODEL], status: active}
+      x-contract: {id: API-KAV-CFG-001, version: 2, source_requirement: [AC-006-1, AC-006-4, BR-G2, "ux/handoff.md Q-004"], depends_on: [ENV-IMAGE_POLICY, ENV-LLM_VISION_MODEL], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
       responses:
         "200":
@@ -416,14 +422,16 @@ paths:
         rows ≤ 200 → ANSWER_RATIONALE strictly after execution from SQL + returned rows → (DOCS) hybrid
         retrieval + DOCS_ANSWER with [n] citations → query_log row. Text is PII-masked before every gateway call.
         Never returns rows on QUERY_REJECTED; never presents a partial SQL result as an answer on LLM_UNAVAILABLE.
+        Retrieval outage (AMB-06): a SQL-routable question is answered from SQL only and the response carries
+        notices: [RETRIEVAL_UNAVAILABLE]; a DOCS-only question fails with 503 RETRIEVAL_UNAVAILABLE.
         Rate limit 20/min/user.
       tags: [query]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: query.run
-      x-contract: {id: API-KAV-QUERY-001, version: 1, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, QUERY_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      x-contract: {id: API-KAV-QUERY-001, version: 2, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, QUERY_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR, RETRIEVAL_UNAVAILABLE]
       requestBody:
         required: true
         content:
@@ -508,14 +516,16 @@ paths:
         Type is checked by magic bytes (JPEG/PNG/WebP), size ≤ 10 MB (10485760 bytes). On rejection nothing is
         stored. Under IMAGE_POLICY=testing any image within limits is accepted and sent unmasked to the configured
         vision API (BR-G2 image exception); the response echoes `imagePolicy` and the UI shows the external-API notice.
+        Under IMAGE_POLICY=restricted every image is refused with 403 IMAGE_POLICY_RESTRICTED before any external call,
+        until an on-prem vision model is configured (AMB-08); nothing is stored.
         Rate limit 20/min/user.
       tags: [images]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: image.analyse
-      x-contract: {id: API-KAV-IMG-001, version: 1, source_requirement: [AC-006-1, AC-006-2, AC-006-4, NFR-1, "§5 row 1", "§5 row 3"], depends_on: [SU-GATEWAY-VISION, INT-MINIO, ENV-IMAGE_POLICY], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, IMAGE_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      x-contract: {id: API-KAV-IMG-001, version: 2, source_requirement: [AC-006-1, AC-006-2, AC-006-4, NFR-1, "§5 row 1", "§5 row 3"], depends_on: [SU-GATEWAY-VISION, INT-MINIO, ENV-IMAGE_POLICY], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, IMAGE_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR, IMAGE_POLICY_RESTRICTED]
       requestBody:
         required: true
         content:
@@ -527,7 +537,7 @@ paths:
                 file: {type: string, contentMediaType: application/octet-stream, description: "JPEG/PNG/WebP ≤ 10 MB"}
                 question: {type: string, maxLength: 1000}
                 language: {type: string, enum: [en, te], default: en}
-                provenanceNote: {type: string, maxLength: 1000, description: "optional under IMAGE_POLICY=testing; required under restricted"}
+                provenanceNote: {type: string, maxLength: 1000, description: "optional (IMAGE_POLICY=testing); restricted refuses all images (AMB-08)"}
       responses:
         "201":
           description: Analysed and stored (image_upload row + MinIO object)
@@ -550,12 +560,12 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     get:
       operationId: kavachGetImageAnalysis
-      summary: A stored image analysis (uploader only; image bytes via short-lived signed URL)
+      summary: A stored image analysis — readable by the uploader and by officers whose posting covers the uploader's node at upload time (AMB-09); image bytes via short-lived signed URL
       tags: [images]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-IMG-002, version: 1, source_requirement: [AC-006-2, AC-006-4], depends_on: [API-KAV-IMG-001], status: active}
+      x-contract: {id: API-KAV-IMG-002, version: 2, source_requirement: [AC-006-2, AC-006-4], depends_on: [API-KAV-IMG-001], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
       parameters:
         - {name: imageId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -1321,6 +1331,7 @@ paths:
         "429": {$ref: "#/components/responses/E429"}
         "502": {$ref: "#/components/responses/E502"}
         "503": {$ref: "#/components/responses/E503"}
+        "422": {$ref: "#/components/responses/E422"}
 
   # ═══════════════════════ kavach-api: evaluation (FR-013) ═══════════════════════
   /api/v1/evaluation/models:
@@ -1437,6 +1448,33 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
+  /api/v1/evaluation/runs/{evalRunId}/cancel:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachCancelEvaluationRun
+      summary: Cancel a RUNNING evaluation run (platform administrator) → ABORTED
+      description: Sets status = ABORTED and finished_at = now(); the model version is unchanged and no verdict is recorded (SM-EVALUATION-RUN T-ER-03). A run that is not RUNNING → 409 CONFLICT.
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: evaluation.cancel
+      x-contract: {id: API-KAV-EVAL-006, version: 1, source_requirement: [AC-013-2, "Gate C att. 2 F-012"], depends_on: [SM-EVALUATION-RUN, INT-ANALYTICS], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, RATE_LIMITED]
+      x-states: {evaluation_run: [RUNNING, ABORTED]}
+      parameters:
+        - {name: evalRunId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Aborted run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EvaluationRun"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
   /api/v1/evaluation/runs/{evalRunId}/report:
     servers: [{url: http://kavach-api:8086}]
     get:
@@ -1540,20 +1578,23 @@ paths:
       description: |
         The body carries no timestamp, rank, designation or node. signer_user_id and the signer posting come ONLY from
         server-verified claims (delegation token sub/postings, or the session's launch-token u/postings): the posting
-        whose path is the longest prefix covering the output node is used (ties: highest rank_level) — Gate C F-006.
+        that covers the output node and HAS a rank is used — the longest such path; postings with a null rank_level are
+        skipped, never widening (Gate C F-006, att. 2 F-015); ties: highest rank_level.
         signed_at is the DB now(). The handler calls SU-AI-SIGNOFF signOffAndApply(), the ONLY sign-off write path
         (Gate C F-002): one transaction inserts ai_signoff AND applies the legacy row state from legacyStateRegistry
         (keyed by subject_ref table — e.g. legal_mapping CONFIRMED, alert ESCALATED with unit move, report APPROVED;
         REJECT applies the legacy reject state), which fires the DB gate (trg_gate → ai_gate_enforce, ai_output_use).
         Any failure rolls back both, so an output is never signed without its legacy state, and never stuck.
         DB triggers enforce pending, not expired, signer ≠ requester, jurisdiction, min rank, immutability, and the
-        legacy gate rules (AI_GATE_*). Rate limit 60/min/user.
+        legacy gate rules (AI_GATE_*). Only an authenticated human officer's own request creates a sign-off (session, or
+        a delegation token carrying that officer's identity for a request the officer made); no service, system or batch
+        principal can — requests without a human principal → 403 FORBIDDEN (AMB-17). Rate limit 60/min/user.
       tags: [signoff]
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-audit-action: signoff.submit
-      x-contract: {id: API-SIGN-003, version: 3, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8, "Gate C F-002"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT, SM-LEGACY-GATE], status: active}
+      x-contract: {id: API-SIGN-003, version: 4, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8, "Gate C F-002"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT, SM-LEGACY-GATE], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, CONFLICT, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
       parameters:
@@ -1576,6 +1617,7 @@ paths:
         "409": {$ref: "#/components/responses/E409"}
         "429": {$ref: "#/components/responses/E429"}
         "503": {$ref: "#/components/responses/E503"}
+        "422": {$ref: "#/components/responses/E422"}
   /api/v1/ai-output-types:
     servers:
       - {url: http://kavach-api:8086}
@@ -2338,6 +2380,7 @@ paths:
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
         "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
   /api/v1/unocross/drafts:
     servers: [{url: http://dopams-api:3011}]
     post:
@@ -2429,12 +2472,13 @@ paths:
     get:
       operationId: forensicListReports
       summary: Forensic — list reports across cases (FR-001 FX-21, new route)
+      description: Legacy exact-unit scoping (accepted for these FR-001 routes, Gate C att. 2 F-008) — reports of cases whose unit_id equals authUser.unitId. A caller with no unit gets an empty list (deny by default; the former "unit NULL = all" branch is removed). platform_administrator is denied (403).
       servers: [{url: http://forensic-api:3012}]
       tags: [legacy]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
-      x-contract: {id: API-FR001-002, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
+      x-contract: {id: API-FR001-002, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
       parameters:
         - {name: state_id, in: query, schema: {type: string, maxLength: 100}}
@@ -2535,12 +2579,13 @@ paths:
     get:
       operationId: forensicGetReport
       summary: Forensic — read one report (FR-001 FX-21, new route)
+      description: Exact-unit scoping as forensicListReports; another unit, or a caller with no unit → 404 REPORT_NOT_FOUND; platform_administrator → 403.
       servers: [{url: http://forensic-api:3012}]
       tags: [legacy]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
-      x-contract: {id: API-FR001-003, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
+      x-contract: {id: API-FR001-003, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, REPORT_NOT_FOUND]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2565,8 +2610,8 @@ paths:
       x-service: [forensic-api]
       x-auth: protected
       x-full-path: /api/v1/alert-rules
-      x-contract: {id: API-FR001-001, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, INTERNAL_ERROR]
+      x-contract: {id: API-FR001-001, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, INTERNAL_ERROR]
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
@@ -2617,6 +2662,95 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "500": {$ref: "#/components/responses/E500"}
+
+  /api/v1/legal/mappings/{entityType}/{entityId}:
+    servers: [{url: http://dopams-api:3011}, {url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    get:
+      operationId: legacyListLegalMappings
+      summary: Legal mappings of an entity (e.g. GET /api/v1/legal/mappings/case/{id}) — amended to return status, mapping_source and ai_output_id
+      description: |
+        Existing route, amended (UX SCR-015, Gate C att. 2 F-011): each mapping additionally returns its review status
+        (dopams/sm reviewer_status, forensic state_id), mapping_source (AUTO | RULE_ENGINE | MANUAL) and ai_output_id
+        (null when the AI row is not yet linked). The UI signs either through the legacy confirm/approve endpoint or the
+        generic sign-off — with outputId when linked, or with the subject route below when unlinked (lazy raise).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: false
+      x-contract: {id: API-LEG-018, version: 1, source_requirement: [AC-012-6, "ux/handoff.md SCR-015", "Gate C att. 2 F-011"], depends_on: [SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {name: entityType, in: path, required: true, schema: {type: string, maxLength: 64}, description: "e.g. case, forensic_case, forensic_finding, sm_alert, sm_case"}
+        - {name: entityId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Mappings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mappings]
+                properties:
+                  mappings:
+                    type: array
+                    items:
+                      type: object
+                      required: [mappingId, mappingSource, status, aiOutputId]
+                      properties:
+                        mappingId: {type: string, format: uuid}
+                        statuteId: {type: [string, "null"]}
+                        section: {type: [string, "null"]}
+                        mappingSource: {type: string, enum: [AUTO, RULE_ENGINE, MANUAL]}
+                        status: {type: string, description: "dopams/sm reviewer_status (PENDING | APPROVED | REJECTED); forensic state_id (SUGGESTED | CONFIRMED | REJECTED | PENDING_APPROVAL)"}
+                        confirmed: {type: boolean}
+                        aiOutputId: {type: [string, "null"], format: uuid}
+                        aiOutputStatus: {oneOf: [{$ref: "#/components/schemas/AiOutputStatus"}, {type: "null"}]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+  /api/v1/ai-outputs/subjects/{subjectRef}/signoff:
+    servers: [{url: http://dopams-api:3011}, {url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    post:
+      operationId: signOffAiSubject
+      summary: Generic sign-off by legacy subject ('<table>:<pk>') — lazily raises and links the output when the AI row is unlinked
+      description: |
+        Same handler as POST /api/v1/ai-outputs/{outputId}/signoff, keyed by subject_ref instead of outputId, so
+        SCR-015 can sign an unlinked legacy row without a legacy wrapper (Gate C att. 2 F-011). signOffAndApply() looks
+        up legacyStateRegistry[table] BEFORE any insert (absent → INTERNAL_ERROR), then — in the same transaction —
+        lazily raises and links the output if the row is unlinked (requested_by system:<app>:legacy-backfill), signs,
+        and applies the legacy state. Rejects a subjectRef of a table without a registry handler.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-audit-action: signoff.submit
+      x-contract: {id: API-SIGN-006, version: 1, source_requirement: [AC-012-2, AC-012-3, AC-012-6, "Gate C att. 2 F-004", "Gate C att. 2 F-011"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, INTERNAL_ERROR, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED], legacy_gate: [AI_UNLINKED, AI_LINKED, AI_APPROVED, AI_REJECTED]}
+      parameters:
+        - {name: subjectRef, in: path, required: true, schema: {type: string, pattern: "^[a-z_]+:[0-9a-fA-F-]{36}$"}, description: "'<table>:<uuid pk>', URL-encoded"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SignoffRequest"}
+      responses:
+        "200":
+          description: Signed and applied
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
 
   # ═══════════════════════ platform-api additions (FR-008) ═══════════════════════
   /api/v1/platform/hierarchy/nodes:
@@ -2767,6 +2901,47 @@ paths:
         "403": {$ref: "#/components/responses/PE403"}
         "404": {$ref: "#/components/responses/PE404"}
         "409": {$ref: "#/components/responses/PE409"}
+  /api/v1/platform/.well-known/jwks.json:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformGetJwks
+      summary: Public JWKS of the platform token-signing keys (EdDSA / Ed25519) — verifies launch and delegation tokens
+      description: |
+        Public, cacheable (Cache-Control public, max-age 300). Returns the current signing key and, during rotation, the
+        retiring key (at most two active kids; PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS). Only public key material
+        ({kty: OKP, crv: Ed25519, x, kid, alg: EdDSA, use: sig}); private keys never leave platform-api (Gate C att. 2 F-001).
+      tags: [platform]
+      security: []
+      x-service: platform-api
+      x-auth: public
+      x-contract: {id: API-PLAT-010, version: 1, source_requirement: [AC-008-5, AC-012-6, ADR-K8, "Gate C att. 2 F-001"], depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS], status: active}
+      x-error-codes: []
+      responses:
+        "200":
+          description: JWKS
+          headers:
+            Cache-Control: {schema: {type: string, const: "public, max-age=300"}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    minItems: 1
+                    maxItems: 2
+                    items:
+                      type: object
+                      required: [kty, crv, x, kid, alg, use]
+                      additionalProperties: false
+                      properties:
+                        kty: {type: string, const: OKP}
+                        crv: {type: string, const: Ed25519}
+                        x: {type: string}
+                        kid: {type: string}
+                        alg: {type: string, const: EdDSA}
+                        use: {type: string, const: sig}
   /api/v1/platform/delegation-tokens:
     servers: [{url: http://platform-api:3000}]
     post:
@@ -2774,18 +2949,19 @@ paths:
       summary: Mint a platform delegation token (ADR-K8) for one target app
       description: |
         Two callers (OI-01a decision):
-        (1) platform session → any audience (dopams, forensic, social-media, kavach), claims computed from the
-            session subject's active postings;
+        (1) platform session → aud = kavach ONLY (the token platform-api also mints at launch); claims computed
+            from the session subject's active postings. A session-mode request for an app audience is refused with
+            DELEGATION_EXCHANGE_NOT_ALLOWED (Gate C att. 2 F-010);
         (2) token exchange, RFC 8693-style → requires BOTH kavach-api's service credential (HTTP Basic,
             KAVACH_SERVICE_CLIENT_ID / KAVACH_SERVICE_CLIENT_SECRET, client_credentials; missing or wrong →
             DELEGATION_EXCHANGE_UNAUTHENTICATED) AND body `subjectToken` = a valid, unexpired aud = kavach delegation
             token. So a leaked dlg token alone is useless (Gate C F-005). Audience must be dopams | forensic |
             social-media (DELEGATION_EXCHANGE_NOT_ALLOWED otherwise). The minted token copies the subject token's
             claims unchanged (sub, jurisdiction, postings, roles) — no widening, postings are NOT re-read.
-        TTLs: session mode — 300 s for app audiences, 900 s for aud = kavach; launch-minted aud = kavach — 900 s;
-        exchanged — min(300 s, subject_token.exp - now).
-        Returns an HS256 JWT signed with PLATFORM_DELEGATION_SECRET (algorithm choice recorded in integration-map
-        INT-PLATFORM-DELEGATION): iss = platform-api, sub, aud, iat, exp, jti, jurisdiction (ltree paths, used for
+        App audiences (dopams, forensic, social-media) are therefore minted ONLY by exchange.
+        TTLs: aud = kavach (launch or session mode) — 900 s; exchanged — min(300 s, subject_token.exp - now).
+        Returns a JWS signed by platform-api with EdDSA (Ed25519, header alg = EdDSA, kid = current signing key;
+        PLATFORM_TOKEN_SIGNING_KEY, Gate C att. 2 F-001): iss = platform-api, sub, aud, iat, exp, jti, jurisdiction (ltree paths, used for
         scope), postings [{path, rank, rank_level, designation}], roles. Multi-use within its TTL. In session mode claims
         are computed from postings at mint time. Audited (platform.delegation:issue, with jti, audience and mode).
       tags: [platform]
@@ -2793,7 +2969,7 @@ paths:
       x-service: platform-api
       x-auth: protected
       x-audit-action: platform.delegation:issue
-      x-contract: {id: API-PLAT-009, version: 3, source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8, "OI-01a decision", "Gate C F-005", "Gate C F-006"], depends_on: [SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, ENV-KAVACH_SERVICE_CLIENT_ID, ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH, SM-USER-POSTING], status: active}
+      x-contract: {id: API-PLAT-009, version: 4, source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8, "OI-01a decision", "Gate C F-005", "Gate C F-006"], depends_on: [SU-DELEGATION-TOKEN, ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-KAVACH_SERVICE_CLIENT_ID, ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH, SM-USER-POSTING, API-PLAT-010], status: active}
       x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, ADMIN_BODY_INVALID, DELEGATION_AUDIENCE_UNKNOWN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_EXCHANGE_NOT_ALLOWED, DELEGATION_EXCHANGE_UNAUTHENTICATED]
       requestBody:
         required: true
@@ -2866,12 +3042,13 @@ paths:
       description: |
         For kavach, platform-api mints in the same request the single-use launch token (60 s) AND a delegation token
         with aud = kavach and TTL 900 s (same claims as any delegation token), both in the URL fragment, never the query
-        string (OI-01a decision). Other apps keep the existing launch-only redirect.
+        string (OI-01a decision). Other apps keep the launch-only redirect. All launch tokens (every app) are JWS signed
+        with EdDSA by platform-api (kid in header); destination apps verify with the platform JWKS (Gate C att. 2 F-001).
       tags: [platform]
       security: [{platformSession: []}]
       x-service: platform-api
       x-auth: protected
-      x-contract: {id: API-PLAT-008, version: 2, source_requirement: [AC-008-5, "architecture.md §4 flow 1", ADR-K8, "OI-01a decision"], depends_on: [ENV-PLATFORM_SSO_SECRET, ENV-PLATFORM_LAUNCH_TARGETS, SU-DELEGATION-TOKEN, ENV-DELEGATION_LAUNCH_TTL_SECONDS], status: active}
+      x-contract: {id: API-PLAT-008, version: 3, source_requirement: [AC-008-5, "architecture.md §4 flow 1", ADR-K8, "OI-01a decision"], depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_LAUNCH_TARGETS, SU-DELEGATION-TOKEN, ENV-DELEGATION_LAUNCH_TTL_SECONDS], status: active}
       x-error-codes: []
       responses:
         "302":
@@ -2889,10 +3066,10 @@ paths:
 
 components:
   securitySchemes:
-    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "local session JWT (HS256) minted at platform-sso exchange"}
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "app-local session JWT (HS256 with that app's own JWT_SECRET, issued and verified only by the same app) minted at platform-sso exchange; never accepted across apps"}
     cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "httpOnly cookie; each domain app uses its own existing cookie name"}
     platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
-    delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token (HS256, PLATFORM_DELEGATION_SECRET). TTL: launch-minted aud = kavach 900 s; session-minted 300 s (apps) / 900 s (kavach); exchanged min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
+    delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token: JWS, alg pinned to EdDSA (Ed25519), kid required, signed only by platform-api, verified via the platform JWKS; HS256, alg=none and unknown/foreign keys are rejected. TTL: aud = kavach (launch or session mode) 900 s; app audiences only by exchange, min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
     kavachServiceClient: {type: http, scheme: basic, description: "kavach-api service credential (client_credentials: KAVACH_SERVICE_CLIENT_ID / KAVACH_SERVICE_CLIENT_SECRET); required, together with subjectToken, for the delegation exchange (Gate C F-005)"}
     cctnsOAuth:
       type: oauth2
@@ -2975,7 +3152,7 @@ components:
     # ── common ──
     NodePath: {type: string, pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)*$", maxLength: 512, description: "ltree path, e.g. ap.rng_guntur.dst_guntur"}
     AppId: {type: string, enum: [kavach, dopams, forensic, social-media]}
-    Shift: {type: string, enum: [MORNING, EVENING, NIGHT]}
+    Shift: {type: string, enum: [MORNING, EVENING, NIGHT], description: "Asia/Kolkata: MORNING 06:00–14:00, EVENING 14:00–22:00, NIGHT 22:00–06:00 (next day); recommendation/ai_output expires_at = shift end in IST, stored as UTC (AMB-29)"}
     HierarchyLevel: {type: string, enum: [STATE, RANGE, COMMISSIONERATE, DISTRICT, SUB_DIVISION, CIRCLE, POLICE_STATION, STATEWIDE_UNIT]}
     Provenance:
       type: object
@@ -3164,6 +3341,7 @@ components:
         latencyMs: {type: integer}
         language: {type: string, enum: [en, te]}
         dataLabel: {type: string, const: synthetic}
+        notices: {type: array, items: {type: string, enum: [RETRIEVAL_UNAVAILABLE]}, description: "non-fatal conditions shown with the answer (AMB-06)"}
     QueryHistoryItem:
       type: object
       required: [queryId, question, route, outcome, createdAt]
@@ -3477,7 +3655,8 @@ components:
       type: object
       required: [metric, value, label]
       properties:
-        metric: {type: string, enum: [PRECISION, RECALL, AUC, FPR, PRECISION_TOP_DECILE, PAI, MASE, EXECUTION_ACCURACY]}
+        metric: {type: string, enum: [PRECISION, RECALL, AUC, FPR, PRECISION_TOP_DECILE, PAI, MASE, EXECUTION_ACCURACY, MIXED_BOTH_CITED]}
+        seriesKey: {type: string, default: ALL, description: "'ALL' = aggregate row; per-series rows '<crime_head>|<district_code>' (forecast MASE; kavach.evaluation_metric.series_key)"}
         value: {type: number}
         baselineValue: {type: [number, "null"], description: "naive baseline (AC-013-5)"}
         threshold: {type: [number, "null"]}
@@ -3607,7 +3786,7 @@ components:
         visionRoute: {type: string, const: VISION_ANALYSIS}
         maxImageBytes: {type: integer, const: 10485760}
         acceptedMimeTypes: {type: array, items: {type: string, enum: [image/jpeg, image/png, image/webp]}}
-        provenanceNoteRequired: {type: boolean, description: "true when imagePolicy = restricted"}
+        uploadsAllowed: {type: boolean, description: "false when imagePolicy = restricted (AMB-08: all images refused, IMAGE_POLICY_RESTRICTED)"}
     CrimeHead:
       type: object
       required: [code, nameEn, nameTe]
@@ -3620,9 +3799,9 @@ components:
       type: object
       required: [token, tokenType, expiresIn, audience]
       properties:
-        token: {type: string, description: "HS256 JWT"}
+        token: {type: string, description: "JWS compact, alg EdDSA, kid = current platform signing key"}
         tokenType: {type: string, const: Bearer}
-        expiresIn: {type: integer, minimum: 1, maximum: 900, description: "300 (session, app audience), 900 (aud = kavach), or min(300, subject remaining) for an exchange"}
+        expiresIn: {type: integer, minimum: 1, maximum: 900, description: "900 for aud = kavach (session mode); min(300, subject remaining) for an exchange"}
         audience: {type: string, enum: [dopams, forensic, social-media, kavach]}
     DelegationTokenClaims:
       description: JWT payload of the ADR-K8 delegation token (documentation schema).
@@ -3639,7 +3818,7 @@ components:
         postings: {type: array, items: {$ref: "#/components/schemas/PostingClaim"}}
         roles: {type: array, items: {type: string}}
     LaunchTokenClaims:
-      description: Existing SsoTokenPayload (launch-routes.ts:44) extended per ADR-K8 / OI-02 (documentation schema).
+      description: Launch-token payload (fields of the existing SsoTokenPayload, launch-routes.ts:44, extended per ADR-K8/K9 and F-006), carried as a JWS compact token signed by platform-api with EdDSA (header alg EdDSA, kid) instead of the former HMAC base64url.signature format (Gate C att. 2 F-001). Documentation schema.
       type: object
       required: [u, d, p, t, a, e, n, j, postings]
       properties:

@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 3
+  version: 6
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -166,7 +166,8 @@ roles:
   depends_on: []
   status: active
   kind: principal
-  credential: ADR-K8 platform delegation token (HS256, PLATFORM_DELEGATION_SECRET, TTL 300 s, aud = this app)
+  credential: ADR-K8 platform delegation token (JWS, alg EdDSA pinned, kid required, platform-api key only, verified via the platform JWKS; aud
+    = this app; app tokens ≤ 300 s)
   runs_in: presented by kavach-api on behalf of the signed-in officer
   identity: token sub (exact username); scope = jurisdiction claim; rank/rank_level/designation from claims; the officer's own role cells do NOT
     apply — only the delegated_officer column
@@ -186,7 +187,8 @@ roles:
   depends_on: []
   status: active
   kind: service
-  credential: none of its own on these APIs; it only transports delegated_officer tokens (ADR-K8)
+  credential: client_credentials KAVACH_SERVICE_CLIENT_ID/SECRET — used ONLY together with a subjectToken on the delegation exchange (Gate C F-005);
+    otherwise it only transports delegated_officer tokens
   runs_in: kavach-api
 - id: svc_analytics
   version: 1
@@ -217,7 +219,7 @@ role_level_rules:
   - SM-USER-POSTING
   status: active
   rule: platform-api rejects a posting whose role_template does not match the node level (POSTING_ROLE_LEVEL_MISMATCH); rank_level is derived
-    from role_template by this table and carried in tokens as rl / rank_level
+    from role_template by this table and carried in tokens as postings[].rank_level (Gate C F-006)
   levels:
     dgp:
       node_levels:
@@ -362,7 +364,7 @@ scope_rules:
   rule: SHO sees only recommendations with status ISSUED that have at least one recommendation_area.ps_cd equal to the cctns_ps_cd of the SHO's
     station node; only those areas are returned.
 - id: SR-SIGNER
-  version: 1
+  version: 3
   source_requirement:
   - AC-012-2
   - AC-012-3
@@ -370,11 +372,12 @@ scope_rules:
   depends_on:
   - SU-AI-SIGNOFF
   status: active
-  rule: signer != output.requested_by; output.node_path <@ signer_node_path; signer_rank_level >= ai_output_type.min_rank_level. signer_user_id,
-    signer_rank, signer_rank_level, signer_designation and signer_node_path come ONLY from server-verified token claims (session launch claims
-    u/r/rl/dg/j, or delegation token sub/rank/rank_level/designation/jurisdiction; node = the claim path containing the output node), never from
-    the request body. Re-checked by trg_ai_signoff_validate (AI_SIGNOFF_SELF / _OUT_OF_SCOPE / _RANK). No rank_level or no containing path ->
-    SIGNER_POSTING_REQUIRED.
+  rule: 'signer != output.requested_by; output.node_path <@ signer_node_path; signer_rank_level >= ai_output_type.min_rank_level. signer_user_id
+    and the signer posting come ONLY from server-verified claims (session launch u/postings, or delegation sub/postings): the posting whose path
+    is the longest prefix covering the output node is used (ties: highest rank_level) — Gate C F-006; never from the request body. Re-checked
+    by trg_ai_signoff_validate (AI_SIGNOFF_SELF / _OUT_OF_SCOPE / _RANK). No covering posting with a rank_level -> SIGNER_POSTING_REQUIRED. Legacy
+    approval endpoints apply the same rule after their existing role guard. AMB-17: only an authenticated human officer''s own request creates
+    a sign-off; no service, system or batch principal (svc_*, system:*) ever can, and the UI pre-selects no decision and pre-fills no basis.'
 - id: SR-CCTNS-CLIENT
   version: 1
   source_requirement:
@@ -383,6 +386,46 @@ scope_rules:
   status: active
   rule: 'OAuth2 client credentials; required scope per operation (cctns.fir.read / cctns.person.read / cctns.changes.read). System-to-system:
     no jurisdiction filter (the simulator holds synthetic data only).'
+- id: SR-LEGACY-GUARD
+  version: 1
+  source_requirement:
+  - FR-001
+  - AC-012-6
+  - LLD FR-012-legacy-enforcement §5
+  depends_on: []
+  status: active
+  rule: Existing domain-app role guard (createRoleGuard with the app's local role keys) and existing unit scoping stay authoritative; platform
+    roles map to local roles via the exact-username account. Sign-off decisions inside these endpoints additionally require SR-SIGNER.
+- id: SR-LEGACY-UNIT
+  version: 1
+  source_requirement:
+  - FR-001
+  - Gate C att. 2 F-008
+  depends_on: []
+  status: active
+  rule: 'Legacy exact-unit scoping (accepted for the FR-001 forensic report reads): rows whose case unit_id equals authUser.unitId; a caller with
+    no unit sees nothing (empty list / 404 REPORT_NOT_FOUND); platform_administrator has no data scope and is denied. Not node-path scoping —
+    recorded as an accepted legacy limitation.'
+- id: SR-IMAGE-READ
+  version: 1
+  source_requirement:
+  - AC-006-2
+  - requirements.md §9 AMB-09
+  depends_on: []
+  status: active
+  rule: image_upload.user_id = caller, OR uploader_node_path <@ ANY(caller.scope_paths) where uploader_node_path is the uploader's posting path(s)
+    recorded at upload time (not re-resolved later); nobody else (404).
+- id: SR-ALERT-RECIPIENT
+  version: 1
+  source_requirement:
+  - AC-011-2
+  - requirements.md §9 AMB-16
+  depends_on:
+  - SR-NODE-DESC
+  status: active
+  rule: 'The rule''s node = the node of the rule''s area. Recipients: officers with a posting whose path covers that node (node <@ posting path)
+    AND officers posted at nodes inside the rule''s area (posting path <@ area path), so CI/SHO within the area receive it. Anomaly alerts: the
+    alert node_path takes the place of the area.'
 - id: SR-ADMIN
   version: 1
   source_requirement:
@@ -398,7 +441,7 @@ scope_rules:
   status: active
   rule: Existing evaluateEntitlement (packages/authz) for the registry entry; decision recorded in the authorization ledger.
 - id: SR-DELEGATED
-  version: 2
+  version: 4
   source_requirement:
   - architecture.md §4 flow 8
   - ADR-K8
@@ -406,21 +449,23 @@ scope_rules:
   - INT-SIGNOFF-FEDERATION
   - SU-DELEGATION-TOKEN
   status: active
-  rule: Bearer delegation token verified with PLATFORM_DELEGATION_SECRET (HS256, iss platform-api, aud = this app, exp not passed with 30 s skew).
-    Accepted ONLY on /api/v1/ai-outputs* (and aud=kavach on the platform exchange). Principal = token sub mapped by exact username to a local
-    user (no fallback, else PLATFORM_SSO_NO_LOCAL_USER); scope = jurisdiction claim; rank/designation from claims. Then SR-NODE-DESC / SR-SIGNER
-    apply exactly as for a session.
+  rule: Bearer delegation token verified as a JWS with alg pinned to EdDSA, kid required and present in the platform JWKS (no shared secret; HS256
+    / alg=none / foreign keys rejected), iss platform-api, aud = this app, exp not passed with 30 s skew (Gate C att. 2 F-001). Accepted ONLY
+    by dopams/forensic/social-media on /api/v1/ai-outputs*; kavach-api never accepts a delegation token as a credential (Gate C F-005). Principal
+    = token sub mapped by exact username to a local user (no fallback, else PLATFORM_SSO_NO_LOCAL_USER); scope = jurisdiction claim; rank/designation
+    from claims. Then SR-NODE-DESC / SR-SIGNER apply exactly as for a session.
 - id: SR-DELEGATION-ISSUE
-  version: 2
+  version: 4
   source_requirement:
   - ADR-K8
   - OI-01a decision
   depends_on:
   - SU-DELEGATION-TOKEN
   status: active
-  rule: 'Either (a) a valid platform session: token minted for the session subject with claims from active postings, any audience (dopams, forensic,
-    social-media, kavach); or (b) RFC 8693-style exchange: body subjectToken = valid unexpired aud=kavach delegation token; audience dopams |
-    forensic | social-media only (else DELEGATION_EXCHANGE_NOT_ALLOWED); claims copied unchanged from the subject token (no widening, postings
+  rule: 'Either (a) a valid platform session: token minted for the session subject with claims from active postings, audience kavach ONLY (app
+    audiences refused, DELEGATION_EXCHANGE_NOT_ALLOWED — Gate C att. 2 F-010); or (b) RFC 8693-style exchange: kavach-api service credential (HTTP
+    Basic, else DELEGATION_EXCHANGE_UNAUTHENTICATED) AND body subjectToken = valid unexpired aud=kavach delegation token; audience dopams | forensic
+    | social-media only (else DELEGATION_EXCHANGE_NOT_ALLOWED); claims (jurisdiction, postings, roles) copied unchanged (no widening, postings
     not re-read); exp = min(iat + 300, subject exp). At launch, platform-api additionally mints the aud=kavach token (TTL 900 s) delivered with
     the launch token.'
 rows:
@@ -758,6 +803,910 @@ rows:
     svc_analytics: deny
     svc_ci: deny
   notes: Open to all officers at their own node plus Analysts (coordinator decision, OI-16 resolved). Platform administrator has no data scope.
+- id: AUTH-LEG-001
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-001
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyRequestEscalation
+  method: POST
+  path: /api/v1/alerts/{id}/escalate
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: ai_output.raise
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing app role guard unchanged; raises the ESCALATION output (requester = caller).
+- id: AUTH-LEG-002
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-002
+  - SR-SIGNER
+  status: active
+  operationId: legacyApproveEscalation
+  method: POST
+  path: /api/v1/alerts/{id}/escalation/approve
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing app role guard, then SR-SIGNER (ESCALATION min rank 3).
+- id: AUTH-LEG-003
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-003
+  - SR-SIGNER
+  status: active
+  operationId: legacyRejectEscalation
+  method: POST
+  path: /api/v1/alerts/{id}/escalation/reject
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing app role guard, then SR-SIGNER.
+- id: AUTH-LEG-004
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-004
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyAlertAction
+  method: POST
+  path: /api/v1/alerts/{id}/actions
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: 'Existing guard for all actions; action ESCALATE additionally SR-SIGNER (analyst cannot ESCALATE: no rank).'
+- id: AUTH-LEG-005
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-005
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyAlertTransition
+  method: POST
+  path: /api/v1/alerts/{id}/transition
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; ESCALATE* transitions additionally SR-SIGNER.
+- id: AUTH-LEG-006
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-006
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyLegalMap
+  method: POST
+  path: /api/v1/legal/map
+  service:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: ai_output.raise
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; raise-only (system requester).
+- id: AUTH-LEG-007
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-007
+  - SR-SIGNER
+  status: active
+  operationId: legacyConfirmLegalMapping
+  method: PATCH
+  path: /api/v1/legal/mappings/{mappingId}/confirm
+  service:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: 'Existing guard (today: any authenticated user) + SR-SIGNER (LEGAL_SECTION_SUGGESTION min rank 2).'
+- id: AUTH-LEG-008
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-008
+  - SR-SIGNER
+  status: active
+  operationId: legacyReviewLegalMapping
+  method: PATCH
+  path: /api/v1/legal/mappings/{mappingId}/review
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard + SR-SIGNER.
+- id: AUTH-LEG-009
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-009
+  - SR-SIGNER
+  status: active
+  operationId: legacyApproveLegalMapping
+  method: POST
+  path: /api/v1/legal/mappings/{mappingId}/approve
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard + SR-SIGNER.
+- id: AUTH-LEG-010
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-010
+  - SR-SIGNER
+  status: active
+  operationId: legacyRejectLegalMapping
+  method: POST
+  path: /api/v1/legal/mappings/{mappingId}/reject
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard + SR-SIGNER (REJECT).
+- id: AUTH-LEG-011
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-011
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyFindingTransition
+  method: POST
+  path: /api/v1/findings/{id}/transition
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; CONFIRM_*/ESCALATE_*/FALSE_POSITIVE additionally SR-SIGNER.
+- id: AUTH-LEG-012
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-012
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyReportTransition
+  method: POST
+  path: /api/v1/reports/{id}/transition
+  service:
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; APPROVE of an ai_assisted report additionally SR-SIGNER.
+- id: AUTH-LEG-013
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-013
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyGenerateReportDraft
+  method: POST
+  path: /api/v1/reports/generate
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: ai_output.raise
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; raise-only.
+- id: AUTH-LEG-014
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-014
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyCreateUnocrossDraft
+  method: POST
+  path: /api/v1/unocross/drafts
+  service:
+  - dopams-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: ai_output.raise
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; raise-only.
+- id: AUTH-LEG-015
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-015
+  - SR-SIGNER
+  status: active
+  operationId: legacyDecideUnocrossDraft
+  method: POST
+  path: /api/v1/unocross/drafts/{id}/approve
+  service:
+  - dopams-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard incl. self-approval check + SR-SIGNER (DRAFTED_DOCUMENT min rank 2).
+- id: AUTH-LEG-016
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-016
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyCreateReport
+  method: POST
+  path: /api/v1/reports
+  service:
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: ai_output.raise
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; outputId links the draft.
+- id: AUTH-LEG-017
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C F-003
+  depends_on:
+  - API-LEG-017
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyUpdateReport
+  method: PATCH
+  path: /api/v1/reports/{id}
+  service:
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: report.update
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard; outputId links the draft.
+- id: AUTH-FR001-001
+  version: 1
+  source_requirement:
+  - FR-001
+  depends_on:
+  - API-FR001-001
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: forensicListAlertRules
+  method: GET
+  path: /alert-rules
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: null
+  roles:
+    dgp: allow
+    addl_dgp: allow
+    range_ig: allow
+    range_dig: allow
+    cp: allow
+    sp: allow
+    sdpo: allow
+    acp: allow
+    ci: allow
+    sho: allow
+    analyst: allow
+    platform_administrator: allow
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Any authenticated user (LLD FR-001 FX-20).
+- id: AUTH-FR001-004
+  version: 1
+  source_requirement:
+  - FR-001
+  depends_on:
+  - API-FR001-004
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: forensicCreateAlertRule
+  method: POST
+  path: /alert-rules
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: null
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: allow
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Guard SUPERVISOR / ADMINISTRATOR / PLATFORM_ADMINISTRATOR (local forensic roles, LLD FR-001 FX-20).
+- id: AUTH-FR001-002
+  version: 3
+  source_requirement:
+  - FR-001
+  - Gate C att. 2 F-008
+  depends_on:
+  - API-FR001-002
+  - SR-LEGACY-UNIT
+  status: active
+  operationId: forensicListReports
+  method: GET
+  path: /api/v1/reports
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-LEGACY-UNIT
+  audit_action: null
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Legacy exact-unit scoping accepted for this FR-001 route; no unit → empty list; platform_administrator denied.
+- id: AUTH-FR001-003
+  version: 3
+  source_requirement:
+  - FR-001
+  - Gate C att. 2 F-008
+  depends_on:
+  - API-FR001-003
+  - SR-LEGACY-UNIT
+  status: active
+  operationId: forensicGetReport
+  method: GET
+  path: /api/v1/reports/{id}
+  service:
+  - forensic-api
+  auth: protected
+  scope_rule: SR-LEGACY-UNIT
+  audit_action: null
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Exact unit; other unit or no unit → 404 REPORT_NOT_FOUND; platform_administrator denied.
+- id: AUTH-PLAT-010
+  version: 1
+  source_requirement:
+  - ADR-K8
+  - Gate C att. 2 F-001
+  depends_on:
+  - API-PLAT-010
+  - SR-NONE
+  status: active
+  operationId: platformGetJwks
+  method: GET
+  path: /api/v1/platform/.well-known/jwks.json
+  service: platform-api
+  auth: public
+  scope_rule: SR-NONE
+  audit_action: null
+  roles: *id001
+  notes: Public key material only; cacheable.
+- id: AUTH-KAV-EVAL-006
+  version: 1
+  source_requirement:
+  - AC-013-2
+  - Gate C att. 2 F-012
+  depends_on:
+  - API-KAV-EVAL-006
+  - SR-ADMIN
+  status: active
+  operationId: kavachCancelEvaluationRun
+  method: POST
+  path: /api/v1/evaluation/runs/{evalRunId}/cancel
+  service: kavach-api
+  auth: protected
+  scope_rule: SR-ADMIN
+  audit_action: evaluation.cancel
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: allow
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: RUNNING → ABORTED.
+- id: AUTH-LEG-018
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - Gate C att. 2 F-011
+  depends_on:
+  - API-LEG-018
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyListLegalMappings
+  method: GET
+  path: /api/v1/legal/mappings/{entityType}/{entityId}
+  service:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: null
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing guard and entity scoping; amended response (status, mapping_source, ai_output_id).
+- id: AUTH-SIGN-006
+  version: 1
+  source_requirement:
+  - AC-012-2
+  - AC-012-6
+  - Gate C att. 2 F-011
+  depends_on:
+  - API-SIGN-006
+  - SR-SIGNER
+  status: active
+  operationId: signOffAiSubject
+  method: POST
+  path: /api/v1/ai-outputs/subjects/{subjectRef}/signoff
+  service:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: conditional
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Same as signOffAiOutput, keyed by subject_ref; lazily raises for unlinked AI rows (dopams/forensic/social-media only).
 - id: AUTH-KAV-CFG-001
   version: 1
   source_requirement:
@@ -953,39 +1902,40 @@ rows:
     svc_ci: deny
   notes: No CCTNS data involved; upload is owned by the uploader.
 - id: AUTH-KAV-IMG-002
-  version: 1
+  version: 2
   source_requirement:
   - AC-006-2
+  - requirements.md §9 AMB-09
   depends_on:
   - API-KAV-IMG-002
-  - SR-OWN
+  - SR-IMAGE-READ
   status: active
   operationId: kavachGetImageAnalysis
   method: GET
   path: /api/v1/images/{imageId}
   service: kavach-api
   auth: protected
-  scope_rule: SR-OWN
+  scope_rule: SR-IMAGE-READ
   audit_action: null
   roles:
-    dgp: own
-    addl_dgp: own
-    range_ig: own
-    range_dig: own
-    cp: own
-    sp: own
-    sdpo: own
-    acp: own
-    ci: own
-    sho: own
-    analyst: own
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
     platform_administrator: deny
     delegated_officer: deny
     svc_cctns_connector: deny
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: null
+  notes: Uploader, or an officer whose posting covers the uploader node at upload time; others → 404.
 - id: AUTH-KAV-DOC-001
   version: 1
   source_requirement:
@@ -1227,19 +2177,20 @@ rows:
     svc_ci: deny
   notes: Owner, or any configurer whose scope contains the rule node.
 - id: AUTH-KAV-ALERT-005
-  version: 1
+  version: 2
   source_requirement:
   - AC-011-2
+  - requirements.md §9 AMB-16
   depends_on:
   - API-KAV-ALERT-005
-  - SR-NODE-DESC
+  - SR-ALERT-RECIPIENT
   status: active
   operationId: kavachListAlerts
   method: GET
   path: /api/v1/alerts
   service: kavach-api
   auth: protected
-  scope_rule: SR-NODE-DESC
+  scope_rule: SR-ALERT-RECIPIENT
   audit_action: null
   roles:
     dgp: scoped
@@ -1259,22 +2210,23 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: Users at or above the alert node see it (alert node within caller scope).
+  notes: 'Recipients per AMB-16: posting covers the alert node, or posted at a node inside the rule area.'
 - id: AUTH-KAV-ALERT-006
   version: 2
   source_requirement:
   - AC-011-2
   - OI-09 decision
+  - requirements.md §9 AMB-16
   depends_on:
   - API-KAV-ALERT-006
-  - SR-NODE-DESC
+  - SR-ALERT-RECIPIENT
   status: active
   operationId: kavachAcknowledgeAlert
   method: POST
   path: /api/v1/alerts/{alertId}/acknowledge
   service: kavach-api
   auth: protected
-  scope_rule: SR-NODE-DESC
+  scope_rule: SR-ALERT-RECIPIENT
   audit_action: alert.acknowledge
   roles:
     dgp: scoped
@@ -1294,22 +2246,23 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: Any officer at or above the alert node.
+  notes: Any recipient of the alert (AMB-16).
 - id: AUTH-KAV-ALERT-007
   version: 2
   source_requirement:
   - AC-011-2
   - OI-09 decision
+  - requirements.md §9 AMB-16
   depends_on:
   - API-KAV-ALERT-007
-  - SR-NODE-DESC
+  - SR-ALERT-RECIPIENT
   status: active
   operationId: kavachCloseAlert
   method: POST
   path: /api/v1/alerts/{alertId}/close
   service: kavach-api
   auth: protected
-  scope_rule: SR-NODE-DESC
+  scope_rule: SR-ALERT-RECIPIENT
   audit_action: alert.close
   roles:
     dgp: scoped
@@ -1329,7 +2282,7 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: Any officer at or above the alert node; the worker also auto-closes after 7 days without activity (actor system).
+  notes: Any recipient of the alert; the worker also auto-closes after 7 days without activity (actor system).
 - id: AUTH-KAV-MAP-001
   version: 1
   source_requirement:
@@ -1847,7 +2800,7 @@ rows:
     svc_ci: deny
   notes: null
 - id: AUTH-KAV-SIGN-003
-  version: 2
+  version: 3
   source_requirement:
   - AC-012-2
   - AC-012-5
@@ -2055,7 +3008,7 @@ rows:
     svc_ci: allow
   notes: null
 - id: AUTH-SIGN-001
-  version: 2
+  version: 3
   source_requirement:
   - AC-012-1
   - AC-012-6
@@ -2093,9 +3046,10 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'Analyst: own requested outputs within scope. delegated_officer: SR-DELEGATED (token jurisdiction = scope).'
+  notes: 'Analyst: own requested outputs within scope. delegated_officer: SR-DELEGATED on dopams/forensic/social-media only — kavach-api accepts
+    sessions only (Gate C F-005).'
 - id: AUTH-SIGN-002
-  version: 2
+  version: 3
   source_requirement:
   - AC-012-1
   - ADR-K8
@@ -2134,12 +3088,13 @@ rows:
     svc_ci: deny
   notes: Same as listAiOutputs.
 - id: AUTH-SIGN-003
-  version: 2
+  version: 3
   source_requirement:
   - AC-012-2
   - AC-012-3
   - AC-012-5
   - ADR-K8
+  - Gate C F-002
   depends_on:
   - API-SIGN-003
   - SR-SIGNER
@@ -2173,7 +3128,8 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'delegated_officer: SR-DELEGATED + SR-SIGNER with rank/node from token claims; signer is the token subject, never a service.'
+  notes: 'signOffAndApply() for every caller. delegated_officer: SR-DELEGATED + SR-SIGNER with posting from token claims, dopams/forensic/social-media
+    only (kavach-api: sessions only).'
 - id: AUTH-SIGN-004
   version: 1
   source_requirement:
@@ -2456,11 +3412,12 @@ rows:
     svc_ci: deny
   notes: UI display only; services authorise from token claims (OI-02 decision).
 - id: AUTH-PLAT-009
-  version: 2
+  version: 4
   source_requirement:
   - AC-012-6
   - ADR-K8
   - OI-01a decision
+  - Gate C att. 2 F-010
   depends_on:
   - API-PLAT-009
   - SR-DELEGATION-ISSUE
@@ -2487,11 +3444,11 @@ rows:
     platform_administrator: own
     delegated_officer: conditional
     svc_cctns_connector: deny
-    svc_kavach_api: deny
+    svc_kavach_api: conditional
     svc_analytics: deny
     svc_ci: deny
-  notes: 'Session mode: token for the session subject (own), any audience. delegated_officer: token exchange by kavach-api with an aud=kavach
-    subjectToken; audiences dopams|forensic|social-media only; claims copied, no widening.'
+  notes: 'Session mode: aud = kavach ONLY, for the session subject (own). App audiences only by exchange: svc_kavach_api client credential AND
+    a delegated_officer aud=kavach subjectToken; claims copied, no widening.'
 - id: AUTH-PLAT-007
   version: 1
   source_requirement:

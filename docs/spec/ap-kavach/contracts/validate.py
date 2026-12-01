@@ -64,12 +64,12 @@ im_entries = list(im["integrations"])
 for i in im["integrations"]:
     im_entries += i.get("routes", []) + i.get("endpoints", [])
 entries["integration-map.yaml"] = im_entries
-entries["error-taxonomy.yaml"] = et["errors"] + et["envelopes"] + [et["db_exception_mapping"], et["platform_envelope_mapping"]]
+entries["error-taxonomy.yaml"] = et["errors"] + et["envelopes"] + [et["db_exception_mapping"], et["platform_envelope_mapping"], et["validation_policy"], et["reason_codes"]]
 entries["testing-contract.yaml"] = [tc["harness"], tc["e2e_config"]] + tc["global_gates"] + tc["suites"]
 entries["env-contract.yaml"] = env["variables"] + [env["authority"]]
 entries["shared-utilities.yaml"] = su["utilities"]
 entries["dependency-register.yaml"] = [dr["licence_policy"]] + dr["dependencies"]
-entries["nfr-thresholds.yaml"] = nfr["nfrs"] + nfr["accuracy_and_capacity"] + nfr["model_thresholds"]["models"]
+entries["nfr-thresholds.yaml"] = nfr["nfrs"] + nfr["accuracy_and_capacity"] + nfr["model_thresholds"]["models"] + [nfr["load_profile"]]
 for name in FILES:
     top = docs[name].get("contract") or docs[name].get("info", {}).get("x-contract")
     if not top:
@@ -196,6 +196,9 @@ for mach in sm["machines"]:
         code_refs.append((f"state-machines {mach['id']}", f["error"]))
     for rj in (mach.get("creation") or {}).get("rejects", []):
         code_refs.append((f"state-machines {mach['id']}", rj["error"]))
+    for at in mach.get("application_transitions", []):
+        if at.get("error"):
+            code_refs.append((f"state-machines {mach['id']} {at['id']}", at["error"]))
 for d in im["integrations"]:
     pass
 for where, c in code_refs:
@@ -212,10 +215,26 @@ for pc, eq in et["platform_envelope_mapping"]["equivalents"].items():
     for c in (pc, eq):
         if c not in codes:
             err(f"error-taxonomy platform_envelope_mapping: {c} not a taxonomy code")
+# ── 5b. every listed error code's HTTP status is a declared response of the operation (Gate C att. 2 F-005) ──
+code_http = {e["code"]: e["http_status"] for e in et["errors"]}
+for opid, (m, path, op) in ops.items():
+    declared = set(op["responses"].keys())
+    for c in op.get("x-error-codes", []):
+        h = code_http.get(c)
+        if h is not None and str(h) not in declared:
+            err(f"api {opid}: x-error-code {c} has HTTP {h} but the operation declares no {h} response")
+# constraint_map codes (Gate C att. 2 F-006)
+for cm in et["db_exception_mapping"].get("constraint_map", []):
+    if cm["code"] not in codes:
+        err(f"error-taxonomy constraint_map: {cm['constraint']} -> unknown code {cm['code']}")
+if "fallback" not in et["db_exception_mapping"]:
+    err("error-taxonomy db_exception_mapping: missing fallback rule for unmapped constraints")
+
 # ── 6. closure: states used in api exist in state-machines ──
 machines = {m["id"]: m for m in sm["machines"]}
 by_entity = {"ai_output": "SM-AI-OUTPUT", "recommendation": "SM-RECOMMENDATION", "model_version": "SM-MODEL-VERSION",
-             "evaluation_run": "SM-EVALUATION-RUN", "user_posting": "SM-USER-POSTING", "alert": "SM-ALERT"}
+             "evaluation_run": "SM-EVALUATION-RUN", "user_posting": "SM-USER-POSTING", "alert": "SM-ALERT",
+             "legacy_gate": "SM-LEGACY-GATE"}
 for sname, sch in api["components"]["schemas"].items():
     smid = sch.get("x-state-machine")
     if smid:
@@ -293,6 +312,34 @@ for e in env["variables"]:
     if e.get("kind") not in ("secret", "config"):
         err(f"env-contract: {e['id']} kind must be secret|config")
 
+# ── 7b. env closure against code and LLD harness commands (Gate C att. 2 F-003) ──
+REPO = SPEC.parent.parent.parent
+ENV_IGNORE = {"VITEST", "CI", "HOME", "PATH", "TZ", "PWD", "DB_READY", "ON_ERROR_STOP"}  # DB_READY = vitest inject key; ON_ERROR_STOP = psql var
+ENV_SCOPE_EXCLUDE = {"apps/api", "apps/citizen", "apps/officer"}   # PUDA: separate product (policing-project-context)
+env_pat = re.compile(r"process\.env\.([A-Z_][A-Z0-9_]*)|process\.env\[\s*['\"]([A-Z_][A-Z0-9_]*)['\"]\s*\]"
+                     r"|os\.environ(?:\.get)?\(\s*['\"]([A-Z_][A-Z0-9_]*)|os\.environ\[\s*['\"]([A-Z_][A-Z0-9_]*)"
+                     r"|os\.getenv\(\s*['\"]([A-Z_][A-Z0-9_]*)")
+code_env: dict[str, set] = {}
+roots = [p for p in REPO.glob("apps/*/src")] + [p for p in REPO.glob("packages/*/src")] + [p for p in REPO.glob("services/*")]
+for root in roots:
+    rel = str(root.relative_to(REPO))
+    if "/".join(rel.split("/")[:2]) in ENV_SCOPE_EXCLUDE:
+        continue
+    for f in root.rglob("*"):
+        if "node_modules" in f.parts or not f.is_file() or f.suffix not in (".ts", ".tsx", ".js", ".mjs", ".py"):
+            continue
+        for mm in env_pat.finditer(f.read_text(errors="ignore")):
+            n = next(g for g in mm.groups() if g)
+            code_env.setdefault(n, set()).add(rel)
+for md in sorted((SPEC / "lld").glob("*.md")) if (SPEC / "lld").exists() else []:
+    for blk in re.findall(r"`([^`\n]+)`|```[a-z]*\n(.*?)```", md.read_text(), re.S):
+        for frag in blk:
+            for n in re.findall(r"(?<![A-Za-z0-9_$])([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=", frag or ""):
+                code_env.setdefault(n, set()).add(f"lld/{md.name}")
+for n, where in sorted(code_env.items()):
+    if n not in env_names and n not in ENV_IGNORE:
+        err(f"env-contract: {n} is read/set in {sorted(where)[:3]} but not listed")
+
 # ── 8. closure: suites referenced by nfr-thresholds exist; dependency policy ──
 suite_ids = {s["id"] for s in tc["suites"]}
 for e in nfr["nfrs"] + nfr["accuracy_and_capacity"] + nfr["model_thresholds"]["models"]:
@@ -307,11 +354,48 @@ for d in dr["dependencies"]:
     if "GPL" in str(d["licence"]) and "LGPL" not in str(d["licence"]) and "separate-process" not in str(d.get("linkage")):
         err(f"dependency-register: {d['id']} GPL-family licence must be separate-process (BR-G3)")
 
+# ── 9. LLD closure (Gate C F-013): error codes, HTTP statuses and legacy states named in lld/*.md ──
+warnings: list[str] = []
+code_status = {e["code"]: e["http_status"] for e in et["errors"]}
+legacy_states = set()
+for mach in sm["machines"]:
+    legacy_states |= {st["name"] for st in mach["states"]}
+    for pr in mach.get("predicates", []):
+        legacy_states |= set(pr.get("legacy_states", []))
+ERR_PREFIX = ("AI_GATE_", "AI_SIGNOFF_", "AI_OUTPUT_", "RECOMMENDATION_", "DELEGATION_", "PLATFORM_SSO_", "CCTNS_", "SCOPE_")
+ERR_SUFFIX = re.compile(r"_(ERROR|REQUIRED|INVALID|MISMATCH|NOT_FOUND|DENIED|UNAVAILABLE|REJECTED|CONSUMED|FROZEN|ONE_WAY|APPEND_ONLY|DISABLED|MISSING|EXPIRED|IMMUTABLE|REPLAYED|LIMITED|TYPE|STATE|TRANSITION)$")
+NOT_CODES = {"MFA_REQUIRED_PATTERNS", "CONNECTOR_MODE_NAME"}
+lld_dir = SPEC / "lld"
+for md in sorted(lld_dir.glob("*.md")) if lld_dir.exists() else []:
+    text = md.read_text()
+    # tokens in backticks; also bare tokens in "| CODE |" table cells
+    toks = set(re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text))
+    reason_set = {r for rs in et["reason_codes"]["reasons"].values() for r in rs}
+    code_consts = set(re.findall(r"(?:export\s+)?const\s+([A-Z][A-Z0-9_]+)\s*=", text)) | set(re.findall(r"code constant `([A-Z][A-Z0-9_]+)`", text))
+    for t in sorted(toks):
+        if t in NOT_CODES:
+            continue
+        looks_like_code = t.startswith(ERR_PREFIX) or bool(ERR_SUFFIX.search(t))
+        if looks_like_code and t not in codes and t not in env_names and t not in legacy_states and t not in reason_set and t not in code_consts:
+            err(f"lld/{md.name}: error code {t} not in error-taxonomy")
+    # HTTP status next to a code: '409 `CODE`', '`CODE` (409)', table row '| `CODE` ... | 409 |'
+    pairs = re.findall(r"\b([45]\d\d)\s+`([A-Z][A-Z0-9_]+)`", text)
+    pairs += [(b, a) for a, b in re.findall(r"`([A-Z][A-Z0-9_]+)`[^|\n`]*?\|\s*([45]\d\d)\s*\|", text)]
+    for status, code in pairs:
+        if code in code_status and code_status[code] is not None and str(code_status[code]) != status:
+            warnings.append(f"lld/{md.name}: {code} given as HTTP {status}, taxonomy says {code_status[code]} (taxonomy is authoritative; LLD to be amended)")
+    # legacy / entity states written as state_id='X', status→X, reviewer_status→X, review_status→X
+    for st in re.findall(r"(?:state_id|reviewer_status|review_status|\bstatus)\s*(?:=\s*'|`?→\s*`?)([A-Z][A-Z_]+)", text):
+        if st not in legacy_states:
+            err(f"lld/{md.name}: state {st} not in any state machine (incl. SM-LEGACY-GATE predicates)")
+
 # ── report ──
 for name in FILES:
     print(f"{name:28s} {counts[name]:4d} entries")
 print(f"operations: {len(ops)}; auth rows: {len(rows)}; error codes: {len(codes)}; state machines: {len(machines)}; env vars: {len(env_names)}")
 print(f"env vars found in architecture/requirements: {sorted(t for t in expanded if t not in not_env)}")
+for w in sorted(set(warnings)):
+    print(f"  WARN {w}")
 if errors:
     print(f"\nFAIL — {len(errors)} problem(s):")
     print("\n".join(f"  - {e}" for e in errors))

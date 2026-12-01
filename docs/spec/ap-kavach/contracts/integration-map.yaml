@@ -3,7 +3,7 @@
 # (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
 contract:
   id: CONTRACT-INTEGRATION-MAP
-  version: 3
+  version: 5
   source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
   depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -218,7 +218,7 @@ integrations:
 
   # ═══════════════════ Sign-off federation ═══════════════════
   - id: INT-SIGNOFF-FEDERATION
-    version: 2
+    version: 3
     source_requirement: [AC-012-6, ADR-K5, ADR-K8, "architecture.md §4 flow 8"]
     depends_on: [API-SIGN-001, API-SIGN-002, API-SIGN-003, INT-PLATFORM-DELEGATION, ENV-DOPAMS_API_URL, ENV-FORENSIC_API_URL, ENV-SOCIAL_MEDIA_API_URL]
     status: active
@@ -232,17 +232,22 @@ integrations:
     no_cross_db: "no cross-database query or FK; each app's triggers enforce the rules in its own DB"
 
   # ═══════════════════ Platform ═══════════════════
+    write_path: "every forwarded sign-off lands in the owning app's signOffAndApply() (SU-AI-SIGNOFF), which inserts ai_signoff AND applies the legacy row state in one transaction (Gate C F-002); AI_GATE_* / AI_SIGNOFF_* errors are relayed unchanged"
+    paging: "per-source keyset cursors; kavach-api returns a composite cursor (base64url JSON of each app's nextCursor); an unavailable source keeps its previous cursor so nothing is skipped (Gate C F-016)"
+
   - id: INT-PLATFORM-SSO
-    version: 3
+    version: 5
     source_requirement: [AC-008-4, AC-008-5, AC-015-2, AC-015-5, ADR-K8]
-    depends_on: [ENV-PLATFORM_SSO_SECRET, ENV-PLATFORM_LAUNCH_TARGETS]
+    depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_LAUNCH_TARGETS, API-PLAT-010]
     status: active
     kind: browser-redirect + token exchange
     flow: "platform-web → GET /domains/kavach (entitlement) → 302 {kavach-ui}/#sso=<launch token>&dlg=<aud=kavach delegation token, TTL 900 s> → kavach-ui POST /api/v1/auth/platform-sso {token, delegationToken} (OI-01a decision)"
-    token: "HMAC-SHA256 base64url payload {u,d,p,t,a,e,n} (launch-routes.ts SsoTokenPayload) + j (jurisdiction ltree paths of active postings), r (rank), rl (rank_level), dg (designation; `d` stays the display name — ADR-K9 amended, OI-02a resolved); audience per app, TTL 60 s, single-use nonce; schema api.openapi.yaml LaunchTokenClaims"
+    token: "JWS compact signed by platform-api with EdDSA (Ed25519; header alg EdDSA pinned, kid required; PLATFORM_TOKEN_SIGNING_KEY) carrying {u,d,p,t,a,e,n} (fields of the existing SsoTokenPayload) + j (scope paths) + postings [{path, rank, rank_level, designation, additionalCharge}]; audience per app, TTL 60 s, single-use nonce. Replaces the HMAC-SHA256 format and the shared PLATFORM_SSO_SECRET (deprecated, removed in the same release) — with a shared HMAC key any app could forge tokens for every other app (Gate C att. 2 F-001). Schema api.openapi.yaml LaunchTokenClaims."
     amendment: "SSO_REDIRECT_BUILDERS and DEFAULT_LAUNCH_TARGETS gain 'kavach' (fragment delivery)"
-    scope_source: "the token's j/r/rl/dg claims, copied into the local session (OI-02 decision); applies to kavach-api AND dopams/forensic/social-media exchanges"
+    scope_source: "the token's j and postings claims, copied into the local session (OI-02 decision, F-006); applies to kavach-api AND dopams/forensic/social-media exchanges"
     session_lifetime: "local sessions of kavach-api and the domain apps expire after <= 15 min (JWT exp and cookie maxAge 900 s) and are renewed only by re-launch through the platform (silent re-launch from the UI when the session expires); this is how a posting change reaches every service within 15 min (AC-008-4)"
+    fragment_hygiene: "kavach-ui reads #sso=&dlg= and calls history.replaceState to remove the fragment in an inline script that runs before any other script (no analytics, no third-party code, CSP script-src self); tokens never enter Referer, logs or history (Gate C F-005)"
+    verification: "every destination app (kavach-api, dopams-api, forensic-api, social-media-api, IQW adapter) verifies with the platform JWKS (GET /api/v1/platform/.well-known/jwks.json via PLATFORM_TOKEN_JWKS_URL, or static PLATFORM_TOKEN_PUBLIC_KEYS) using jose; rejects HS256, alg=none, missing kid, unknown kid (after one refetch), and any key not in the platform JWKS"
 
   - id: INT-PLATFORM-SCOPE
     version: 2
@@ -255,22 +260,26 @@ integrations:
     use: "display only (header, posting editor); never used by services for authorization or sign-off (OI-02 decision)"
 
   - id: INT-PLATFORM-DELEGATION
-    version: 2
+    version: 4
     source_requirement: [AC-012-5, AC-012-6, ADR-K8]
-    depends_on: [API-PLAT-009, SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, ENV-PLATFORM_API_URL]
+    depends_on: [API-PLAT-009, API-PLAT-010, SU-DELEGATION-TOKEN, ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_API_URL, ENV-KAVACH_SERVICE_CLIENT_ID, ENV-KAVACH_SERVICE_CLIENT_SECRET, ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH]
     status: active
     kind: internal-http-api + signed token
     caller: kavach-api (api mode)
     provider: platform-api POST /api/v1/platform/delegation-tokens
-    verifiers: [dopams-api, forensic-api, social-media-api, kavach-api]
-    algorithm: "HS256 with PLATFORM_DELEGATION_SECRET (chosen over RS256: matches the existing HMAC launch-token design and needs no key distribution in a single-host bundle; switching to RS256/JWKS later is a key-material change only — recorded in OPEN-ISSUES OI-01)"
-    claims: "iss platform-api, sub, aud, iat, exp = iat + 300, jti, jurisdiction[], rank, rank_level, designation, roles (api.openapi.yaml DelegationTokenClaims)"
-    reuse: "multi-use within TTL; no replay store; audience-bound; accepted only on /api/v1/ai-outputs*"
+    verifiers: [dopams-api, forensic-api, social-media-api, "platform-api (exchange subjectToken)", "kavach-api (launch-minted aud=kavach token at SSO exchange only)"]
+    algorithm: "EdDSA (Ed25519) only — header alg pinned to EdDSA, kid required; private key only in platform-api (PLATFORM_TOKEN_SIGNING_KEY); verifiers use the public JWKS. Replaces the earlier HS256/PLATFORM_DELEGATION_SECRET design, under which every verifier could also mint (Gate C att. 2 F-001). Library: jose."
+    claims: "iss platform-api, sub, aud, iat, exp, jti, jurisdiction[] (scope), postings[{path, rank, rank_level, designation, additionalCharge}] (Gate C F-006), roles (api.openapi.yaml DelegationTokenClaims)"
+    reuse: "multi-use within TTL; no replay store; audience-bound; accepted as a credential only by dopams/forensic/social-media on /api/v1/ai-outputs*; kavach-api /api/v1/ai-outputs* accepts kavach sessions only (Gate C F-005)"
     bootstrap: "OI-01a decision: at launch platform-api mints an aud=kavach delegation token (TTL DELEGATION_LAUNCH_TTL_SECONDS = 900) next to the single-use launch token, both in the #sso= fragment. kavach-api verifies it at the SSO exchange (sub must equal launch u) and keeps it server-side with the session."
-    exchange: "kavach-api POSTs /api/v1/platform/delegation-tokens {audience: dopams|forensic|social-media, subjectToken: <aud=kavach token>} (RFC 8693-style, no platform session needed); platform copies the subject token's claims unchanged (no widening), exp = min(iat + 300, subject exp). When the aud=kavach token expires the UI re-launches (same as the 15-minute session renewal)."
-    ttl_by_audience: {kavach: 900, dopams: 300, forensic: 300, social-media: 300}
+    exchange: "kavach-api POSTs /api/v1/platform/delegation-tokens with HTTP Basic KAVACH_SERVICE_CLIENT_ID/SECRET AND {audience: dopams|forensic|social-media, subjectToken: <aud=kavach token>} (RFC 8693-style). Missing service credential → DELEGATION_EXCHANGE_UNAUTHENTICATED, so a leaked dlg token alone is useless (Gate C F-005). Claims copied unchanged (no widening)."
+    ttl_by_audience: {launch-minted kavach: 900, session-minted kavach: 900, exchanged app: "min(300, subject_token.exp - now)", session-minted app: "not allowed (Gate C att. 2 F-010)"}
 
   # ═══════════════════ Maps ═══════════════════
+    logout: "Gate C F-016 decision: no jti deny-list. On logout kavach-api discards the stored aud=kavach token and cached app tokens; tokens already minted stay valid until their TTL (≤ 300 s for app audiences, ≤ 900 s for aud=kavach, which is unusable without the kavach-api service credential). Recorded as accepted residual."
+    key_rotation: "new key pair generated; new kid published in the JWKS alongside the old one (PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS) — at most two active kids; platform-api switches signing to the new kid after verifiers have refreshed (≥ PLATFORM_TOKEN_JWKS_CACHE_SECONDS); the old kid is removed after the longest TTL (900 s) has passed; verifiers refetch once on an unknown kid"
+    session_mode: "a platform session may mint aud = kavach only; dopams / forensic / social-media tokens exist only via the exchange (service credential + aud=kavach subjectToken)"
+
   - id: INT-TILES
     version: 3
     source_requirement: [AC-011-1, AC-011-5, NFR-5, "OI-21a decision"]

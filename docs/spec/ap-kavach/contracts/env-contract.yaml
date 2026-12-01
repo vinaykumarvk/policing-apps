@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 4
+  version: 7
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -22,6 +22,11 @@ rules:
     by /ready.
   validation: Each service validates required variables at startup and exits non-zero with the variable NAME (never the value) when missing or
     malformed.
+  scan_scope: 'validate.py fails on any variable read via process.env.X / process.env["X"] / os.environ / os.getenv in apps/*/src, packages/*/src
+    and services/*, or set in an LLD harness command (`X=...`), that is not listed here. Excluded: apps/api, apps/citizen, apps/officer (PUDA
+    — separate product, never deployed from this repo; policing-project-context). Ignored names: VITEST, CI, HOME, PATH, TZ, PWD; DB_READY (vitest
+    provide/inject key, not an env var) and ON_ERROR_STOP (psql variable). Dynamic names: `${prefix}_DATABASE_URL` resolves to KAVACH_, CCTNS_SIM_,
+    DOPAMS_, FORENSIC_, SM_ (all listed).'
   pattern_connector_mode: CONNECTOR_MODE_<NAME> per connector (requirements §0.5); only CONNECTOR_MODE_CCTNS exists in this phase.
   origin_values:
     architecture.md §6: listed in architecture §6/§5
@@ -87,18 +92,19 @@ variables:
   source_requirement:
   - AC-009-1
   - BR-G4
+  - requirements.md §9 AMB-14
   depends_on:
   - INT-CCTNS-CONNECTOR
   status: active
   name: CONNECTOR_MODE_CCTNS
-  services: &id001
+  services:
   - kavach-api (KAVACH_MODE=worker)
   kind: config
   required: required
   default: simulator
   origin: architecture.md §6
-  description: Pattern CONNECTOR_MODE_<NAME> (requirements §0.5) for every connector; values simulator | real. Startup fails on real in this phase
-    (no real endpoint).
+  description: Pattern CONNECTOR_MODE_<NAME> (requirements §0.5); values simulator | real. real without a configured real endpoint/credentials
+    → startup failure CONNECTOR_NOT_CONFIGURED; never falls back to the simulator (AMB-14).
   example: simulator
 - id: ENV-CCTNS_SIM_CLIENT_ID
   version: 2
@@ -108,7 +114,8 @@ variables:
   - INT-CCTNS-CONNECTOR
   status: active
   name: CCTNS_SIM_CLIENT_ID
-  services: *id001
+  services: &id001
+  - kavach-api (KAVACH_MODE=worker)
   kind: config
   required: required
   default: null
@@ -221,10 +228,11 @@ variables:
   description: Region string required by the S3 client.
   example: us-east-1
 - id: ENV-IMAGE_POLICY
-  version: 1
+  version: 2
   source_requirement:
   - AC-006-4
   - BR-G2
+  - requirements.md §9 AMB-08
   depends_on: []
   status: active
   name: IMAGE_POLICY
@@ -233,8 +241,9 @@ variables:
   required: required
   default: testing
   origin: architecture.md §6
-  description: testing | restricted. testing = any image within type/size limits, sent unmasked to the vision API (user decision 2026-12-02);
-    restricted = provenance note required and policy checks enforced. Must be revisited before any real-data use.
+  description: testing | restricted. testing (current, UD-001) = any image within type/size limits, sent unmasked to the vision API; restricted
+    = every image refused with IMAGE_POLICY_RESTRICTED (403) before any external call, until an on-prem vision model is configured (AMB-08). Must
+    be revisited before any real-data use.
   example: testing
 - id: ENV-ANALYTICS_URL
   version: 1
@@ -476,14 +485,14 @@ variables:
   origin: existing code
   description: Existing.
   example: null
-- id: ENV-SOCIAL_MEDIA_DATABASE_URL
+- id: ENV-SM_DATABASE_URL
   version: 1
   source_requirement:
   - FR-001
   - FR-012
   depends_on: []
   status: active
-  name: SOCIAL_MEDIA_DATABASE_URL
+  name: SM_DATABASE_URL
   services:
   - social-media-api
   kind: secret
@@ -523,13 +532,13 @@ variables:
     within 15 min; renewal only by re-launch through the platform (ADR-K8, AC-008-4). Existing default in code is 30m and must change.
   example: null
 - id: ENV-PLATFORM_SSO_SECRET
-  version: 1
+  version: 2
   source_requirement:
   - AC-008-5
-  - AC-015-5
+  - Gate C att. 2 F-001
   depends_on:
   - INT-PLATFORM-SSO
-  status: active
+  status: deprecated
   name: PLATFORM_SSO_SECRET
   services:
   - kavach-api
@@ -538,10 +547,11 @@ variables:
   - forensic-api
   - social-media-api
   kind: secret
-  required: required for SSO
+  required: removed in the same release as the EdDSA launch-token switch
   default: null
   origin: existing code
-  description: Shared HMAC secret for launch tokens; unset → PLATFORM_SSO_NOT_CONFIGURED.
+  description: 'DEPRECATED (Gate C att. 2 F-001): launch tokens are now signed by platform-api with EdDSA (PLATFORM_TOKEN_SIGNING_KEY) and verified
+    via JWKS; the shared HMAC secret let any app forge tokens and is removed in the same release.'
   example: null
 - id: ENV-PLATFORM_SESSION_SECRET
   version: 1
@@ -1206,28 +1216,1098 @@ variables:
   origin: proposed (not in architecture §6)
   description: Later-phase placeholder.
   example: null
-- id: ENV-PLATFORM_DELEGATION_SECRET
+- id: ENV-PLATFORM_TOKEN_SIGNING_KEY
   version: 1
   source_requirement:
-  - AC-012-6
   - ADR-K8
+  - ADR-K9
+  - Gate C att. 2 F-001
   depends_on:
   - INT-PLATFORM-DELEGATION
+  - INT-PLATFORM-SSO
   status: active
-  name: PLATFORM_DELEGATION_SECRET
+  name: PLATFORM_TOKEN_SIGNING_KEY
   services:
   - platform-api
+  kind: secret
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C att. 2 F-001)
+  description: Ed25519 private key as a JWK (crv Ed25519, kid required) that signs BOTH launch tokens and delegation tokens (alg EdDSA). Lives
+    ONLY in platform-api; no other service holds any signing material.
+  example: null
+- id: ENV-PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-001
+  depends_on:
+  - API-PLAT-010
+  status: active
+  name: PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C att. 2 F-001)
+  description: 'JSON array of public JWKs of retiring kids still published in the JWKS during rotation (at most one: two active kids during rotation;
+    remove after the longest token TTL, 900 s, has passed).'
+  example: null
+- id: ENV-PLATFORM_TOKEN_JWKS_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-001
+  depends_on:
+  - API-PLAT-010
+  status: active
+  name: PLATFORM_TOKEN_JWKS_URL
+  services:
   - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: required unless PLATFORM_TOKEN_PUBLIC_KEYS is set
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C att. 2 F-001)
+  description: JWKS URL of platform-api (GET /api/v1/platform/.well-known/jwks.json) used by every verifier of launch and delegation tokens.
+  example: http://platform-api:3000/api/v1/platform/.well-known/jwks.json
+- id: ENV-PLATFORM_TOKEN_PUBLIC_KEYS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-001
+  depends_on:
+  - API-PLAT-010
+  status: active
+  name: PLATFORM_TOKEN_PUBLIC_KEYS
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C att. 2 F-001)
+  description: Static JWKS JSON (public keys only) instead of fetching PLATFORM_TOKEN_JWKS_URL, e.g. for offline demo bundles; takes precedence
+    when set.
+  example: null
+- id: ENV-PLATFORM_TOKEN_JWKS_CACHE_SECONDS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-001
+  depends_on:
+  - API-PLAT-010
+  status: active
+  name: PLATFORM_TOKEN_JWKS_CACHE_SECONDS
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: '300'
+  origin: coordinator decision 2026-12-02 (Gate C att. 2 F-001)
+  description: JWKS cache lifetime; an unknown kid triggers one immediate refetch (rate-limited to once per 30 s).
+  example: '300'
+- id: ENV-ALERT_THREAT_THRESHOLD
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: ALERT_THREAT_THRESHOLD
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-APIFY_API_TOKEN
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: APIFY_API_TOKEN
+  services:
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-APIFY_ONLY_PLATFORMS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: APIFY_ONLY_PLATFORMS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-CCTNS_ENDPOINT_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: CCTNS_ENDPOINT_URL
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-CHROMIUM_PATH
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: CHROMIUM_PATH
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-CLASSIFICATION_CONFIDENCE_THRESHOLD
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: CLASSIFICATION_CONFIDENCE_THRESHOLD
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-CONNECTOR_POLL_INTERVAL_MS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: CONNECTOR_POLL_INTERVAL_MS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_API_HOST
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_API_HOST
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_API_PORT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_API_PORT
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_PLATFORM_BREAK_GLASS_REASON
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_PLATFORM_BREAK_GLASS_REASON
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_PLATFORM_BREAK_GLASS_UNTIL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_PLATFORM_BREAK_GLASS_UNTIL
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_PLATFORM_REVOKED_SESSIONS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_PLATFORM_REVOKED_SESSIONS
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-DOPAMS_POLL_INTERVAL_MS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: DOPAMS_POLL_INTERVAL_MS
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-ECOURTS_ENDPOINT_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: ECOURTS_ENDPOINT_URL
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-EVIDENCE_STORAGE_DIR
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: EVIDENCE_STORAGE_DIR
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-FORENSIC_API_HOST
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: FORENSIC_API_HOST
+  services:
+  - forensic-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-FORENSIC_API_PORT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: FORENSIC_API_PORT
+  services:
+  - forensic-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-FORENSIC_PLATFORM_REVOKED_SESSIONS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: FORENSIC_PLATFORM_REVOKED_SESSIONS
+  services:
+  - forensic-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-INSTAGRAM_BUSINESS_ACCOUNT_ID
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: INSTAGRAM_BUSINESS_ACCOUNT_ID
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-LDAP_BASE_DN
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: LDAP_BASE_DN
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-LDAP_BIND_DN
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: LDAP_BIND_DN
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-LDAP_BIND_PASSWORD
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: LDAP_BIND_PASSWORD
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-LDAP_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: LDAP_URL
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-META_ACCESS_TOKEN
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: META_ACCESS_TOKEN
+  services:
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-MFA_REVALIDATION_HOURS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: MFA_REVALIDATION_HOURS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-MIGRATIONS_DIR
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: MIGRATIONS_DIR
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: platform-api migration folder override (migrate-runner.ts).
+  example: null
+- id: ENV-NDPS_ENDPOINT_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: NDPS_ENDPOINT_URL
+  services:
+  - dopams-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-NIDAAN_API_KEY
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: NIDAAN_API_KEY
+  services:
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-NIDAAN_API_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: NIDAAN_API_URL
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLAIM_ROLES
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLAIM_ROLES
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLAIM_UNIT_ID
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLAIM_UNIT_ID
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLAIM_USER_ID
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLAIM_USER_ID
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLAIM_USER_TYPE
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLAIM_USER_TYPE
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLIENT_ID
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLIENT_ID
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_CLIENT_SECRET
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_CLIENT_SECRET
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_ISSUER_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_ISSUER_URL
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-OIDC_REDIRECT_URI
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: OIDC_REDIRECT_URI
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-PII_ENCRYPTION_KEY
+  version: 1
+  source_requirement:
+  - AC-015-4
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PII_ENCRYPTION_KEY
+  services:
   - dopams-api
   - forensic-api
   - social-media-api
   kind: secret
   required: required
   default: null
-  origin: coordinator decision 2026-12-02 (ADR-K8)
-  description: 'HS256 key for delegation tokens: platform-api signs, every app verifies (>= 32 random bytes; distinct from PLATFORM_SSO_SECRET
-    and JWT_SECRET).'
+  origin: existing code
+  description: 'AES-256-GCM key for field-level PII encryption (Aadhaar, PAN, bank account; dopams pii-field.ts, AC-015-4). Production: from Secret
+    Manager, never committed. Test value policy: generated randomly per test run by the vitest globalSetup (never a fixed key in repo or CI config)
+    — Gate C att. 2 F-003.'
   example: null
+- id: ENV-PII_SALT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PII_SALT
+  services:
+  - dopams-api
+  kind: secret
+  required: required
+  default: null
+  origin: existing code
+  description: Salt for identityLookupKey hashing of identity documents (dopams pii-crypto.ts).
+  example: null
+- id: ENV-PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+  services:
+  - platform-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-PLATFORM_ADMIN_TOTP_SECRET
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_ADMIN_TOTP_SECRET
+  services:
+  - platform-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-PLATFORM_ADMIN_USERNAME
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_ADMIN_USERNAME
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-PLATFORM_DEMO_ADMIN_PASSWORD
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_DEMO_ADMIN_PASSWORD
+  services:
+  - platform-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-PLATFORM_DEMO_ALLOW_ALL_LAUNCHES
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_DEMO_ALLOW_ALL_LAUNCHES
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: 'DEMO ONLY: bypass per-app launch entitlement (still recorded in evidence). Must be unset wherever real data is reachable.'
+  example: null
+- id: ENV-PLATFORM_FIXED_NOW
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_FIXED_NOW
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Test/demo clock override for platform-api; must be unset in production.
+  example: null
+- id: ENV-PLATFORM_PROJECTION_TTL_SECONDS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: PLATFORM_PROJECTION_TTL_SECONDS
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SAML_ACS_URL
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SAML_ACS_URL
+  services:
+  - forensic-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SAML_ENTITY_ID
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SAML_ENTITY_ID
+  services:
+  - forensic-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SCREENSHOT_ENABLED
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SCREENSHOT_ENABLED
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SCREENSHOT_TIMEOUT_MS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SCREENSHOT_TIMEOUT_MS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_BATCH_SIZE
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_BATCH_SIZE
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_ENABLED
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_ENABLED
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_ENDPOINT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_ENDPOINT
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_FLUSH_INTERVAL_MS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_FLUSH_INTERVAL_MS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_FORMAT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_FORMAT
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SIEM_TRANSPORT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SIEM_TRANSPORT
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SM_API_HOST
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SM_API_HOST
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SM_API_PORT
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SM_API_PORT
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-SOCIAL_MEDIA_PLATFORM_REVOKED_SESSIONS
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: SOCIAL_MEDIA_PLATFORM_REVOKED_SESSIONS
+  services:
+  - social-media-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-TWITTER_BEARER_TOKEN
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: TWITTER_BEARER_TOKEN
+  services:
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-YOUTUBE_API_KEY
+  version: 1
+  source_requirement:
+  - Gate C att. 2 F-003
+  depends_on: []
+  status: active
+  name: YOUTUBE_API_KEY
+  services:
+  - social-media-api
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
+  example: null
+- id: ENV-CCTNS_SIM_MIGRATOR_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-002
+  - LLD FR-002 D-10
+  depends_on: []
+  status: active
+  name: CCTNS_SIM_MIGRATOR_DATABASE_URL
+  services:
+  - cctns-simulator (migrate / generate / dump-canonical / data-dictionary jobs)
+  kind: secret
+  required: required for jobs
+  default: null
+  origin: LLD FR-002 amendment A-1
+  description: Owner (migration role) login used ONLY by the simulator migrate and generator jobs (writes cctns_truth / cctns_scope); never by
+    the runtime service (which uses CCTNS_SIM_DATABASE_URL / cctns_writer).
+  example: null
+- id: ENV-POSTGRES_PASSWORD
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-007
+  depends_on: []
+  status: active
+  name: POSTGRES_PASSWORD
+  services:
+  - kavach-db container (deploy/kavach-db; test harness and demo bundle)
+  kind: secret
+  required: required by the container image
+  default: null
+  origin: third-party container env (official PostgreSQL image)
+  description: Superuser password of the kavach-db PostgreSQL container; test harness uses a throwaway value per run; never reused as an application
+    login.
+  example: null
+- id: ENV-KAFKA_AUTO_CREATE_TOPICS_ENABLE
+  version: 1
+  source_requirement:
+  - AC-009-2
+  - LLD FR-009
+  depends_on:
+  - INT-KAFKA-FIR
+  status: active
+  name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
+  services:
+  - kafka container (deploy/kavach-demo, test compose)
+  kind: config
+  required: required
+  default: 'false'
+  origin: third-party container env (apache/kafka)
+  description: Must be false so topics always exist with the contract partition counts (created by the bundle init step).
+  example: 'false'
 - id: ENV-DELEGATION_TOKEN_TTL_SECONDS
   version: 1
   source_requirement:
@@ -1295,6 +2375,59 @@ variables:
   description: TTL of the aud=kavach delegation token minted at launch together with the launch token; must not exceed 900 (equals the kavach
     session maximum).
   example: '900'
+- id: ENV-KAVACH_SERVICE_CLIENT_ID
+  version: 1
+  source_requirement:
+  - ADR-K8
+  - Gate C F-005
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: KAVACH_SERVICE_CLIENT_ID
+  services:
+  - kavach-api
+  - platform-api
+  kind: config
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C F-005)
+  description: client_credentials id of kavach-api at platform-api; required (with the secret) for the delegation-token exchange.
+  example: kavach-api
+- id: ENV-KAVACH_SERVICE_CLIENT_SECRET
+  version: 1
+  source_requirement:
+  - ADR-K8
+  - Gate C F-005
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: KAVACH_SERVICE_CLIENT_SECRET
+  services:
+  - kavach-api
+  kind: secret
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C F-005)
+  description: client_credentials secret of kavach-api (>= 32 random bytes); sent as HTTP Basic only to platform-api /api/v1/platform/delegation-tokens.
+  example: null
+- id: ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH
+  version: 1
+  source_requirement:
+  - ADR-K8
+  - Gate C F-005
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: KAVACH_SERVICE_CLIENT_SECRET_HASH
+  services:
+  - platform-api
+  kind: secret
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (Gate C F-005)
+  description: Hash (argon2id) of KAVACH_SERVICE_CLIENT_SECRET held by platform-api to verify the exchange caller; the plain secret is never stored
+    there.
+  example: null
 - id: ENV-ALERT_AUTO_CLOSE_DAYS
   version: 1
   source_requirement:

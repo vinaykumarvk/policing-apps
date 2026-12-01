@@ -1,5 +1,5 @@
 # FR-012 (part): Gate enforcement on the existing apps' approval paths — CAV-B08
-*Tier: 3 | LLD Version: 1 | Source: `docs/spec/ap-kavach/requirements.md` FR-012 (AC-012-1..6), §0.6 row "server timestamp, no bypass or backdating"*
+*Tier: 3 | LLD Version: 3 (aligned to SU-AI-SIGNOFF v3) | Source: `docs/spec/ap-kavach/requirements.md` FR-012 (AC-012-1..6), §0.6 row "server timestamp, no bypass or backdating"*
 
 Tier 3 because the work spans 12 tables in three databases, adds a state rule to each existing approval flow, and needs transactions that cross the shared gate and the legacy row.
 
@@ -12,13 +12,13 @@ depends_on:
   - data_model.schema-ai-signoff-links.sql      # this design (migration 002)
   - data_model.schema-amendments.sql            # organization_unit.hierarchy_path
   - data_model.DATA_MODEL.md#11
-  - contracts.shared-utilities.SU-AI-SIGNOFF    # raiseOutput, signOff(applyLegacyState), assertUsable
+  - contracts.shared-utilities.SU-AI-SIGNOFF    # v3: raiseOutput, signOffAndApply + LegacyStateRegistry, assertUsable
   - contracts.shared-utilities.SU-DB-ERROR-MAPPER
   - contracts.api.openapi./api/v1/ai-outputs/{outputId}/signoff
   - contracts.error-taxonomy (amendment required, §8)
   - ux.handoff SCR-015, SCR-017, Q-002, Q-009
 last_updated: 2026-12-02
-version: 1
+version: 3
 ```
 
 ## 1. Summary
@@ -154,61 +154,96 @@ Existing CHECKs are unchanged. All DDL is `IF NOT EXISTS` or drop-and-recreate f
 - **Rows approved before migration 002 are not re-gated.** Their link stays NULL and is frozen while they remain approved.
 - **The database cannot tell that an officer pasted an LLM draft into a report** (D-14, S-14). `ai_assisted` is only as good as the generate route's raise-and-link (§5).
 
-## 4. Single write path: `signOffAndApply()` (every sign-off)
+## 4. Single write path: `signOffAndApply()` (every sign-off; contract SU-AI-SIGNOFF v3)
 
-There is exactly one way to record a sign-off. Every caller goes through `@puda/ai-signoff` `signOffAndApply()` (SU-AI-SIGNOFF): the generic `POST /api/v1/ai-outputs/:id/signoff`, the federated KAVACH queue (forwarded to the owning app), and every legacy approve/confirm/escalate/transition endpoint (thin wrappers, §5). It inserts the `ai_signoff` row **and** applies the legacy row's state or transition in the same transaction. The legacy change is looked up in a `legacyStateRegistry` keyed by the table part of `ai_output.subject_ref`. A sign-off therefore can never land without its legacy effect, and the effect can never land without the sign-off. Pattern "(B) per endpoint" from v1 of this LLD is replaced.
+There is exactly one way to record a sign-off: `@puda/ai-signoff` `signOffAndApply(client, registry, args)`. The contract `contracts/shared-utilities.yaml` SU-AI-SIGNOFF v3 is authoritative; this section only adds the per-table detail.
+
+Every caller is a thin wrapper that builds `args` and calls it:
+- the generic `POST /api/v1/ai-outputs/:id/signoff`;
+- the federated KAVACH queue (forwarded to the owning app with a delegation token);
+- every legacy approve/confirm/escalate/transition endpoint (§5).
+
+`signOff()` is internal and not exported. A lint/test asserts that no other `INSERT INTO ai_signoff` exists in any app.
+
+### 4.1 Raise and link at production time (A)
 
 ```
--- (A) raise + link, when the AI output is produced (or an AI escalation is requested):
-BEGIN;
+BEGIN;                                   -- when the AI output is produced or an AI escalation is requested
   SET LOCAL app.user_id = $actingUser;
   INSERT <legacy row> (... pk pre-generated if new ...)  -- or the existing row
   raiseOutput(client, { app, outputType, subjectRef: '<table>:<pk>', nodePath: <unit hierarchy_path | 'ap'>,
                         payload, explanation, sources, modelRef, requestedBy })
   UPDATE <table> SET ai_output_id = $outputId WHERE <pk> = $id;       -- allowed: row not yet approved
 COMMIT;
-
--- (S) every sign-off, whoever calls it:
-signOffAndApply(pool, { outputId, signer, posting /* verified claims only */, decision, basis, modifiedPayload,
-                        legacyArgs? /* e.g. {transitionId, remarks} from the wrapper */ })
-  BEGIN;
-    SET LOCAL app.user_id = signer.userId;
-    SELECT … FROM ai_output WHERE output_id = $1 FOR UPDATE;          -- subject_ref → (table, pk)
-    INSERT ai_signoff (...)                                            -- DB validates; status applied by trigger
-    entry = legacyStateRegistry[table]                                 -- absent → no legacy effect (kavach-native types)
-    IF decision IN (CONCUR, MODIFY): entry.approve(client, pk, outcome, modifiedPayload, legacyArgs)
-                                     -- gated UPDATE / executeTransition(client, …); trigger consumes the output
-    ELSE:                            entry.reject(client, pk, basis, legacyArgs)   -- not gated, recorded
-  COMMIT;   -- P0001 → SU-DB-ERROR-MAPPER → HTTP status of that code in contracts/error-taxonomy.yaml (§8);
-            -- nothing is written on any error
 ```
 
-`legacyStateRegistry` (in `packages/ai-signoff/src/legacy-registry.ts`; each app registers its entries at startup, and a missing entry for a `subject_ref` table this app owns is a startup error):
+### 4.2 `signOffAndApply()`: one transaction, in this order
 
-| Key (subject_ref table) | App | approve(…) | reject(…) |
-|---|---|---|---|
-| `alert` | dopams | D-2 UPDATE (`pending_approval=FALSE, state_id='ESCALATED', escalation_level+1, approved_by/at`, unit → parent if `legacyArgs.moveToParent`), or `executeTransition(client, …, legacyArgs.transitionId)` for D-4/D-5 | D-3 UPDATE |
-| `escalation_request` | dopams | `status='APPROVED', approved_by, decision_reason=basis` | `status='REJECTED', …` |
-| `legal_mapping` | dopams | `confirmed=true, confirmed_by/at, reviewer_status='APPROVED', reviewed_by/at`; MODIFY also sets `statute_id`/`provision_code` | `reviewer_status='REJECTED', reviewed_by/at` |
-| `unocross_draft` | dopams | `state_id='APPROVED', approved_by/at` | `state_id='REJECTED', rejection_reason=basis` |
-| `legal_mapping` | forensic | `state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at, rationale=basis` | `state_id='REJECTED', rejected_by/at, rejection_reason=basis` |
-| `ai_finding` | forensic | `executeTransition(client, …, CONFIRM_* / ESCALATE_*)` | `executeTransition(client, …, REJECT_FP_*)` |
-| `report` | forensic | `approved_at/by` stamp + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` |
-| `legal_mapping` | social-media | `reviewer_status='APPROVED', reviewed_by/at, confirmed=true, confirmed_by/at` (+ MODIFY section) | `reviewer_status='REJECTED', …` |
-| `sm_alert` | social-media | S-3 UPDATE (unit → parent, level+1, `state_id='ESCALATED'`) or `executeTransition(client, …)` for S-5/S-6 | S-4 UPDATE |
-| `report_instance` | social-media | `approved_by` + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` |
-| `classification_result` | social-media | `review_status='REVIEWED', reviewed_by/at` (no caller today) | no legacy change (the sign-off is recorded; the row stays as classified) |
+```
+signOffAndApply(client, registry, { outputId? | subjectRef?, principal, decision, basis, modifiedPayload?, extra? })
+BEGIN;
+  SET LOCAL app.user_id = principal.userId;
+  1. resolve target: outputId → SELECT … FROM ai_output … FOR UPDATE → subject_ref
+                     (or subjectRef given directly by a legacy wrapper / the generic route for an unlinked row)
+  2. registry lookup BEFORE any insert, keyed by the table part of subject_ref:
+       subject_ref NULL or app = 'kavach'      → entry must be 'NO_LEGACY_STATE' (no legacy effect)
+       entry is a LegacyStateHandler          → continue
+       no entry                               → INTERNAL_ERROR, ROLLBACK, nothing written
+  3. legacy row unlinked (ai_output_id IS NULL) and the entry has lazyRaise
+       → outputId := handler.lazyRaise(client, pk)   -- raiseOutput(requested_by='system:<app>:legacy-backfill')
+                                                      -- + UPDATE <table> SET ai_output_id — SAME transaction
+  4. signer := signerFromClaims(principal, output.node_path)          -- SIGNER_POSTING_REQUIRED
+  5. MODIFY with !handler.modifyAllowed → AI_SIGNOFF_MODIFY_NOT_ALLOWED;
+     handler.contentHashCheck (DRAFTED_DOCUMENT) false → CONFLICT
+  6. INSERT ai_signoff (...)                       -- DB validates; trigger sets ai_output.status
+  7. legacyState := handler.apply(client, pk, outcome, { decision, basis, modifiedPayload, signer, extra })
+                                                   -- UPDATE / executeTransition(client, …); trg_gate → ai_gate_enforce
+                                                   -- consumes the output on approval events
+COMMIT;   -- any error → ROLLBACK of everything; P0001 → SU-DB-ERROR-MAPPER → that code's taxonomy status (§8)
+```
 
-`executeTransition` must accept the caller's `PoolClient` (workflow-bridge change in all three apps) so the transition commits with the sign-off.
+Because of step 3, the generic and federated routes can also sign a legacy row that was unlinked at cutover; lazy raising is not limited to the wrappers. Because of step 2, an unknown table can never yield a signed output without its legacy effect.
 
-Rules:
+**Startup check (each app).** `registerAiSignoffRoutes` runs this query and refuses to start (INTERNAL_ERROR logged, process exits 1) if any table with a `trg_gate` trigger has no registry entry:
+
+```sql
+SELECT DISTINCT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+ WHERE t.tgname = 'trg_gate' AND NOT t.tgisinternal
+```
+
+It refuses equally if an entry is `'NO_LEGACY_STATE'` for any of those tables. `'NO_LEGACY_STATE'` is only for kavach outputs or a NULL `subject_ref`.
+
+**REJECT keeps the link.** `apply(…, 'REJECTED', …)` never clears `ai_output_id`, so the row records which AI output was rejected. The row is not approved, so R5 allows a later raise to swap the link to a new output (§3.1).
+
+### 4.3 `legacyStateRegistry`
+
+The registry lives in `packages/ai-signoff/src/legacy-registry.ts`; each app registers its handlers at startup.
+
+| Table (subject_ref) | App | `apply` on SIGNED_CONCUR / SIGNED_MODIFIED | `apply` on REJECTED | `lazyRaise` | `modifyAllowed` / `contentHashCheck` |
+|---|---|---|---|---|---|
+| `alert` | dopams | D-2 UPDATE (`pending_approval=FALSE, state_id='ESCALATED', escalation_level+1, approved_by/at`, unit → parent when `extra.moveToParent`), or `executeTransition(client, …, extra.transitionId)` for D-4/D-5 | D-3 UPDATE | ESCALATION | false / — |
+| `escalation_request` | dopams | `status='APPROVED', approved_by, decision_reason=basis` | `status='REJECTED', approved_by, decision_reason=basis` | ESCALATION | false / — |
+| `legal_mapping` | dopams | `confirmed=true, confirmed_by/at, reviewer_status='APPROVED', reviewed_by/at`; MODIFY also sets `statute_id`/`provision_code` | `reviewer_status='REJECTED', reviewed_by/at` | LEGAL_SECTION_SUGGESTION | **true** / — |
+| `unocross_draft` | dopams | `state_id='APPROVED', approved_by/at` | `state_id='REJECTED', rejection_reason=basis` | DRAFTED_DOCUMENT | false / hash of `content_jsonb` |
+| `classification_result` | dopams | **no approval effect** (returns `{}`): no approval or reliance state exists (DATA_MODEL §11); the sign-off is recorded only | no legacy change (returns `{}`) | RISK_FLAG | false / — |
+| `legal_mapping` | forensic | `state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at, rationale=basis`; MODIFY sets `statute_id` | `state_id='REJECTED', rejected_by/at, rejection_reason=basis` | LEGAL_SECTION_SUGGESTION | **true** / — |
+| `ai_finding` | forensic | `executeTransition(client, …, CONFIRM_* / ESCALATE_*)` | `executeTransition(client, …, REJECT_FP_*)` | SUSPECT_LINK / RISK_FLAG (§5 F-6) | false / — |
+| `report` | forensic | `approved_at/by` stamp + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
+| `legal_mapping` | social-media | `reviewer_status='APPROVED', reviewed_by/at, confirmed=true, confirmed_by/at`; MODIFY sets `statute_id` | `reviewer_status='REJECTED', reviewed_by/at` | LEGAL_SECTION_SUGGESTION | **true** / — |
+| `classification_result` | social-media | `review_status='REVIEWED', reviewed_by/at` (no caller today) | no legacy change (returns `{}`) | RISK_FLAG | false / — |
+| `report_instance` | social-media | `approved_by` + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
+| `sm_alert` | social-media | S-3 UPDATE (unit → parent, level+1, `state_id='ESCALATED'`) or `executeTransition(client, …)` for S-5/S-6 | S-4 UPDATE | ESCALATION (only if `escalation_source` is NULL/'AI') | false / — |
+
+These 12 entries cover every table with a `trg_gate` (dopams 5, forensic 3, social_media 4). `executeTransition` must accept the caller's `PoolClient` (workflow-bridge change in all three apps) so the transition commits with the sign-off.
+
+### 4.4 Rules
 
 - **`requested_by`:**
-  - `system:<app>:<service>` for outputs the system raises (D-10, D-11, F-5, S-10, S-11, S-12, AI-sourced auto escalation D-5 AUTO_ESCALATE).
+  - `system:<app>:<service>` for outputs the system raises (D-10, D-11, F-5, S-10, S-11, S-12, AI-sourced auto escalation such as D-5 AUTO_ESCALATE).
+  - `system:<app>:legacy-backfill` for `lazyRaise`.
   - The requesting officer for officer-requested AI escalations. The database's signer ≠ requester check then gives four-eyes.
-- **Legacy rows with no link at cutover** (AI rows still pending): the wrapper raises the output lazily, with `requested_by='system:<app>:legacy-backfill'`, in its own transaction (A) immediately before calling `signOffAndApply`.
 - **Escalation steps that move the unit** (S-3, D-2): `node_path` must cover the destination (parent) unit, because the trigger checks the NEW `unit_id`.
-- **Two-statement legacy effects** (report stamp + transition) are inside the one transaction. Same-transaction reuse of the consumed output is allowed by the ledger.
+- **Two-statement legacy effects** (report stamp + transition) run inside the one transaction. Same-transaction reuse of the consumed output is allowed by the ledger.
 
 ## 5. App-code changes the FR-012 build must make (per path)
 
@@ -216,17 +251,17 @@ Every approve/confirm/escalate endpoint below follows these rules:
 
 - **Request body:** `{ decision: 'CONCUR'|'MODIFY'|'REJECT', basis: string (20..4000, VAL-013), modifiedPayload?: object }`. The body never carries rank, node or time.
 - **Validation:** missing or invalid basis → 400 `AI_SIGNOFF_BASIS_INVALID` (taxonomy).
-- **Implementation:** every endpoint below is a thin wrapper. It authenticates, maps legacy params to `{outputId, decision, basis, modifiedPayload, legacyArgs}`, lazily raises if unlinked, and calls `signOffAndApply()` (§4). It never writes the legacy row itself.
+- **Implementation:** every endpoint below is a thin wrapper. It authenticates, maps legacy params to `{subjectRef: '<table>:<pk>' (or outputId), principal, decision, basis, modifiedPayload, extra}` and calls `signOffAndApply()` (§4), which lazily raises if the row is unlinked. The wrapper never writes the legacy row or `ai_signoff` itself.
 - **Offline:** the UI disables the action when `isOffline`.
 - **Who may act:** the existing role guards stay. Rank and jurisdiction come from the gate.
 
 | Path | Change |
 |---|---|
 | D-1/D-2/D-3 | The `alert` columns now exist (decided; `schema-amendments.sql` CAV-C03c, shipped as a DOPAMS migration). D-1 keeps its UPDATE and, in the same transaction, raises an ESCALATION output (`subjectRef 'alert:<id>'`, `requestedBy` = requester, node = parent unit's path) and links it (A). D-2 → wrapper over `signOffAndApply` (CONCUR, registry `alert`.approve). D-3 → wrapper (REJECT). |
-| D-4 | ESCALATE action: refuse when `state_id='ESCALATED'` (409 `CONFLICT`). Otherwise raise (A) and call `signOffAndApply` with `legacyArgs.transitionId`, with the decision sheet in the UI. |
+| D-4 | ESCALATE action: refuse when `state_id='ESCALATED'` (409 `CONFLICT`). Otherwise raise (A) and call `signOffAndApply` with `extra.transitionId`, with the decision sheet in the UI. |
 | D-5 / S-6 | Workflow ESCALATE/AUTO_ESCALATE/ESCALATE_SUP/ESCALATE_CR: the transition endpoint accepts `{decision, basis}` and calls `signOffAndApply` (registry runs `executeTransition(client, …)`). For SM, OFFICER-sourced manual transitions (ESCALATE_SUP/ESCALATE_CR by an analyst) set `escalation_source='OFFICER'` in the same statement and are not gated; AI-sourced ones (AUTO_ESCALATE, escalations of AI-detected alerts without officer request) go through the gate. System AUTO_ESCALATE (sla-scheduler) cannot sign. It must raise the output and leave the alert pending, so the transition is attempted only after sign-off (raise-only, no state change). |
 | D-6 | Delete the dead service, or keep it under the D-1/D-2 rules. |
-| D-7 / F-1 / S-7 (`/confirm`) | Wrapper over `signOffAndApply` (CONCUR). The registry sets the full confirmed state; forensic also sets `state_id='CONFIRMED', approved_by/at` (one confirmed meaning). Lazily raise if unlinked. |
+| D-7 / F-1 / S-7 (`/confirm`) | Wrapper over `signOffAndApply` (CONCUR). The registry sets the full confirmed state; forensic also sets `state_id='CONFIRMED', approved_by/at` (one confirmed meaning). Unlinked rows are lazily raised inside `signOffAndApply`. |
 | D-8 | Column-name bug (`review_status`/`review_reason`) is fixed in **FR-001** (green baseline), not here. FR-012 only turns the fixed route into a wrapper over `signOffAndApply`. |
 | F-2 / S-8 | Wrapper over `signOffAndApply`. `rationale` (F-2) gets the basis text, and the basis is required. |
 | F-3 / S-4 / reject branches | Wrapper over `signOffAndApply` (REJECT); the registry's `reject` applies the legacy reject (not gated, but recorded). |
@@ -353,6 +388,12 @@ SU-DB-ERROR-MAPPER extracts the code from the P0001 message prefix and answers w
 | Forensic `/confirm` | Goes through the gate and sets `state_id='CONFIRMED'` |
 | Old one-click call (no decision/basis) | 400 `AI_SIGNOFF_BASIS_INVALID` (or `VALIDATION_ERROR` for a missing decision) |
 | Same sign-off via generic, federated and legacy endpoint | All three produce the identical `ai_signoff` + legacy state (one code path) |
+| Sign an unlinked legacy row through the generic route (by `subjectRef`) | `lazyRaise` + sign + legacy effect commit together; on any failure none of them exist |
+| `subject_ref` table missing from the registry | INTERNAL_ERROR before any insert; no `ai_signoff`, no `ai_output` |
+| App startup with a `trg_gate` table missing from the registry (or mapped to `'NO_LEGACY_STATE'`) | process exits 1 |
+| REJECT | `ai_output_id` unchanged on the legacy row; output status REJECTED |
+| dopams `classification_result` sign-off | `ai_signoff` recorded; row unchanged |
+| Lint | no `INSERT INTO ai_signoff` outside `packages/ai-signoff` |
 | SM SLA-/OFFICER-sourced escalation | Approved without an output; relabel of an open AI escalation → 409 `AI_GATE_ORIGIN_ONE_WAY` |
 | Concurrent double approve | Exactly one 200; the other gets 409 `AI_SIGNOFF_NOT_PENDING` |
 | Rollback on legacy UPDATE failure | No `ai_signoff`, no `ai_output_use` (single transaction) |

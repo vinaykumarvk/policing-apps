@@ -43,7 +43,7 @@
       "status": "in_review",
       "gate": "C",
       "artefacts_dir": "docs/spec/ap-kavach/contracts/",
-      "validator": "validate.py PASS (64 ops, 96+6 error codes, 80 env vars)",
+      "validator": "validate.py (counts derived at run time)",
       "open_issues": "25 resolved, 0 open"
     },
     "gap_analysis": {
@@ -85,8 +85,8 @@
     "lld": {
       "status": "in_progress",
       "done": [
-        "FR-012-legacy-enforcement (CAV-B08 exit check: verify.sh 135/135 x2)",
-        "FR-001 (proved in a throwaway copy: 376/377/542 pass, 0 fail, 0 skip)"
+        "FR-001 (proved in a throwaway copy: 376/377/542 pass, 0 fail, 0 skip)",
+        "FR-012-legacy-enforcement v3 (aligned to SU-AI-SIGNOFF v3)"
       ],
       "running": [],
       "operator_decisions": {
@@ -96,7 +96,20 @@
       }
     },
     "acceptance": {
-      "status": "pending"
+      "status": "complete",
+      "artefacts": [
+        "docs/spec/ap-kavach/acceptance/acceptance-cases.md",
+        "docs/spec/ap-kavach/acceptance/acceptance-cases.yaml"
+      ],
+      "cases": 289,
+      "levels": {
+        "api": 180,
+        "db": 29,
+        "e2e": 60,
+        "manual": 20
+      },
+      "uncovered_acs": 0,
+      "ambiguities": "30 resolved in requirements v1.8 \u00a79 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)"
     },
     "phased_plan": {
       "status": "pending"
@@ -444,10 +457,31 @@
             "F-005": "exchange needs dlg token + kavach-api service credential; kavach /ai-outputs session-only; fragment stripped first",
             "F-006": "per-posting claims; signer rank from longest covering posting"
           }
+        },
+        {
+          "attempt": 2,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 3,
+            "CONDITIONAL": 9,
+            "INFO": 6
+          },
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          },
+          "blocks": [
+            "F-001 shared HMAC keys let any app forge launch/delegation tokens -> EdDSA, private key only in platform-api, JWKS",
+            "F-002 SM-LEGACY-GATE sm_alert origin rule mismatched DDL",
+            "F-003 env closure (PII_ENCRYPTION_KEY, SM_DATABASE_URL)"
+          ],
+          "data_model_change": "evaluation_metric MIXED_BOTH_CITED + series_key (verify.sh 152/152)"
         }
       ],
       "signed_off": false,
-      "notes": "CAV-C03 data-model amendment done (verify.sh 152/152 x2); awaiting contracts fixes, then attempt 2"
+      "notes": "attempt 3 is the last in the remediation budget"
     }
   },
   "advisory": {
@@ -455,5 +489,12 @@
     "insights": 10,
     "accepted": 10
   },
-  "requirements_version": "1.7"
+  "requirements_version": "1.8",
+  "planning_constraints": [
+    {
+      "id": "PC-001",
+      "source": "LLD FR-001 R-5",
+      "rule": "FR-001 FX-16 (remove blanket MFA rule on forensic report transitions) must not be released before the FR-015 publish step-up; schedule them in the same phase or FR-015 first."
+    }
+  ]
 }

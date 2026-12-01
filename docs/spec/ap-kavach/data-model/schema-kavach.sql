@@ -240,11 +240,12 @@ CREATE TABLE IF NOT EXISTS kavach.evaluation_run (
 );
 CREATE TABLE IF NOT EXISTS kavach.evaluation_metric (
   eval_run_id     uuid         NOT NULL REFERENCES kavach.evaluation_run ON DELETE CASCADE,
-  metric          varchar(24)  NOT NULL CHECK (metric IN ('PRECISION','RECALL','AUC','FPR','PRECISION_TOP_DECILE','PAI','MASE','EXECUTION_ACCURACY')),
+  metric          varchar(24)  NOT NULL CHECK (metric IN ('PRECISION','RECALL','AUC','FPR','PRECISION_TOP_DECILE','PAI','MASE','EXECUTION_ACCURACY','MIXED_BOTH_CITED')),
+  series_key      varchar(96)  NOT NULL DEFAULT 'ALL',          -- 'ALL' = aggregate; per-series rows e.g. '<crime_head>|<district_code>' (Gate C att. 2 F-007)
   value           numeric(8,5) NOT NULL,
   baseline_value  numeric(8,5),                                 -- AC-013-5
   threshold       numeric(8,5),
-  PRIMARY KEY (eval_run_id, metric)
+  PRIMARY KEY (eval_run_id, metric, series_key)
 );
 
 CREATE TABLE IF NOT EXISTS kavach.fairness_metric (           -- BR-G7 disparity report

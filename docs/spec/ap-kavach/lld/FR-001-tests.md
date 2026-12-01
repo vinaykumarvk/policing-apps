@@ -63,8 +63,11 @@ Each test creates a scratch schema `fr001_rt_<random>` and a `pg.Pool` with `opt
 | TC-036 | OCR thresholds | Integration | `/ocr/submit` with `lowThreshold 0.9`, `highThreshold 0.5` | 400 `VALIDATION_ERROR` | dopams `ocr-threshold.test.ts` |
 | TC-037 | Custody chain carries the hash | Integration | evidence create (PDF), GET custody-chain | CREATED event `hash_after` = response `hash_sha256` | dopams `evidence-coc.test.ts` |
 | TC-038 | Forensic alert-rule RBAC | Integration | examiner1 (FORENSIC_ANALYST) POST `/alert-rules` | 403 `FORBIDDEN`; admin POST with `severity:"URGENT"` → 400 `VALIDATION_ERROR`; admin list contains the created rule | forensic `alert-lifecycle.test.ts` |
-| TC-039 | Forensic MFA only on publish | Integration | case (owner set) → report → SUBMIT (examiner1) → APPROVE (supervisor1) → PUBLISH (supervisor1, no step-up) → insert `stepup_session(user_id, 'report_publish', now()+5 min)` via `query` → PUBLISH | SUBMIT 200 (no MFA); first PUBLISH 403 `MFA_REQUIRED`; second PUBLISH 200 | forensic `report-publish-validation.test.ts` |
+| TC-039 | Forensic report transitions no longer blocked by MFA (publish step-up is FR-015) | Integration | case (owner set) → report → SUBMIT (examiner1) → APPROVE (supervisor1) → PUBLISH (supervisor1) | SUBMIT 200, APPROVE 200, PUBLISH 200 (no `MFA_REQUIRED` on any transition) | forensic `report-publish-validation.test.ts` |
 | TC-040 | Forensic report reads | Integration | GET `/reports/:id` of TC-039's report; GET `/reports?state_id=PUBLISHED` | 200 `{report}` with `content_jsonb`; list contains it | forensic `report-approval.test.ts` |
+| TC-040b | Forensic report reads: caller with no unit | Integration | user without `unit_id` → GET `/reports`; GET `/reports/:id` of TC-039's report | list 200 `{reports: [], total: 0}`; get 404 `REPORT_NOT_FOUND` | forensic `report-approval.test.ts` |
+| TC-040c | Forensic report reads: PLATFORM_ADMINISTRATOR | Integration | PLATFORM_ADMINISTRATOR token → GET `/reports`; GET `/reports/:id` | 403 `FORBIDDEN` on both | forensic `report-approval.test.ts` |
+| TC-040d | Forensic report reads: other unit (exact-unit scoping) | Integration | user of a different (even parent) unit → GET `/reports/:id` of TC-039's report; GET `/reports` | 404 `REPORT_NOT_FOUND`; list excludes it | forensic `report-approval.test.ts` |
 | TC-041 | Forensic case owner validation | Integration | POST `/cases` `assignedTo` = random UUID | 400 `VALIDATION_ERROR` | forensic `crud.test.ts` |
 | TC-042 | Forensic gallery joins through import_job | Integration | case + evidence + import_job + artifact (parser_version 'p-1') inserted via `query`; GET `/search/gallery?caseId=` | item `parserVersion === "p-1"` | forensic `gallery-view.test.ts` |
 | TC-043 | Forensic finding list fields | Integration | insert an `ai_finding` with `evidence_refs`; GET `/cases/:id/findings` | row has `evidence_refs`, `confidence`; no `artifact_id` | forensic `finding.test.ts` |
@@ -95,7 +98,7 @@ SELECT count(*) FROM geofence WHERE fence_type = 'CIRCLE' AND coordinates->'cent
 
 ## 4. Coverage checklist
 - [x] Happy path per repaired route (G1, TC-023, 029, 033, 034, 039, 040)
-- [x] Every error code the LLD introduces or restores: VALIDATION_ERROR (TC-024, 028, 036, 038, 041), MFA_REQUIRED (TC-039), FORBIDDEN (TC-025, 038), SUPERVISOR_REQUIRED (TC-025, S02), REPORT_NOT_FOUND (F14), CUSTODY_EVENT_TYPE_REQUIRED (TC-010b), DIRECT_LOGIN_DISABLED (TC-051)
+- [x] Every error code the LLD introduces or restores: VALIDATION_ERROR (TC-024, 028, 036, 038, 041), FORBIDDEN (TC-025, 038), SUPERVISOR_REQUIRED (TC-025, S02), REPORT_NOT_FOUND (F14, TC-040b, TC-040d), CUSTODY_EVENT_TYPE_REQUIRED (TC-010b), DIRECT_LOGIN_DISABLED (TC-051)
 - [x] Auth checks, valid and invalid role (TC-030/S02, TC-038, D06–D12 with analyst1)
 - [x] Validation: required fields and format (TC-021, 024, 036, 041)
 - [x] State transitions valid and invalid (TC-039; D29/D31, F16, M04, S08 per D-4)

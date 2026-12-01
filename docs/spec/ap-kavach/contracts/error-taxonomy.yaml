@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 4
+  version: 5
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -69,6 +69,20 @@ platform_envelope_mapping:
     DELEGATION_EXCHANGE_NOT_ALLOWED: FORBIDDEN
     DELEGATION_EXCHANGE_UNAUTHENTICATED: AUTHENTICATION_REQUIRED
 
+reason_codes:
+  id: REASON-CODES
+  version: 1
+  source_requirement: ["LLD FR-009 §error codes", "Gate C F-013"]
+  depends_on: [ERR-EVENT_ENRICHMENT_FAILED, ERR-QUERY_REJECTED, ERR-IMAGE_REJECTED]
+  status: active
+  rule: "Sub-codes carried in `reason` / log lines / DLQ error_message under a parent code. Never returned as the top-level `error`."
+  reasons:
+    EVENT_ENRICHMENT_FAILED: [CRIME_DETAILS_MISSING, STATION_NOT_MAPPED, VERSION_BEHIND]
+    CONNECTOR_STARTUP: [CONNECTOR_MODE_MISMATCH]
+    GEO_INFO: [GEO_OCCURRENCE_FALLBACK]
+    QUERY_REJECTED: [PARSE_ERROR, NOT_SELECT, MULTI_STATEMENT, DISALLOWED_SCHEMA, DISALLOWED_TABLE, DISALLOWED_FUNCTION, STATEMENT_TIMEOUT, PERMISSION_DENIED, OUT_OF_SCOPE]
+    IMAGE_REJECTED: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH]
+
 validation_policy:
   id: VAL-POLICY
   version: 1
@@ -81,8 +95,8 @@ validation_policy:
 
 db_exception_mapping:
   id: MAP-DB-EXCEPTIONS
-  version: 1
-  source_requirement: ["architecture.md §5 (AI_SIGNOFF_* mapped 1:1 from DB exceptions)"]
+  version: 2
+  source_requirement: ["architecture.md §5 (AI_SIGNOFF_* mapped 1:1 from DB exceptions)", "Gate C att. 2 F-006"]
   depends_on: [CONTRACT-STATE-MACHINES]
   status: active
   rule: >-
@@ -90,6 +104,43 @@ db_exception_mapping:
     'AI_GATE_SIGNOFF_REQUIRED: output not signed' -> AI_GATE_SIGNOFF_REQUIRED). Constraint violations (23505 unique,
     23514 check, 23P01 exclusion, 23503 FK) are mapped by constraint name as listed per entry (db_constraint).
     Unmapped P0001 messages -> INTERNAL_ERROR and an error log line (never leak the raw message).
+  fallback: >-
+    Any 23505 / 23514 / 23503 / 23P01 whose constraint name is NOT in constraint_map → HTTP 500 INTERNAL_ERROR plus
+    an error log line with SQLSTATE and constraint name; the raw database message is never returned (Gate C att. 2 F-006).
+    A test asserts constraint_map covers every constraint reachable from an API request body (TS-FR012-UNIT-01).
+  constraint_map:
+    - {constraint: ux_escalation_request_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_legal_mapping_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_classification_result_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_unocross_draft_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_alert_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_ai_finding_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_report_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_report_instance_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_sm_alert_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: "fk_<table>_ai_output (all 12 link FKs)", sqlstate: "23503", code: NOT_FOUND, note: "linked output id does not exist"}
+    - {constraint: ai_signoff_output_id_key, sqlstate: "23505", code: AI_SIGNOFF_NOT_PENDING, note: "concurrent second sign-off"}
+    - {constraint: ai_signoff_basis_check, sqlstate: "23514", code: AI_SIGNOFF_BASIS_INVALID}
+    - {constraint: ai_signoff_modify_needs_payload, sqlstate: "23514", code: AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED}
+    - {constraint: "ai_output_type_no_adverse_exemption | ai_output_type_protected_is_adverse | ai_output_type_reserved_names | ai_output_type_min_rank_level_check", sqlstate: "23514", code: AI_OUTPUT_TYPE_FLAGS_INVALID}
+    - {constraint: sm_alert_escalation_source_check, sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: legal_mapping_mapping_source_check, sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: legal_mapping_reviewer_status_check, sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: user_posting_role_template_check, sqlstate: "23514", code: ROLE_TEMPLATE_UNKNOWN}
+    - {constraint: posting_dates_ck, sqlstate: "23514", code: POSTING_DATES_INVALID}
+    - {constraint: posting_no_overlap, sqlstate: "23P01", code: POSTING_OVERLAP}
+    - {constraint: "user_posting_node_id_fkey | user_posting_user_id_fkey", sqlstate: "23503", code: HIERARCHY_NODE_NOT_FOUND, note: "user id FK → USER_NOT_FOUND"}
+    - {constraint: "hierarchy_root_or_parent | hierarchy_node_level_check | hierarchy_node_code_key | hierarchy_node_path_key | hierarchy_node_ps_cd | hierarchy_node_parent_id_fkey", sqlstate: "23514/23505/23503", code: VALIDATION_ERROR}
+    - {constraint: "image_upload_size_bytes_check | image_upload_mime_type_check | image_upload_image_policy_check", sqlstate: "23514", code: IMAGE_REJECTED}
+    - {constraint: document_sha256_key, sqlstate: "23505", code: DOCUMENT_DUPLICATE}
+    - {constraint: "document_doc_type_check | document_language_check", sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: alert_rule_area_within_node, sqlstate: "23514", code: ALERT_RULE_AREA_OUTSIDE_NODE}
+    - {constraint: "alert_rule_window_minutes_check | alert_rule_threshold_check", sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: "query_log_language_check | query_log_route_check", sqlstate: "23514", code: VALIDATION_ERROR}
+    - {constraint: "recommendation_shift_check | recommendation_output_id_key", sqlstate: "23514/23505", code: VALIDATION_ERROR, note: "output_id_key only on a server defect; logged"}
+    - {constraint: recommendation_issue_pkey, sqlstate: "23505", code: RECOMMENDATION_ALREADY_ISSUED}
+    - {constraint: fk_issue_signoff, sqlstate: "23503", code: RECOMMENDATION_OUTPUT_MISMATCH}
+    - {constraint: "evaluation_run_status_check | evaluation_run_dataset_provenance_check", sqlstate: "23514", code: VALIDATION_ERROR}
   implemented_by: SU-DB-ERROR-MAPPER
 
 user_message_keys:
@@ -310,9 +361,9 @@ errors:
 
   # ───────────── Platform SSO (existing) ─────────────
   - id: ERR-PLATFORM_SSO_NOT_CONFIGURED
-    version: 1
+    version: 2
     source_requirement: [AC-008-5, AC-015-5]
-    depends_on: [ENV-PLATFORM_SSO_SECRET]
+    depends_on: [ENV-PLATFORM_TOKEN_JWKS_URL]
     status: active
     code: PLATFORM_SSO_NOT_CONFIGURED
     http_status: 503
@@ -322,9 +373,9 @@ errors:
     triggers_alert: true
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "PLATFORM_SSO_SECRET unset (existing dopams auth.routes.ts:67)."
+    meaning: "Neither PLATFORM_TOKEN_JWKS_URL nor PLATFORM_TOKEN_PUBLIC_KEYS configured, or the JWKS cannot be fetched and no cached keys exist (EdDSA launch tokens, Gate C att. 2 F-001)."
   - id: ERR-PLATFORM_SSO_TOKEN_INVALID
-    version: 1
+    version: 2
     source_requirement: [AC-008-5]
     depends_on: []
     status: active
@@ -336,7 +387,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "Launch token signature, audience or expiry (60 s) invalid."
+    meaning: "Launch token not a valid EdDSA JWS from a platform kid (HS256, alg=none, unknown or foreign kid rejected), or wrong audience, or expired (60 s)."
   - id: ERR-PLATFORM_SSO_TOKEN_REPLAYED
     version: 1
     source_requirement: [AC-008-5]
@@ -585,7 +636,7 @@ errors:
     reasons: [PARSE_ERROR, NOT_SELECT, MULTI_STATEMENT, DISALLOWED_SCHEMA, DISALLOWED_TABLE, DISALLOWED_FUNCTION, STATEMENT_TIMEOUT, PERMISSION_DENIED, OUT_OF_SCOPE]
     meaning: "Generated SQL rejected by the validator or failed at execution as a policy breach (timeout 57014, insufficient_privilege 42501). Logged with reason; no rows returned."
   - id: ERR-IMAGE_REJECTED
-    version: 1
+    version: 2
     source_requirement: ["§5 row 3", AC-006-1, AC-006-4]
     depends_on: [ENV-IMAGE_POLICY]
     status: active
@@ -597,8 +648,8 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [kavach-api]
-    reasons: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH, POLICY_RESTRICTED]
-    meaning: "Not JPEG/PNG/WebP by magic bytes, > 10 MB, empty, or refused by IMAGE_POLICY=restricted. Nothing is stored (no MinIO object, no image_upload row)."
+    reasons: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH]
+    meaning: "Not JPEG/PNG/WebP by magic bytes, > 10 MB, or empty. Nothing is stored (no MinIO object, no image_upload row). The restricted policy uses IMAGE_POLICY_RESTRICTED (403, AMB-08)."
   - id: ERR-ANALYTICS_UNAVAILABLE
     version: 1
     source_requirement: ["§5 row 7"]
@@ -628,7 +679,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Sign-off transaction failed for an infrastructure reason (connection, serialization). Output stays PENDING_REVIEW; no downstream action."
   - id: ERR-DELEGATION_TOKEN_INVALID
-    version: 1
+    version: 2
     source_requirement: [AC-012-6, ADR-K8]
     depends_on: [SU-DELEGATION-TOKEN]
     status: active
@@ -640,7 +691,7 @@ errors:
     triggers_alert: true
     origin: api
     emitted_by: [dopams-api, forensic-api, social-media-api, kavach-api, platform-api]
-    meaning: "Delegation token malformed, bad signature, wrong iss, or missing required claims."
+    meaning: "Delegation token malformed, alg not EdDSA (HS256 and none rejected), kid missing or not in the platform JWKS, bad signature, wrong iss, or missing required claims."
   - id: ERR-DELEGATION_TOKEN_EXPIRED
     version: 1
     source_requirement: [AC-012-6, ADR-K8]
@@ -684,7 +735,7 @@ errors:
     emitted_by: [kavach-api]
     meaning: "At POST /api/v1/auth/platform-sso the aud=kavach delegation token's sub differs from the launch token's u (tokens from two different launches or users); no session is created."
   - id: ERR-DELEGATION_EXCHANGE_NOT_ALLOWED
-    version: 1
+    version: 2
     source_requirement: [ADR-K8, "OI-01a decision"]
     depends_on: [SU-DELEGATION-TOKEN]
     status: active
@@ -696,7 +747,7 @@ errors:
     triggers_alert: true
     origin: api
     emitted_by: [platform-api]
-    meaning: "Token exchange requested an audience other than dopams | forensic | social-media (e.g. re-minting aud = kavach to extend its life), or the subjectToken is not an aud = kavach token."
+    meaning: "Exchange requested an audience other than dopams | forensic | social-media, or the subjectToken is not an aud = kavach token, or a SESSION-mode request asked for an app audience (session mode mints aud = kavach only, Gate C att. 2 F-010)."
   - id: ERR-AI_SIGNOFF_MODIFY_NOT_ALLOWED
     version: 1
     source_requirement: [AC-012-2, "LLD FR-012-legacy-enforcement §5.1", "Gate C F-003"]
@@ -796,6 +847,106 @@ errors:
     origin: api
     emitted_by: [forensic-api]
     meaning: "GET /api/v1/reports/{id}: no report with that id in the caller's unit."
+  - id: ERR-SUPERVISOR_REQUIRED
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 FX-06b, S02"]
+    depends_on: []
+    status: active
+    code: SUPERVISOR_REQUIRED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.supervisor_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [social-media-api]
+    meaning: "Supervisor-only direct case closure attempted without SUPERVISOR / PLATFORM_ADMINISTRATOR (restored legacy code via createRoleGuard {code})."
+  - id: ERR-MANDATORY_FIELDS_MISSING
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 M05, FX-22"]
+    depends_on: []
+    status: active
+    code: MANDATORY_FIELDS_MISSING
+    http_status: 400
+    retryable: false
+    user_message_key: errors.mandatory_fields_missing
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [forensic-api]
+    meaning: "Workflow activation of a forensic case without the fields AC-FR-01-02 requires (case_type, assigned owner)."
+  - id: ERR-INVALID_FILE_TYPE
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 D17"]
+    depends_on: []
+    status: active
+    code: INVALID_FILE_TYPE
+    http_status: 400
+    retryable: false
+    user_message_key: errors.invalid_file_type
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api]
+    meaning: "Evidence upload MIME type not in the FR-02 allow-list (existing DOPAMS code)."
+  - id: ERR-CUSTODY_EVENT_TYPE_REQUIRED
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 §5, TC-010b"]
+    depends_on: []
+    status: active
+    code: CUSTODY_EVENT_TYPE_REQUIRED
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "custody_event compatibility trigger (LLD FR-001 §4, dopams migration)"
+    sqlstate: "23502"
+    emitted_by: [dopams-api]
+    meaning: "custody_event insert with neither action nor event_type (server defect; mapped by SU-DB-ERROR-MAPPER by message, SQLSTATE 23502)."
+  - id: ERR-RETRIEVAL_UNAVAILABLE
+    version: 1
+    source_requirement: ["requirements.md §9 AMB-06", AC-005-1]
+    depends_on: [GW-EMBEDDING]
+    status: active
+    code: RETRIEVAL_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.retrieval_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "Document retrieval (embedding route or pgvector search) is down. DOCS-only questions fail with this code (503); SQL-routable questions are answered from SQL only and carry it as a notice in QueryResponse.notices (200)."
+  - id: ERR-IMAGE_POLICY_RESTRICTED
+    version: 1
+    source_requirement: ["requirements.md §9 AMB-08", AC-006-4]
+    depends_on: [ENV-IMAGE_POLICY]
+    status: active
+    code: IMAGE_POLICY_RESTRICTED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.image_policy_restricted
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "IMAGE_POLICY=restricted: every image is refused before any external vision call (until an on-prem vision model is configured); nothing is stored."
+  - id: ERR-CONNECTOR_NOT_CONFIGURED
+    version: 1
+    source_requirement: ["requirements.md §9 AMB-14", AC-009-1, BR-G4]
+    depends_on: [ENV-CONNECTOR_MODE_CCTNS]
+    status: active
+    code: CONNECTOR_NOT_CONFIGURED
+    http_status: null
+    retryable: false
+    user_message_key: null
+    user_visible: false
+    triggers_alert: true
+    origin: worker
+    emitted_by: [kavach-api (startup, both modes)]
+    meaning: "CONNECTOR_MODE_<NAME>=real without a configured real endpoint/credentials: the process exits non-zero at startup with this code; it never falls back to the simulator."
   - id: ERR-DELEGATION_AUDIENCE_UNKNOWN
     version: 1
     source_requirement: [ADR-K8]

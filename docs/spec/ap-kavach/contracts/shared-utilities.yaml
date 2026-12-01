@@ -2,7 +2,7 @@
 # Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
 contract:
   id: CONTRACT-SHARED-UTILITIES
-  version: 3
+  version: 5
   source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
   depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
   status: active
@@ -10,9 +10,9 @@ contract:
 
 utilities:
   - id: SU-AI-SIGNOFF
-    version: 2
-    source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9"]
-    depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
+    version: 4
+    source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9", CAV-B08, "Gate C F-002", "Gate C F-006"]
+    depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SM-LEGACY-GATE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
     status: active
     package: packages/ai-signoff (new, name "@puda/ai-signoff")
     consumers: [kavach-api, dopams-api, forensic-api, social-media-api]
@@ -23,17 +23,40 @@ utilities:
       type Decision = 'CONCUR' | 'MODIFY' | 'REJECT';
       type OutputStatus = 'PENDING_REVIEW' | 'SIGNED_CONCUR' | 'SIGNED_MODIFIED' | 'REJECTED' | 'EXPIRED' | 'INFORMATIONAL';
       interface ActingUser { userId: string }                       // set as SET LOCAL app.user_id for audit
-      interface SignerPosting { rank: string; rankLevel: 1|2|3|4|5|6|7; designation: string; nodePath: string } // ONLY from verified token claims (session launch claims r/rl/dg/j or delegation token), never the request body
-      signerFromClaims(claims: VerifiedPrincipal, outputNodePath: string): SignerPosting   // picks the claim path containing the output node; throws SIGNER_POSTING_REQUIRED
+      interface SignerPosting { rank: string; rankLevel: 1|2|3|4|5|6|7; designation: string; nodePath: string } // ONLY from verified claims, never the request body
+      signerFromClaims(claims: VerifiedPrincipal, outputNodePath: string): SignerPosting
+        // Gate C F-006 / att. 2 F-015: consider only postings that HAVE a rank_level (null-rank postings are skipped) and
+        // whose path covers outputNodePath (output <@ path); pick the LONGEST such path (never widens); ties → highest
+        // rank_level; none → throws SIGNER_POSTING_REQUIRED
       interface RaiseOutputInput { app: AppId; outputType: string; subjectRef?: string; nodePath: string;
         payload: object; explanation?: object; sources?: unknown[]; modelRef: string; requestedBy: string; expiresAt?: Date }
       raiseOutput(client: PoolClient, input: RaiseOutputInput): Promise<{ outputId: string; status: OutputStatus }>
         // must run inside the caller's transaction so dependent rows (recommendation, legacy link) commit atomically
-      signOff(client: PoolClient, args: { outputId: string; signer: ActingUser; posting: SignerPosting;
-        decision: Decision; basis: string; modifiedPayload?: object;
-        applyLegacyState?: (client: PoolClient, outcome: OutputStatus) => Promise<void> }): Promise<{ signoffId: string; outputStatus: OutputStatus; signedAt: Date }>
-        // one transaction: SET LOCAL app.user_id; INSERT ai_signoff (no signed_at supplied); legacy state; COMMIT
-        // DB exceptions mapped through SU-DB-ERROR-MAPPER (AI_SIGNOFF_*); infra failure → AI_SIGNOFF_WRITE_FAILED
+      // ── single sign-off write path (Gate C F-002) ──
+      interface LegacyStateHandler {               // one per subject_ref table, registered by the owning app
+        table: string;                             // e.g. 'legal_mapping', 'alert', 'sm_alert', 'report', 'unocross_draft', 'ai_finding'
+        lazyRaise?(client: PoolClient, pk: string): Promise<string /* outputId */>;   // legacy rows unlinked at cutover
+        apply(client: PoolClient, pk: string, outcome: 'SIGNED_CONCUR' | 'SIGNED_MODIFIED' | 'REJECTED',
+              ctx: { decision: Decision; basis: string; modifiedPayload?: object; signer: SignerPosting & ActingUser;
+                     extra?: Record<string, unknown> /* transitionId, action … from the legacy request */ }): Promise<object /* legacyState */>;
+        modifyAllowed: boolean;                    // LLD §5.1: true only for legal_mapping (and kavach PATROL_RECOMMENDATION)
+        contentHashCheck?: (client: PoolClient, pk: string, payload: object) => Promise<boolean>;   // DRAFTED_DOCUMENT → CONFLICT
+      }
+      type LegacyStateRegistry = Record<string /* table */, LegacyStateHandler | 'NO_LEGACY_STATE'>;  // 'NO_LEGACY_STATE' only for kavach outputs / subject_ref NULL
+      signOffAndApply(client: PoolClient, registry: LegacyStateRegistry, args: { outputId?: string; subjectRef?: string;
+        principal: VerifiedPrincipal; decision: Decision; basis: string; modifiedPayload?: object; extra?: Record<string, unknown> })
+        : Promise<{ outputId: string; signoffId: string; outputStatus: OutputStatus; signedAt: Date; legacyState: object | null }>
+        // ONE transaction: SET LOCAL app.user_id; resolve output (lazyRaise if the legacy row is unlinked);
+        // signer = signerFromClaims(principal, output.node_path); MODIFY / contentHash checks;
+        // INSERT ai_signoff (trigger sets status); handler.apply(...) — fires trg_gate → ai_gate_enforce/ai_output_use; COMMIT.
+        // Any error → ROLLBACK of everything: never a signed output without its legacy state, never a half-applied row.
+        // Registry is looked up BEFORE any insert: unknown subject_ref table → INTERNAL_ERROR (nothing written).
+        // lazyRaise runs inside the SAME transaction for every caller, incl. the generic route (by outputId or by
+        // subjectRef: POST /api/v1/ai-outputs/subjects/{subjectRef}/signoff) — not only in the legacy wrappers (att. 2 F-011).
+        // 'NO_LEGACY_STATE' is allowed only for app = kavach or subject_ref NULL; any other use → INTERNAL_ERROR.
+        // Errors: AI_SIGNOFF_* , AI_GATE_*, AI_SIGNOFF_MODIFY_NOT_ALLOWED, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_WRITE_FAILED
+      // signOff() is internal to the package (not exported): the generic route, the kavach federated forward and every
+      // legacy endpoint (LLD §5, API-LEG-*) are thin wrappers that build args and call signOffAndApply().
       assertUsable(client: PoolClient, outputId: string, allowedTypes?: string[]): Promise<void>
         // SELECT ai_output_is_usable($1) → throws AI_GATE_SIGNOFF_REQUIRED / AI_GATE_TYPE_MISMATCH
       list(client: PoolClient, q: { scopePaths: string[]; status?: OutputStatus; outputType?: string; nodePath?: string;
@@ -42,15 +65,20 @@ utilities:
       listTypes(client: PoolClient): Promise<AiOutputType[]>
       updateType(client: PoolClient, actor: ActingUser, outputType: string, patch: { informational?: boolean; adverseCapable?: boolean; minRankLevel?: number }): Promise<AiOutputType>
       expireDue(client: PoolClient): Promise<number>               // SELECT ai_output_expire_due(); scheduler every 5 min
-      registerAiSignoffRoutes(app: FastifyInstance, deps: { app: AppId; pool: Pool; delegation: DelegationVerifier /* SU-DELEGATION-TOKEN, aud = app */ }): void
-        // principal = local session (claims copied from launch token) OR delegation token (aud = app); both yield VerifiedPrincipal
+      assertRegistryComplete(registry: LegacyStateRegistry, app: AppId): void
+        // startup check (att. 2 F-004): every gated table of the app (SM-LEGACY-GATE predicates) has a handler; else the
+        // service refuses to start
+      registerAiSignoffRoutes(app: FastifyInstance, deps: { app: AppId; pool: Pool; legacyStateRegistry: LegacyStateRegistry;
+        delegation?: DelegationVerifier /* dopams/forensic/social-media only; kavach-api passes none (sessions only, F-005) */ }): void
+        // principal = local session (claims copied from launch token) OR, for the three domain apps, a delegation token (aud = app)
         // mounts GET /api/v1/ai-outputs, GET /api/v1/ai-outputs/:id, POST /api/v1/ai-outputs/:id/signoff,
         // GET /api/v1/ai-output-types, PATCH /api/v1/ai-output-types/:type (API-SIGN-001..005)
     invariants:
-      - "No function accepts signedAt, status or signer rank/node from an HTTP body; signer data come only from VerifiedPrincipal claims (OI-02 decision)."
+      - "No function accepts signedAt, status or signer rank/node from an HTTP body; signer data come only from VerifiedPrincipal claims (OI-02 decision, F-006 postings)."
+      - "signOffAndApply() is the only code path that inserts ai_signoff; a lint/test asserts no other INSERT INTO ai_signoff exists in any app (Gate C F-002)."
       - "requested_by and signer ids are passed through unchanged; the DB normalises (lower/btrim)."
       - "Out-of-scope get → null (route answers 404)."
-    tests: [TS-FR012-UNIT-01, TS-FR012-INT-01, TS-FR012-DB-01]
+    tests: [TS-FR012-UNIT-01, TS-FR012-INT-01, TS-FR012-INT-03, TS-FR012-DB-01]
 
   - id: SU-SCOPE-BINDER
     version: 2
@@ -82,34 +110,40 @@ utilities:
     tests: [TS-FR008-UNIT-01, TS-FR004-SCOPE-01]
 
   - id: SU-DELEGATION-TOKEN
-    version: 2
+    version: 4
     source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8]
-    depends_on: [ENV-PLATFORM_DELEGATION_SECRET, ENV-PLATFORM_SSO_SECRET]
+    depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_TOKEN_PUBLIC_KEYS, API-PLAT-010, DEP-NPM-JOSE]
     status: active
     package: packages/authz/src/delegation.ts (new) + launch-token claim extension in apps/platform-api/src/auth/launch-routes.ts
     consumers: [platform-api (mint), kavach-api, dopams-api, forensic-api, social-media-api (verify)]
     api: |
       type Audience = 'dopams' | 'forensic' | 'social-media' | 'kavach';
+      interface PostingClaim { path: string; rank: string | null; rank_level: 1|2|3|4|5|6|7 | null; designation: string | null; additionalCharge?: boolean }
       interface DelegationClaims { iss: 'platform-api'; sub: string; aud: Audience; iat: number; exp: number; jti: string;
-        jurisdiction: string[]; rank: string | null; rank_level: 1|2|3|4|5|6|7 | null; designation: string | null; roles: string[] }
+        jurisdiction: string[] /* = postings[].path, scope */; postings: PostingClaim[]; roles: string[] }   // F-006
       interface VerifiedPrincipal { username: string; source: 'session' | 'delegation'; scopePaths: string[];
-        rank: string | null; rankLevel: number | null; designation: string | null; roles: string[]; jti?: string }
+        postings: PostingClaim[]; roles: string[]; jti?: string }
       mintDelegationToken(subject: { username: string; postings: Posting[]; roles: string[] }, aud: Audience,
-        secret: string, now: Date, ttlSeconds = 300): { token: string; expiresIn: number }   // HS256; claims computed from active postings
-      mintLaunchPair(subject, secret: { sso: string; delegation: string }, now: Date): { launchToken: string; kavachDelegationToken: string }
-        // OI-01a: launch token (60 s, single-use) + aud=kavach delegation token (900 s), both placed in the #sso= fragment
-      exchangeDelegationToken(subjectToken: string, aud: 'dopams' | 'forensic' | 'social-media', secret: string, now: Date):
-        { token: string; expiresIn: number }   // verifies subjectToken (aud=kavach); copies claims unchanged; exp = min(iat+300, subject exp)
-        // throws DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED | DELEGATION_EXCHANGE_NOT_ALLOWED
-      verifyDelegationToken(token: string, expectedAud: Audience, secret: string, now: Date):
+        signingKey: KeyLike /* Ed25519, platform-api only */, kid: string, now: Date, ttlSeconds = 900): { token: string; expiresIn: number }   // EdDSA (jose); session mode: aud = kavach only (F-010); claims from active postings
+      mintLaunchPair(subject, signingKey: KeyLike, kid: string, now: Date): { launchToken: string; kavachDelegationToken: string }
+        // OI-01a: launch token (60 s, single-use) + aud=kavach delegation token (900 s), both EdDSA-signed, both placed in the #sso= fragment
+      exchangeDelegationToken(client: { id: string; secret: string } /* HTTP Basic */, subjectToken: string,
+        aud: 'dopams' | 'forensic' | 'social-media', signingKey: KeyLike, kid: string, now: Date): { token: string; expiresIn: number }
+        // verifies the kavach-api service credential FIRST (else DELEGATION_EXCHANGE_UNAUTHENTICATED), then subjectToken
+        // (aud=kavach); copies jurisdiction, postings, roles unchanged; exp = min(iat+300, subject exp)
+        // throws DELEGATION_EXCHANGE_UNAUTHENTICATED | DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED | DELEGATION_EXCHANGE_NOT_ALLOWED
+      verifyPlatformToken(token: string, opts: { kind: 'launch' | 'delegation'; expectedAud: Audience | string; jwks: JWKSResolver /* createRemoteJWKSet(PLATFORM_TOKEN_JWKS_URL) or local PLATFORM_TOKEN_PUBLIC_KEYS */; now: Date })
+      verifyDelegationToken(token: string, expectedAud: Audience, jwks: JWKSResolver, now: Date):
         VerifiedPrincipal   // throws DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED (30 s skew) | DELEGATION_TOKEN_AUDIENCE
       createDelegationAuth(app: AppId, opts: { secret: string; routePrefix: '/api/v1/ai-outputs' }): onRequestHook
         // runs before createAuthMiddleware on that prefix only; maps sub -> local user by exact username (no fallback: PLATFORM_SSO_NO_LOCAL_USER)
-      // launch token (existing SsoTokenPayload) gains: j: string[]; r: string | null; rl: number | null; dg: string | null
+      // launch token (existing SsoTokenPayload) gains: j: string[]; postings: PostingClaim[]   (F-006; replaces r/rl/dg)
       principalFromSession(authUser): VerifiedPrincipal   // session JWT carries the launch-token j/r/rl/dg claims; exp <= 15 min
     invariants:
-      - "HS256 only (alg pinned, 'none' and RS/HS confusion rejected); secret distinct from PLATFORM_SSO_SECRET and JWT_SECRET."
-      - "A delegation token is never accepted outside /api/v1/ai-outputs*; the aud=kavach token is accepted only as subjectToken of the exchange and at the kavach SSO exchange."
+      - "Asymmetric only (Gate C att. 2 F-001): platform-api signs launch AND delegation tokens with Ed25519 (alg EdDSA, kid required); jose jwtVerify with algorithms: ['EdDSA'] — HS256, alg=none, missing/unknown kid and any key outside the platform JWKS are rejected. No service other than platform-api holds signing material; app session JWTs (JWT_SECRET) are never accepted across apps."
+      - "Key rotation: at most two kids in the JWKS; verifiers cache the JWKS (PLATFORM_TOKEN_JWKS_CACHE_SECONDS) and refetch once on an unknown kid."
+      - "A delegation token is accepted as a credential only by dopams/forensic/social-media on /api/v1/ai-outputs*; kavach-api accepts it only at its SSO exchange (aud=kavach, sub check) and never as a request credential; platform-api accepts it only as subjectToken together with the service credential (F-005)."
+      - "Tokens are not revoked on logout (no jti deny-list; F-016 decision) — TTLs bound the exposure."
       - "Exchange never widens: no claim of the minted token differs from the subject token except aud, iat, exp, jti; exp never exceeds the subject's."
       - "The token is a bearer credential: never logged (log jti only), never put in URLs."
     tests: [TS-FR012-INT-02, TS-FR008-UNIT-01]

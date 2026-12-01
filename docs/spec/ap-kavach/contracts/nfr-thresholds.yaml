@@ -3,7 +3,7 @@
 # Every metric computed on synthetic data is reported with the label `synthetic` (BR-G1).
 contract:
   id: CONTRACT-NFR-THRESHOLDS
-  version: 3
+  version: 5
   source_requirement: ["requirements.md §4", AC-010-5, AC-013-3, "RFP 4.14"]
   depends_on: [CONTRACT-TESTING]
   status: active
@@ -11,13 +11,13 @@ contract:
 
 nfrs:
   - id: NFR-1
-    version: 1
+    version: 2
     source_requirement: [NFR-1, AC-004-1, AC-006-1]
     depends_on: [API-KAV-QUERY-001, API-KAV-IMG-001]
     status: active
     metric: "end-to-end latency p95 of POST /api/v1/query and POST /api/v1/images (server receive → response sent), cloud model latency included"
     thresholds: {sql_questions_p95_s: 15, hybrid_questions_p95_s: 25, image_questions_p95_s: 25}
-    measured_by: "query_log.latency_ms (route SQL vs DOCS/BOTH) and an image timing log; load script runs the SEALED + MIXED + 10 image tasks sequentially ×3 on the demo bundle with 100k synthetic FIRs"
+    measured_by: "query_log.latency_ms (route SQL vs DOCS/BOTH) and an image timing log, under LOAD-PROFILE (AMB-25) with concurrency 10 users; request mix 60% SQL, 25% hybrid/DOCS, 15% image (SEALED + MIXED + 10-image set, cycled); demo bundle with 100k synthetic FIRs"
     data: "synthetic 100k FIRs (generator --firs 100000 --seed 42)"
     suite: TS-NFR-PERF-01
     on_breach: "Gate fails; record per-step trace timings (TraceStep) to locate the slow step"
@@ -33,13 +33,13 @@ nfrs:
     suite: TS-FR009-INT-03
     on_breach: "Gate fails; check CCTNS_POLL_INTERVAL_MS, consumer lag metric"
   - id: NFR-3
-    version: 1
+    version: 2
     source_requirement: [NFR-3, AC-011-3]
     depends_on: [API-KAV-DASH-001, API-KAV-MAP-001, API-KAV-MAP-002, API-KAV-MAP-003, API-KAV-AN-001]
     status: active
     metric: "API p95 response time of dashboard + map + trend endpoints at 100 concurrent virtual users"
     thresholds: {p95_ms: 2000, error_rate_max: 0.01}
-    measured_by: "autocannon (MIT, already used by apps/api test:load) scenario: 100 VUs, 10 min, mix of 6 role dashboards across scopes; materialized view refreshed during the run"
+    measured_by: "autocannon (MIT, already used by apps/api test:load) under LOAD-PROFILE (AMB-25) at 100 concurrent connections; request mix 40% GET /api/v1/dashboards/{level} (all 6 levels, users spread across scopes), 20% /api/v1/map/incidents, 15% /api/v1/map/grid-counts, 10% /api/v1/map/heatmap, 10% /api/v1/analytics/trends, 5% /api/v1/alerts; materialized view refreshed during the run"
     data: "synthetic 100k FIRs"
     suite: TS-NFR-PERF-02
     on_breach: "Gate fails; candidates: MV refresh cost, RLS/scope filter plans (DATA_MODEL §7 not yet verified)"
@@ -76,6 +76,19 @@ nfrs:
     data: n/a
     suite: [TS-UI-A11Y-01, TS-FR016-I18N-01]
     on_breach: "Gate fails"
+
+load_profile:
+  id: LOAD-PROFILE
+  version: 1
+  source_requirement: [NFR-1, NFR-3, "requirements.md §9 AMB-25"]
+  depends_on: []
+  status: active
+  warm_up_minutes: 5
+  measured_minutes: 15
+  min_requests_per_measured_endpoint: 1000
+  concurrency: "the NFR's own concurrency (NFR-3: 100; NFR-1: 10 users)"
+  request_mix: "as listed in each NFR's measured_by"
+  rule: "p95 is computed over the 15-minute measured window only; a run with fewer than 1,000 requests on any measured endpoint is invalid, not a pass"
 
 accuracy_and_capacity:
   - id: THR-FR002-LOAD
@@ -124,12 +137,13 @@ accuracy_and_capacity:
     measured_by: "run each question as a district-scoped user; assert every returned row's ps_cd maps inside scope and the DB has no new writes (txid/stat counters)"
     suite: TS-FR004-SCOPE-01
   - id: THR-FR005-MIXED
-    version: 1
-    source_requirement: [AC-005-4]
+    version: 2
+    source_requirement: [AC-005-4, AC-005-1, "requirements.md §9 AMB-05"]
     depends_on: [GW-HYBRID_ROUTER, GW-DOCS_ANSWER]
     status: active
-    metric: "questions answered with BOTH a SQL fact and a document citation"
-    threshold: {min_correct: 10, of: 10}
+    metric: "questions answered with BOTH a SQL fact and a document citation; route accuracy on the routed evaluation set"
+    threshold: {min_correct: 10, of: 10, route_accuracy_min: 0.90}
+    route_accuracy: "AMB-05: every eval_question carries its expected route (SQL / DOCS / BOTH); route accuracy = share of questions whose recorded query_log.route equals the expected route, over the full routed evaluation set; ≥ 90%"
     measured_by: "MIXED set: route = BOTH, ≥ 1 resolvable [n] citation, SQL fact matches expected_result"
     suite: TS-FR005-ACC-01
   - id: THR-FR006-REVIEW
@@ -202,36 +216,36 @@ model_thresholds:
       measured_by: "evaluate.py --model anomaly_iforest"
       suite: TS-FR010-EVAL-01
     - id: THR-MODEL-HOTSPOT
-      version: 1
-      source_requirement: [AC-010-1, AC-010-5, "RFP 4.14 row 3"]
+      version: 2
+      source_requirement: [AC-010-1, AC-010-5, "RFP 4.14 row 3", "requirements.md §9 AMB-15"]
       depends_on: [AN-001, SM-MODEL-VERSION]
       status: active
       model: "DBSCAN (haversine, eps metres, minPts) and K-means hotspots"
-      metrics: {PRECISION_TOP_DECILE: {min: 0.80}, RECALL: {min: 0.75}, PAI: {report: true}}
-      positive_label: "planted cctns_truth.hotspot (centre + radius, active window)"
-      definition: "precision@top-decile = share of the top 10% predicted grid cells (by density) that intersect a planted hotspot active in the test window; recall = share of planted hotspots intersected by ≥ 1 predicted cluster; PAI = (hit rate) / (area share)"
+      metrics: {PRECISION_TOP_DECILE: {min: 0.80}, RECALL: {min: 0.75}, PAI: {min: 2.0}}
+      positive_label: "held-out FIRs (time-ordered test period) and planted cctns_truth.hotspot"
+      definition: "AMB-15: unit = H3 resolution-8 cell; cells ranked by predicted risk; precision@top-decile = share of the top-decile cells containing ≥ 1 held-out FIR; recall = share of planted hotspots intersected by ≥ 1 top-decile cell; PAI = (share of held-out FIRs in top-decile cells) / (share of study area covered by those cells), threshold ≥ 2.0"
       baseline: "last-period hotspots (previous window's top decile)"
       measured_by: "evaluate.py --model hotspot_dbscan|hotspot_kmeans"
       suite: TS-FR010-EVAL-01
     - id: THR-MODEL-FORECAST
-      version: 2
+      version: 3
       source_requirement: [AC-010-2, AC-010-5, CAV-005, "OI-19 decision"]
       depends_on: [AN-002, SM-MODEL-VERSION]
       status: active
       model: "SARIMA/ETS 4-week forecast per crime head × district"
       metrics: {MASE: {max_exclusive: 1.0, unit: "per crime head × district on the held-out period", report: true}}
-      pass_rule: "every crime head × district series in the held-out (time-ordered, test strictly after train) period has MASE < 1.0 against the seasonal-naive baseline; any series at or above 1.0 fails the version" 
+      pass_rule: "one kavach.evaluation_metric row per series (metric MASE, series_key '<crime_head>|<district_code>') over the held-out, time-ordered period; PASS only if EVERY series row has value < 1.0 against the seasonal-naive baseline; the aggregate row (series_key 'ALL') stores the MAX series MASE, so ALL < 1.0 ⇔ pass (Gate C att. 2 F-007)" 
       baseline: "seasonal-naive (same week last year) — MASE denominator"
       measured_by: "evaluate.py --model forecast_sarima"
       suite: TS-FR010-EVAL-01
       note: "RFP sets no forecast threshold; MASE < 1.0 fixed by OI-19 decision (discharges CAV-005 for the gate; LLD FR-010 may tighten per crime head)"
     - id: THR-MODEL-LLM-ROUTES
-      version: 1
+      version: 2
       source_requirement: [AC-013-1, AC-004-4, AC-005-4]
       depends_on: [INT-LLM-GATEWAY]
       status: active
       model: "LLM routes as model_type LLM_ROUTE (NL_TO_SQL, HYBRID_ROUTER, DOCS_ANSWER, ANSWER_RATIONALE, VISION_ANALYSIS)"
-      metrics: {EXECUTION_ACCURACY: {min: 0.90, route: NL_TO_SQL}, MIXED_BOTH_CITED: {min: 1.0, route: "HYBRID_ROUTER + DOCS_ANSWER"}}
+      metrics: {EXECUTION_ACCURACY: {min: 0.90, route: NL_TO_SQL}, MIXED_BOTH_CITED: {min: 1.0, route: "HYBRID_ROUTER + DOCS_ANSWER", note: "stored as evaluation_metric.metric = MIXED_BOTH_CITED (DDL widened)"}}
       baseline: "previous active prompt version"
       measured_by: "kavach-api accuracy suites; result stored as an evaluation_run for the route's model_version"
       suite: [TS-FR004-ACC-01, TS-FR005-ACC-01]

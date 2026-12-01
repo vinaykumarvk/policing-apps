@@ -4,7 +4,7 @@
 # license-checker (npm) and pip-licenses (Python) against `allow_list` below.
 contract:
   id: CONTRACT-DEPENDENCY-REGISTER
-  version: 2
+  version: 4
   source_requirement: [BR-G3, "policing-project-context rule 5", "architecture.md §2"]
   depends_on: []
   status: active
@@ -12,17 +12,19 @@ contract:
 
 licence_policy:
   id: DEP-POLICY
-  version: 2
+  version: 3
   source_requirement: [BR-G3]
   depends_on: []
   status: active
   allow_list_linked: [MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, PostgreSQL, 0BSD, Python-2.0, MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
   lgpl_rule: "LGPL is OSI-approved and allowed when used as an unmodified library (import / dynamic linking); a modified LGPL library must have its changes published. Decision 2026-12-02 (OI-18)." 
+  allow_list_fonts: [OFL-1.1]
+  fonts_rule: "SIL Open Font License 1.1 (OSI-approved) is allowed for font assets only (bundled or self-hosted font files), not for code (Gate C F-011)."
   allow_list_separate_process: [GPL-2.0-or-later, GPL-3.0, AGPL-3.0]
   deny: ["Timescale License (TSL)", "BSL-1.1 (e.g. Redpanda)", "SSPL", "Elastic License", "Commons Clause", "proprietary / unlicensed", "Oracle Database Free"]
   ci_check:
-    npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;MPL-2.0;Python-2.0' --excludePrivatePackages"
-    python: "pip-licenses --format=json --fail-on 'GNU General Public License v3 (GPLv3);GNU Affero General Public License v3;Server Side Public License'"
+    npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;MPL-2.0;Python-2.0;OFL-1.1' --excludePrivatePackages (OFL-1.1 accepted only for @fontsource/* font packages; script asserts that)"
+    python: "pip-licenses --from=mixed --partial-match --allow-only=\"MIT;BSD;Apache;PostgreSQL;ISC;Python Software Foundation;Mozilla Public License 2.0;GNU Lesser General Public License\" (= allow_list_linked as pip-licenses names them; any other licence, incl. UNKNOWN, fails — Gate C F-010)"
     containers: "deploy image list checked against this register by scripts/check-licences.mjs (fails on an unregistered image)"
   existing_dependencies_note: "Already-present packages (fastify, pg, jsonwebtoken, @fastify/multipart, @aws-sdk/client-s3, vitest, @playwright/test, zod) are not re-registered unless newly used by a new service."
 
@@ -154,6 +156,77 @@ dependencies:
     used_by: [apps/cctns-simulator contract tests, contracts validation]
     purpose: "Validate the OpenAPI 3.1 document and response bodies against it in contract tests"
     br_g3: pass
+
+  - id: DEP-NPM-JOSE
+    version: 1
+    source_requirement: [ADR-K8, ADR-K9, "Gate C att. 2 F-001", "Gate C att. 2 F-009"]
+    depends_on: []
+    status: active
+    name: jose
+    ecosystem: npm
+    version_range: "^5.9.6"
+    licence: MIT
+    osi_approved: true
+    linkage: linked
+    used_by: [platform-api (sign launch + delegation tokens, serve JWKS), kavach-api, dopams-api, forensic-api, social-media-api (verify via createRemoteJWKSet)]
+    purpose: "EdDSA (Ed25519) JWS signing/verification with alg pinning and JWKS key resolution"
+    br_g3: pass
+  - id: DEP-NPM-ARGON2
+    version: 1
+    source_requirement: ["Gate C F-005", "Gate C att. 2 F-009"]
+    depends_on: []
+    status: active
+    name: argon2
+    ecosystem: npm
+    version_range: "^0.41.1"
+    licence: MIT
+    osi_approved: true
+    linkage: "linked (native addon; bundles the reference Argon2 C code, CC0-1.0 / Apache-2.0)"
+    used_by: [platform-api]
+    purpose: "argon2id verification of KAVACH_SERVICE_CLIENT_SECRET against KAVACH_SERVICE_CLIENT_SECRET_HASH"
+    br_g3: pass
+  - id: DEP-NPM-I18NEXT
+    version: 1
+    source_requirement: [BR-G5, AC-016-1, "Gate C F-011"]
+    depends_on: []
+    status: active
+    name: i18next + react-i18next
+    ecosystem: npm
+    version_range: "i18next ^25.8.4; react-i18next ^16.5.4 (same ranges as dopams-ui, forensic-ui, social-media-ui)"
+    licence: MIT
+    osi_approved: true
+    linkage: linked (browser bundle)
+    used_by: [kavach-ui, platform-web]
+    purpose: "en/te (and hi/pa where shipped) locale loading and t() / Bilingual rendering"
+    br_g3: pass
+  - id: DEP-NPM-RECHARTS
+    version: 1
+    source_requirement: [AC-011-3, AC-013-2, "Gate C F-011"]
+    depends_on: []
+    status: active
+    name: recharts
+    ecosystem: npm
+    version_range: "^3.8.0 (same as dopams-ui)"
+    licence: MIT
+    osi_approved: true
+    linkage: linked (browser bundle)
+    used_by: [kavach-ui (RoleDashboard trend/forecast, ModelEvaluation)]
+    purpose: "Trend, forecast and metric charts"
+    br_g3: pass
+  - id: DEP-FONT-NOTO-SANS-TELUGU
+    version: 1
+    source_requirement: [BR-G5, NFR-6, "ux/handoff.md Q-010", "Gate C F-011"]
+    depends_on: []
+    status: active
+    name: "Noto Sans Telugu (via @fontsource/noto-sans-telugu)"
+    ecosystem: npm (font asset)
+    version_range: "@fontsource/noto-sans-telugu ^5.1.0"
+    licence: OFL-1.1
+    osi_approved: true
+    linkage: "font asset (self-hosted woff2), not code"
+    used_by: [kavach-ui, platform-web, dopams-ui, forensic-ui, social-media-ui]
+    purpose: "Consistent Telugu glyphs; added to --font-sans after Manrope"
+    br_g3: "pass (allow_list_fonts)"
 
   # ═══════════ Python — services/analytics ═══════════
   - id: DEP-PY-FASTAPI

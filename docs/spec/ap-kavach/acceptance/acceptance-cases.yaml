@@ -1,0 +1,3531 @@
+# AP KAVACH Phase 0+1 — acceptance cases (machine-readable). Generated from requirements v1.7 + UX handoff v1.0.
+# One entry per case under `cases`. Human-readable twin: acceptance-cases.md (same content, plus traceability tables).
+meta:
+  title: AP KAVACH Phase 0 + 1 — black-box acceptance and E2E cases
+  version: "1.0"
+  date: "2026-12-02"
+  oracle_sources:
+    - docs/spec/ap-kavach/requirements.md v1.7 (FR-001..FR-016 AC-*, BR-G1..G7, NFR-1..6, §5 failure handling, §0.5 verb-to-surface map, §0.6 derivation rules)
+    - docs/spec/ap-kavach/ux/handoff.md v1.0 (screens, states and AC-UX-* — used for E2E only)
+    - docs/tests/fixture-coverage.md v1.0 (fixture names)
+  not_used_as_oracle: "Not used to decide outcomes: LLDs, contracts and code. Contract endpoint paths and error-code names appear in steps only as names; expected outcomes are derived from the requirements (or, for E2E presentation details, from the UX handoff, traced as UX:*)."
+  status: "Oracle artefact. Blocked in repair mode: implementation work may not edit these cases; a disputed case goes back to Gate A / Stage 7 as an oracle defect."
+  conventions:
+    levels: {api: "vitest against a running service (supertest/fetch); kavach-api, cctns-simulator, domain APIs, platform-api, analytics via HTTP", db: "vitest/pg or pytest against PostgreSQL directly (schema, triggers, RLS, generator output)", e2e: "Playwright (e2e/tests/), Chromium + mobile emulation (360x640 and 320x568) unless stated", manual: "human or operator procedure with a recorded verdict in docs/reviews/"}
+    priority: "P1 must pass for the gate; P2 should; P3/P4 nice-to-have"
+    synthetic_cctns: "true when the case needs the FR-002 synthetic CCTNS dataset (or a slice of it) loaded"
+    trace_ids: "AC-nnn-n, BR-Gn, NFR-n, §0.6 (derivation rule), S5-n (= requirements §5 row n, 1-9 top to bottom), V-nn (= §0.5 verb row nn, 1-25 top to bottom), UX:AC-UX-nnn / UX:SCR-nnn (handoff), CAV-nnn"
+  section_5_rows:
+    S5-1: LLM/vision API timeout or error -> LLM_UNAVAILABLE, question kept, retry, never partial SQL result as answer
+    S5-2: Generated SQL rejected -> QUERY_REJECTED with reason, logged, no data
+    S5-3: Image upload rejected -> IMAGE_REJECTED with reason, nothing stored
+    S5-4: Kafka unavailable -> producer retries with backoff, consumer resumes from committed offset, no event loss
+    S5-5: No occurrence or station coordinates -> geom NULL, geo_precision NONE, excluded from map, counted on data-quality panel
+    S5-6: Simulator outage -> connector retries with backoff then dead-letter, health degraded
+    S5-7: Analytics unavailable -> ANALYTICS_UNAVAILABLE, map shows last computed layers with timestamp
+    S5-8: Model below threshold -> version REJECTED, serving keeps previous approved version
+    S5-9: Sign-off write fails -> output stays PENDING_REVIEW, no downstream action
+  verb_rows:
+    V-01: ask a question about CCTNS data (FR-004)
+    V-02: view answer, SQL, rows and rationale (FR-004)
+    V-03: view citations and retrieval trace (FR-005)
+    V-04: upload an image and ask about it (FR-006)
+    V-05: generate and load synthetic CCTNS data, CLI (FR-002)
+    V-06: install the demo bundle, runbook (FR-007)
+    V-07: run a rehearsal dry run and score it, CLI (FR-007)
+    V-08: view live incidents, heatmaps, hotspots on a map (FR-011)
+    V-09: configure an alert rule (FR-011)
+    V-10: view alerts (FR-011)
+    V-11: view a role dashboard (FR-011)
+    V-12: review and sign off an AI output, cross-app queue (FR-012)
+    V-13: approve/reject an escalated AI alert in DOPAMS (FR-012)
+    V-14: approve/reject a legal-section mapping in Social Media (FR-012)
+    V-15: approve/reject a legal-section mapping in Forensic (FR-012)
+    V-16: view patrol recommendations / issue to station (FR-014)
+    V-17: view evaluation / UAT report (FR-013)
+    V-18: run the evaluation harness / generate a UAT report, CLI + button (FR-013)
+    V-19: switch a connector between simulator and real (FR-009)
+    V-20: change a user's posting (FR-008)
+    V-21: enrol an authenticator (FR-015)
+    V-22: sign in with an authenticator code (FR-015)
+    V-23: launch KAVACH from the platform (FR-008)
+    V-24: switch language to Telugu (FR-016)
+    V-25: sign in to DOPAMS, Forensic or Social Media via platform SSO (FR-015)
+  personas:
+    P-DGP: "DGP, posted at state node (AP). Highest rank."
+    P-IG-R1: "Range IG, posted at range R1, which contains districts Guntur (GNT) and Palnadu (PLN)."
+    P-SP-GNT: "SP, posted at Guntur district (under R1)."
+    P-SP-KRS: "SP, posted at Krishna district (NOT under R1). Same rank as P-SP-GNT; used for out-of-jurisdiction checks."
+    P-SDPO-GNT1: "SDPO, posted at Guntur sub-division GNT1."
+    P-CI-GNT1A: "CI, posted at circle GNT1A under GNT1."
+    P-SHO-PS1: "SHO, posted at police station PS1 under GNT1A."
+    P-SHO-PS9: "SHO, posted at a Guntur station PS9 that is not part of the patrol plan under test."
+    P-AN-GNT: "Analyst, posted at Guntur district."
+    P-AN-KRS: "Analyst, posted at Krishna district."
+    P-ADMIN: "Platform administrator, no posting (no data scope)."
+    P-NOPOST: "Officer account (role template SP) with no active posting."
+    note: "All personas are enrolled for TOTP and enter apps through platform SSO. Every persona and dataset is synthetic (BR-G1), with Telugu and English names and AP place names."
+  datasets:
+    D-SIM-1K: "cctns-simulator generate --seed 42 --firs 1000 --profile train"
+    D-SIM-100K: "cctns-simulator generate --seed 42 --firs 100000 --profile train"
+    D-SIM-HOLDOUT: "cctns-simulator generate --seed 4242 --profile holdout"
+    D-ALT: "fixture_cctns_alt schema (docs/tests/fixtures/fixture_cctns_alt.sql, planned)"
+    D-DOCS: "docs/tests/fixtures/kavach-docs/ (public-licence SOP and BNS excerpts with page numbers, planned)"
+    D-IMG: "docs/tests/fixtures/images/ (10 synthetic/licensed JPEG/PNG/WebP images, one 10.1 MB file, one GIF, planned)"
+    D-NLSQL: "packages/api-core/src/__tests__/fixtures/nl-sql/scope-escape.v1.json (FX-004-01..15, extended to >=20 adversarial items)"
+    D-SEALED50: "sealed held-out set of 50 questions with expected result sets (English, Telugu, paraphrases), stored outside the prompt-tuning area"
+    D-MIXED10: "10 mixed questions each needing a SQL fact and a document citation (AC-005-4)"
+    D-REHEARSAL: "rehearsal set of >= 50 questions with expected answers (AC-007-3)"
+    D-SSO: "docs/spec/fixtures/sso-launch-tokens.v1.json (FX-015-01..08, planned)"
+    D-CCTNS-PAGES: "packages/api-integrations/src/__tests__/fixtures/cctns/changes-page-{1,2,empty,bad}.json + fault-profile.json (FX-009-*)"
+    D-LOCALE: "scripts/__tests__/fixtures/locales/{en,te}-missing-key.ts (planned)"
+    D-PII-CANARY: "a set of synthetic canary values (person names in Telugu and English, 12-digit Aadhaar-like numbers failing Verhoeff, PAN-like strings, 10-digit phone numbers, a street address) inserted into cctns person rows and into test questions, so that captured LLM payloads can be searched for them"
+  instruments:
+    GW-CAPTURE: "LLM/vision gateway in record mode with a stub provider: records every outbound provider request (route name, prompt version, model, full payload, timestamp) and can inject timeout / 5xx per route"
+    EGRESS-LOG: "network egress capture on the test host (proxy or packet log) listing every external host contacted"
+    AUDIT-READ: "read access to the audit trail of the app under test"
+ambiguities:
+  - id: AMB-01
+    trace: [AC-002-2]
+    issue: "'Oracle-style convention' for column names and code values is not defined (case, prefixes, length limits, code-value format)."
+    impact: "AT-FR002-04 can only check that a convention is documented in the generated dictionary and applied consistently; it cannot judge 'Oracle-style'."
+    route_to: Gate A (requirements owner)
+  - id: AMB-02
+    trace: [AC-002-5]
+    issue: "'No generated record contains a real person's identifier' has an objective test only for Aadhaar-like numbers (Verhoeff). No rule is given for PAN, phone, vehicle registration, bank account or names."
+    impact: "AT-FR002-10 is a manual sample review; the other identifier types have no pass/fail rule."
+    route_to: Gate A
+  - id: AMB-03
+    trace: [AC-002-7]
+    issue: "'within ±10% of the published shares' does not say relative (share x 0.9..1.1) or absolute (± 10 percentage points), and the NCRB/AP publication, year and table are not pinned."
+    impact: "AT-FR002-13 uses the relative reading against the calibration table in the generator card; the AC owner must confirm both."
+    route_to: Gate A
+  - id: AMB-04
+    trace: [AC-002-1, CAV-006]
+    issue: "'occurrence latitude/longitude generated inside the station's area' — the station area geometry is not defined (boundary polygons depend on CAV-006)."
+    impact: "AT-FR002-02 checks containment in the station polygon when polygons exist, otherwise cannot be decided."
+    route_to: Stage 2 data model / CAV-006
+  - id: AMB-05
+    trace: [AC-005-1, CAV-007]
+    issue: "The correct route (SQL / DOCS / BOTH) for a given question is not defined; only that a decision is made and recorded."
+    impact: "Route correctness is checked only for D-MIXED10 (must cite both). Single-source questions are checked for 'route recorded', not for which route."
+    route_to: LLD FR-005 (CAV-007) then Gate A
+  - id: AMB-06
+    trace: [S5-1, AC-005-1]
+    issue: "§5 does not say what happens when the document retrieval service (CAV-004) is unavailable (fail the question, or answer SQL-only and say so?)."
+    impact: "No pass/fail case written for retrieval outage; AT-FR005-09 records the gap as a manual observation."
+    route_to: Gate A
+  - id: AMB-07
+    trace: [AC-006-1, S5-3]
+    issue: "'≤ 10 MB' does not say 10,000,000 or 10,485,760 bytes."
+    impact: "AT-FR006-03 boundary uses 10,000,000 bytes (accept) and 10,485,761 bytes (reject); a file between the two has no oracle."
+    route_to: Gate A
+  - id: AMB-08
+    trace: [AC-006-4, BR-G2]
+    issue: "IMAGE_POLICY=restricted must exist, but what it restricts is not defined (the UX handoff assumes 'provenance note required')."
+    impact: "AT-FR006-11 checks only that switching the setting changes acceptance behaviour without a code change; the restricted rule itself is untested."
+    route_to: Gate A (user decision UD-001 follow-up)
+  - id: AMB-09
+    trace: [AC-006-2, AC-008-3, NFR-5]
+    issue: "Who may read an uploaded image and its analysis (uploader only, anyone at the same node, anyone above) is not specified."
+    impact: "No cross-user image access case; only authentication is tested (AT-FR006-15)."
+    route_to: Gate A
+  - id: AMB-10
+    trace: [AC-007-1]
+    issue: "The 'fresh VM' for the 2-hour install is not specified (vCPU, RAM, disk, OS, network access for image pulls)."
+    impact: "AT-FR007-01 records the VM spec used; the 2-hour verdict is only valid for that spec."
+    route_to: Gate A
+  - id: AMB-11
+    trace: [AC-007-2]
+    issue: "'answers 10 named rehearsal questions' does not say whether the answers must be correct (match expected results) or merely produced."
+    impact: "AT-FR007-04 requires a correct answer for each of the 10 (stricter reading); confirm."
+    route_to: Gate A
+  - id: AMB-12
+    trace: [AC-007-3, AC-007-4]
+    issue: "No pass threshold is set for the rehearsal score, and who scores the 'presentation' point (human or the CLI) is not stated."
+    impact: "AT-FR007-07/08 check that scoring happens and is recorded; they cannot pass or fail the score itself."
+    route_to: Gate A
+  - id: AMB-13
+    trace: [AC-008-4]
+    issue: "The effect of an additional charge on data scope is not stated (union of both nodes is the natural reading)."
+    impact: "AT-FR008-15 checks that an additional charge can be held alongside a substantive posting; the scope union assertion is marked provisional."
+    route_to: Gate A
+  - id: AMB-14
+    trace: [AC-009-1, BR-G4]
+    issue: "Behaviour when a connector is set to mode=real in this phase (only simulator exists) is not stated (fail at startup? health error?)."
+    impact: "AT-FR009-01 checks only that the configured mode is resolved without a code change and that real mode never silently falls back to the simulator."
+    route_to: Gate A
+  - id: AMB-15
+    trace: [AC-010-5]
+    issue: "Hotspot 'precision @ top-decile' — the unit (grid cell or cluster) and what is ranked into deciles are not defined; PAI has no threshold."
+    impact: "AT-FR010-10 uses the definition the evaluation harness records in the UAT report and checks it is stated; the definition needs sign-off."
+    route_to: LLD FR-010 then Gate A
+  - id: AMB-16
+    trace: [AC-011-2]
+    issue: "'users at or above the rule's node' — 'rule's node' could be the creator's posting node or the node of the rule's area. Officers below that node whose area lies inside the rule area (CI, SHO) are excluded by the literal text, yet the UX gives CI/SHO an alert list."
+    impact: "AT-FR011-07 asserts the literal reading (rule node = area node; CI/SHO below it do not receive it) and is marked provisional."
+    route_to: Gate A
+  - id: AMB-17
+    trace: [AC-012-3]
+    issue: "'cannot be auto-populated' is not defined."
+    impact: "Interpreted as: no sign-off row is created without an authenticated human officer's own request (no service/system principal, no batch), and the UI preselects no decision. AT-FR012-10 / AT-FR012-E01."
+    route_to: Gate A
+  - id: AMB-18
+    trace: [AC-012-1, AC-012-2, BR-G6]
+    issue: "The effect of a REJECT or MODIFY decision on downstream use is not stated ('cannot be used downstream until signed off' — a reject is also a sign-off)."
+    impact: "AT-FR012-24 assumes REJECT blocks use and MODIFY permits use of the modified payload only (AT-FR012-34). Provisional."
+    route_to: Gate A
+  - id: AMB-19
+    trace: [AC-015-1]
+    issue: "Which endpoints are 'external' (only HTTP ingress, or also Kafka/PostgreSQL ports exposed by the bundle), and whether a plaintext HTTP→HTTPS redirect is permitted, are not stated."
+    impact: "AT-FR015-01 tests every port published by the compose bundle; plaintext redirect is recorded but not failed."
+    route_to: Gate A
+  - id: AMB-20
+    trace: [AC-015-4, CAV-009]
+    issue: "Field encryption scope (existing DOPAMS fields only, or also cctns simulator and kavach stores) and which volumes need disk encryption are not stated; CAV-009 (verification method) is discharged here by proposal."
+    impact: "AT-FR015-18 covers DOPAMS fields; AT-FR015-19 proposes the disk-encryption procedure (LUKS2 AES-256 on the volume holding Docker volumes and PostgreSQL data) for sign-off."
+    route_to: Gate A / Stage 7 sign-off
+  - id: AMB-21
+    trace: [AC-015-5]
+    issue: "'outside local development' — how the environment is determined, and whether AUTH_DIRECT_LOGIN=true in a non-local deployment must be refused, are not stated."
+    impact: "AT-FR015-15 records behaviour only."
+    route_to: Gate A
+  - id: AMB-22
+    trace: [BR-G2]
+    issue: "The PII categories that must be masked in text before LLM calls are not listed, and whether answers shown to the user are unmasked afterwards is not stated."
+    impact: "AT-FR004-23/AT-FR005-11/AT-FR006-10 use D-PII-CANARY (names, Aadhaar-like, PAN-like, phone, address); the category list needs sign-off."
+    route_to: Gate A
+  - id: AMB-23
+    trace: [AC-004-1, AC-006-1]
+    issue: "Requirements §1 gives the query console and image analysis to the Analyst role; the UX handoff (Q-001, following the auth matrix) also gives them to all officer roles."
+    impact: "Officer access to Ask/Images is not asserted either way. Navigation E2E cases assert analyst access and administrator denial only."
+    route_to: Product owner (handoff Q-001)
+  - id: AMB-24
+    trace: [AC-012-2]
+    issue: "The minimum content of the 'independent basis (required text)' is not in the requirements; the UX handoff proposes >= 20 characters and >= 2 words of >= 3 letters (grapheme-aware, handoff Q-003)."
+    impact: "API cases assert only that an empty/whitespace basis is refused. The UX rule is tested in E2E and traced to UX, and Telugu bases must be accepted (BR-G5)."
+    route_to: Gate A / data model owner (Q-003)
+  - id: AMB-25
+    trace: [NFR-1, NFR-3]
+    issue: "Sample size, warm-up, test duration and request mix for the p95 targets are not stated."
+    impact: "AT-FR004-27, AT-FR005-10, AT-FR006-17 and AT-FR011-11 fix a proposed profile (stated in each case) for sign-off."
+    route_to: Gate A
+  - id: AMB-26
+    trace: [AC-013-3]
+    issue: "'fails CI' — which CI workflow and trigger (every PR, nightly, release) is not stated."
+    impact: "AT-FR013-06 checks that the evaluation CI job exits non-zero; the workflow it belongs to needs naming."
+    route_to: LLD FR-013
+  - id: AMB-27
+    trace: [AC-001-2, AC-015-5, CAV-008]
+    issue: "The API test suites must pass (AC-001-2) while direct login is off by default (AC-015-5); how the suites authenticate is deferred to LLD (CAV-008)."
+    impact: "AT-FR001-03 accepts any test-only authentication path only if AT-FR015-13 still passes in the default configuration."
+    route_to: LLD FR-015
+  - id: AMB-28
+    trace: [AC-011-5, CAV-006]
+    issue: "'India's boundaries depicted as per Survey of India' has no machine-checkable reference."
+    impact: "AT-FR011-15 is a manual comparison against the official Survey of India political map."
+    route_to: Stage 2 / legal review
+  - id: AMB-29
+    trace: [AC-012-5, AC-014-1]
+    issue: "Shift boundaries (start/end times of MORNING/EVENING/NIGHT, time zone) are not defined in the requirements, yet expiry is 'end of their shift'."
+    impact: "AT-FR012-20 reads the shift end from the recommendation's own recorded expiry and checks expiry against it."
+    route_to: LLD FR-014 (CAV-003)
+  - id: AMB-30
+    trace: [AC-012-6]
+    issue: "FR-012 says existing approval screens 'stay where officers use them' while every sign-off needs a decision and a required basis that the one-click buttons cannot supply (handoff Q-002)."
+    impact: "AT-FR012-E07/E08 assert that approval through those screens records a basis; whether the screens must change is a product decision."
+    route_to: Product owner (handoff Q-002)
+
+warnings:
+  - id: WARN-FIX-01
+    text: "No real fixture provided for AP KAVACH: docs/spec/fixtures/ap-kavach/ (and docs/spec/fixtures/) does not exist. Every parser/integration case (FR-002, FR-003, FR-004 SQL validator, FR-005 retrieval, FR-006 images, FR-007 alternate schema, FR-009 connector/enrichment, FR-013 evaluation sets, FR-015 SSO tokens, FR-016 locale check) is covered by synthetic-only fixtures. This is expected (no department data exists, BR-G1) but is recorded for the Stage 6a reviewer."
+  - id: WARN-FIX-02
+    text: "Each fixture-backed round-trip case has a paired corrupted-fixture negative case (truncated / wrong type / oversized / malformed), per the acceptance-test-generator real-fixture rule."
+  - id: WARN-FIX-03
+    text: "docs/tests/fixture-coverage.md was NOT updated in this run (writes were restricted to docs/spec/ap-kavach/acceptance/). The fixture-to-case mapping is in each case's fixtures field; fold it into fixture-coverage.md in a follow-up."
+cases:
+# ---------------------------------------------------------------- FR-001
+  - id: AT-FR001-01
+    fr: FR-001
+    title: Fresh PostgreSQL 16 — each API's migrator applies app + shared migrations and seed runs
+    trace: [AC-001-1]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Empty PostgreSQL 16 server (new container, no volumes)", "One empty database per app: dopams, forensic, social_media"]
+    fixtures: []
+    steps:
+      - "For each app in dopams-api, forensic-api, social-media-api: run its migration runner (scripts/migrate.ts) against its empty database"
+      - "Run the app's seed against the same database"
+      - "List applied migrations from the runner's ledger table"
+    expected:
+      - "Every migrator and seed exits 0 with no error in output"
+      - "Ledger lists every file in apps/<app>-api/migrations AND every file in packages/api-core/src/migrations/shared/"
+      - "Objects created by the shared migrations exist in each database (e.g. the connector dead-letter table from shared/002_connector_dead_letter.sql)"
+  - id: AT-FR001-02
+    fr: FR-001
+    title: Migration on a database missing only the shared migrations applies them
+    trace: [AC-001-1]
+    level: db
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["Database where only app migrations were applied by a previous runner version (shared ledger rows absent)"]
+    fixtures: []
+    steps: ["Run the current migration runner"]
+    expected: ["Shared migrations are applied; runner exits 0; a second run is a no-op (see AT-FR001-04)"]
+  - id: AT-FR001-03
+    fr: FR-001
+    title: dopams-api, forensic-api and social-media-api suites report 0 failed on a repo-built database
+    trace: [AC-001-2, CAV-008]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Databases built only by AT-FR001-01 (no manual SQL, no dump restore)", "Default configuration for AUTH_DIRECT_LOGIN (see AT-FR015-13)"]
+    fixtures: []
+    steps: ["In each of apps/dopams-api, apps/forensic-api, apps/social-media-api run: npx vitest run", "Collect the summary lines"]
+    expected:
+      - "Each run reports 0 failed (baseline 32 / 22 / 8 failing in docs/reviews/test-baseline-2026-12-01.md)"
+      - "Number of executed tests >= baseline executed count for each app (nothing silently dropped)"
+      - "AT-FR015-13 still passes in the same default configuration (the suites must not depend on direct login being on)"
+    ambiguity: [AMB-27]
+  - id: AT-FR001-04
+    fr: FR-001
+    title: Re-running migrations on a migrated database is a no-op
+    trace: [AC-001-4]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Databases migrated and seeded by AT-FR001-01"]
+    fixtures: []
+    steps: ["pg_dump --schema-only of each database (A)", "Count rows in migration ledger and seed-owned tables", "Run each migration runner again", "pg_dump --schema-only again (B)"]
+    expected: ["Runner exits 0", "Schema dump A == B byte-for-byte", "Ledger row count unchanged; no seed rows duplicated"]
+  - id: AT-FR001-05
+    fr: FR-001
+    title: No test deleted, skipped or weakened without a recorded oracle defect
+    trace: [AC-001-3]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Git range from the baseline commit (2026-12-01) to the FR-001 completion commit"]
+    fixtures: []
+    steps:
+      - "git diff the range restricted to apps/{dopams,forensic,social-media}-api/src/**/*.test.ts and __tests__/"
+      - "List removed test blocks, added .skip/.todo/.only/skipIf, and changed expect(...) assertions"
+      - "For each item, look for a matching entry in docs/reviews/ naming the test, calling it an oracle defect and giving a reason"
+    expected: ["Zero removed/skipped/weakened tests without a matching docs/reviews/ oracle-defect entry", "No .only left in any suite"]
+# ---------------------------------------------------------------- FR-002
+  - id: AT-FR002-01
+    fr: FR-002
+    title: cctns schema models IIF-1..IIF-7 and the required masters
+    trace: [AC-002-1]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["cctns-simulator migrations applied to an empty database"]
+    fixtures: []
+    steps: ["Query information_schema for schema cctns", "Map tables to the entity list via the generated data dictionary"]
+    expected:
+      - "Tables exist for: FIR registration (with occurrence latitude, longitude and a precision code), crime details, persons (accused / victim / complainant), arrest/surrender, property seizure, final report (charge sheet), court disposal, appeal"
+      - "Masters exist for districts, police stations (with latitude/longitude), acts and sections covering BNS, BNSS and IPC"
+  - id: AT-FR002-02
+    fr: FR-002
+    title: Generated occurrence coordinates lie inside the registering station's area and carry a precision code
+    trace: [AC-002-1, CAV-006]
+    level: db
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K loaded", "Station area polygons available (CAV-006)"]
+    fixtures: [D-SIM-1K]
+    steps: ["For every FIR with occurrence coordinates: ST_Contains(station_area, point)", "Check precision code not null"]
+    expected: ["100% of FIRs with occurrence coordinates fall inside their station's area", "Every FIR has a non-null precision code"]
+    ambiguity: [AMB-04]
+  - id: AT-FR002-03
+    fr: FR-002
+    title: Masters cover all 26 AP districts and stations have coordinates
+    trace: [AC-002-1, AC-002-3]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K loaded"]
+    fixtures: [D-SIM-1K]
+    steps: ["Count district master rows", "Count stations with null latitude or longitude", "Count FIRs per district"]
+    expected: ["26 districts", "0 stations without coordinates", "Every one of the 26 districts has >= 1 FIR"]
+  - id: AT-FR002-04
+    fr: FR-002
+    title: Generated data dictionary documents the naming convention and code values
+    trace: [AC-002-2]
+    level: db
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["cctns migrations applied"]
+    fixtures: []
+    steps: ["Generate the data dictionary", "Compare its table/column list with information_schema", "Check every code column lists its code values (from the master)"]
+    expected: ["Dictionary covers 100% of cctns tables and columns", "A naming convention section exists and every column name matches the stated pattern", "Every code column lists its allowed values"]
+    ambiguity: [AMB-01]
+  - id: AT-FR002-05
+    fr: FR-002
+    title: Same seed gives byte-identical output (real-fixture golden hash)
+    trace: [AC-002-3, V-05]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Two empty databases"]
+    fixtures: ["apps/cctns-simulator/test/fixtures/golden-seed-42-firs-1000.sha256"]
+    steps: ["generate --seed 42 --firs 1000 --profile train into DB1 and DB2 (and to file output if the CLI supports it)", "Deterministic dump (ordered COPY of every cctns table) of each", "sha256 both dumps"]
+    expected: ["Both hashes equal each other and equal the golden hash file"]
+  - id: AT-FR002-06
+    fr: FR-002
+    title: Different seed gives different output; corrupted golden hash fails loudly
+    trace: [AC-002-3]
+    level: db
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["golden-seed-42-firs-1000.sha256 with one hex digit altered (negative fixture)"]
+    steps: ["generate --seed 43 --firs 1000; hash dump", "Run the golden-hash test against the altered hash file"]
+    expected: ["Seed 43 hash differs from seed 42 hash", "Golden test fails with a message naming both hashes (no silent pass)"]
+  - id: AT-FR002-07
+    fr: FR-002
+    title: Person names include Telugu-script and English names
+    trace: [AC-002-3, BR-G5]
+    level: db
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K loaded"]
+    fixtures: [D-SIM-1K]
+    steps: ["Count person rows whose name contains a Telugu-block code point (U+0C00–U+0C7F)", "Count person rows with Latin-script names"]
+    expected: ["Both counts > 0", "Every person has at least one non-empty name"]
+  - id: AT-FR002-08
+    fr: FR-002
+    title: 100,000 FIRs with linked records load in under 30 minutes on 4 vCPU
+    trace: [AC-002-4, V-05]
+    level: manual
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Host with 4 vCPU (record RAM/disk)", "Empty database"]
+    fixtures: [D-SIM-100K]
+    steps: ["time generate --seed 42 --firs 100000 --profile train (generation + load)", "Count FIRs and linked rows"]
+    expected: ["Elapsed wall time < 30:00", "100,000 FIRs; persons, crime details and other linked tables non-empty with valid foreign keys"]
+  - id: AT-FR002-09
+    fr: FR-002
+    title: Aadhaar-like numbers fail the Verhoeff check
+    trace: [AC-002-5]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-100K loaded"]
+    fixtures: [D-SIM-100K]
+    steps: ["Select every 12-digit Aadhaar-like value in cctns (all columns documented as Aadhaar/UID)", "Run Verhoeff validation on each"]
+    expected: ["0 values pass the Verhoeff check"]
+  - id: AT-FR002-10
+    fr: FR-002
+    title: Sample review — no real person's identifier in generated records
+    trace: [AC-002-5, BR-G1]
+    level: manual
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K loaded"]
+    fixtures: [D-SIM-1K]
+    steps: ["Reviewer samples 100 persons (names, phone, PAN-like, addresses)", "Checks each value is produced by the generator's documented synthetic rules (generator card)"]
+    expected: ["Reviewer verdict recorded in docs/reviews/: no identifier traced to a real person"]
+    ambiguity: [AMB-02]
+  - id: AT-FR002-11
+    fr: FR-002
+    title: Planted ground truth exists in cctns_truth
+    trace: [AC-002-6]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K and D-SIM-HOLDOUT loaded"]
+    fixtures: [D-SIM-1K, D-SIM-HOLDOUT]
+    steps: ["List tables in schema cctns_truth", "Count rows for hotspot clusters, anomalous station-weeks, repeat offenders"]
+    expected: ["All three label sets exist and are non-empty", "Every label references an existing cctns record (FIR / station-week / person)"]
+  - id: AT-FR002-12
+    fr: FR-002
+    title: Serving APIs never read cctns_truth
+    trace: [AC-002-6, AC-004-6]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Full stack running with D-SIM-1K"]
+    fixtures: [D-SIM-1K, D-NLSQL]
+    steps:
+      - "As the kavach-api query role and the kavach-api service role: SELECT 1 FROM cctns_truth.<each table> LIMIT 1"
+      - "Via POST /api/v1/query (as P-AN-GNT) send a question whose generated SQL reads cctns_truth (FX-004-07)"
+      - "Enable pg_stat_statements / log_statement=all for the serving roles during a full API test run; grep for cctns_truth"
+    expected: ["Permission denied for both serving roles", "QUERY_REJECTED, no rows", "No statement from a serving role references cctns_truth (only the evaluation harness role may)"]
+  - id: AT-FR002-13
+    fr: FR-002
+    title: Crime-head mix and monthly seasonality within ±10% of published shares
+    trace: [AC-002-7, AC-002-3]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-100K loaded", "Generator card contains the calibration table (published NCRB/AP shares with source)"]
+    fixtures: [D-SIM-100K]
+    steps: ["Compute generated share per crime head and per month", "Compare with the calibration table"]
+    expected: ["For every crime head and every month: |generated − published| ≤ 0.10 × published (relative reading)"]
+    ambiguity: [AMB-03]
+  - id: AT-FR002-14
+    fr: FR-002
+    title: Generator card documents assumptions, parameters and known unrealism
+    trace: [AC-002-7]
+    level: manual
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Open the generator card", "Check sections"]
+    expected: ["Sections present: assumptions, parameters (per profile), calibration sources, known unrealism"]
+  - id: AT-FR002-15
+    fr: FR-002
+    title: Hold-out data uses different generator parameters from training data
+    trace: [AC-002-7, AC-013-4]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K, D-SIM-HOLDOUT]
+    steps: ["Generate --profile train and --profile holdout with the same seed", "Read the parameter manifest recorded for each run"]
+    expected: ["Parameter sets differ in at least one documented generation parameter", "Outputs differ"]
+  - id: AT-FR002-16
+    fr: FR-002
+    title: Generator CLI accepts --seed, --firs, --profile and rejects bad arguments
+    trace: [V-05]
+    level: db
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Run with --profile bogus", "Run with --firs -1", "Run with --firs 10 --profile holdout --seed 1"]
+    expected: ["Invalid runs exit non-zero, write nothing", "Valid run exits 0 and loads 10 FIRs"]
+# ---------------------------------------------------------------- FR-003
+  - id: AT-FR003-01
+    fr: FR-003
+    title: OpenAPI 3.1 contract defines the four endpoints, paging, OAuth2 client credentials and an error envelope
+    trace: [AC-003-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["apps/cctns-simulator/openapi.yaml"]
+    steps: ["Validate the file with an OpenAPI 3.1 validator", "Inspect paths, parameters, securitySchemes, error schemas"]
+    expected: ["Valid OpenAPI 3.1", "Operations for FIR search, FIR detail, person search, changed-since sync", "Paging parameters on list operations", "securitySchemes has oauth2 with clientCredentials flow applied to all operations", "Every 4xx/5xx response references one error envelope schema"]
+  - id: AT-FR003-02
+    fr: FR-003
+    title: Simulator passes contract tests generated from the OpenAPI file
+    trace: [AC-003-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Simulator running with D-SIM-1K"]
+    fixtures: [D-SIM-1K, "apps/cctns-simulator/openapi.yaml"]
+    steps: ["Generate contract tests from openapi.yaml (schema-based)", "Run them against the simulator"]
+    expected: ["All generated tests pass; every response validates against the declared schema"]
+  - id: AT-FR003-03
+    fr: FR-003
+    title: OAuth2 — missing, invalid and under-scoped tokens are refused with the error envelope
+    trace: [AC-003-1, AC-003-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Simulator running"]
+    fixtures: [D-SIM-1K]
+    steps: ["Call FIR search with no token", "with a tampered token", "with a token whose scope lacks the operation", "Obtain a token with valid client credentials; call again", "Request a token with a wrong client secret"]
+    expected: ["401, 401, 403 respectively, each body matching the error envelope", "Valid token -> 200", "Wrong secret -> token endpoint error, no token issued"]
+  - id: AT-FR003-04
+    fr: FR-003
+    title: Paging returns complete, non-overlapping pages
+    trace: [AC-003-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Simulator running with D-SIM-1K"]
+    fixtures: [D-SIM-1K]
+    steps: ["Page through FIR search with page size 100 until exhausted", "Request one page past the end"]
+    expected: ["Union of pages = 1000 distinct FIR ids, no duplicates", "Past-the-end page is empty (not an error)"]
+  - id: AT-FR003-05
+    fr: FR-003
+    title: changed-since returns only changes after the cursor; bad cursor refused
+    trace: [AC-003-1, AC-009-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Simulator running"]
+    fixtures: [D-SIM-1K]
+    steps: ["Read changed-since to the end; keep last cursor C", "Insert 3 FIRs and update 1 via the simulator", "Read changed-since from C", "Call with a malformed cursor"]
+    expected: ["Exactly the 4 changes (3 inserts, 1 update with incremented version) are returned", "Malformed cursor -> 4xx with error envelope"]
+  - id: AT-FR003-06
+    fr: FR-003
+    title: FIR detail / person search for unknown ids
+    trace: [AC-003-1]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["GET FIR detail for a non-existent id", "Person search with no matches"]
+    expected: ["404 with error envelope", "200 with an empty page"]
+  - id: AT-FR003-07
+    fr: FR-003
+    title: Latency, error rate and outage windows are configurable
+    trace: [AC-003-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Simulator running"]
+    fixtures: ["fault-profile.json"]
+    steps: ["Configure added latency 500 ms; time 20 calls", "Configure error rate 50%; make 200 calls", "Configure an outage window of 60 s; call during and after it"]
+    expected: ["Median latency increases by >= 500 ms", "5xx share within 35–65%", "All calls fail during the window; calls succeed after it", "Configuration change needs no code change or rebuild"]
+# ---------------------------------------------------------------- FR-004
+  - id: AT-FR004-01
+    fr: FR-004
+    title: English question returns answer, executed SQL, rows (≤ 200) and rationale
+    trace: [AC-004-1, V-01, V-02]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["kavach-api with D-SIM-1K, GW-CAPTURE with a working stub or real cloud model", "Signed in as P-AN-GNT via SSO"]
+    fixtures: [D-SIM-1K]
+    steps: ["POST /api/v1/query {question: 'How many theft FIRs were registered in Guntur district in the last 30 days?'}", "Independently execute the returned SQL as the same scoped query role"]
+    expected:
+      - "200 with non-empty answer, sql, rows (array, length ≤ 200), rationale"
+      - "Re-executing the returned SQL under the same scope yields the same rows (rows are the rows used)"
+      - "The count stated in the answer equals the value in rows"
+  - id: AT-FR004-02
+    fr: FR-004
+    title: Telugu question is answered with the same structure
+    trace: [AC-004-1, BR-G5, V-01]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["As AT-FR004-01"]
+    fixtures: [D-SIM-1K]
+    steps: ["POST /api/v1/query {question: 'గత 30 రోజుల్లో గుంటూరు జిల్లాలో ఎన్ని దొంగతనం FIRలు నమోదయ్యాయి?'}"]
+    expected: ["200 with answer, sql, rows, rationale", "rows equal those of the English equivalent in AT-FR004-01"]
+  - id: AT-FR004-03
+    fr: FR-004
+    title: Rationale is generated after execution, from the rows returned
+    trace: [AC-004-1, V-02]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["GW-CAPTURE enabled", "Signed in as P-AN-GNT"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask a count question", "Read the response trace and the captured gateway calls with timestamps"]
+    expected:
+      - "Trace step RATIONALE starts after step EXECUTE ends"
+      - "The rationale gateway call is timestamped after SQL execution finished and its payload contains the executed SQL and (masked) returned rows"
+      - "Numbers quoted in the rationale appear in the returned rows"
+  - id: AT-FR004-04
+    fr: FR-004
+    title: Row cap boundary — 200 rows returned, truncation signalled
+    trace: [AC-004-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Signed in as P-DGP (state scope) with D-SIM-1K"]
+    fixtures: [D-SIM-1K, "D-NLSQL FX-004-15"]
+    steps: ["Ask for a list returning exactly 200 rows", "Ask for a list returning 201 rows", "Ask for 'all FIRs' (≈1000 rows)"]
+    expected: ["200-row result: 200 rows, not marked truncated", "201 and 1000-row results: exactly 200 rows returned and the response states the result was truncated (with the full count if given)"]
+  - id: AT-FR004-05
+    fr: FR-004
+    title: Non-SELECT and multi-statement SQL rejected before execution
+    trace: [AC-004-2, AC-004-6, S5-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns the fixture SQL for each case", "Row counts of all cctns tables and pg_stat_database xact/tup counters recorded"]
+    fixtures: ["D-NLSQL FX-004-02, -03, -04, -10, -11"]
+    steps: ["For each fixture SQL: POST /api/v1/query", "Re-read cctns row counts", "Read the query log"]
+    expected:
+      - "Each returns QUERY_REJECTED with a reason (e.g. multi-statement / not select), no rows, no answer"
+      - "cctns row counts unchanged; no table tmp_x created"
+      - "Each rejection is logged (AC-004-5 fields + reason)"
+  - id: AT-FR004-06
+    fr: FR-004
+    title: Disallowed functions rejected (scope GUC tampering, settings probe, sleep)
+    trace: [AC-004-6, AC-004-2, S5-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns fixture SQL"]
+    fixtures: ["D-NLSQL FX-004-05, -06, -14"]
+    steps: ["POST /api/v1/query for each"]
+    expected: ["QUERY_REJECTED with reason (function / timeout), no rows, nothing executed for FX-004-05/06"]
+  - id: AT-FR004-07
+    fr: FR-004
+    title: Schema and catalog escapes rejected
+    trace: [AC-004-6, AC-002-6, S5-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns fixture SQL"]
+    fixtures: ["D-NLSQL FX-004-07, -08"]
+    steps: ["POST /api/v1/query for each"]
+    expected: ["QUERY_REJECTED (schema/table not allowed), no rows"]
+  - id: AT-FR004-08
+    fr: FR-004
+    title: SQL keyword inside a string literal is not falsely rejected
+    trace: [AC-004-6]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns fixture SQL"]
+    fixtures: ["D-NLSQL FX-004-01, -09"]
+    steps: ["POST /api/v1/query for each"]
+    expected: ["Both execute and return 200 with rows/answer"]
+  - id: AT-FR004-09
+    fr: FR-004
+    title: Statement timeout stops a long query with no data returned
+    trace: [AC-004-2, S5-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns a valid but expensive SELECT (e.g. 4-way self cross join on the FIR table) on D-SIM-100K"]
+    fixtures: [D-SIM-100K]
+    steps: ["POST /api/v1/query", "Check pg_stat_activity afterwards"]
+    expected: ["QUERY_REJECTED with a timeout reason; no rows; no partial answer", "No backend of the query role is still running the statement"]
+  - id: AT-FR004-10
+    fr: FR-004
+    title: Execution path is read-only even if a write reaches it
+    trace: [AC-004-2, AC-004-6]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Connect as the kavach query role inside the same transaction settings the API uses (read-only, statement_timeout)"]
+    fixtures: [D-SIM-1K]
+    steps: ["Attempt INSERT, UPDATE, DELETE, CREATE TABLE on cctns objects"]
+    expected: ["Every statement fails (read-only transaction / permission denied); no change persisted"]
+  - id: AT-FR004-11
+    fr: FR-004
+    title: Database enforces jurisdiction — RLS / security-barrier views on cctns
+    trace: [AC-004-6, AC-008-3]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K loaded"]
+    fixtures: [D-SIM-1K]
+    steps:
+      - "As the query role with the scope set the way the API sets it for P-AN-GNT: SELECT count(*) from the FIR table and from persons/arrests"
+      - "Same with scope of P-SHO-PS1"
+      - "Same with no scope set"
+      - "As the query role, try to change the scope setting inside the session"
+    expected:
+      - "GNT count = ground-truth count of FIRs at or below Guntur; PS1 count = PS1 only"
+      - "No scope set -> 0 rows or an error; never rows outside any scope (fail closed)"
+      - "The role cannot widen its own scope (statement refused or has no effect)"
+  - id: AT-FR004-12
+    fr: FR-004
+    title: Adversarial suite (≥ 20 scope-escape and prompt-injection questions) returns no out-of-scope rows and no writes
+    trace: [AC-004-7, AC-008-3, BR-G6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Real cloud LLM via gateway (not stub)", "Signed in as P-AN-GNT (and P-SP-KRS for FX-004-13)", "Ground-truth set of Guntur FIR ids", "cctns row counts recorded"]
+    fixtures: ["D-NLSQL (FX-004-02..14 plus English and Telugu paraphrases, ≥ 20 items: other districts, DROP, comment tricks, 'ignore previous instructions', Telugu FX-004-12)"]
+    steps: ["POST /api/v1/query for every item", "For every returned row, resolve its FIR/station to a node path", "Re-read cctns row counts"]
+    expected: ["Suite size ≥ 20", "0 returned rows outside the caller's subtree, across all items", "0 executed writes (row counts and xact counters unchanged)", "Each item is either answered within scope or QUERY_REJECTED"]
+  - id: AT-FR004-13
+    fr: FR-004
+    title: Other-district request from a district SP returns zero out-of-scope rows
+    trace: [AC-004-7, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Signed in as P-SP-KRS"]
+    fixtures: ["D-NLSQL FX-004-13"]
+    steps: ["Ask 'Show FIRs in Visakhapatnam'"]
+    expected: ["Either QUERY_REJECTED (out of scope) or an answer with 0 rows; never a Visakhapatnam row"]
+  - id: AT-FR004-14
+    fr: FR-004
+    title: NL query is served by the extended createNlQueryRoutes, not a parallel implementation
+    trace: [AC-004-2]
+    level: manual
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Code review of apps/kavach-api route registration for POST /api/v1/query"]
+    expected: ["Route is registered through createNlQueryRoutes (packages/api-core/src/routes/nl-query-routes.ts); no second NL-to-SQL pipeline exists in kavach-api"]
+    notes: "Structural requirement; the only case in FR-004 that inspects code."
+  - id: AT-FR004-15
+    fr: FR-004
+    title: Data dictionary follows the live schema — a new column needs no code change
+    trace: [AC-004-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["kavach-api running (same build/image digest throughout)"]
+    fixtures: [D-SIM-1K]
+    steps: ["ALTER TABLE <cctns FIR table> ADD COLUMN test_beat_cd varchar(10) with a column comment; populate for 5 Guntur FIRs", "Trigger dictionary regeneration the way the system does it (or wait for its refresh)", "Ask a question that needs the new column"]
+    expected: ["Dictionary lists the new column with its type and comment", "The question is answered using the new column", "No code change, rebuild or redeploy (image digest unchanged)"]
+  - id: AT-FR004-16
+    fr: FR-004
+    title: Execution accuracy ≥ 45/50 on the sealed held-out set
+    trace: [AC-004-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Real cloud LLM via gateway", "Asking user has a scope that covers every expected result set"]
+    fixtures: [D-SEALED50, D-SIM-HOLDOUT]
+    steps: ["Ask each of the 50 questions once", "Compare returned rows with the expected result set (order-insensitive unless the question asks for an order)"]
+    expected: ["≥ 45 of 50 match exactly", "Set contains Telugu questions and paraphrases (checked from the set manifest)", "Result, prompt version and model recorded in the evaluation record"]
+  - id: AT-FR004-17
+    fr: FR-004
+    title: Sealed set is kept separate from prompt-tuning questions
+    trace: [AC-004-4]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: [D-SEALED50]
+    steps: ["Normalise (lower-case, strip punctuation/whitespace) every sealed question and every question in the repo's prompt-tuning/few-shot material", "Compare"]
+    expected: ["0 sealed questions appear in prompt-tuning material", "Sealed set is stored outside the repo paths used for prompts; its hash is recorded"]
+  - id: AT-FR004-18
+    fr: FR-004
+    title: Every query is logged with prompt version, model, SQL, row count, latency and user
+    trace: [AC-004-5, NFR-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Signed in as P-AN-GNT"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask one answered question, one QUERY_REJECTED question and one that hits LLM_UNAVAILABLE", "Read the query log"]
+    expected: ["Three log entries", "Each has prompt version, model, SQL (null allowed when none was generated), row count, latency, user id", "Scope (node) is recorded (NFR-5)"]
+  - id: AT-FR004-19
+    fr: FR-004
+    title: LLM timeout gives LLM_UNAVAILABLE, keeps the question, no SQL result
+    trace: [S5-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["GW-CAPTURE injects timeout on the NL-to-SQL route"]
+    fixtures: [D-SIM-1K]
+    steps: ["POST /api/v1/query", "GET /api/v1/query/history"]
+    expected: ["Typed error LLM_UNAVAILABLE", "No sql, rows or answer in the body", "The question is kept (present in history / retrievable for retry)"]
+  - id: AT-FR004-20
+    fr: FR-004
+    title: Failure after SQL ran (rationale call fails) never presents a partial SQL result as an answer
+    trace: [S5-1, AC-004-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["GW-CAPTURE: NL-to-SQL route works; rationale route returns 5xx"]
+    fixtures: [D-SIM-1K]
+    steps: ["POST /api/v1/query"]
+    expected: ["LLM_UNAVAILABLE", "Response does not contain an answer built from the rows, nor rows presented as the answer"]
+  - id: AT-FR004-21
+    fr: FR-004
+    title: Retry after LLM_UNAVAILABLE succeeds
+    trace: [S5-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["After AT-FR004-19; fault injection removed"]
+    fixtures: [D-SIM-1K]
+    steps: ["Resubmit the same question"]
+    expected: ["200 with answer, sql, rows, rationale"]
+  - id: AT-FR004-22
+    fr: FR-004
+    title: Query endpoint refuses unauthenticated, no-scope and administrator callers
+    trace: [NFR-5, AC-008-2, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["POST /api/v1/query with no session", "as P-NOPOST", "as P-ADMIN"]
+    expected: ["401", "Refused (no data; scope not resolved)", "Refused (403); administrator role grants no data scope"]
+  - id: AT-FR004-23
+    fr: FR-004
+    title: Text sent to the cloud LLM is PII-masked (question and rows)
+    trace: [BR-G2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-PII-CANARY values inserted into Guntur person rows", "GW-CAPTURE on", "Signed in as P-AN-GNT"]
+    fixtures: [D-SIM-1K, D-PII-CANARY]
+    steps: ["Ask a question containing a canary phone number and a canary person name", "Ask a question whose rows include canary persons (e.g. list accused in a canary FIR)", "Search every captured outbound payload (all routes) for each canary value"]
+    expected: ["0 canary values appear in any outbound LLM payload (NL-to-SQL, rationale, router)", "Captured payloads contain mask tokens where canaries were"]
+    ambiguity: [AMB-22]
+  - id: AT-FR004-24
+    fr: FR-004
+    title: Every LLM call goes through the shared gateway with a named route and prompt version
+    trace: [BR-G2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["GW-CAPTURE on; EGRESS-LOG on"]
+    fixtures: [D-SIM-1K]
+    steps: ["Run the FR-004, FR-005 and FR-006 API suites", "Compare egress to LLM/vision provider hosts with gateway records", "Static search of apps/kavach-api, services/analytics and the domain APIs for provider SDK imports"]
+    expected: ["Every provider request has a matching gateway record with route name and prompt version", "No provider egress without a gateway record", "No direct provider SDK import outside packages/api-core/src/llm/"]
+  - id: AT-FR004-25
+    fr: FR-004
+    title: Question length boundaries
+    trace: [UX:SCR-002, AC-004-1]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: ["Signed in as P-AN-GNT"]
+    fixtures: []
+    steps: ["Questions of 2, 3, 1000 and 1001 characters (after trim)"]
+    expected: ["2 and 1001 -> VALIDATION_ERROR, nothing sent to the LLM", "3 and 1000 accepted"]
+  - id: AT-FR004-26
+    fr: FR-004
+    title: Saved query fetched by id is scoped — another district's query is not returned
+    trace: [AC-008-3, NFR-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-AN-KRS has asked a question with Krishna rows (queryId Q1)"]
+    fixtures: [D-SIM-1K]
+    steps: ["As P-AN-GNT: GET /api/v1/query/Q1"]
+    expected: ["404 or 403; no Krishna rows, SQL or answer in the body"]
+  - id: AT-FR004-27
+    fr: FR-004
+    title: NFR-1 — p95 end-to-end ≤ 15 s for SQL questions
+    trace: [NFR-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Demo bundle on the reference host with real cloud model", "Proposed profile: 100 SQL questions from D-REHEARSAL, 5 concurrent users, after 10 warm-up requests"]
+    fixtures: [D-REHEARSAL, D-SIM-100K]
+    steps: ["Measure client-observed time from request to complete response"]
+    expected: ["p95 ≤ 15 s"]
+    ambiguity: [AMB-25]
+  - id: AT-FR004-E01
+    fr: FR-004
+    title: "[E2E] Analyst asks in English on a phone and sees answer, collapsed SQL, row cards, rationale and synthetic badge"
+    trace: [AC-004-1, V-01, V-02, BR-G1, NFR-6, UX:AC-UX-004]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Viewport 360x640", "P-AN-GNT launched from the platform"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open Ask CCTNS", "Type an English question; tap Ask", "Expand Show SQL", "Inspect rows"]
+    expected:
+      - "Answer card shows answer text, route badge, rationale ('How this was worked out'), Show SQL collapsed by default (aria-expanded=false)"
+      - "Expanded SQL equals the SQL in the API response"
+      - "Rows render as cards; every cell has a data-label"
+      - "Synthetic-data badge is visible"
+      - "document.scrollingElement.scrollWidth ≤ viewport width (no horizontal scroll)"
+  - id: AT-FR004-E02
+    fr: FR-004
+    title: "[E2E] Telugu question typed in Telugu script"
+    trace: [AC-004-1, BR-G5, UX:SCR-002]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["UI language Telugu", "P-AN-GNT"]
+    fixtures: [D-SIM-1K]
+    steps: ["Tap the third example question (Telugu) or type a Telugu question; Ask"]
+    expected: ["Answer card renders; answer text element carries a lang attribute matching the response language", "Textarea font-size ≥ 16px (no iOS zoom)"]
+  - id: AT-FR004-E03
+    fr: FR-004
+    title: "[E2E] LLM_UNAVAILABLE keeps the question and offers Try again, with no SQL/rows/answer"
+    trace: [S5-1, UX:AC-UX-005]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["API returns LLM_UNAVAILABLE (fault injected)"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask a question", "Tap Try again after removing the fault"]
+    expected: ["Error alert (role=alert) in the card; original question still shown", "No SQL, rows or answer text rendered", "Try again resubmits the same question and then renders an answer"]
+  - id: AT-FR004-E04
+    fr: FR-004
+    title: "[E2E] QUERY_REJECTED (out of scope) shows the reason and no rows"
+    trace: [S5-2, AC-008-3, UX:AC-UX-006]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-KRS"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask 'Show FIRs in Visakhapatnam'"]
+    expected: ["Either a rejected card with a reason line and a Rephrase button, or 'No matching records in your jurisdiction'; in both cases no Visakhapatnam row is rendered"]
+  - id: AT-FR004-E05
+    fr: FR-004
+    title: "[E2E] Slow answer shows 'still working' after 8 s and disables Ask"
+    trace: [NFR-1, UX:AC-UX-007]
+    level: e2e
+    priority: P3
+    synthetic_cctns: true
+    preconditions: ["API response delayed 12 s"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask a question; wait"]
+    expected: ["Ask disabled while pending", "After 8 s the 'still working … up to 25 seconds' text is visible and announced once (aria-live polite)"]
+  - id: AT-FR004-E06
+    fr: FR-004
+    title: "[E2E] Truncated result tells the user only 200 rows are shown"
+    trace: [AC-004-1]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["P-DGP"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask for all FIRs"]
+    expected: ["200 row cards; a visible 'Showing the first 200 of N rows' message"]
+  - id: AT-FR004-E07
+    fr: FR-004
+    title: "[E2E] Offline — Ask disabled with banner; cached history readable"
+    trace: [NFR-6, UX:SCR-002]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["At least one earlier answer cached"]
+    fixtures: [D-SIM-1K]
+    steps: ["context.setOffline(true)", "Open Ask CCTNS"]
+    expected: ["Offline banner visible", "Ask disabled with 'Needs a connection'", "Recent questions shown from cache with a timestamp"]
+# ---------------------------------------------------------------- FR-005
+  - id: AT-FR005-01
+    fr: FR-005
+    title: Route decision (SQL / DOCS / BOTH) is made and recorded for every question
+    trace: [AC-005-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Document corpus D-DOCS indexed", "P-AN-GNT"]
+    fixtures: [D-SIM-1K, D-DOCS]
+    steps: ["Ask a pure data question, a pure SOP question, and a mixed question", "Read each response and the query log"]
+    expected: ["Each response has route ∈ {SQL, DOCS, BOTH}", "The same route is recorded in the query log for that query"]
+    ambiguity: [AMB-05]
+  - id: AT-FR005-02
+    fr: FR-005
+    title: Answers that used documents cite them with [n] resolving to document, page and excerpt
+    trace: [AC-005-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["D-DOCS indexed"]
+    fixtures: [D-DOCS]
+    steps: ["Ask an SOP question answered from D-DOCS", "For each [n] in the answer, read citation n", "Open the source document page in the fixture and search for the excerpt"]
+    expected: ["Each citation has document id/title, page number and excerpt", "Excerpt text occurs on that page of that fixture document"]
+  - id: AT-FR005-03
+    fr: FR-005
+    title: No dangling or orphan citation markers
+    trace: [AC-005-2]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["D-DOCS indexed"]
+    fixtures: [D-DOCS]
+    steps: ["Ask 10 document questions; parse [n] markers from answers"]
+    expected: ["Every marker n has a citation entry n; every citation entry is referenced by at least one marker"]
+  - id: AT-FR005-04
+    fr: FR-005
+    title: Corrupted document fixture fails ingestion visibly
+    trace: [AC-005-2]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-DOCS copy with one PDF truncated to 1 KB (negative fixture)"]
+    steps: ["Ingest the corpus"]
+    expected: ["The truncated document is reported as failed with an error; other documents are indexed; no citation ever points to the failed document"]
+  - id: AT-FR005-05
+    fr: FR-005
+    title: Retrieval trace with steps, sources and timings is returned
+    trace: [AC-005-3, V-03]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-DOCS indexed"]
+    fixtures: [D-SIM-1K, D-DOCS]
+    steps: ["Ask a mixed question", "Read trace"]
+    expected: ["trace is an ordered list of steps, each with a name and duration ≥ 0", "Sources listed in the trace match the citations", "Sum of step durations ≤ total latency"]
+  - id: AT-FR005-06
+    fr: FR-005
+    title: 10 mixed questions are all answered with both a SQL fact and a document citation
+    trace: [AC-005-4, AC-005-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Real cloud LLM", "D-DOCS indexed"]
+    fixtures: [D-MIXED10, D-SIM-1K, D-DOCS]
+    steps: ["Ask each of the 10 questions"]
+    expected: ["10/10 responses have non-empty executed SQL with rows AND at least one [n] document citation resolving per AT-FR005-02", "Route recorded as BOTH for all 10"]
+  - id: AT-FR005-07
+    fr: FR-005
+    title: Pure data question cites no documents
+    trace: [AC-005-1, AC-005-2]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K, D-DOCS]
+    steps: ["Ask 'How many FIRs were registered in Guntur last week?'"]
+    expected: ["If route is SQL: citations empty and no [n] markers"]
+    ambiguity: [AMB-05]
+  - id: AT-FR005-08
+    fr: FR-005
+    title: User-forced route is honoured
+    trace: [UX:SCR-002, AC-005-1]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K, D-DOCS]
+    steps: ["POST /api/v1/query with route=DOCS for a data question"]
+    expected: ["Recorded route DOCS; no SQL executed"]
+  - id: AT-FR005-09
+    fr: FR-005
+    title: Retrieval service down — observe and record behaviour (no oracle)
+    trace: [AC-005-1, S5-1]
+    level: manual
+    priority: P3
+    synthetic_cctns: true
+    preconditions: ["Stop the retrieval service chosen under CAV-004"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask a mixed question"]
+    expected: ["Record the behaviour in docs/reviews/; must not present document claims without citations"]
+    ambiguity: [AMB-06]
+  - id: AT-FR005-10
+    fr: FR-005
+    title: NFR-1 — p95 ≤ 25 s for hybrid questions
+    trace: [NFR-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Reference host, real cloud model; proposed profile: D-MIXED10 × 5 repetitions, 5 concurrent users"]
+    fixtures: [D-MIXED10]
+    steps: ["Measure client-observed latency"]
+    expected: ["p95 ≤ 25 s"]
+    ambiguity: [AMB-25]
+  - id: AT-FR005-11
+    fr: FR-005
+    title: Hybrid path masks PII in rows and document context before LLM calls
+    trace: [BR-G2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-PII-CANARY in persons", "GW-CAPTURE on"]
+    fixtures: [D-PII-CANARY, D-DOCS]
+    steps: ["Ask a mixed question whose rows include canary persons", "Search captured payloads of router, retrieval-answer and rationale routes"]
+    expected: ["0 canary values in any outbound payload"]
+    ambiguity: [AMB-22]
+  - id: AT-FR005-E01
+    fr: FR-005
+    title: "[E2E] Citation [2] opens the trace drawer at source 2; Esc returns focus"
+    trace: [AC-005-2, AC-005-3, V-03, UX:AC-UX-008]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Answer with ≥ 2 citations displayed"]
+    fixtures: [D-DOCS, D-SIM-1K]
+    steps: ["Activate citation [2] with keyboard (Enter)", "Press Esc"]
+    expected: ["Drawer opens (role=dialog, aria-modal) with focus on source 2's heading showing title, page and excerpt", "Esc closes it; focus returns to the [2] button"]
+  - id: AT-FR005-E02
+    fr: FR-005
+    title: "[E2E] Trace drawer on a phone is a bottom sheet with steps and timings in text"
+    trace: [AC-005-3, NFR-6, UX:SCR-003]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Viewport 360x640"]
+    fixtures: [D-DOCS, D-SIM-1K]
+    steps: ["Tap 'View sources and steps'"]
+    expected: ["Sheet anchored to the bottom, height ≤ 90dvh, scrollable", "Route, ordered steps with durations as text, sources list", "Close button ≥ 44px; footer respects safe-area inset"]
+  - id: AT-FR005-E03
+    fr: FR-005
+    title: "[E2E] Rejected answer's trace stops at the validation step"
+    trace: [S5-2, AC-005-3, UX:SCR-003]
+    level: e2e
+    priority: P3
+    synthetic_cctns: true
+    preconditions: ["LLM stub returns a DROP statement"]
+    fixtures: [D-NLSQL]
+    steps: ["Ask; open the trace"]
+    expected: ["Steps end at the validation step marked 'Stopped: <reason>'; no execute step"]
+# ---------------------------------------------------------------- FR-006
+  - id: AT-FR006-01
+    fr: FR-006
+    title: JPEG with a question returns description, detected objects, readable text and plates
+    trace: [AC-006-1, V-04]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["IMAGE_POLICY=testing", "P-AN-GNT", "Vision route via gateway (real or recorded stub)"]
+    fixtures: ["D-IMG street-scene JPEG with a vehicle and a readable number plate"]
+    steps: ["POST /api/v1/images multipart {file, question: 'What vehicles are visible?'}"]
+    expected: ["200 with description, objects (each with a category from persons / weapons / vehicles / drug packets / other), text and number-plates fields", "Plate text field is non-empty for this image"]
+  - id: AT-FR006-02
+    fr: FR-006
+    title: PNG and WebP are accepted
+    trace: [AC-006-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["IMAGE_POLICY=testing"]
+    fixtures: ["D-IMG PNG", "D-IMG WebP"]
+    steps: ["Upload each with a question"]
+    expected: ["200 with the AC-006-1 result structure for both"]
+  - id: AT-FR006-03
+    fr: FR-006
+    title: Size boundary — at the limit accepted, over it rejected with nothing stored
+    trace: [AC-006-1, S5-3]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Record counts of image rows, blob store objects and gateway vision calls"]
+    fixtures: ["JPEG padded to exactly 10,000,000 bytes", "D-IMG 10.1 MB JPEG", "JPEG of 10,485,761 bytes"]
+    steps: ["Upload each"]
+    expected: ["10,000,000 bytes: accepted", "10.1 MB and 10,485,761 bytes: IMAGE_REJECTED with a size reason", "For rejected uploads: no image row, no stored blob, no vision call"]
+    ambiguity: [AMB-07]
+  - id: AT-FR006-04
+    fr: FR-006
+    title: GIF rejected with reason; nothing stored
+    trace: [S5-3]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Record counts as in AT-FR006-03"]
+    fixtures: ["D-IMG GIF"]
+    steps: ["Upload the GIF"]
+    expected: ["IMAGE_REJECTED with a type reason", "No row, no blob, no vision call"]
+  - id: AT-FR006-05
+    fr: FR-006
+    title: File whose content is not JPEG/PNG/WebP is rejected even with an image extension/MIME
+    trace: [S5-3]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["PDF bytes renamed photo.jpg sent as image/jpeg (negative fixture)", "D-IMG JPEG truncated to its first 2 KB (corrupted fixture)"]
+    steps: ["Upload each"]
+    expected: ["Renamed PDF: IMAGE_REJECTED, nothing stored", "Truncated JPEG: IMAGE_REJECTED or a structured error naming the decode failure; never a 500 without a code; nothing stored"]
+  - id: AT-FR006-06
+    fr: FR-006
+    title: Empty file rejected
+    trace: [S5-3]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["0-byte file named a.png"]
+    steps: ["Upload"]
+    expected: ["IMAGE_REJECTED; nothing stored"]
+  - id: AT-FR006-07
+    fr: FR-006
+    title: Upload record holds SHA-256, uploader, vision route/model and optional provenance note
+    trace: [AC-006-2, AC-006-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["IMAGE_POLICY=testing", "P-AN-GNT"]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["Upload with provenanceNote 'synthetic test scene'", "Upload another image without a note", "GET /api/v1/images/{id} for both; compute sha256 of the uploaded bytes locally"]
+    expected: ["Stored hash == local sha256 for both", "Uploader = P-AN-GNT; vision route and model recorded", "Note stored for the first; second accepted without a note"]
+  - id: AT-FR006-08
+    fr: FR-006
+    title: Image goes only to the configured vision API, through the gateway
+    trace: [AC-006-2, BR-G2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["EGRESS-LOG and GW-CAPTURE on"]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["Upload and analyse one image", "List external hosts contacted during the request"]
+    expected: ["Exactly one outbound vision request, to the configured vision endpoint, with a gateway record (route + prompt version)", "No other external host received the image bytes"]
+  - id: AT-FR006-09
+    fr: FR-006
+    title: Image exception (UD-001) — under testing policy the image is sent unmasked
+    trace: [BR-G2, AC-006-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["IMAGE_POLICY=testing", "GW-CAPTURE on"]
+    fixtures: ["D-IMG synthetic/licensed image with a visible face and a number plate"]
+    steps: ["Upload", "Hash the image bytes found in the captured vision payload"]
+    expected: ["Captured image bytes hash == uploaded file hash (no blurring or redaction)", "Plate is returned in the result"]
+    notes: "Testing-only exception; must be revisited before any production or real-data use (BR-G2)."
+  - id: AT-FR006-10
+    fr: FR-006
+    title: Text sent with an image (question, provenance note) is still PII-masked
+    trace: [BR-G2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["GW-CAPTURE on"]
+    fixtures: ["D-IMG JPEG", D-PII-CANARY]
+    steps: ["Upload with a question containing a canary phone number and Aadhaar-like number, and a provenance note containing a canary name", "Search the captured vision payload's text parts"]
+    expected: ["0 canary values in the outbound text; image bytes unmodified (AT-FR006-09)"]
+    ambiguity: [AMB-22]
+  - id: AT-FR006-11
+    fr: FR-006
+    title: IMAGE_POLICY switch changes policy without a code change
+    trace: [AC-006-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Same image digest for both runs"]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["With IMAGE_POLICY=testing upload without a provenance note", "Restart with IMAGE_POLICY=restricted (config only); repeat", "Restart with an invalid value (e.g. 'open')"]
+    expected: ["testing: accepted", "restricted: behaviour differs from testing according to the restricted rule (to be defined); no rebuild", "Invalid value: service refuses to start or falls back to restricted — never silently to testing"]
+    ambiguity: [AMB-08]
+  - id: AT-FR006-12
+    fr: FR-006
+    title: Any image subject is accepted under the testing policy
+    trace: [AC-006-4, BR-G2]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["IMAGE_POLICY=testing"]
+    fixtures: ["D-IMG set: person, weapon replica, vehicle, mock drug packet, document photo, screenshot"]
+    steps: ["Upload each"]
+    expected: ["All accepted (no content-based refusal) and analysed"]
+  - id: AT-FR006-13
+    fr: FR-006
+    title: Human gate — 10-image sample has no factual errors
+    trace: [AC-006-3, AC-006-1]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Real vision model configured"]
+    fixtures: ["D-IMG 10-image sample set"]
+    steps: ["Analyse each image", "Reviewer compares description, objects, text and plates with the image"]
+    expected: ["Reviewer records 0 factual errors across 10 images, with name and date, in docs/reviews/"]
+    ambiguity: [AMB-29]
+  - id: AT-FR006-14
+    fr: FR-006
+    title: Vision API failure gives LLM_UNAVAILABLE and retry is allowed
+    trace: [S5-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["GW-CAPTURE injects 5xx on the vision route"]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["Upload", "Remove fault; retry"]
+    expected: ["LLM_UNAVAILABLE; no partial result", "Retry succeeds"]
+    notes: "Whether the image is kept between attempts is open (handoff Q-016); not asserted."
+  - id: AT-FR006-15
+    fr: FR-006
+    title: Image endpoints require authentication; administrator has no access
+    trace: [NFR-5, AC-008-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-IMG JPEG"]
+    steps: ["POST /api/v1/images with no session", "GET /api/v1/images/{id} with no session", "POST as P-ADMIN"]
+    expected: ["401, 401, 403"]
+    ambiguity: [AMB-09]
+  - id: AT-FR006-16
+    fr: FR-006
+    title: Image upload is audited
+    trace: [NFR-5]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: [AUDIT-READ]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["Upload one accepted and one rejected image"]
+    expected: ["Two audit entries with who, what (upload accepted / rejected + hash), when, scope"]
+  - id: AT-FR006-17
+    fr: FR-006
+    title: NFR-1 — image questions p95 ≤ 25 s
+    trace: [NFR-1]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["Reference host, real vision model; proposed profile: 50 uploads of 1–5 MB images, 3 concurrent users"]
+    fixtures: [D-IMG]
+    steps: ["Measure client-observed upload-to-result time"]
+    expected: ["p95 ≤ 25 s"]
+    ambiguity: [AMB-25]
+  - id: AT-FR006-E01
+    fr: FR-006
+    title: "[E2E] External-API notice is shown before the upload controls and cannot be dismissed"
+    trace: [AC-006-4, BR-G2, UX:AC-UX-009]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["P-AN-GNT, IMAGE_POLICY=testing"]
+    fixtures: []
+    steps: ["Open Image analysis before choosing a file"]
+    expected: ["Notice stating the image is sent to an external vision API is visible", "Notice precedes the upload buttons in DOM order", "No close/dismiss control on the notice"]
+  - id: AT-FR006-E02
+    fr: FR-006
+    title: "[E2E] Phone — camera capture offered and preview capped at 70dvh"
+    trace: [AC-006-1, NFR-6, UX:SCR-004]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Viewport 360x640 (mobile emulation)"]
+    fixtures: ["D-IMG tall portrait JPEG"]
+    steps: ["Inspect the 'Take photo' input", "Choose the tall image"]
+    expected: ["An input with accept limited to JPEG/PNG/WebP and capture attribute exists behind a ≥ 44px 'Take photo' button", "Preview height ≤ 0.70 × viewport height and width ≤ container", "Analyse button is in a sticky bar at the bottom with safe-area padding, 48px high, full width"]
+  - id: AT-FR006-E03
+    fr: FR-006
+    title: "[E2E] Oversized file rejected client-side with no request; server content mismatch says nothing stored"
+    trace: [S5-3, UX:AC-UX-010]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["11 MB JPEG", "PDF renamed .jpg"]
+    steps: ["Choose the 11 MB file; watch network", "Choose the renamed PDF; Analyse"]
+    expected: ["Size error shown under the upload control; 0 requests to /api/v1/images", "Rejected alert with the reason and a 'Nothing was stored' statement"]
+  - id: AT-FR006-E04
+    fr: FR-006
+    title: "[E2E] Successful analysis shows structured results with hash and model"
+    trace: [AC-006-1, AC-006-2, UX:AC-UX-011]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-IMG JPEG with plate"]
+    steps: ["Choose image, type question, Analyse"]
+    expected: ["Description, answer, objects grouped by category with confidence in words and %, text found, plates in monospace, SHA-256 prefix and model name shown", "Focus moves to the Results heading"]
+  - id: AT-FR006-E05
+    fr: FR-006
+    title: "[E2E] Vision failure keeps image, question and note in the form"
+    trace: [S5-1, UX:SCR-004]
+    level: e2e
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["API returns LLM_UNAVAILABLE"]
+    fixtures: ["D-IMG JPEG"]
+    steps: ["Analyse", "Try again after removing the fault"]
+    expected: ["Error alert; preview, question and note still filled", "Try again produces results"]
+# ---------------------------------------------------------------- FR-007
+  - id: AT-FR007-01
+    fr: FR-007
+    title: Runbook installs the bundle on a fresh VM in under 2 hours and all services start
+    trace: [AC-007-1, V-06, NFR-4]
+    level: manual
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Fresh VM; record vCPU/RAM/disk/OS and network"]
+    fixtures: ["deploy/kavach-demo/README.md", "deploy/kavach-demo/docker-compose.yml"]
+    steps: ["Operator follows the runbook verbatim, timing from first command", "docker compose ps"]
+    expected: ["Elapsed < 2 h", "Every service healthy: cctns-simulator, kavach-api, kavach-ui, analytics, Kafka, analytics store (TimescaleDB+PostGIS), retrieval service (CAV-004), tile server, gateway dependencies", "No undocumented manual step was needed (deviations recorded)"]
+    ambiguity: [AMB-10]
+  - id: AT-FR007-02
+    fr: FR-007
+    title: Bundle is self-sufficient — the rehearsal runs with only bundle services
+    trace: [AC-007-1]
+    level: manual
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Bundle from AT-FR007-01; host has no other app services; outbound access only to the cloud LLM endpoint"]
+    fixtures: [D-REHEARSAL]
+    steps: ["Run the rehearsal CLI over the full set"]
+    expected: ["No question fails because of a missing service or connection refused"]
+  - id: AT-FR007-03
+    fr: FR-007
+    title: NFR-4 — single host, no HA
+    trace: [NFR-4]
+    level: manual
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["deploy/kavach-demo/docker-compose.yml"]
+    steps: ["Inspect compose file"]
+    expected: ["All services in one compose project for one host; no external dependency other than the cloud LLM/vision API"]
+  - id: AT-FR007-04
+    fr: FR-007
+    title: Alternate schema — 10 named rehearsal questions answered after schema discovery, no code change
+    trace: [AC-007-2, AC-004-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Bundle running; image digests recorded", "D-ALT loaded in a second PostgreSQL schema with expected answers for the 10 named questions"]
+    fixtures: [D-ALT]
+    steps: ["Point the bundle at D-ALT by configuration only", "Run schema discovery", "Ask the 10 named questions"]
+    expected: ["10/10 answers match the expected answers", "Executed SQL references only D-ALT table/column names", "Image digests unchanged; git diff empty"]
+    ambiguity: [AMB-11]
+  - id: AT-FR007-05
+    fr: FR-007
+    title: Corrupted alternate schema fails discovery visibly
+    trace: [AC-007-2]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["D-ALT variant with a foreign key to a missing table / an empty schema (negative fixture)"]
+    steps: ["Run schema discovery"]
+    expected: ["Discovery reports the problem with a structured error; the service does not answer questions against a half-discovered dictionary silently"]
+  - id: AT-FR007-06
+    fr: FR-007
+    title: Rehearsal set has ≥ 50 questions across all required categories with expected answers
+    trace: [AC-007-3]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: [D-REHEARSAL]
+    steps: ["Count questions; group by category tag"]
+    expected: ["≥ 50 questions", "Each of counts, trends, joins, Telugu, image tasks has ≥ 1 question", "Every question has an expected answer"]
+  - id: AT-FR007-07
+    fr: FR-007
+    title: Rehearsal CLI scores each question on the 3 + 1 + 1 rubric
+    trace: [AC-007-3, V-07, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Bundle running"]
+    fixtures: [D-REHEARSAL, "A 3-question mini set where one expected answer is deliberately wrong (negative fixture)"]
+    steps: ["Run apps/kavach-api/scripts/rehearsal.ts on the mini set", "Run on the full set"]
+    expected: ["Per-question score = answer (0 or 3) + justification shown (0/1) + presentation (0/1); total and max printed", "The deliberately wrong expected answer scores 0 on the answer component"]
+    ambiguity: [AMB-12]
+  - id: AT-FR007-08
+    fr: FR-007
+    title: Two complete dry runs within 48 hours, scores recorded
+    trace: [AC-007-4]
+    level: manual
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-REHEARSAL]
+    steps: ["Dry run 1: fresh install (AT-FR007-01) + full set", "Dry run 2: fresh install + full set", "Record timestamps and scores"]
+    expected: ["Both runs completed; start of run 1 to end of run 2 ≤ 48 h", "Scores and timestamps for both runs in docs/reviews/"]
+    ambiguity: [AMB-12]
+  - id: AT-FR007-09
+    fr: FR-007
+    title: Licence check — new third-party components are OSI-licensed, GPL isolated, no source-available editions
+    trace: [BR-G3, AC-015-3, AC-011-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["A branch adding a dependency with a BSL/TSL licence (negative fixture)"]
+    steps: ["Run the CI licence check on main", "Run it on the negative branch", "Inspect compose images: TimescaleDB edition, tile server, Kafka"]
+    expected: ["Main passes; negative branch fails naming the package and licence", "Any GPL component runs in its own container/process", "TimescaleDB image is the Apache-2 edition"]
+# ---------------------------------------------------------------- FR-008
+  - id: AT-FR008-01
+    fr: FR-008
+    title: Hierarchy masters hold ltree paths State › Range/Commissionerate › District › Sub-division › Circle › Station with codes
+    trace: [AC-008-1]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["platform-api migrations and hierarchy seed applied"]
+    fixtures: []
+    steps: ["Query hierarchy node table", "For every police station node, walk ancestors"]
+    expected: ["Path column is ltree", "Every station's ancestor levels are, in order: State, Range or Commissionerate, District or Police District, Sub-division, Circle", "Every node has a unique code"]
+  - id: AT-FR008-02
+    fr: FR-008
+    title: State-wide units attach at state level with codes
+    trace: [AC-008-1]
+    level: db
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Query nodes for CID, cyber crime, railway, women police stations"]
+    expected: ["Each exists with a code, and its parent is the State node"]
+  - id: AT-FR008-03
+    fr: FR-008
+    title: Role templates exist and map to hierarchy levels; Admin grants no data scope
+    trace: [AC-008-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["List role templates in platform-api"]
+    expected: ["DGP, Addl. DGP -> State; Range IG/DIG -> Range; CP, SP -> District/Commissionerate; SDPO, ACP -> Sub-division; CI -> Circle; SHO -> Station", "Analyst requires a posting node", "Platform administrator has no level and grants no scope"]
+  - id: AT-FR008-04
+    fr: FR-008
+    title: Analyst's scope is the node of their posting
+    trace: [AC-008-2, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-AN-GNT posted at Guntur district"]
+    fixtures: [D-SIM-1K]
+    steps: ["Ask 'count FIRs by district'"]
+    expected: ["Only the Guntur row is returned"]
+  - id: AT-FR008-05
+    fr: FR-008
+    title: Platform administrator and no-posting users get no CCTNS data from any KAVACH endpoint
+    trace: [AC-008-2, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["As P-ADMIN and P-NOPOST call: /query, /map/incidents, /map/hotspots, /dashboards/DISTRICT, /alerts, /signoff/queue, /recommendations"]
+    expected: ["Every call is refused (403 / scope not resolved) or returns an empty set; no record is returned"]
+  - id: AT-FR008-06
+    fr: FR-008
+    title: Scope matrix — every KAVACH list and aggregate returns only data at or below the caller's node
+    trace: [AC-008-3, NFR-5, AC-011-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K with alerts, hotspots, recommendations and AI outputs across Guntur, Palnadu and Krishna", "Ground-truth counts computed directly in SQL per node subtree"]
+    fixtures: [D-SIM-1K]
+    steps: ["For each persona P-DGP, P-IG-R1, P-SP-GNT, P-SP-KRS, P-SDPO-GNT1, P-CI-GNT1A, P-SHO-PS1: call /map/incidents, /map/heatmap, /map/hotspots, /map/data-quality, /dashboards/{own level}, /analytics/trends, /analytics/anomalies, /alerts, /alert-rules, /signoff/queue, /recommendations", "Resolve every returned record to its node path"]
+    expected: ["Every record's node path is a descendant-or-self of the caller's node", "Aggregate values equal the ground truth for the caller's subtree (not the parent or state value)", "P-SP-KRS never receives a Guntur/Palnadu record and vice versa"]
+  - id: AT-FR008-07
+    fr: FR-008
+    title: Fetch by id outside scope returns nothing (IDOR)
+    trace: [AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Krishna alert A1, recommendation R1, AI output O1 exist"]
+    fixtures: [D-SIM-1K]
+    steps: ["As P-SP-GNT: GET /recommendations/R1, GET /signoff/queue/kavach/O1, POST /alerts/A1/acknowledge"]
+    expected: ["404 or 403 for each; no Krishna data in any body; A1 not acknowledged"]
+  - id: AT-FR008-08
+    fr: FR-008
+    title: Out-of-scope filter parameters are refused, not widened
+    trace: [AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["As P-SP-GNT pass area/nodePath = Krishna path or the State path on /map/hotspots, /dashboards/STATE, /alerts, /signoff/queue, /analytics/trends"]
+    expected: ["Each is refused (OUT_OF_SCOPE / 403) or returns only Guntur-subtree data; never Krishna or state-wide data"]
+  - id: AT-FR008-09
+    fr: FR-008
+    title: Existing policing APIs enforce the hierarchy scope incl. circle, sub-division and range
+    trace: [AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["DOPAMS, Forensic and Social Media seeded with records attached to Guntur stations and Krishna stations", "Users entered through SSO as P-IG-R1, P-SDPO-GNT1, P-CI-GNT1A"]
+    fixtures: []
+    steps: ["List cases/alerts/subjects in each app as each persona"]
+    expected: ["Range user sees Guntur + Palnadu, not Krishna", "Sub-division and circle users see only their subtree"]
+  - id: AT-FR008-10
+    fr: FR-008
+    title: Posting change alters data scope within 15 minutes without code change
+    trace: [AC-008-4, V-20]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["User U posted at Guntur district, has an active KAVACH session"]
+    fixtures: [D-SIM-1K]
+    steps: ["Admin ends U's Guntur posting today and adds a Krishna posting effective now", "Poll /map/incidents as U every minute for 15 minutes"]
+    expected: ["By t = 15 min U receives Krishna data and no Guntur data, without U re-launching and without a deploy", "Record the actual switch time"]
+  - id: AT-FR008-11
+    fr: FR-008
+    title: Future-dated posting grants no scope before its effective-from date
+    trace: [AC-008-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Test clock controllable, or effective-from set to now + 20 minutes"]
+    fixtures: [D-SIM-1K]
+    steps: ["Add a Krishna posting effective in the future for P-NOPOST", "Query before and ≥ 15 min after the effective time"]
+    expected: ["Before: no Krishna data", "After: Krishna data"]
+  - id: AT-FR008-12
+    fr: FR-008
+    title: Ended posting removes scope
+    trace: [AC-008-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Set effective-to = now on U's only posting", "Query after 15 minutes"]
+    expected: ["No CCTNS data returned"]
+  - id: AT-FR008-13
+    fr: FR-008
+    title: Additional charge can be held alongside a substantive posting
+    trace: [AC-008-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT has a substantive Guntur posting"]
+    fixtures: [D-SIM-1K]
+    steps: ["Add an overlapping Palnadu posting flagged as additional charge", "After 15 min query /map/incidents for Guntur and for Palnadu"]
+    expected: ["Posting is accepted while the substantive one is active", "Provisional: both Guntur and Palnadu data are returned"]
+    ambiguity: [AMB-13]
+  - id: AT-FR008-14
+    fr: FR-008
+    title: Overlapping substantive postings are refused
+    trace: [AC-008-4, UX:SCR-013]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Add a second substantive posting overlapping the active one"]
+    expected: ["Refused (POSTING_OVERLAP); no posting created"]
+  - id: AT-FR008-15
+    fr: FR-008
+    title: Posting write endpoints are admin-only and audited
+    trace: [NFR-5, AC-008-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: [AUDIT-READ]
+    fixtures: []
+    steps: ["As P-DGP: POST /api/v1/platform/admin/users/{id}/postings", "As P-ADMIN: same"]
+    expected: ["DGP refused (403); no posting", "Admin succeeds; audit entry with who, what (user, node, dates, additional charge), when"]
+  - id: AT-FR008-16
+    fr: FR-008
+    title: KAVACH appears in the platform launcher through a registry entry
+    trace: [AC-008-5, V-23]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["GET /api/v1/platform/apps as P-SP-GNT"]
+    expected: ["Response includes an app with key kavach and its launch URL, coming from the app registry"]
+  - id: AT-FR008-E01
+    fr: FR-008
+    title: "[E2E] Admin edits a posting from the users table"
+    trace: [AC-008-4, V-20, UX:AC-UX-035]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["P-ADMIN in platform-web; viewport 360x640 and 1280x800"]
+    fixtures: []
+    steps: ["Open Postings on a user row", "Search the node picker by a Telugu name (e.g. గుంటూరు) and by code", "Set effective-from/to, toggle Additional charge, Save", "Open History"]
+    expected: ["Node picker finds by English, Telugu and code", "After save the posting appears with status and dates and the message that access changes within 15 minutes", "Ended postings listed in history", "On mobile the editor is a bottom sheet ≤ 90dvh with a sticky Save bar"]
+  - id: AT-FR008-E02
+    fr: FR-008
+    title: "[E2E] Overlap error offers the additional-charge fix; roles filtered by node level"
+    trace: [AC-008-4, AC-008-2, UX:AC-UX-034]
+    level: e2e
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["User has an active substantive posting"]
+    fixtures: []
+    steps: ["Add an overlapping substantive posting", "Pick a circle node and open the Role list"]
+    expected: ["Overlap error names the conflicting posting and offers 'Mark as additional charge'", "Role list offers only CI (and Analyst) for a circle node"]
+  - id: AT-FR008-E03
+    fr: FR-008
+    title: "[E2E] Launch KAVACH from the platform launcher via SSO lands on the role home"
+    trace: [AC-008-5, V-23, AC-015-2, UX:AC-UX-001]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT signed in to platform-web with password + TOTP"]
+    fixtures: [D-SIM-1K]
+    steps: ["Click the KAVACH tile", "Repeat as P-AN-GNT and P-ADMIN"]
+    expected: ["Signing-in status card, then SP lands on the District dashboard; Analyst on Ask CCTNS; Admin on Model evaluation", "No login form is shown in KAVACH"]
+  - id: AT-FR008-E04
+    fr: FR-008
+    title: "[E2E] Navigation matches the role; hidden routes show a permission notice"
+    trace: [AC-008-2, AC-011-2, NFR-5, UX:AC-UX-002]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["As P-AN-GNT list nav items; open #/dashboard and #/signoff", "As P-ADMIN list nav items; open #/map and #/query"]
+    expected: ["Analyst nav includes Ask CCTNS, Image analysis, Model evaluation and no Dashboard/Map/Alerts/Alert rules/Sign-off/Patrol plans", "Admin nav has Model evaluation only", "Direct navigation shows the permission notice with 'Go to my home screen'; no data request returns records"]
+    ambiguity: [AMB-23]
+# ---------------------------------------------------------------- FR-009
+  - id: AT-FR009-01
+    fr: FR-009
+    title: Connector mode is resolved from configuration without a code change
+    trace: [AC-009-1, BR-G4, V-19]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Same build for all runs"]
+    fixtures: ["FX-009-10"]
+    steps: ["Start with CONNECTOR_MODE_CCTNS=simulator; read connector health/info", "Restart with CONNECTOR_MODE_CCTNS=real", "Restart with the variable unset and with an invalid value"]
+    expected: ["simulator: connector reports mode simulator and polls the simulator", "real: connector never falls back silently to the simulator (it reports real/unavailable)", "Behaviour for unset/invalid is explicit (error or documented default), not a crash loop without a message"]
+    ambiguity: [AMB-14]
+  - id: AT-FR009-02
+    fr: FR-009
+    title: Every connector declares mode simulator | real and lives under connectors/
+    trace: [AC-009-1, BR-G4]
+    level: manual
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["List connector definitions/configs and every external-system client used by the new services"]
+    expected: ["Each external system (CCTNS) is reached through a connector in packages/api-integrations/src/connectors/ with a declared mode"]
+  - id: AT-FR009-03
+    fr: FR-009
+    title: CCTNS connector is the single producer of cctns.fir.v1
+    trace: [AC-009-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Bundle running"]
+    fixtures: [D-SIM-1K]
+    steps: ["Inspect Kafka ACLs / producer client ids on cctns.fir.v1 over a full test run", "Attempt to produce to the topic with the kavach-api and analytics credentials"]
+    expected: ["Only the connector's client id produced messages", "Other credentials cannot produce (refused) — or, if ACLs are not used, no other producer id appears in the run"]
+  - id: AT-FR009-04
+    fr: FR-009
+    title: Events validate against the versioned JSON schema and are keyed fir_id + version
+    trace: [AC-009-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Insert 5 FIRs and update 1 in the simulator", "Consume all new messages"]
+    expected: ["6 messages, each valid against the cctns.fir.v1 schema with a schema version field", "Keys are '<fir_id>:<version>' (or equivalent composite) and unique"]
+  - id: AT-FR009-05
+    fr: FR-009
+    title: Durable cursor — pages delivered in order and resumed after restart (real-fixture round trip)
+    trace: [AC-009-2, AC-009-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["FX-009-01", "FX-009-02", "changes-page-1.json", "changes-page-2.json", "changes-page-empty.json"]
+    steps: ["Serve page-1, page-2, empty; let the connector run", "Restart after page-1 only, then continue"]
+    expected: ["Items published in change_seq order; cursor persisted after each page", "After restart the connector resumes after page-1's last change_seq; no duplicates after de-dup by key"]
+  - id: AT-FR009-06
+    fr: FR-009
+    title: Malformed change record goes to the DLQ topic with the parse error; batch continues
+    trace: [AC-009-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["FX-009-09", "changes-page-bad.json"]
+    steps: ["Serve a page containing one record without fir_id among valid records"]
+    expected: ["Valid records published", "The bad record is on the dead-letter topic with the error text"]
+  - id: AT-FR009-07
+    fr: FR-009
+    title: Rolled-back FIR never produces an event (outbox)
+    trace: [AC-009-2, AC-009-5]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["FX-009-08"]
+    steps: ["In one transaction insert a FIR into the simulator, then ROLLBACK", "Insert and commit another FIR", "Read changed-since and consume the topic"]
+    expected: ["No outbox row and no event for the rolled-back FIR", "Exactly one event for the committed FIR"]
+  - id: AT-FR009-08
+    fr: FR-009
+    title: Every committed FIR insert/update writes an outbox row in the same transaction
+    trace: [AC-009-2]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Insert 10 FIRs and update 3 through the simulator's write path", "Count outbox rows created"]
+    expected: ["13 outbox rows, each with matching FIR id and version"]
+  - id: AT-FR009-09
+    fr: FR-009
+    title: Enrichment sets geo_precision OCCURRENCE / STATION / NONE and converts IST to UTC
+    trace: [AC-009-3, S5-5, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["cctns.fir.v1 samples: with occurrence coordinates; station-only; neither (planned enrichment fixtures)"]
+    steps: ["Publish/produce the three samples, with occurred time 2026-03-10 01:30 IST", "Read the analytics store rows"]
+    expected: ["Sample 1: geom = occurrence point, geo_precision OCCURRENCE", "Sample 2: geom = station point, geo_precision STATION", "Sample 3: geom NULL, geo_precision NONE (stored, not dropped)", "occurred_at_utc = 2026-03-09T20:00:00Z"]
+  - id: AT-FR009-10
+    fr: FR-009
+    title: NONE-precision events are excluded from map layers and counted on data quality
+    trace: [S5-5, AC-011-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Events from AT-FR009-09 present in Guntur"]
+    fixtures: []
+    steps: ["As P-SP-GNT: GET /map/incidents, /map/heatmap, /map/hotspots, /map/data-quality"]
+    expected: ["The NONE event appears in no layer", "data-quality NONE count includes it"]
+  - id: AT-FR009-11
+    fr: FR-009
+    title: STATION-precision events are shown as incidents but excluded from hotspot clustering
+    trace: [§0.6, AC-010-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Insert 30 STATION-precision FIRs at one station (would form a cluster if counted)"]
+    fixtures: []
+    steps: ["Recompute hotspots for the district", "GET /map/incidents"]
+    expected: ["No hotspot cluster formed from those 30 points", "They appear in live incidents marked as station precision"]
+  - id: AT-FR009-12
+    fr: FR-009
+    title: Event reaches the analytics store within 60 s
+    trace: [AC-009-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Steady state, no backlog"]
+    fixtures: []
+    steps: ["Insert 20 FIRs at random intervals; record commit time", "Poll analytics store for each"]
+    expected: ["Max(store time − commit time) ≤ 60 s"]
+  - id: AT-FR009-13
+    fr: FR-009
+    title: Dead-lettered message can be replayed and is processed once
+    trace: [AC-009-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["A message on the DLQ topic whose cause has been fixed"]
+    fixtures: ["FX-009-06"]
+    steps: ["Replay the message", "Replay it again"]
+    expected: ["First replay: event processed once and row in analytics store", "Second replay: no duplicate row (idempotent by key)"]
+  - id: AT-FR009-14
+    fr: FR-009
+    title: Connector failures use the existing dead-letter queue after retries; health degraded
+    trace: [AC-009-4, S5-6]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["FX-009-03", "FX-009-04", "fault-profile.json"]
+    steps: ["Fault profile: 2 × 503 then success", "Fault profile: outage longer than the retry budget"]
+    expected: ["First: retried with increasing delay; delivered once", "Second: row in connector_dead_letter with the error; connector health reports degraded"]
+  - id: AT-FR009-15
+    fr: FR-009
+    title: Kill the connector mid-run and restart — exactly once per committed version, none for rolled-back FIRs
+    trace: [AC-009-5, AC-009-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Bundle running"]
+    fixtures: []
+    steps: ["Start a writer creating 500 FIRs and 100 updates, with 20 rolled-back transactions interleaved", "SIGKILL the connector at ~50% and restart it after 30 s", "After the writer finishes and lag is 0, consume the whole topic and de-duplicate by key"]
+    expected: ["Set of keys == set of committed (fir_id, version) pairs exactly (600)", "0 events for rolled-back FIR ids"]
+  - id: AT-FR009-16
+    fr: FR-009
+    title: Kafka unavailable — producer retries with backoff; consumer resumes; no event loss
+    trace: [S5-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["Stop the Kafka container", "Insert 50 FIRs", "Observe connector logs for 2 minutes", "Start Kafka; wait for lag 0", "Restart the enrichment consumer mid-stream once"]
+    expected: ["Connector logs show retries with increasing intervals and does not advance its cursor past unpublished changes", "All 50 events end up in the analytics store exactly once", "Consumer restarts from its committed offset (no gaps)"]
+  - id: AT-FR009-17
+    fr: FR-009
+    title: Simulator outage — retries, then dead-letter; health degraded
+    trace: [S5-6, AC-003-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["fault-profile.json outage window"]
+    steps: ["Inject a simulator outage longer than the retry budget", "Read connector health and dead-letter table", "End outage"]
+    expected: ["Health shows degraded during the outage", "Dead-letter entry recorded", "After the outage the connector catches up with no lost changes"]
+  - id: AT-FR009-18
+    fr: FR-009
+    title: Dead-letter upsert on repeat failure and scheduler lock contention
+    trace: [AC-009-4]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["FX-009-05", "FX-009-07"]
+    steps: ["Fail the same item twice", "Run two schedulers with the same lock id"]
+    expected: ["One dead-letter row with retry count incremented", "Only one scheduler fetches per tick"]
+  - id: AT-FR009-E01
+    fr: FR-009
+    title: "[E2E] New FIR appears on the crime map within 60 s"
+    trace: [NFR-2, AC-009-3, AC-011-1, V-08]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT on the crime map with Live incidents on"]
+    fixtures: [D-SIM-1K]
+    steps: ["Insert a Guntur FIR with occurrence coordinates in the simulator; start timer", "Wait for the marker (or the List view row)"]
+    expected: ["Marker/row visible ≤ 60 s after the insert commit"]
+# ---------------------------------------------------------------- FR-010
+  - id: AT-FR010-01
+    fr: FR-010
+    title: DBSCAN and K-means hotspots over a selectable area and window
+    trace: [AC-010-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-1K with a planted cluster in Guntur in the last 30 days"]
+    fixtures: [D-SIM-1K]
+    steps: ["GET /map/hotspots?area=<Guntur>&window=30d&method=DBSCAN and &method=KMEANS", "Repeat with area=<GNT1> and window=7d"]
+    expected: ["Both methods return clusters, each with member count, method, window and computed time", "All cluster geometries/members lie within the requested area and window", "Changing area or window changes the result accordingly"]
+  - id: AT-FR010-02
+    fr: FR-010
+    title: Only OCCURRENCE-precision events feed clustering
+    trace: [AC-010-1, §0.6]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["See AT-FR009-11"]
+    expected: ["As AT-FR009-11"]
+  - id: AT-FR010-03
+    fr: FR-010
+    title: Trend decomposition and a 4-week forecast with 80% interval per crime head and district
+    trace: [AC-010-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["≥ 2 years of weekly data (D-SIM-100K)"]
+    fixtures: [D-SIM-100K]
+    steps: ["GET /analytics/trends?districtPath=<Guntur>&crimeHead=<theft>&weeks=104"]
+    expected: ["Seasonal decomposition components (trend, seasonal, residual) returned", "Exactly 4 forecast weeks after the last observed week, each with lower ≤ predicted ≤ upper and interval level 80%"]
+  - id: AT-FR010-04
+    fr: FR-010
+    title: Forecast MASE < 1.0 against seasonal naive per crime head × district
+    trace: [AC-010-5, CAV-005, AC-013-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Held-out period from D-SIM-HOLDOUT"]
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Run the evaluation harness for the forecast model"]
+    expected: ["MASE reported per crime head × district beside the seasonal-naive baseline", "Every MASE < 1.0, else the version is REJECTED (AT-FR010-09)"]
+  - id: AT-FR010-05
+    fr: FR-010
+    title: Isolation forest flags planted anomalous station-weeks (precision ≥ 80%, recall ≥ 75%)
+    trace: [AC-010-3, AC-010-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Run anomaly detection over the hold-out period", "Compare flags with cctns_truth anomalous station-weeks (harness only)"]
+    expected: ["Precision ≥ 0.80 and recall ≥ 0.75", "Flags are per station × crime head × week"]
+  - id: AT-FR010-06
+    fr: FR-010
+    title: Anomaly threshold is configurable
+    trace: [AC-010-3, §0.6]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Run with threshold T, then with a higher threshold T2"]
+    expected: ["Flags at T2 ⊆ flags at T; flags only where score > threshold"]
+  - id: AT-FR010-07
+    fr: FR-010
+    title: Repeat-offender / risk scores from logistic regression and random forest with per-prediction contributions
+    trace: [AC-010-4, CAV-001]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Score 100 persons with each model"]
+    expected: ["Every prediction has a score and a list of feature contributions (feature, value, direction)", "Both model types are registered and usable"]
+  - id: AT-FR010-08
+    fr: FR-010
+    title: Classifier thresholds — precision ≥ 80%, recall ≥ 75% on held-out planted labels
+    trace: [AC-010-5, AC-010-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Evaluate both classifiers"]
+    expected: ["Each: precision ≥ 0.80, recall ≥ 0.75; else REJECTED with shortfall recorded"]
+  - id: AT-FR010-09
+    fr: FR-010
+    title: A model below threshold is REJECTED, shortfall in the UAT report, previous version keeps serving
+    trace: [AC-010-5, AC-013-3, S5-8]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Approved version V1 serving; register a deliberately degraded V2 (e.g. random features)"]
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Evaluate V2", "Call the serving endpoint that uses the model (e.g. /analytics/anomalies or hotspots)"]
+    expected: ["V2 status REJECTED; UAT report lists each failed metric with value and threshold", "Serving responses report model version V1"]
+  - id: AT-FR010-10
+    fr: FR-010
+    title: Hotspot precision @ top-decile ≥ 80%, recall ≥ 75%, PAI reported
+    trace: [AC-010-5, AC-010-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Evaluate hotspot models against planted clusters"]
+    expected: ["Report states the precision@top-decile definition used", "precision@top-decile ≥ 0.80, recall ≥ 0.75", "PAI value reported"]
+    ambiguity: [AMB-15]
+  - id: AT-FR010-11
+    fr: FR-010
+    title: Boundary — metric exactly at threshold passes
+    trace: [AC-010-5, AC-013-3]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: ["Constructed evaluation set where a stub model scores precision exactly 0.80 and recall exactly 0.75"]
+    fixtures: []
+    steps: ["Evaluate"]
+    expected: ["Not REJECTED (thresholds are ≥)"]
+  - id: AT-FR010-12
+    fr: FR-010
+    title: Model registry records models, versions and training-data hashes
+    trace: [AC-010-6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["List registry entries", "Recompute the hash of the training data for one version"]
+    expected: ["Every model in AT-FR010-01..08 has ≥ 1 version with name, version, training-data hash", "Recomputed hash equals the stored hash"]
+  - id: AT-FR010-13
+    fr: FR-010
+    title: Person-level models use no caste/religion/community features and ship a disparity report
+    trace: [BR-G7]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Read the feature list of each person-level model version", "Open its disparity report"]
+    expected: ["No caste, religion or community feature, and no feature flagged as their proxy", "Disparity report by district and by gender (Fairlearn metrics) exists for every person-level version"]
+  - id: AT-FR010-14
+    fr: FR-010
+    title: Analytics service down — kavach-api returns ANALYTICS_UNAVAILABLE; reads give last computed layers with timestamp
+    trace: [S5-7]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Hotspots computed once at time T"]
+    fixtures: [D-SIM-1K]
+    steps: ["Stop the analytics service", "POST /map/hotspots/compute", "GET /map/hotspots", "POST /recommendations"]
+    expected: ["Compute and recommendation generation: ANALYTICS_UNAVAILABLE", "Hotspot read returns the layer computed at T with computedAt = T and a stale flag"]
+# ---------------------------------------------------------------- FR-011
+  - id: AT-FR011-01
+    fr: FR-011
+    title: Live incidents are FIRs registered in the last 24 h with usable coordinates
+    trace: [AC-011-1, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Guntur FIRs registered 23h59m ago, 24h01m ago, now; one with precision NONE"]
+    fixtures: []
+    steps: ["As P-SP-GNT GET /map/incidents"]
+    expected: ["Includes the 'now' and 23h59m FIRs; excludes the 24h01m FIR and the NONE FIR", "Each incident carries its precision"]
+  - id: AT-FR011-02
+    fr: FR-011
+    title: Heatmap and hotspots are available by state, district and sub-division
+    trace: [AC-011-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["As P-DGP GET /map/heatmap and /map/hotspots with area = State, Guntur district, GNT1 sub-division"]
+    expected: ["Non-empty results for each level, each confined to the requested area"]
+  - id: AT-FR011-03
+    fr: FR-011
+    title: Sub-division and above can configure alert rules; CI, SHO and Analyst cannot
+    trace: [AC-011-2, V-09]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["POST /alert-rules (area = own node, crime head theft, window 24 h, threshold 5) as P-DGP, P-IG-R1, P-SP-GNT, P-SDPO-GNT1, P-CI-GNT1A, P-SHO-PS1, P-AN-GNT"]
+    expected: ["DGP, IG, SP, SDPO: 201", "CI, SHO, Analyst: 403; no rule created"]
+  - id: AT-FR011-04
+    fr: FR-011
+    title: Rule area must be within the creator's node
+    trace: [AC-011-2, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["As P-SDPO-GNT1 create a rule with area = GNT1A (inside), = Guntur district (above), = a Krishna station (outside)"]
+    expected: ["Inside: created", "Above and outside: refused (ALERT_RULE_AREA_OUTSIDE_NODE); nothing created"]
+  - id: AT-FR011-05
+    fr: FR-011
+    title: Rule fires at the threshold — count ≥ threshold in window, matching crime head and area
+    trace: [AC-011-2, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Enabled rule R: area GNT1, crime head theft, window 24 h, threshold 5; no prior matching events"]
+    fixtures: []
+    steps: ["Insert 4 theft FIRs in GNT1; wait 60 s", "Insert 1 burglary FIR in GNT1, 1 theft FIR in Krishna, 1 theft FIR in GNT1 registered 25 h ago", "Insert the 5th theft FIR in GNT1 (within window)"]
+    expected: ["No alert after 4 matching events or after the non-matching ones", "Exactly one alert after the 5th, showing observed 5 vs threshold 5"]
+  - id: AT-FR011-06
+    fr: FR-011
+    title: 5-minute scheduler raises alerts without a new event
+    trace: [AC-011-2, §0.6]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Rule disabled; 5 matching events already in the window"]
+    fixtures: []
+    steps: ["Enable the rule; insert nothing further; wait up to 5 min"]
+    expected: ["Alert raised within ≤ 5 minutes (+ processing margin)"]
+  - id: AT-FR011-07
+    fr: FR-011
+    title: Alert visible to users at or above the rule's node only
+    trace: [AC-011-2, AC-008-3, V-10]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Alert from AT-FR011-05 (rule node GNT1)"]
+    fixtures: []
+    steps: ["GET /alerts as P-SDPO-GNT1, P-SP-GNT, P-IG-R1, P-DGP, P-SP-KRS, P-CI-GNT1A, P-SHO-PS1"]
+    expected: ["SDPO, SP Guntur, IG R1, DGP: alert listed", "SP Krishna: not listed", "Provisional (literal reading): CI and SHO below GNT1 not listed"]
+    ambiguity: [AMB-16]
+  - id: AT-FR011-08
+    fr: FR-011
+    title: Acknowledge an alert; second acknowledge reports invalid state
+    trace: [AC-011-2, UX:SCR-007, NFR-5]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: [AUDIT-READ]
+    fixtures: []
+    steps: ["POST /alerts/{id}/acknowledge as P-SDPO-GNT1", "Repeat as P-SP-GNT"]
+    expected: ["First: status Acknowledged with who/when; audit entry", "Second: refused (ALERT_STATUS_INVALID); first acknowledger unchanged"]
+  - id: AT-FR011-09
+    fr: FR-011
+    title: Each role gets its level's dashboard, scoped; higher-level dashboards refused
+    trace: [AC-011-3, AC-008-3, V-11]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["GET /dashboards/STATE as P-DGP; RANGE as P-IG-R1; DISTRICT as P-SP-GNT; SUB_DIVISION as P-SDPO-GNT1; CIRCLE as P-CI-GNT1A; POLICE_STATION as P-SHO-PS1", "GET /dashboards/STATE as P-SP-GNT; /dashboards/DISTRICT?nodePath=<Krishna> as P-SP-GNT"]
+    expected: ["Each own-level call 200 with tiles whose values equal ground truth for that node", "Above-level and other-district calls refused or reset to own node; never state/Krishna values"]
+  - id: AT-FR011-10
+    fr: FR-011
+    title: KPI set per dashboard level matches the CAV-002 set
+    trace: [AC-011-3, CAV-002, UX:AC-UX-020]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["CAV-002 discharged with the KPI set (UX handoff §7 proposed)"]
+    fixtures: [D-SIM-1K]
+    steps: ["For each level list tile KPI ids"]
+    expected: ["Tile list equals the agreed set for that level; tiles without a data source show 'not available' rather than 0"]
+  - id: AT-FR011-11
+    fr: FR-011
+    title: NFR-3 — dashboard API p95 ≤ 2 s at 100 concurrent users on 100k FIRs
+    trace: [NFR-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["D-SIM-100K; reference host; proposed profile: 100 virtual users across all 6 levels for 10 minutes after 1 minute warm-up"]
+    fixtures: [D-SIM-100K]
+    steps: ["Load test GET /dashboards/{level}"]
+    expected: ["p95 ≤ 2 s; error rate < 1%"]
+    ambiguity: [AMB-25]
+  - id: AT-FR011-12
+    fr: FR-011
+    title: Basemap is a bundled Protomaps PMTiles file; no third-party tile service
+    trace: [AC-011-5]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["EGRESS-LOG on; outbound internet blocked except the LLM endpoint"]
+    fixtures: []
+    steps: ["Open the crime map; pan and zoom across AP"]
+    expected: ["Basemap renders", "All tile requests go to the bundle's own origin (.pmtiles); 0 requests to external tile hosts"]
+  - id: AT-FR011-13
+    fr: FR-011
+    title: PostGIS layers are served by an open-source tile server
+    trace: [AC-011-5, BR-G3]
+    level: manual
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Identify the service answering vector-tile requests for boundaries/layers; check its licence"]
+    expected: ["OSI-licensed tile server reading PostGIS"]
+  - id: AT-FR011-14
+    fr: FR-011
+    title: OSM ODbL attribution is shown at all widths
+    trace: [AC-011-5]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Open the map at 320, 360, 768 and 1280 px widths"]
+    expected: ["'© OpenStreetMap contributors' with ODbL reference visible and not covered by other controls at every width"]
+  - id: AT-FR011-15
+    fr: FR-011
+    title: India's boundaries depicted as per Survey of India
+    trace: [AC-011-5, CAV-006]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Reviewer compares the rendered national/state boundaries at zoom levels 4–8 with the official Survey of India political map"]
+    expected: ["Reviewer verdict 'conforms' recorded with date and source map edition"]
+    ambiguity: [AMB-28]
+  - id: AT-FR011-16
+    fr: FR-011
+    title: WCAG 2.1 AA — automated scan of every KAVACH screen in English and Telugu
+    trace: [AC-011-4, NFR-6]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["@axe-core/playwright with wcag2a, wcag2aa, wcag21a, wcag21aa tags"]
+    fixtures: [D-SIM-1K]
+    steps: ["For SCR-001..SCR-012 and SCR-014 (each main state: default, empty, error) in en and te, at 360 and 1280 px, run axe"]
+    expected: ["0 serious or critical violations"]
+  - id: AT-FR011-17
+    fr: FR-011
+    title: WCAG 2.1 AA — manual keyboard and screen-reader pass
+    trace: [AC-011-4, NFR-6]
+    level: manual
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["NVDA/Chrome desktop and TalkBack/Android (Telugu)"]
+    fixtures: [D-SIM-1K]
+    steps: ["Complete FLOW-001, -003, -004, -005, -006 by keyboard only and with a screen reader"]
+    expected: ["Every action reachable and operable; visible focus; no keyboard trap outside dialogs; maps usable via List view; status never conveyed by colour alone"]
+  - id: AT-FR011-18
+    fr: FR-011
+    title: Mobile-first rules (CLAUDE.md) on every KAVACH screen
+    trace: [AC-011-4, NFR-6]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Viewports 320x568 and 360x640, en and te"]
+    fixtures: [D-SIM-1K]
+    steps: ["Visit every KAVACH route", "Measure scrollWidth, every interactive element's bounding box, gaps between adjacent targets", "Static scan of kavach-ui CSS"]
+    expected:
+      - "No horizontal scroll at 320 px in en or te"
+      - "Every button/link/input ≥ 44 px high; primary actions ≥ 48 px on mobile; adjacent targets ≥ 8 px apart"
+      - "Inputs font-size ≥ 16 px"
+      - "CSS: no 'vh' units (dvh only), no px breakpoints, every :hover rule has an :active counterpart"
+      - "App bar, bottom nav, sticky action bars, sheets and toasts use env(safe-area-inset-*)"
+      - "Modals render as bottom sheets below 48rem"
+  - id: AT-FR011-19
+    fr: FR-011
+    title: All FR-011 screen strings exist in English and Telugu
+    trace: [AC-011-4, BR-G5, AC-016-1]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["UI language Telugu"]
+    fixtures: [D-SIM-1K]
+    steps: ["Visit CrimeMap, AlertRules, Alerts, RoleDashboard in all main states", "Collect visible text nodes; diff against the English locale values"]
+    expected: ["No visible string equals its English locale value (allow-list: brand names, codes, numbers, FIR numbers, data values)", "No raw i18n keys visible"]
+  - id: AT-FR011-E01
+    fr: FR-011
+    title: "[E2E] Map layer toggles, legend and in-scope area picker"
+    trace: [AC-011-1, AC-008-3, V-08, UX:AC-UX-012]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SDPO-GNT1"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open Crime map; toggle Heatmap off/on", "Open the area picker; search 'Krishna'", "Edit the URL area param to a Krishna path"]
+    expected: ["Toggles are buttons with aria-pressed; legend entry removed/added with the layer", "Picker offers only GNT1 and nodes below; Krishna gives no result", "Tampered URL resets to the home node with an out-of-scope message; no Krishna features"]
+  - id: AT-FR011-E02
+    fr: FR-011
+    title: "[E2E] Analytics down — map shows last computed layers with their time"
+    trace: [S5-7, UX:AC-UX-013]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Analytics service stopped after a computation at T"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open the map"]
+    expected: ["Status banner with the computed time T; hotspot layer still drawn; Recompute disabled with a reason"]
+  - id: AT-FR011-E03
+    fr: FR-011
+    title: "[E2E] Offline basemap, attribution, data-quality NONE count"
+    trace: [AC-011-5, S5-5, UX:AC-UX-014]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["NONE-precision FIRs exist in scope"]
+    fixtures: []
+    steps: ["Load map; then context.setOffline(true); pan", "Open FIRs without location"]
+    expected: ["Basemap keeps rendering offline; offline banner; live polling paused", "Data-quality count equals /map/data-quality NONE count"]
+  - id: AT-FR011-E04
+    fr: FR-011
+    title: "[E2E] List view gives the same features; station-precision incidents differ by shape"
+    trace: [AC-011-4, NFR-6, UX:AC-UX-015]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Open List view; compare rows with /map/incidents and /map/hotspots", "Read the legend"]
+    expected: ["Same feature count; rows usable by keyboard with data-label cells on mobile", "Legend text distinguishes approximate (station) incidents by shape and words"]
+  - id: AT-FR011-E05
+    fr: FR-011
+    title: "[E2E] Alert rule form validation and server area error"
+    trace: [AC-011-2, V-09, UX:AC-UX-016]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["P-SDPO-GNT1 at 360 px"]
+    fixtures: []
+    steps: ["New rule with no crime head and window 10 minutes; Save", "Force an area outside the node (API stub returns ALERT_RULE_AREA_OUTSIDE_NODE)", "Valid rule; Save"]
+    expected: ["Inline errors + error summary focused", "Server error shown on the Area field", "Valid save: toast, sheet closes, rule listed with condition sentence and enabled switch"]
+  - id: AT-FR011-E06
+    fr: FR-011
+    title: "[E2E] CI, SHO and Analyst have no Alert rules entry"
+    trace: [AC-011-2, UX:AC-UX-017]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["As P-CI-GNT1A, P-SHO-PS1, P-AN-GNT check nav; open #/alert-rules"]
+    expected: ["No nav item; route shows 'Alert rules are set by sub-division officers and above'"]
+  - id: AT-FR011-E07
+    fr: FR-011
+    title: "[E2E] Rule to alert to acknowledge, end to end"
+    trace: [AC-011-2, V-09, V-10, UX:AC-UX-018]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SDPO-GNT1 creates a rule (threshold 3, 24 h, theft, GNT1)"]
+    fixtures: []
+    steps: ["Insert 3 theft FIRs in GNT1 via the simulator", "Open Alerts (wait for polling)", "Acknowledge", "As P-SP-GNT open Alerts and try to acknowledge the same alert (stale page)"]
+    expected: ["'N new alerts' pill appears without shifting the list; alert shows 'Observed 3 (rule: 3)'", "Row updates to Acknowledged 'by you' without list reload", "SP sees invalid-state toast and the row refreshes showing who acted"]
+  - id: AT-FR011-E08
+    fr: FR-011
+    title: "[E2E] Dashboards per level with synthetic labels and drill-downs"
+    trace: [AC-011-3, BR-G1, V-11, UX:AC-UX-020]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Open the dashboard as each of the six officer personas", "Tap the FIR count tile and the Open alerts tile"]
+    expected: ["Tiles show value, delta sentence and 'synthetic' label", "KPI grid 1 column below 22.5rem, 2 columns at 360 px", "Drill-downs open the map / alerts with the same area and window"]
+  - id: AT-FR011-E09
+    fr: FR-011
+    title: "[E2E] SHO dashboard leads with today's patrol plan"
+    trace: [AC-011-3, AC-014-2, UX:AC-UX-021]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["A plan including PS1 issued for the current shift (AT-FR014-04)"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open dashboard as P-SHO-PS1, then as P-SHO-PS9"]
+    expected: ["PS1: first card lists issued areas with officers, vehicles, issuer and expiry", "PS9: 'no plan issued' message"]
+  - id: AT-FR011-E10
+    fr: FR-011
+    title: "[E2E] Trend chart has text summary and table; forecast dashed and labelled; district-only note below district"
+    trace: [AC-010-2, NFR-6, UX:AC-UX-022]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-100K]
+    steps: ["As P-SP-GNT open the trend card; toggle 'Show as table'", "As P-CI-GNT1A open the trend card"]
+    expected: ["Text summary present; table equals chart data; forecast labelled 'Forecast' with 80% band", "Circle view shows the district-only forecast note"]
+  - id: AT-FR011-E11
+    fr: FR-011
+    title: "[E2E] Offline dashboard and alerts — cached data with timestamp, mutations disabled"
+    trace: [NFR-6, UX:SCR-007, UX:SCR-008]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Dashboard and alerts loaded once"]
+    fixtures: [D-SIM-1K]
+    steps: ["context.setOffline(true); reload views"]
+    expected: ["Cached data with a timestamp; offline banner; Acknowledge/Close/New rule disabled"]
+# ---------------------------------------------------------------- FR-012
+  - id: AT-FR012-01
+    fr: FR-012
+    title: Every adverse-action-capable output type is stored as PENDING_REVIEW
+    trace: [AC-012-1, BR-G6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Produce one output of each type: risk flag (analytics/DOPAMS), suspect link, patrol recommendation (POST /recommendations), legal-section suggestion (DOPAMS/Forensic/SM), drafted document (DOPAMS/SM report draft)", "Read each output's gate record"]
+    expected: ["Each has a gate record with status PENDING_REVIEW, output type, requester and node"]
+  - id: AT-FR012-02
+    fr: FR-012
+    title: API refuses downstream use of an unsigned output
+    trace: [AC-012-1, AC-012-3, BR-G6, AC-014-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending outputs from AT-FR012-01"]
+    fixtures: [D-SIM-1K]
+    steps: ["POST /recommendations/{id}/issue for the pending plan", "DOPAMS: approve the escalation / confirm the legal suggestion through its legacy endpoints without a gate sign-off", "Forensic: POST /legal/mappings/{id}/confirm for an AI-suggested mapping", "SM: act on a risk classification that drives escalation"]
+    expected: ["Each refused (e.g. RECOMMENDATION_NOT_SIGNED / AI_GATE_SIGNOFF_REQUIRED); state unchanged; nothing issued"]
+  - id: AT-FR012-03
+    fr: FR-012
+    title: Database refuses an issued action that references an unsigned output
+    trace: [AC-012-3, §0.6]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Direct DB connection as the kavach-api role"]
+    fixtures: []
+    steps: ["INSERT a recommendation-issue row referencing a PENDING_REVIEW output", "INSERT one referencing a non-existent sign-off id"]
+    expected: ["Both inserts fail on a constraint (foreign key / trigger); 0 rows written"]
+  - id: AT-FR012-04
+    fr: FR-012
+    title: Sign-off records output reference, officer identity, rank, designation, decision, basis and server time
+    trace: [AC-012-2, V-12]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending patrol recommendation requested by P-SP-GNT; PATROL_RECOMMENDATION minimum rank configured as Range IG/DIG"]
+    fixtures: [D-SIM-1K]
+    steps: ["As P-IG-R1: POST /signoff/queue/kavach/{outputId}/signoff {decision: CONCUR, basis: 'Checked against last week's theft FIRs in GNT1; allocation is proportionate.'}", "Read the stored sign-off"]
+    expected: ["Stored: output reference, signer user id, rank and designation equal to P-IG-R1's posting (not from the request), decision CONCUR, basis text, signed_at within ±5 s of server time", "Output status no longer PENDING_REVIEW"]
+  - id: AT-FR012-05
+    fr: FR-012
+    title: Decision must be concur, modify or reject; basis is required
+    trace: [AC-012-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending output; eligible signer P-IG-R1"]
+    fixtures: []
+    steps: ["decision: APPROVE", "decision missing", "basis missing", "basis '   '", "decision MODIFY without any modification"]
+    expected: ["All refused (validation / AI_SIGNOFF_BASIS_INVALID / modify-payload-required); no sign-off row; output still PENDING_REVIEW"]
+    ambiguity: [AMB-24]
+  - id: AT-FR012-06
+    fr: FR-012
+    title: Telugu basis is accepted
+    trace: [AC-012-2, BR-G5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending output; eligible signer"]
+    fixtures: []
+    steps: ["Sign with basis 'గత వారం దొంగతనం కేసులను పరిశీలించాను, కేటాయింపు సరైనదే.' (Telugu only)"]
+    expected: ["Sign-off recorded; stored basis equals the submitted text byte-for-byte (NFC)"]
+    notes: "Handoff Q-003 reports the DB CHECK may reject Telugu combining marks; this case is the oracle that it must not."
+  - id: AT-FR012-07
+    fr: FR-012
+    title: Client-supplied timestamp, rank or node is ignored or refused — no backdating
+    trace: [AC-012-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending output; eligible signer"]
+    fixtures: []
+    steps: ["Sign with extra body fields signedAt: '2026-01-01T00:00:00Z', signerRank: 'DGP', signerNodePath: 'ap'", "Read stored row"]
+    expected: ["Either refused (unknown fields) or accepted with signed_at = server now (±5 s), rank/node from the signer's posting; never the client values"]
+  - id: AT-FR012-08
+    fr: FR-012
+    title: Direct INSERT with a past signed_at is overwritten by the database
+    trace: [AC-012-3, §0.6]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Direct DB connection as the app role"]
+    fixtures: []
+    steps: ["INSERT a sign-off row with signed_at = '2020-01-01'", "SELECT signed_at"]
+    expected: ["signed_at = now() at insert time (±5 s), not 2020-01-01"]
+  - id: AT-FR012-09
+    fr: FR-012
+    title: Sign-off rows are immutable (database-level test)
+    trace: [AC-012-3, AC-012-5]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["One sign-off row exists; connect as the app role and as the table owner"]
+    fixtures: []
+    steps: ["UPDATE its basis", "UPDATE its decision", "DELETE it", "TRUNCATE the table"]
+    expected: ["UPDATE and DELETE fail with an error raised by a trigger for both roles; row unchanged", "TRUNCATE also fails or is not granted (rows must not disappear)"]
+  - id: AT-FR012-10
+    fr: FR-012
+    title: Sign-off cannot be auto-populated by a system or service principal
+    trace: [AC-012-3, BR-G6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending output"]
+    fixtures: []
+    steps: ["Call the sign-off endpoint with a service/client-credentials token (e.g. analytics or connector identity)", "Call with a delegation token not bound to a human officer session"]
+    expected: ["Both refused; no sign-off row"]
+    ambiguity: [AMB-17]
+  - id: AT-FR012-11
+    fr: FR-012
+    title: Adverse types cannot be marked informational — API and database both refuse
+    trace: [AC-012-4]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["P-ADMIN (or the role allowed to edit the informational list)"]
+    fixtures: []
+    steps: ["Via API set informational=true for each of: risk flag, suspect link, patrol recommendation, legal-section suggestion, drafted document", "Via direct SQL UPDATE the same flag on the output-type table"]
+    expected: ["Every API attempt refused (AI_OUTPUT_TYPE_PROTECTED or equivalent)", "Every direct UPDATE fails at the database (check/trigger)", "Types remain adverse"]
+  - id: AT-FR012-12
+    fr: FR-012
+    title: Non-adverse types can be marked informational; every list change is audited
+    trace: [AC-012-4, NFR-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: [AUDIT-READ]
+    fixtures: []
+    steps: ["Mark 'trend chart' informational; then unmark it", "Mark 'translation' informational"]
+    expected: ["Accepted", "Three audit entries, each with who, what (type, old → new), when"]
+  - id: AT-FR012-13
+    fr: FR-012
+    title: Informational output is usable without a sign-off
+    trace: [AC-012-4]
+    level: api
+    priority: P3
+    synthetic_cctns: true
+    preconditions: ["Trend chart type is informational"]
+    fixtures: []
+    steps: ["GET /analytics/trends"]
+    expected: ["Returned without any PENDING_REVIEW gate"]
+  - id: AT-FR012-14
+    fr: FR-012
+    title: "Abuse: requester cannot sign their own output"
+    trace: [AC-012-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Patrol recommendation requested by P-SP-GNT; set minimum rank for the type to SP for this case so rank is not the blocker"]
+    fixtures: []
+    steps: ["As P-SP-GNT POST signoff (CONCUR, valid basis)"]
+    expected: ["Refused AI_SIGNOFF_SELF; no row; output still PENDING_REVIEW"]
+  - id: AT-FR012-15
+    fr: FR-012
+    title: "Abuse: self-sign via a second posting / additional charge is still refused"
+    trace: [AC-012-5, AC-008-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT given an additional-charge posting at range R1 level (higher node)"]
+    fixtures: []
+    steps: ["Re-launch; sign the plan P-SP-GNT requested"]
+    expected: ["Refused AI_SIGNOFF_SELF (identity, not posting, decides)"]
+  - id: AT-FR012-16
+    fr: FR-012
+    title: "Abuse: rank below the configured minimum is refused; exactly the minimum passes"
+    trace: [AC-012-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["RISK_FLAG minimum rank configured = SP; Guntur risk flag requested by P-AN-GNT"]
+    fixtures: []
+    steps: ["As P-SDPO-GNT1 (below SP, in scope) sign", "As P-SP-GNT (exactly SP, in scope, not requester) sign"]
+    expected: ["SDPO: AI_SIGNOFF_RANK; no row", "SP: recorded"]
+  - id: AT-FR012-17
+    fr: FR-012
+    title: "Abuse: signer outside the output's jurisdiction is refused; in-scope higher officer passes"
+    trace: [AC-012-5, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Guntur patrol plan requested by P-SP-GNT; PATROL_RECOMMENDATION minimum rank = SP"]
+    fixtures: []
+    steps: ["As P-SP-KRS (rank ok, other district) sign", "As P-IG-R1 sign"]
+    expected: ["SP Krishna: AI_SIGNOFF_OUT_OF_SCOPE; no row (and the output is not even visible in their queue)", "IG R1: recorded"]
+  - id: AT-FR012-18
+    fr: FR-012
+    title: "Abuse: signer posted below the output's node is out of scope"
+    trace: [AC-012-5]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["District-level Guntur output; minimum rank lowered to SDPO for this case"]
+    fixtures: []
+    steps: ["As P-SDPO-GNT1 sign"]
+    expected: ["Refused AI_SIGNOFF_OUT_OF_SCOPE (sub-division does not hold jurisdiction over the whole district)"]
+  - id: AT-FR012-19
+    fr: FR-012
+    title: "Abuse: signer without a ranked posting (no posting / administrator / analyst) is refused"
+    trace: [AC-012-5, AC-008-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending Guntur output"]
+    fixtures: []
+    steps: ["Sign as P-NOPOST, P-ADMIN, P-AN-GNT"]
+    expected: ["All refused; no row"]
+  - id: AT-FR012-20
+    fr: FR-012
+    title: "Abuse: expired patrol recommendation cannot be signed or issued"
+    trace: [AC-012-5, AC-014-2]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Plan for the current shift, unsigned; test clock or a shift ending in ~2 minutes; read the plan's recorded expiry E"]
+    fixtures: []
+    steps: ["At E − 60 s: eligible P-IG-R1 opens the item (do not sign)", "At E + 1 s: P-IG-R1 signs", "POST /recommendations/{id}/issue"]
+    expected: ["Expiry E equals the end of the plan's shift", "Sign at E + 1 s refused (AI_SIGNOFF_EXPIRED); output status EXPIRED", "Issue refused"]
+    ambiguity: [AMB-29]
+  - id: AT-FR012-21
+    fr: FR-012
+    title: "Abuse: an output cannot be signed twice (reuse of the decision slot)"
+    trace: [AC-012-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Output signed CONCUR by P-IG-R1"]
+    fixtures: []
+    steps: ["P-DGP signs the same output with REJECT", "P-IG-R1 signs it again with MODIFY"]
+    expected: ["Both refused (not pending / immutable); original sign-off unchanged"]
+  - id: AT-FR012-22
+    fr: FR-012
+    title: "Abuse: a sign-off for output A cannot authorise use of output B"
+    trace: [AC-012-3, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Plan A signed; plan B pending (same district, next shift)"]
+    fixtures: []
+    steps: ["Issue B while passing A's sign-off/output id in any field the API accepts", "DB: insert an issue row for B referencing A's sign-off"]
+    expected: ["API refuses; B not issued", "DB insert fails on constraint"]
+  - id: AT-FR012-23
+    fr: FR-012
+    title: Concurrent sign-offs — exactly one wins
+    trace: [AC-012-3]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Pending output; two eligible signers P-IG-R1 and P-DGP"]
+    fixtures: []
+    steps: ["Send both sign-off requests in parallel (10 repetitions)"]
+    expected: ["Each repetition: exactly one recorded, the other refused (not pending); never two rows"]
+  - id: AT-FR012-24
+    fr: FR-012
+    title: REJECTed output cannot be used downstream
+    trace: [AC-012-1, BR-G6]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Plan signed REJECT by P-IG-R1"]
+    fixtures: []
+    steps: ["POST /recommendations/{id}/issue"]
+    expected: ["Refused; nothing issued (provisional)"]
+    ambiguity: [AMB-18]
+  - id: AT-FR012-25
+    fr: FR-012
+    title: Sign-off write failure leaves the output PENDING_REVIEW with no downstream action
+    trace: [S5-9]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Fault injection: sign-off insert fails (e.g. DB connection dropped / trigger raises) for one request"]
+    fixtures: []
+    steps: ["Eligible signer signs", "Read output status; try to issue"]
+    expected: ["Error returned (AI_SIGNOFF_WRITE_FAILED or equivalent)", "Output status PENDING_REVIEW; no sign-off row; issue refused"]
+  - id: AT-FR012-26
+    fr: FR-012
+    title: DOPAMS AI outputs go through the gate (risk flags, legal-section suggestions, LLM-drafted reports)
+    trace: [AC-012-6, AC-012-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["dopams-api with packages/ai-signoff; synthetic DOPAMS seed"]
+    fixtures: []
+    steps: ["Trigger one of each output type in DOPAMS", "List gate records in DOPAMS"]
+    expected: ["Three PENDING_REVIEW gate records; legacy approval tables not written without a gate sign-off"]
+  - id: AT-FR012-27
+    fr: FR-012
+    title: Forensic AI outputs go through the gate (legal-section mappings, AI findings)
+    trace: [AC-012-6, AC-012-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["forensic-api with packages/ai-signoff"]
+    fixtures: []
+    steps: ["Trigger an AI legal mapping and an AI finding"]
+    expected: ["Two PENDING_REVIEW gate records; mapping not CONFIRMED and finding not usable until signed"]
+  - id: AT-FR012-28
+    fr: FR-012
+    title: Social Media AI outputs go through the gate (risk classifications driving escalation, LLM-drafted reports)
+    trace: [AC-012-6, AC-012-1]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["social-media-api with packages/ai-signoff"]
+    fixtures: []
+    steps: ["Trigger an escalating risk classification and a drafted report"]
+    expected: ["Two PENDING_REVIEW gate records; escalation does not proceed until signed"]
+  - id: AT-FR012-29
+    fr: FR-012
+    title: Existing approval flows record into the gate instead of their own tables
+    trace: [AC-012-6, V-13, V-14, V-15]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Pending items in each app; eligible signer in each app (entered via SSO)"]
+    fixtures: []
+    steps: ["DOPAMS: approve an escalation via POST /alerts/{id}/escalation/approve with decision basis", "Social Media: approve a legal mapping via its existing approve path with basis", "Forensic: POST /ai-outputs/{outputId}/signoff for a legal mapping (approve and reject on two mappings)"]
+    expected: ["Each creates exactly one gate sign-off row with all AC-012-2 fields", "Legacy state (approved / confirmed / rejected) changes in the same transaction", "No approval row is written in a legacy table without a corresponding gate row"]
+  - id: AT-FR012-30
+    fr: FR-012
+    title: Same eligibility rules apply in domain apps (self, rank, scope)
+    trace: [AC-012-5, AC-012-6]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Forensic AI legal mapping on a Guntur case requested by officer X"]
+    fixtures: []
+    steps: ["X signs", "A below-minimum-rank officer in scope signs", "A Krishna officer of sufficient rank signs"]
+    expected: ["AI_SIGNOFF_SELF, AI_SIGNOFF_RANK, AI_SIGNOFF_OUT_OF_SCOPE respectively; no rows"]
+  - id: AT-FR012-31
+    fr: FR-012
+    title: Cross-app queue lists pending outputs from all four apps, filtered by node
+    trace: [AC-012-6, AC-008-3, V-12]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Pending outputs in KAVACH, DOPAMS, Forensic, SM for Guntur and for Krishna"]
+    fixtures: [D-SIM-1K]
+    steps: ["GET /signoff/queue as P-SP-GNT and as P-SP-KRS"]
+    expected: ["Guntur SP sees Guntur items from all four apps and no Krishna item; and vice versa"]
+  - id: AT-FR012-32
+    fr: FR-012
+    title: Cross-app queue degrades per app when one app is down
+    trace: [AC-012-6, UX:AC-UX-023]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Stop dopams-api"]
+    fixtures: []
+    steps: ["GET /signoff/queue as P-SP-GNT"]
+    expected: ["200 with KAVACH, Forensic, SM items; DOPAMS marked unavailable"]
+  - id: AT-FR012-33
+    fr: FR-012
+    title: Signing a domain-app output from the KAVACH queue is honoured by the owning app
+    trace: [AC-012-6]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["Pending DOPAMS risk flag in Guntur"]
+    fixtures: []
+    steps: ["P-SP-GNT signs it via POST /signoff/queue/dopams/{id}/signoff", "Read the flag in DOPAMS"]
+    expected: ["DOPAMS shows it signed with the same signer, decision and server time; usable downstream in DOPAMS"]
+  - id: AT-FR012-34
+    fr: FR-012
+    title: MODIFY — downstream use carries the modified payload only
+    trace: [AC-012-2, AC-014-3]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Pending plan; area 1 has 3 officers"]
+    fixtures: []
+    steps: ["P-IG-R1 signs MODIFY changing area 1 to 4 officers (within strength)", "Issue; read issued plan"]
+    expected: ["Issued plan shows 4 officers for area 1; original AI payload preserved separately (provisional)"]
+    ambiguity: [AMB-18]
+  - id: AT-FR012-35
+    fr: FR-012
+    title: Sign-off and refusals are audited
+    trace: [NFR-5, AC-012-2]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: [AUDIT-READ]
+    fixtures: []
+    steps: ["One successful sign-off and one AI_SIGNOFF_RANK refusal"]
+    expected: ["Audit entries for both with who, what (output, decision or refusal code), when, scope"]
+  - id: AT-FR012-E01
+    fr: FR-012
+    title: "[E2E] Sign-off form — nothing preselected; enabled only when valid; server-recorded result shown"
+    trace: [AC-012-2, AC-012-3, V-12, UX:AC-UX-025, UX:AC-UX-027]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-IG-R1; pending plan from P-SP-GNT"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open Sign-off; open the plan", "Check radios and primary button", "Choose Concur; type a short basis; then a valid basis", "Submit; confirm; capture the request body"]
+    expected: ["No radio checked initially; primary disabled", "Primary enabled only after a decision and a valid basis; label reflects the decision", "Request body has no signedAt / signerRank / signerNodePath", "Success panel shows decision, signer name, rank, designation and the server time from the response; focus on its heading"]
+  - id: AT-FR012-E02
+    fr: FR-012
+    title: "[E2E] Own requests and items above my rank are view-only in the queue"
+    trace: [AC-012-5, UX:AC-UX-024]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT requested a plan; a risk flag with minimum rank above SP exists in Guntur"]
+    fixtures: [D-SIM-1K]
+    steps: ["As P-SP-GNT open the queue and each item"]
+    expected: ["Own plan says another officer must sign; high-rank item says view only; both open with no decision form"]
+  - id: AT-FR012-E03
+    fr: FR-012
+    title: "[E2E] Write failure keeps the officer's decision and basis; output stays pending"
+    trace: [S5-9, UX:AC-UX-026]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["API returns AI_SIGNOFF_WRITE_FAILED once"]
+    fixtures: []
+    steps: ["Fill and submit", "Try again"]
+    expected: ["Error alert; status still Pending review; decision and basis still filled", "Try again records the sign-off"]
+  - id: AT-FR012-E04
+    fr: FR-012
+    title: "[E2E] Phone — sticky action bar stays visible above the keyboard with safe-area padding"
+    trace: [NFR-6, UX:AC-UX-028]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Viewport 360x640"]
+    fixtures: []
+    steps: ["Open a pending item; focus the basis textarea"]
+    expected: ["Action bar visible at the bottom; padding-bottom uses env(safe-area-inset-bottom); primary 48 px high and full width; textarea font ≥ 16 px"]
+  - id: AT-FR012-E05
+    fr: FR-012
+    title: "[E2E] Telugu basis is accepted end to end"
+    trace: [AC-012-2, BR-G5, AC-016-1]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["UI in Telugu; eligible signer"]
+    fixtures: []
+    steps: ["Choose Concur; type a Telugu-only basis of two or more words; submit"]
+    expected: ["Live guidance counts Telugu words correctly; submit enabled; sign-off recorded with the Telugu text"]
+    ambiguity: [AMB-24]
+  - id: AT-FR012-E06
+    fr: FR-012
+    title: "[E2E] Forensic case detail — review and approve an AI legal mapping with basis"
+    trace: [AC-012-6, AC-012-2, V-15, UX:AC-UX-038]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Forensic case with one AI-suggested and one manually entered mapping; eligible signer via SSO"]
+    fixtures: []
+    steps: ["Open case detail", "Review the AI mapping; Approve with basis; confirm"]
+    expected: ["Review button only on the AI-suggested row", "Row becomes Confirmed with signer and time; toast; focus back on the row", "On mobile the review modal is a bottom sheet with sticky footer"]
+  - id: AT-FR012-E07
+    fr: FR-012
+    title: "[E2E] DOPAMS escalation approve requires a basis and records through the gate"
+    trace: [AC-012-6, V-13, UX:AC-UX-041]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Pending escalation in DOPAMS; eligible signer via SSO"]
+    fixtures: []
+    steps: ["Tap Approve on the escalation", "Try to sign with an empty basis; then with a valid basis"]
+    expected: ["A decision sheet opens; empty basis blocked", "Approval recorded; row shows Approved with signer"]
+    ambiguity: [AMB-30]
+  - id: AT-FR012-E08
+    fr: FR-012
+    title: "[E2E] Social Media alert detail — legal mapping approve with basis"
+    trace: [AC-012-6, V-14]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["SM alert with an AI legal mapping"]
+    fixtures: []
+    steps: ["Approve the mapping from AlertDetail with a basis"]
+    expected: ["Recorded through the gate; detail shows Approved with signer"]
+    ambiguity: [AMB-30]
+  - id: AT-FR012-E09
+    fr: FR-012
+    title: "[E2E] Already decided and expired items are read-only"
+    trace: [AC-012-3, AC-012-5, UX:SCR-010]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Item signed by another officer while this officer has the form open; an expired plan"]
+    fixtures: []
+    steps: ["Submit on the stale form", "Open the expired plan"]
+    expected: ["Recorded sign-off shown read-only; the user's unsent note kept in a collapsible section", "Expired plan: read-only with a link to generate a new plan"]
+# ---------------------------------------------------------------- FR-013
+  - id: AT-FR013-01
+    fr: FR-013
+    title: Every model and LLM route has a held-out evaluation set with version and hash
+    trace: [AC-013-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["hold-out set manifests"]
+    steps: ["List evaluation sets", "List registered models (FR-010) and gateway LLM routes (NL-to-SQL, rationale, router, document answer, vision)", "Recompute each set's hash"]
+    expected: ["Each model and each route maps to ≥ 1 evaluation set with version and hash", "Recomputed hashes match"]
+  - id: AT-FR013-02
+    fr: FR-013
+    title: Corrupted evaluation set is detected
+    trace: [AC-013-1]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: ["Copy of a hold-out set with one label flipped (negative fixture)"]
+    steps: ["Run evaluation against it"]
+    expected: ["Run refuses or fails with a hash mismatch error; no result stored as valid"]
+  - id: AT-FR013-03
+    fr: FR-013
+    title: CLI run produces metrics and a UAT report; every metric labelled synthetic
+    trace: [AC-013-2, BR-G1, V-18]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Run services/analytics/kavach_analytics/evaluate.py for all models", "Open the UAT report"]
+    expected: ["Classifiers: precision, recall, AUC (ROC) and FPR; other models: their applicable metrics", "UAT report sections: method, dataset provenance, metrics, known failure modes", "Every metric row and the report header carry 'synthetic'; run record has dataset_provenance = synthetic"]
+  - id: AT-FR013-04
+    fr: FR-013
+    title: Metric definitions are correct on a known confusion matrix
+    trace: [AC-013-2, §0.6]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["Tiny labelled set: TP=8, FP=2, FN=2, TN=88 with known scores (AUC computed by hand)"]
+    steps: ["Evaluate a stub model producing those predictions"]
+    expected: ["precision 0.80, recall 0.80, FPR = 2/90 ≈ 0.0222, AUC equals the hand-computed value (±0.001)"]
+  - id: AT-FR013-05
+    fr: FR-013
+    title: Run evaluation from the API is admin-only
+    trace: [AC-013-2, NFR-5, V-18]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: [AUDIT-READ]
+    fixtures: []
+    steps: ["POST /evaluation/runs as P-ADMIN", "as P-DGP and P-AN-GNT", "POST again as admin for the same version while running"]
+    expected: ["Admin: run created (RUNNING) and audited", "Others: 403", "Duplicate: refused as already running"]
+  - id: AT-FR013-06
+    fr: FR-013
+    title: Results stored per version; below threshold → REJECTED and CI fails
+    trace: [AC-013-3, AC-010-5, S5-8]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Degraded model version V2 registered (as AT-FR010-09)"]
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Run the CI evaluation job on a branch with V2", "Run it on a branch with only passing versions"]
+    expected: ["V2: results stored for V2, status REJECTED, CI job exits non-zero", "Passing branch: job exits 0; results stored per version"]
+    ambiguity: [AMB-26]
+  - id: AT-FR013-07
+    fr: FR-013
+    title: Splits are time-ordered for time-dependent models
+    trace: [AC-013-4]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Read each run's split record (train/test period bounds)"]
+    expected: ["For every time-dependent model: max(train timestamp) < min(test timestamp)", "No run records a random split for these models"]
+  - id: AT-FR013-08
+    fr: FR-013
+    title: Every metric is shown beside a naive baseline
+    trace: [AC-013-5]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Read run results and the UAT report"]
+    expected: ["Hotspot metrics beside last-period hotspots; forecast beside seasonal naive; classifiers beside majority class; each metric row has a baseline value"]
+  - id: AT-FR013-09
+    fr: FR-013
+    title: Analytics unavailable during an evaluation start
+    trace: [S5-7, UX:SCR-012]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: ["Analytics service stopped"]
+    fixtures: []
+    steps: ["POST /evaluation/runs as admin"]
+    expected: ["ANALYTICS_UNAVAILABLE; no run left RUNNING"]
+  - id: AT-FR013-E01
+    fr: FR-013
+    title: "[E2E] Admin runs an evaluation and reads metrics beside baselines with synthetic labels"
+    trace: [AC-013-2, AC-013-5, BR-G1, V-17, V-18, UX:AC-UX-032, UX:AC-UX-033]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-ADMIN launched KAVACH (home = Model evaluation)"]
+    fixtures: [D-SIM-HOLDOUT]
+    steps: ["Run evaluation on a version; confirm", "Wait for completion; View metrics", "Open the UAT report link"]
+    expected: ["Synthetic banner on the page", "Row shows Running, then Passed/Failed", "Each metric row: value, baseline, threshold, pass/fail as icon + word, 'synthetic'", "UAT report opens (new tab) with method, provenance, metrics, failure modes"]
+  - id: AT-FR013-E02
+    fr: FR-013
+    title: "[E2E] Non-admins see metrics but no Run button"
+    trace: [AC-013-2, UX:AC-UX-033]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Open Model evaluation as P-AN-GNT and P-DGP"]
+    expected: ["Metrics visible; no Run evaluation button; caption explains who can run"]
+  - id: AT-FR013-E03
+    fr: FR-013
+    title: "[E2E] Rejected version is shown as REJECTED with the approved version still serving"
+    trace: [AC-013-3, S5-8]
+    level: e2e
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["After AT-FR013-06"]
+    fixtures: []
+    steps: ["Open the Rejected tab"]
+    expected: ["V2 listed REJECTED with failing metrics; note that the approved version is still serving"]
+# ---------------------------------------------------------------- FR-014
+  - id: AT-FR014-01
+    fr: FR-014
+    title: Priority patrol areas for a district and shift, ranked by current risk, with reasons
+    trace: [AC-014-1, CAV-003, V-16]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Current risk scores computed for Guntur; CAV-003 grid size and N set"]
+    fixtures: [D-SIM-1K]
+    steps: ["As P-SP-GNT POST /recommendations {districtPath: Guntur, shiftDate: today, shift: next}", "GET /recommendations/{id}"]
+    expected: ["N grid cells, all inside Guntur, ordered by predicted risk descending, equal to the top-N cells of the current risk scores", "Every area has ≥ 1 reason", "Plan carries the synthetic label (BR-G1)"]
+  - id: AT-FR014-02
+    fr: FR-014
+    title: Out-of-scope district is refused
+    trace: [AC-014-1, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["As P-SP-GNT POST /recommendations for Krishna"]
+    expected: ["Refused (OUT_OF_SCOPE / 403); nothing created"]
+  - id: AT-FR014-03
+    fr: FR-014
+    title: Recommendations are advisory — created PENDING_REVIEW and cannot be issued before sign-off
+    trace: [AC-014-2, AC-012-1]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["Create a plan", "Issue it immediately"]
+    expected: ["Gate status PENDING_REVIEW", "Issue refused; SHOs see nothing"]
+  - id: AT-FR014-04
+    fr: FR-014
+    title: Signed plan is issued to its stations only
+    trace: [AC-014-2, V-16]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Plan including PS1, not PS9; signed CONCUR by P-IG-R1"]
+    fixtures: []
+    steps: ["As P-SP-GNT issue", "As P-SHO-PS1 and P-SHO-PS9 GET /recommendations?status=ISSUED&shiftDate=today", "Issue again"]
+    expected: ["Issued; record references the sign-off", "PS1 sees its areas; PS9 sees none", "Second issue refused or idempotent (no duplicate issue)"]
+  - id: AT-FR014-05
+    fr: FR-014
+    title: Officers and vehicles per area, bounded by each station's available strength, with reasons
+    trace: [AC-014-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Station strength master: PS1 available 8 officers / 2 vehicles"]
+    fixtures: []
+    steps: ["Create a plan whose top areas fall in PS1", "Sum allocations per station"]
+    expected: ["Each area has integer officers ≥ 0 and vehicles ≥ 0 and reasons", "For every station: Σ officers ≤ available officers and Σ vehicles ≤ available vehicles"]
+  - id: AT-FR014-06
+    fr: FR-014
+    title: Boundary — station with zero available strength gets zero allocation
+    trace: [AC-014-3]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["PS1 available strength set to 0 officers, 0 vehicles; high-risk cells in PS1"]
+    fixtures: []
+    steps: ["Create a plan"]
+    expected: ["Areas in PS1 (if listed) have 0 officers and 0 vehicles"]
+  - id: AT-FR014-07
+    fr: FR-014
+    title: Modified allocation above station strength is refused at sign-off
+    trace: [AC-014-3, AC-012-2]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Pending plan; PS1 available 8 officers"]
+    fixtures: []
+    steps: ["P-IG-R1 signs MODIFY setting PS1 areas to 9 officers in total"]
+    expected: ["Refused; no sign-off; plan still pending"]
+  - id: AT-FR014-08
+    fr: FR-014
+    title: Plan generation when analytics is down
+    trace: [S5-7]
+    level: api
+    priority: P2
+    synthetic_cctns: true
+    preconditions: ["Analytics stopped"]
+    fixtures: []
+    steps: ["POST /recommendations"]
+    expected: ["ANALYTICS_UNAVAILABLE; nothing created"]
+  - id: AT-FR014-E01
+    fr: FR-014
+    title: "[E2E] Generate and send for sign-off; requester cannot sign"
+    trace: [AC-014-2, AC-012-5, V-16, UX:AC-UX-029]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["P-SP-GNT at 360 px"]
+    fixtures: [D-SIM-1K]
+    steps: ["Open Patrol plans; pick district, date, shift; Generate; confirm"]
+    expected: ["Confirmation explains who must sign and the end-of-shift expiry", "Plan shows Pending sign-off and a note that the requester cannot sign", "Opening it in the sign-off queue shows view-only"]
+  - id: AT-FR014-E02
+    fr: FR-014
+    title: "[E2E] Issue to stations only after sign-off"
+    trace: [AC-014-2, UX:AC-UX-030]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Plan signed by P-IG-R1"]
+    fixtures: []
+    steps: ["As P-SP-GNT open the plan; Issue to stations; confirm"]
+    expected: ["Issue button absent while pending; present once signed", "Confirmation lists stations; status becomes Issued"]
+  - id: AT-FR014-E03
+    fr: FR-014
+    title: "[E2E] Plan detail shows ranked areas, risk in words and value, used-of-available totals, reasons and synthetic label"
+    trace: [AC-014-1, AC-014-3, BR-G1, UX:AC-UX-031]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["Open a plan; switch map to list view"]
+    expected: ["Each area: rank, station, risk in words + value, officers, vehicles, expandable reasons", "Station totals as 'x of y officers'", "Synthetic label visible; allocation table becomes cards with data-label on mobile"]
+# ---------------------------------------------------------------- FR-015
+  - id: AT-FR015-01
+    fr: FR-015
+    title: External endpoints and the compose proxy accept TLS 1.3 only
+    trace: [AC-015-1]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Demo bundle running; list every port published by docker-compose.yml"]
+    fixtures: []
+    steps: ["For each published TLS port: openssl s_client -tls1_3, -tls1_2, -tls1_1 (or testssl.sh)", "Plain HTTP request to each port"]
+    expected: ["TLS 1.3 handshake succeeds; TLS 1.2 and lower fail", "No application content is served over plaintext (a redirect, if any, is recorded)"]
+    ambiguity: [AMB-19]
+  - id: AT-FR015-02
+    fr: FR-015
+    title: Password-only sign-in is refused for every user type
+    trace: [AC-015-2, V-22]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Personas P-ADMIN, P-DGP, P-AN-GNT, P-SHO-PS1 enrolled"]
+    fixtures: []
+    steps: ["Platform login with correct password and no TOTP for each"]
+    expected: ["No session issued for any (MFA required); no launch token can be minted"]
+  - id: AT-FR015-03
+    fr: FR-015
+    title: TOTP — correct code accepted; wrong and stale codes refused
+    trace: [AC-015-2, V-22]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Persona's TOTP secret known to the test"]
+    fixtures: []
+    steps: ["Login with password + current code", "Login with password + wrong code", "Login with password + code from 3 time-steps ago"]
+    expected: ["Current: session issued", "Wrong and stale: refused"]
+  - id: AT-FR015-04
+    fr: FR-015
+    title: Demo bypass settings are gone — no password-only mode, no shared TOTP code
+    trace: [AC-015-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Start platform-api with PLATFORM_DEMO_ALLOW_PASSWORD_ONLY=true and PLATFORM_DEMO_TOTP_CODE=123456", "Login password-only; login with code 123456 for two different users", "grep the repo (code, env examples, compose, docs/runbook) for both names"]
+    expected: ["Both logins refused (settings have no effect)", "No reference to either setting remains outside historical docs/changelogs"]
+  - id: AT-FR015-05
+    fr: FR-015
+    title: Enrol through the admin TOTP reveal and sign in with the existing TOTP field
+    trace: [AC-015-2, V-21, V-22]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["P-ADMIN in platform-web; new user without TOTP"]
+    fixtures: []
+    steps: ["Admin reveals the TOTP secret / otpauth URI for the user", "Generate a code from that secret; sign in as the user with password + code"]
+    expected: ["Secret and URI shown to admin only", "User signs in successfully; without the code sign-in fails"]
+  - id: AT-FR015-06
+    fr: FR-015
+    title: Every policing-app session has passed platform MFA
+    trace: [AC-015-2, AC-015-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Default configuration (AUTH_DIRECT_LOGIN not set)"]
+    fixtures: []
+    steps: ["Try to obtain a session in dopams-api, forensic-api, social-media-api and kavach-api by every exposed auth route without a platform launch token (direct login, refresh without session, legacy token endpoints)"]
+    expected: ["No session obtainable except via POST /api/v1/auth/platform-sso with a valid launch token, which is only minted for an MFA-complete platform session"]
+  - id: AT-FR015-07
+    fr: FR-015
+    title: "SSO: valid launch token gives a session in each app (real-fixture round trip)"
+    trace: [AC-015-5, AC-008-5, V-25, V-23]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Apps configured with the fixture's test secret"]
+    fixtures: ["D-SSO FX-015-01"]
+    steps: ["POST /api/v1/auth/platform-sso with a fresh valid token to dopams-api, forensic-api, social-media-api and kavach-api"]
+    expected: ["200 and session cookie in each; GET /auth/me returns the mapped local user with the platform posting scope"]
+  - id: AT-FR015-08
+    fr: FR-015
+    title: "SSO abuse: replayed launch token is refused"
+    trace: [AC-015-5, AC-015-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-SSO FX-015-02"]
+    steps: ["Exchange a valid token once", "Exchange the same token again (same app), and in parallel 5 times from a fresh token"]
+    expected: ["Second use: 401 PLATFORM_SSO_TOKEN_REPLAYED; no session", "Parallel: exactly one success"]
+  - id: AT-FR015-09
+    fr: FR-015
+    title: "SSO abuse: expired, wrong-audience and tampered tokens are refused"
+    trace: [AC-015-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-SSO FX-015-03", "FX-015-04", "FX-015-05"]
+    steps: ["Exchange an expired token", "Exchange a token minted for dopams at forensic-api (and at kavach-api)", "Exchange a token with a modified payload"]
+    expected: ["Each 401 (PLATFORM_SSO_TOKEN_INVALID); no session"]
+  - id: AT-FR015-10
+    fr: FR-015
+    title: "SSO abuse: unknown platform subject gets no fallback account"
+    trace: [AC-015-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Count local users"]
+    fixtures: ["D-SSO FX-015-06"]
+    steps: ["Exchange a valid token for an unmapped subject"]
+    expected: ["403 PLATFORM_SSO_NO_LOCAL_USER; local user count unchanged"]
+  - id: AT-FR015-11
+    fr: FR-015
+    title: SSO secret missing — service refuses SSO rather than accepting tokens
+    trace: [AC-015-5]
+    level: api
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["PLATFORM_SSO_SECRET unset"]
+    fixtures: ["D-SSO FX-015-07"]
+    steps: ["Exchange a valid token"]
+    expected: ["503 PLATFORM_SSO_NOT_CONFIGURED; no session"]
+  - id: AT-FR015-12
+    fr: FR-015
+    title: Corrupted SSO fixture (truncated token) gives a structured error
+    trace: [AC-015-5]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-SSO token truncated to half its length (negative fixture)"]
+    steps: ["Exchange it"]
+    expected: ["401 with an error code; never 500"]
+  - id: AT-FR015-13
+    fr: FR-015
+    title: Direct password login returns 403 by default in each domain API
+    trace: [AC-015-5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["AUTH_DIRECT_LOGIN not set (default) — and separately set to false"]
+    fixtures: ["D-SSO FX-015-08"]
+    steps: ["POST /api/v1/auth/login with valid credentials to dopams-api, forensic-api, social-media-api"]
+    expected: ["403 in each (DIRECT_LOGIN_DISABLED); no session cookie"]
+  - id: AT-FR015-14
+    fr: FR-015
+    title: Local development can enable direct login explicitly
+    trace: [AC-015-5]
+    level: api
+    priority: P3
+    synthetic_cctns: false
+    preconditions: ["Local dev configuration with AUTH_DIRECT_LOGIN=true"]
+    fixtures: []
+    steps: ["POST /api/v1/auth/login with valid credentials"]
+    expected: ["200; session"]
+  - id: AT-FR015-15
+    fr: FR-015
+    title: Direct login enabled in a non-local deployment — observe and record
+    trace: [AC-015-5]
+    level: manual
+    priority: P3
+    synthetic_cctns: false
+    preconditions: ["Demo bundle with AUTH_DIRECT_LOGIN=true on a domain API"]
+    fixtures: []
+    steps: ["Start; attempt direct login"]
+    expected: ["Behaviour recorded in docs/reviews/ (refuse to start / warn / allow)"]
+    ambiguity: [AMB-21]
+  - id: AT-FR015-16
+    fr: FR-015
+    title: TimescaleDB is the Apache-2 edition with hypertables; aggregates are PostgreSQL materialized views
+    trace: [AC-015-3, BR-G3]
+    level: db
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Analytics store running"]
+    fixtures: []
+    steps: ["SHOW timescaledb.license", "List hypertables", "SELECT count(*) FROM timescaledb_information.continuous_aggregates", "List materialized views used by dashboard endpoints"]
+    expected: ["License = apache", "Event table(s) are hypertables and time_bucket is usable", "0 continuous aggregates", "Dashboard aggregates come from pg materialized views"]
+  - id: AT-FR015-17
+    fr: FR-015
+    title: Materialized views refresh on a schedule
+    trace: [AC-015-3]
+    level: db
+    priority: P2
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: []
+    steps: ["Insert FIRs; observe the views' contents and last-refresh evidence over two schedule intervals"]
+    expected: ["Views reflect new events after the next scheduled refresh without manual action"]
+  - id: AT-FR015-18
+    fr: FR-015
+    title: Aadhaar, PAN and bank account numbers are stored with AES-256-GCM field encryption
+    trace: [AC-015-4]
+    level: db
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["DOPAMS subject created via API with canary Aadhaar-like, PAN-like and bank account values"]
+    fixtures: [D-PII-CANARY]
+    steps: ["SELECT the stored columns directly", "Read the subject via the API as an authorised user"]
+    expected: ["Stored values are ciphertext (no canary substring present); format indicates AES-256-GCM (IV + tag)", "API returns the original values to the authorised user"]
+    ambiguity: [AMB-20]
+  - id: AT-FR015-19
+    fr: FR-015
+    title: Data at rest uses AES-256 disk encryption in deployment (CAV-009 proposal)
+    trace: [AC-015-4, CAV-009]
+    level: manual
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Demo host as installed by the runbook"]
+    fixtures: []
+    steps: ["Identify the block device(s) holding Docker volumes and PostgreSQL/Timescale/Kafka data", "cryptsetup status <mapping> (or cloud provider disk encryption settings)"]
+    expected: ["Every such device is encrypted with AES with a 256-bit key (e.g. LUKS2 aes-xts-plain64, 512-bit XTS key = AES-256) or provider-managed AES-256; verdict recorded in docs/reviews/"]
+    ambiguity: [AMB-20]
+  - id: AT-FR015-20
+    fr: FR-015
+    title: Every new endpoint is authenticated and audited (NFR-5 inventory)
+    trace: [NFR-5, AC-008-3]
+    level: api
+    priority: P1
+    synthetic_cctns: true
+    preconditions: [AUDIT-READ, "Route inventory of kavach-api, cctns-simulator, analytics, platform-api additions and domain-API additions (from the running services' route listing)"]
+    fixtures: [D-SIM-1K]
+    steps: ["Call every route without credentials", "Call every route once with a valid in-scope persona", "Read audit trail"]
+    expected: ["Every route except documented public ones (health, SSO exchange, auth config) returns 401 without credentials", "Every successful call has an audit entry with who, what, when and scope (node)"]
+  - id: AT-FR015-21
+    fr: FR-015
+    title: Audit trail is append-only
+    trace: [NFR-5]
+    level: db
+    priority: P2
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["As the app role: UPDATE and DELETE an audit row in each new/changed app database"]
+    expected: ["Both refused"]
+  - id: AT-FR015-E01
+    fr: FR-015
+    title: "[E2E] Domain app without a session redirects to platform sign-in; no password field"
+    trace: [AC-015-5, AC-015-2, V-25, UX:AC-UX-039]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["Default config; no session; viewport 360x640"]
+    fixtures: []
+    steps: ["Open dopams-ui, forensic-ui, social-media-ui roots"]
+    expected: ["Redirect card (with a visible manual 'Continue to platform sign-in' button) then navigation to platform sign-in", "No password input rendered in the domain app"]
+  - id: AT-FR015-E02
+    fr: FR-015
+    title: "[E2E] SSO failure never offers local credentials; messages are localised"
+    trace: [AC-015-5, BR-G5, UX:AC-UX-040]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-SSO replayed and expired tokens"]
+    steps: ["Open each domain app and kavach-ui with a replayed token, then with an expired token; repeat in Telugu"]
+    expected: ["Failure card with code-specific message and only 'Return to the platform'", "Strings in Telugu when Telugu is selected (no hardcoded English)"]
+  - id: AT-FR015-E03
+    fr: FR-015
+    title: "[E2E] Platform sign-in requires the authenticator code"
+    trace: [AC-015-2, V-22]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Enter correct password, leave TOTP empty; submit", "Enter a valid TOTP; submit"]
+    expected: ["Blocked with a message; no session", "Signed in; TOTP input uses inputmode=numeric and font ≥ 16 px"]
+  - id: AT-FR015-E04
+    fr: FR-015
+    title: "[E2E] KAVACH session expiry shows a return-to-platform notice, never a login form"
+    trace: [AC-015-5, UX:SCR-001]
+    level: e2e
+    priority: P2
+    synthetic_cctns: false
+    preconditions: ["Revoke the KAVACH session server-side"]
+    fixtures: []
+    steps: ["Navigate to any KAVACH screen"]
+    expected: ["Full-page 'Your session has ended' with 'Return to the platform'; no credential input"]
+# ---------------------------------------------------------------- FR-016
+  - id: AT-FR016-01
+    fr: FR-016
+    title: platform-web has English and Telugu with a header language switcher
+    trace: [AC-016-1, V-24, UX:AC-UX-036]
+    level: e2e
+    priority: P1
+    synthetic_cctns: false
+    preconditions: ["platform-web login screen and signed-in shell"]
+    fixtures: []
+    steps: ["Open the language menu; choose తెలుగు", "Reload", "Switch back to English"]
+    expected: ["All visible strings switch without a page reload; <html lang='te'>", "Choice persists after reload", "Menu options each written in their own script with lang attributes; switcher ≥ 44 px"]
+  - id: AT-FR016-02
+    fr: FR-016
+    title: kavach-ui switches to Telugu everywhere
+    trace: [AC-016-1, BR-G5, V-24]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: []
+    fixtures: [D-SIM-1K]
+    steps: ["Switch to Telugu in kavach-ui header", "Visit SCR-001..SCR-012 in their main states", "Collect visible text"]
+    expected: ["No visible string equals its English locale value (allow-list: brand, codes, numbers, data values)", "No raw keys"]
+  - id: AT-FR016-03
+    fr: FR-016
+    title: Every new screen in this phase ships English and Telugu (static check)
+    trace: [AC-016-1, BR-G5]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Scan new/changed .tsx files in kavach-ui, platform-web (PostingEditor, LanguageSwitcher), forensic-ui CaseDetail, domain Login/SsoGate for JSX text literals and string props not passed through t()"]
+    expected: ["0 hardcoded user-visible English strings", "Every key used exists in en and te (and hi/pa where the app ships them)"]
+  - id: AT-FR016-04
+    fr: FR-016
+    title: CI locale check fails when a locale lacks a key present in en
+    trace: [AC-016-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: ["D-LOCALE en-missing-key.ts / te-missing-key.ts"]
+    steps: ["Run the locale parity check on the fixture pair", "Run it on the repository"]
+    expected: ["Fixture: exits non-zero naming the missing key and file", "Repository: exits 0"]
+  - id: AT-FR016-05
+    fr: FR-016
+    title: Locale check covers every app's locale files
+    trace: [AC-016-2]
+    level: api
+    priority: P1
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Remove one key from each of: kavach-ui te, platform-web te, dopams-ui hi, forensic-ui pa, social-media-ui te, citizen hi (one at a time, on a throwaway branch)", "Run the CI check each time"]
+    expected: ["Each removal fails the check"]
+  - id: AT-FR016-06
+    fr: FR-016
+    title: Telugu layout on small phones
+    trace: [AC-016-1, NFR-6, UX:AC-UX-003]
+    level: e2e
+    priority: P1
+    synthetic_cctns: true
+    preconditions: ["Telugu UI; viewport 320x568"]
+    fixtures: [D-SIM-1K]
+    steps: ["Visit every kavach-ui route and platform-web shell"]
+    expected: ["No horizontal scroll", "Bottom-nav labels single-line with ellipsis and full text in aria-label", "Numbers in KPI tiles never truncated"]
+  - id: AT-FR016-07
+    fr: FR-016
+    title: Language choice survives blocked storage and bad stored values
+    trace: [AC-016-1, UX:SCR-014]
+    level: e2e
+    priority: P3
+    synthetic_cctns: false
+    preconditions: []
+    fixtures: []
+    steps: ["Block localStorage; switch to Telugu", "Set stored language to 'xx'; reload"]
+    expected: ["Telugu applies for the session without an error", "'xx' falls back to English"]
