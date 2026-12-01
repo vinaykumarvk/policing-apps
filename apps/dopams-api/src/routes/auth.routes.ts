@@ -20,6 +20,7 @@ interface PlatformSsoPayload {
   t: string;
   a: string;
   e: number;
+  n: string;
 }
 
 /** Verifies a platform launch token (HMAC-SHA256, audience "dopams"). */
@@ -38,6 +39,7 @@ function verifyPlatformSsoToken(token: string, secret: string): PlatformSsoPaylo
   }
   if (parsed.a !== "dopams" || typeof parsed.e !== "number" || parsed.e <= Date.now()) return null;
   if (typeof parsed.u !== "string" || !parsed.u) return null;
+  if (typeof parsed.n !== "string" || parsed.n.length < 16) return null;
   return parsed;
 }
 
@@ -46,8 +48,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
   // Platform SSO: exchange a launch token from the policing platform for a
   // local DOPAMS session. Maps the platform subject to a local user_account
-  // (by username, falling back to PLATFORM_SSO_FALLBACK_USER for pilot users
-  // that have no dedicated DOPAMS account yet).
+  // by exact username; unknown subjects get 403 (no fallback account).
   app.post("/api/v1/auth/platform-sso", {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     schema: {
@@ -71,15 +72,28 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       reply.code(401);
       return { error: "PLATFORM_SSO_TOKEN_INVALID", message: "Launch token is invalid or expired" };
     }
+    const consumed = await query(
+      `INSERT INTO sso_launch_nonce (nonce, expires_at)
+       VALUES ($1, to_timestamp($2 / 1000.0))
+       ON CONFLICT (nonce) DO NOTHING
+       RETURNING nonce`,
+      [payload.n, payload.e],
+    );
+    if (!consumed.rowCount) {
+      reply.code(401);
+      return { error: "PLATFORM_SSO_TOKEN_REPLAYED", message: "Launch token has already been used" };
+    }
+    await query(`DELETE FROM sso_launch_nonce WHERE expires_at < now() - interval '1 hour'`);
 
-    const fallback = process.env.PLATFORM_SSO_FALLBACK_USER || "admin";
+
+    // No fallback account: a platform subject with no matching local user is
+    // refused below, never mapped onto a privileged local account.
     const result = await query(
       `SELECT user_id, username, full_name, user_type, unit_id
          FROM user_account
-        WHERE username = ANY($1) AND is_active = true
-        ORDER BY CASE WHEN username = $2 THEN 0 ELSE 1 END
+        WHERE username = $1 AND is_active = true
         LIMIT 1`,
-      [[payload.u, fallback], payload.u],
+      [payload.u],
     );
     const dbUser = result.rows[0];
     if (!dbUser) {

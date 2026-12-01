@@ -28,11 +28,14 @@ export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
 
 /** How each destination app receives its SSO launch token. */
 const SSO_REDIRECT_BUILDERS: Readonly<Record<string, (target: string, token: string) => string>> = {
-  // SPA apps exchange ?sso= for a local JWT via their API (/api/v1/auth/platform-sso).
-  dopams: (target, token) => `${target}/?sso=${encodeURIComponent(token)}`,
-  forensic: (target, token) => `${target}/?sso=${encodeURIComponent(token)}`,
-  "social-media": (target, token) => `${target}/?sso=${encodeURIComponent(token)}`,
-  // IQW establishes its server-side session directly on /sso and redirects.
+  // SPA apps read #sso= and exchange it for a local session via their API
+  // (/api/v1/auth/platform-sso). The URL fragment is never sent to a server, so
+  // the token stays out of access logs, proxies and Referer headers.
+  dopams: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
+  forensic: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
+  "social-media": (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
+  // IQW establishes its server-side session directly on /sso and redirects, so
+  // the token must reach the server; it is single-use and expires in 60s.
   iqw: (target, token) => `${target}/sso?token=${encodeURIComponent(token)}`,
 };
 
@@ -45,6 +48,7 @@ export interface SsoTokenPayload {
   t: string; // tenant id
   a: string; // audience (destination app slug)
   e: number; // expiry epoch ms
+  n: string; // single-use nonce; destination apps reject a nonce seen before
 }
 
 export function createSsoLaunchToken(
@@ -64,6 +68,7 @@ export function createSsoLaunchToken(
     t: claims.subject.tenant_id,
     a: audience,
     e: nowMs + SSO_TOKEN_TTL_SECONDS * 1000,
+    n: randomUUID(),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signature = createHmac("sha256", secret).update(encoded).digest("base64url");

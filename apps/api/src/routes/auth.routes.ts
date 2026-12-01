@@ -166,6 +166,7 @@ interface PlatformSsoPayload {
   t: string;
   a: string;
   e: number;
+  n: string;
 }
 
 /** Verifies a platform launch token (HMAC-SHA256, audience "iqw"). */
@@ -184,6 +185,7 @@ function verifyPlatformSsoToken(token: string, secret: string): PlatformSsoPaylo
   }
   if (parsed.a !== "iqw" || typeof parsed.e !== "number" || parsed.e <= Date.now()) return null;
   if (typeof parsed.u !== "string" || !parsed.u) return null;
+  if (typeof parsed.n !== "string" || parsed.n.length < 16) return null;
   return parsed;
 }
 
@@ -191,8 +193,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Platform SSO: the policing platform's launch handoff for IQW establishes a
   // server-side session directly here and redirects, rather than the
   // POST-token-exchange pattern other apps use. Maps the platform subject to a
-  // local officer account (by login, falling back to PLATFORM_SSO_FALLBACK_USER
-  // for pilot users that have no dedicated IQW account yet).
+  // local officer account by exact login; unknown subjects are not logged in.
   app.get("/sso", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
     const redirectTarget = process.env.PLATFORM_SSO_IQW_UI_URL || "/";
     const secret = process.env.PLATFORM_SSO_SECRET;
@@ -204,8 +205,20 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     if (!payload) {
       return reply.redirect(redirectTarget);
     }
-    const fallback = process.env.PLATFORM_SSO_FALLBACK_USER || "officer1";
-    const user = (await auth.getUserByLogin(payload.u)) ?? (await auth.getUserByLogin(fallback));
+    // Single use: a launch token's nonce is accepted once, then rejected.
+    const consumed = await query(
+      `INSERT INTO sso_launch_nonce (nonce, expires_at)
+       VALUES ($1, to_timestamp($2 / 1000.0))
+       ON CONFLICT (nonce) DO NOTHING
+       RETURNING nonce`,
+      [payload.n, payload.e],
+    );
+    if (!consumed.rowCount) {
+      return reply.redirect(redirectTarget);
+    }
+    await query(`DELETE FROM sso_launch_nonce WHERE expires_at < now() - interval '1 hour'`);
+    // No fallback account: an unknown platform subject is not logged in.
+    const user = await auth.getUserByLogin(payload.u);
     if (!user || user.user_type !== "OFFICER") {
       return reply.redirect(redirectTarget);
     }

@@ -48,8 +48,8 @@ async function seed() {
   ];
 
   // Platform SSO landing identity: matches the platform persona username so
-  // /api/v1/auth/platform-sso resolves the real user instead of the admin
-  // fallback. Shares the demo password of the seed users above.
+  // /api/v1/auth/platform-sso resolves this user (there is no fallback
+  // account; an unmatched platform user is refused). Shares the demo password of the seed users above.
   users.push({
     username: "dopams.operator",
     password: users[0].password,
@@ -57,6 +57,23 @@ async function seed() {
     userType: "OFFICER",
     roleMappings: ["DISTRICT_OPERATOR"],
   });
+
+  // Platform per-state demo admins launch DOPAMS through the state
+  // pilot_operator template (case:read, evidence:metadata-read), so they map to
+  // the same least-privilege local role — not ADMINISTRATOR. Without these rows
+  // their launch is refused (there is no SSO fallback account).
+  for (const [username, fullName] of [
+    ["admin-kerala", "Demo Administrator (Kerala)"],
+    ["admin-telangana", "Demo Administrator (Telangana)"],
+  ] as const) {
+    users.push({
+      username,
+      password: users[0].password,
+      fullName,
+      userType: "OFFICER",
+      roleMappings: ["DISTRICT_OPERATOR"],
+    });
+  }
 
   for (const u of users) {
     const hash = await hashPassword(u.password);

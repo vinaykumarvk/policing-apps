@@ -48,8 +48,8 @@ async function seed() {
   ];
 
   // Platform SSO landing identity: matches the platform persona username so
-  // /api/v1/auth/platform-sso resolves the real user instead of the admin
-  // fallback. Shares the demo password of the seed users above.
+  // /api/v1/auth/platform-sso resolves this user (there is no fallback
+  // account; an unmatched platform user is refused). Shares the demo password of the seed users above.
   users.push({
     username: "forensic.analyst",
     password: users[0].password,

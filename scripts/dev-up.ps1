@@ -54,17 +54,17 @@ $services = @(
 
   @{ n="dopams-api"; e=@{ NODE_ENV="development"; DATABASE_SSL="false"; JWT_SECRET="dopams-local-dev-secret";
        DOPAMS_DATABASE_URL="postgres://puda:puda@localhost:5432/dopams"; PORT="3011";
-       ALLOWED_ORIGINS="http://localhost:5175"; PLATFORM_SSO_SECRET=$SSO; PLATFORM_SSO_FALLBACK_USER="admin" };
+       ALLOWED_ORIGINS="http://localhost:5175"; PLATFORM_SSO_SECRET=$SSO };
      c="node_modules\.bin\tsx apps\dopams-api\src\index.ts" }
 
   @{ n="forensic-api"; e=@{ NODE_ENV="development"; DATABASE_SSL="false"; JWT_SECRET="forensic-local-dev-secret";
        FORENSIC_DATABASE_URL="postgres://puda:puda@localhost:5432/forensic"; PORT="3012";
-       ALLOWED_ORIGINS="http://localhost:5178"; PLATFORM_SSO_SECRET=$SSO; PLATFORM_SSO_FALLBACK_USER="admin" };
+       ALLOWED_ORIGINS="http://localhost:5178"; PLATFORM_SSO_SECRET=$SSO };
      c="node_modules\.bin\tsx apps\forensic-api\src\index.ts" }
 
   @{ n="social-media-api"; e=@{ NODE_ENV="development"; DATABASE_SSL="false"; JWT_SECRET="sm-local-dev-secret";
        SM_DATABASE_URL="postgres://puda:puda@localhost:5432/social_media"; PORT="3004";
-       ALLOWED_ORIGINS="http://localhost:5177"; PLATFORM_SSO_SECRET=$SSO; PLATFORM_SSO_FALLBACK_USER="admin" };
+       ALLOWED_ORIGINS="http://localhost:5177"; PLATFORM_SSO_SECRET=$SSO };
      c="node_modules\.bin\tsx apps\social-media-api\src\index.ts" }
 
   @{ n="platform-web";     e=@{}; c="npm run dev --workspace=apps/platform-web" }

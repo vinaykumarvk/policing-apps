@@ -11,29 +11,47 @@ function getStoredAuth(): AuthState | null {
   return null;
 }
 
+/** Platform launch token: #sso=<token> (current) or ?sso=<token> (older links). */
+function readSsoToken(): string | null {
+  try {
+    const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("sso");
+    return fromHash ?? new URLSearchParams(window.location.search).get("sso");
+  } catch {
+    return null;
+  }
+}
+
+/** Remove the launch token from the address bar and browser history. */
+function scrubSsoToken(): void {
+  const search = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  search.delete("sso");
+  hash.delete("sso");
+  const q = search.toString();
+  const h = hash.toString();
+  window.history.replaceState(null, "", `${window.location.pathname}${q ? `?${q}` : ""}${h ? `#${h}` : ""}`);
+}
+
 export function useAuth() {
   const [auth, setAuth] = useState<AuthState | null>(getStoredAuth);
   const [ssoStatus, setSsoStatus] = useState<"exchanging" | "failed" | null>(() => {
     try {
-      return new URLSearchParams(window.location.search).has("sso") ? "exchanging" : null;
+      return readSsoToken() ? "exchanging" : null;
     } catch {
       return null;
     }
   });
 
-  // Platform SSO: when launched from the policing platform with ?sso=<token>,
+  // Platform SSO: when launched from the policing platform with #sso=<token>,
   // exchange the launch token for a local Forensic session (sets the auth cookie).
   useEffect(() => {
     if (ssoStatus !== "exchanging") return;
-    const params = new URLSearchParams(window.location.search);
-    const ssoToken = params.get("sso");
+    const ssoToken = readSsoToken();
     if (!ssoToken) {
       setSsoStatus(null);
       return;
     }
-    params.delete("sso");
-    const cleaned = `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`;
-    window.history.replaceState(null, "", cleaned);
+    scrubSsoToken();
     fetch(`${apiBaseUrl}/api/v1/auth/platform-sso`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

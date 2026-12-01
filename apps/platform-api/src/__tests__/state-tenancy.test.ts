@@ -150,7 +150,9 @@ describe("sso launch tokens", async () => {
 
     const dopams = await router.handle(new Request("http://web/domains/dopams"), claims);
     const dopamsUrl = new URL(dopams!.headers.get("location")!);
-    const dopamsToken = dopamsUrl.searchParams.get("sso")!;
+    // SPA launches carry the token in the fragment so it never reaches a server log.
+    expect(dopamsUrl.searchParams.has("sso")).toBe(false);
+    const dopamsToken = new URLSearchParams(dopamsUrl.hash.slice(1)).get("sso")!;
     expect(dopamsUrl.origin).toBe("https://dopams.example.gov");
 
     const iqw = await router.handle(new Request("http://web/domains/iqw"), claims);
@@ -165,7 +167,18 @@ describe("sso launch tokens", async () => {
       expect(decoded.a).toBe(audience);
       expect(decoded.t).toBe("kerala-police");
       expect(decoded.e).toBeGreaterThan(NOW.getTime());
+      expect(typeof decoded.n).toBe("string");
+      expect(decoded.n.length).toBeGreaterThanOrEqual(16);
     }
+  });
+
+  it("gives every launch token a distinct single-use nonce", () => {
+    const claims = claimsFor("kerala_pilot_operator");
+    const nonce = (token: string) =>
+      JSON.parse(Buffer.from(token.slice(0, token.lastIndexOf(".")), "base64url").toString("utf8")).n;
+    const first = createSsoLaunchToken(claims, "dopams", SSO_SECRET, NOW.getTime());
+    const second = createSsoLaunchToken(claims, "dopams", SSO_SECRET, NOW.getTime());
+    expect(nonce(first)).not.toBe(nonce(second));
   });
 
   it("omits tokens when no sso secret is configured", async () => {

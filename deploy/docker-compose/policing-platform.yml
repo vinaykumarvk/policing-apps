@@ -147,7 +147,6 @@ services:
       JWT_SECRET: dopams-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5175
       PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
-      PLATFORM_SSO_FALLBACK_USER: admin
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -213,7 +212,6 @@ services:
       JWT_SECRET: forensic-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5178
       PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
-      PLATFORM_SSO_FALLBACK_USER: admin
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -279,7 +277,6 @@ services:
       JWT_SECRET: sm-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5177
       PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
-      PLATFORM_SSO_FALLBACK_USER: admin
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -493,7 +490,6 @@ services:
       JWT_SECRET: officer-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5174
       PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
-      PLATFORM_SSO_FALLBACK_USER: officer1
       PLATFORM_SSO_IQW_UI_URL: http://localhost:5174/
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
