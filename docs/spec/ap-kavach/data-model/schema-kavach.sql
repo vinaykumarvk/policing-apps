@@ -231,7 +231,8 @@ CREATE TABLE IF NOT EXISTS kavach.evaluation_run (
   model_version_id uuid        NOT NULL REFERENCES kavach.model_version,
   eval_set_id     uuid         NOT NULL REFERENCES kavach.evaluation_set,
   dataset_provenance varchar(10) NOT NULL CHECK (dataset_provenance IN ('synthetic','public')),
-  passed          boolean,                                      -- NULL while the run is in progress
+  status          varchar(10)  NOT NULL DEFAULT 'RUNNING' CHECK (status IN ('RUNNING','COMPLETED','FAILED','ABORTED')),
+  passed          boolean,                                      -- NULL unless status = COMPLETED
   uat_report_uri  text,
   triggered_by    text         NOT NULL,                        -- user id or 'ci'
   started_at      timestamptz  NOT NULL DEFAULT now(),
@@ -284,6 +285,8 @@ CREATE TABLE IF NOT EXISTS kavach.alert (
   status          varchar(12)  NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','ACKNOWLEDGED','CLOSED')),
   acknowledged_by text,
   acknowledged_at timestamptz,
+  closed_by       text,                                         -- officer id or 'system' (auto-close after inactivity)
+  closed_at       timestamptz,
   raised_at       timestamptz  NOT NULL DEFAULT now(),
   UNIQUE (rule_id, window_from)                                 -- one alert per rule per window
 );

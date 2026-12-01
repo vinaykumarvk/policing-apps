@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 1
+  version: 3
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -20,14 +20,14 @@ envelopes:
     optional_fields: {reason: "sub-code for QUERY_REJECTED / IMAGE_REJECTED / RATE_LIMITED", requestId: "correlation id", details: "object; never contains SQL rows or PII"}
     code_ref: packages/api-core/src/errors.ts:5 (sendError)
   - id: ENV-PLATFORM
-    version: 1
+    version: 2
     source_requirement: ["existing platform-api"]
     depends_on: []
     status: active
     applies_to: [platform-api]
     shape: '{ "error": { "code": "<CODE>", "message"?: "<text>", ...extra } }'
-    code_ref: apps/platform-api/src/auth/admin-routes.ts (json(4xx, { error: { code } }))
-    note: "Kept for compatibility with existing platform-api routes; see OPEN-ISSUES OI-03."
+    code_ref: "apps/platform-api/src/auth/admin-routes.ts (json(4xx, { error: { code } }))"
+    note: "Kept for platform-api (OI-03 decision). Clients that call both envelopes normalise with platform_envelope_mapping below."
   - id: ENV-OAUTH2
     version: 1
     source_requirement: [AC-003-1]
@@ -36,6 +36,37 @@ envelopes:
     applies_to: ["cctns-simulator POST /oauth/token only"]
     shape: '{ "error": "<rfc6749 code>", "error_description": "<text>" }'
     note: "RFC 6749 §5.2 format so a real OAuth2 server can replace the simulator unchanged."
+
+platform_envelope_mapping:
+  id: MAP-PLATFORM-ENVELOPE
+  version: 2
+  source_requirement: ["architecture.md §5", "OI-03 decision"]
+  depends_on: [ENV-PLATFORM, ENV-API-CORE]
+  status: active
+  rule: >-
+    platform-api keeps `{ error: { code, message?, ...extra } }`. A client (kavach-api, kavach-ui, platform-web)
+    normalises it to the api-core shape as { error: body.error.code, message: body.error.message ?? body.error.code,
+    statusCode: <HTTP status> }; extra fields (e.g. min_length, known) go to `details`. Codes are NOT renamed; the
+    table lists the semantic equivalent for UI message handling only.
+  equivalents:
+    AUTH_REQUIRED: AUTHENTICATION_REQUIRED
+    CLAIMS_DENIED: AUTHENTICATION_REQUIRED
+    USER_MANAGE_PERMISSION_REQUIRED: FORBIDDEN
+    ADMIN_BODY_INVALID: VALIDATION_ERROR
+    USER_NOT_FOUND: NOT_FOUND
+    POSTING_NOT_FOUND: NOT_FOUND
+    HIERARCHY_NODE_NOT_FOUND: NOT_FOUND
+    ROLE_TEMPLATE_UNKNOWN: VALIDATION_ERROR
+    POSTING_DATES_INVALID: VALIDATION_ERROR
+    POSTING_ROLE_LEVEL_MISMATCH: VALIDATION_ERROR
+    POSTING_OVERLAP: CONFLICT
+    POSTING_HISTORY_IMMUTABLE: CONFLICT
+    HIERARCHY_PATH_INVALID: VALIDATION_ERROR
+    DELEGATION_AUDIENCE_UNKNOWN: VALIDATION_ERROR
+    DELEGATION_TOKEN_INVALID: AUTHENTICATION_REQUIRED
+    DELEGATION_TOKEN_EXPIRED: AUTHENTICATION_REQUIRED
+    DELEGATION_TOKEN_AUDIENCE: FORBIDDEN
+    DELEGATION_EXCHANGE_NOT_ALLOWED: FORBIDDEN
 
 db_exception_mapping:
   id: MAP-DB-EXCEPTIONS
@@ -140,7 +171,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "MFA_CHALLENGE token used outside /api/v1/auth/mfa/*."
   - id: ERR-UNAUTHORIZED
-    version: 1
+    version: 2
     source_requirement: []
     depends_on: []
     status: deprecated
@@ -152,7 +183,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: ["packages/api-core nl-query-routes.ts:59 (legacy)"]
-    meaning: "Legacy code for the same condition as AUTHENTICATION_REQUIRED; new KAVACH routes must emit AUTHENTICATION_REQUIRED (OPEN-ISSUES OI-10)."
+    meaning: "Legacy code for the same condition as AUTHENTICATION_REQUIRED; new KAVACH routes must emit AUTHENTICATION_REQUIRED. api-core maps Fastify FST_ERR_VALIDATION -> VALIDATION_ERROR and rate-limit 429 -> RATE_LIMITED (OI-10 resolved)."
   - id: ERR-FORBIDDEN
     version: 1
     source_requirement: [NFR-5, AC-008-3]
@@ -484,10 +515,10 @@ errors:
     emitted_by: [platform-api]
     meaning: "effective_to earlier than effective_from."
   - id: ERR-POSTING_ROLE_LEVEL_MISMATCH
-    version: 1
+    version: 2
     source_requirement: [AC-008-2]
     depends_on: [ENV-PLATFORM]
-    status: proposed
+    status: active
     code: POSTING_ROLE_LEVEL_MISMATCH
     http_status: 400
     retryable: false
@@ -496,12 +527,12 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [platform-api]
-    meaning: "Role template level does not match node level (e.g. sho on a DISTRICT node). Not enforced by DDL (OPEN-ISSUES OI-13)."
+    meaning: "Role template level does not match the node level per auth-matrix.yaml role_level_rules (e.g. sho on a DISTRICT node). Application rule (OI-13 resolved)."
   - id: ERR-POSTING_HISTORY_IMMUTABLE
-    version: 1
+    version: 2
     source_requirement: [AC-008-4]
     depends_on: [SM-USER-POSTING]
-    status: proposed
+    status: active
     code: POSTING_HISTORY_IMMUTABLE
     http_status: 409
     retryable: false
@@ -510,7 +541,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [platform-api]
-    meaning: "Attempt to change node/role/effective_from of a posting, or to reopen an ENDED posting (application rule; no DB trigger, OPEN-ISSUES OI-12)."
+    meaning: "Once effective_from has passed, the only allowed change is closing the posting (setting or moving effective_to earlier, not before effective_from); any other change, a delete, or reopening an ENDED posting is refused (OI-12 decision)."
 
   # ───────────── §5 failure handling (KAVACH) ─────────────
   - id: ERR-LLM_UNAVAILABLE
@@ -585,6 +616,104 @@ errors:
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Sign-off transaction failed for an infrastructure reason (connection, serialization). Output stays PENDING_REVIEW; no downstream action."
+  - id: ERR-DELEGATION_TOKEN_INVALID
+    version: 1
+    source_requirement: [AC-012-6, ADR-K8]
+    depends_on: [SU-DELEGATION-TOKEN]
+    status: active
+    code: DELEGATION_TOKEN_INVALID
+    http_status: 401
+    retryable: false
+    user_message_key: errors.delegation_token_invalid
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api, kavach-api, platform-api]
+    meaning: "Delegation token malformed, bad signature, wrong iss, or missing required claims."
+  - id: ERR-DELEGATION_TOKEN_EXPIRED
+    version: 1
+    source_requirement: [AC-012-6, ADR-K8]
+    depends_on: [SU-DELEGATION-TOKEN]
+    status: active
+    code: DELEGATION_TOKEN_EXPIRED
+    http_status: 401
+    retryable: true
+    user_message_key: errors.delegation_token_expired
+    user_visible: false
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api, kavach-api, platform-api]
+    meaning: "exp passed (TTL 300 s, clock skew tolerance 30 s); kavach-api mints a new token once and retries."
+  - id: ERR-DELEGATION_TOKEN_AUDIENCE
+    version: 1
+    source_requirement: [AC-012-6, ADR-K8]
+    depends_on: [SU-DELEGATION-TOKEN]
+    status: active
+    code: DELEGATION_TOKEN_AUDIENCE
+    http_status: 403
+    retryable: false
+    user_message_key: errors.delegation_token_invalid
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api, kavach-api, platform-api]
+    meaning: "aud is not this app, or the token was presented to an endpoint other than /api/v1/ai-outputs* (platform: exchange requires aud = kavach)."
+  - id: ERR-DELEGATION_SUBJECT_MISMATCH
+    version: 1
+    source_requirement: [ADR-K8, "OI-01a decision"]
+    depends_on: [SU-DELEGATION-TOKEN]
+    status: active
+    code: DELEGATION_SUBJECT_MISMATCH
+    http_status: 401
+    retryable: false
+    user_message_key: errors.platform_sso_token_invalid
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "At POST /api/v1/auth/platform-sso the aud=kavach delegation token's sub differs from the launch token's u (tokens from two different launches or users); no session is created."
+  - id: ERR-DELEGATION_EXCHANGE_NOT_ALLOWED
+    version: 1
+    source_requirement: [ADR-K8, "OI-01a decision"]
+    depends_on: [SU-DELEGATION-TOKEN]
+    status: active
+    code: DELEGATION_EXCHANGE_NOT_ALLOWED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.delegation_token_invalid
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Token exchange requested an audience other than dopams | forensic | social-media (e.g. re-minting aud = kavach to extend its life), or the subjectToken is not an aud = kavach token."
+  - id: ERR-DELEGATION_AUDIENCE_UNKNOWN
+    version: 1
+    source_requirement: [ADR-K8]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: DELEGATION_AUDIENCE_UNKNOWN
+    http_status: 400
+    retryable: false
+    user_message_key: errors.validation_error
+    user_visible: false
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Requested audience not in {dopams, forensic, social-media, kavach}."
+  - id: ERR-DELEGATION_UNAVAILABLE
+    version: 1
+    source_requirement: [AC-012-6, ADR-K8]
+    depends_on: [INT-PLATFORM-DELEGATION]
+    status: active
+    code: DELEGATION_UNAVAILABLE
+    http_status: 502
+    retryable: true
+    user_message_key: errors.signoff_app_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "kavach-api could not obtain a delegation token from platform-api (unreachable or refused); the queue marks the affected apps unavailable, a forward records nothing."
   - id: ERR-SIGNOFF_APP_UNAVAILABLE
     version: 1
     source_requirement: [AC-012-6, "architecture.md §4 flow 8"]
@@ -600,9 +729,9 @@ errors:
     emitted_by: [kavach-api]
     meaning: "Owning app (dopams/forensic/social-media) unreachable when forwarding a sign-off or loading a queue item; queue list shows a per-app unavailable banner instead of failing."
   - id: ERR-SIGNER_POSTING_REQUIRED
-    version: 1
-    source_requirement: [AC-012-2, AC-012-5, "DATA_MODEL §8 F-008"]
-    depends_on: [SU-AI-SIGNOFF]
+    version: 2
+    source_requirement: [AC-012-2, AC-012-5, "DATA_MODEL §8 F-008", ADR-K8]
+    depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN]
     status: active
     code: SIGNER_POSTING_REQUIRED
     http_status: 403
@@ -612,7 +741,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "Signer has no active posting with a rank (analyst, platform administrator, or no posting); rank/node are never taken from the request body."
+    meaning: "Signer's token claims carry no rank_level or no jurisdiction path containing the output node (analyst, platform administrator, no posting); rank/node come only from server-verified token claims, never the request body."
   - id: ERR-EVALUATION_RUN_IN_PROGRESS
     version: 1
     source_requirement: [AC-013-2]
@@ -972,6 +1101,102 @@ errors:
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "Linked output is of a type not allowed for that legacy table."
+  - id: ERR-AI_GATE_SUBJECT_MISMATCH
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_SUBJECT_MISMATCH
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_subject_mismatch
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "The linked AI output's subject_ref does not name this row (table:pk)."
+  - id: ERR-AI_GATE_UNIT_MISMATCH
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_UNIT_MISMATCH
+    http_status: 403
+    retryable: false
+    user_message_key: errors.ai_gate_unit_mismatch
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "The linked AI output's node does not cover the row's unit hierarchy path."
+  - id: ERR-AI_GATE_OUTPUT_CONSUMED
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_OUTPUT_CONSUMED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_output_consumed
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "The signed AI output already approved another row; one output approves exactly one row."
+  - id: ERR-AI_GATE_ORIGIN_ONE_WAY
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_ORIGIN_ONE_WAY
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_origin_one_way
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Origin markers are one-way: AI-originated rows cannot be relabelled as officer-originated (NULL counts as AI)."
+  - id: ERR-AI_GATE_LINK_FROZEN
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_LINK_FROZEN
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_link_frozen
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "The AI-output link of an approved row cannot be cleared or swapped."
+  - id: ERR-AI_GATE_USE_APPEND_ONLY
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_GATE_USE_APPEND_ONLY
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_use_append_only
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Gate use records are append-only."
   - id: ERR-AI_GATE_NO_TRUNCATE
     version: 1
     source_requirement: [AC-012-3]
@@ -1148,12 +1373,26 @@ errors:
     user_visible: false
     triggers_alert: true
     origin: db-trigger
-    db_source: "schema-kavach.sql kavach.audit_append_only_fn"
+    db_source: "schema-kavach.sql kavach.audit_append_only_fn; schema-ai-signoff.sql ai_output_type_audit_append_only_fn"
     sqlstate: P0001
-    emitted_by: [kavach-api]
-    meaning: "UPDATE/DELETE/TRUNCATE on kavach.audit_event."
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "UPDATE/DELETE/TRUNCATE on kavach.audit_event, or UPDATE/DELETE on ai_output_type_audit (any app DB)."
 
   # ───────────── CCTNS simulator (FR-003) ─────────────
+  - id: ERR-CCTNS_DB_UNAVAILABLE
+    version: 1
+    source_requirement: [AC-004-2, "ux/handoff.md Q-008"]
+    depends_on: [INT-CCTNS-QUERY-DB]
+    status: active
+    code: CCTNS_DB_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.cctns_db_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "The CCTNS read-only database (CCTNS_QUERY_DATABASE_URL) is unreachable when reading code masters (crime heads) and no cached copy exists; Retry-After set."
   - id: ERR-CCTNS_AUTH_REQUIRED
     version: 1
     source_requirement: [AC-003-1]

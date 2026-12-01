@@ -1,0 +1,2715 @@
+openapi: 3.1.0
+info:
+  title: AP KAVACH Phase 0 + 1 — API contract
+  version: 1.0.0
+  description: |
+    Machine-readable API contract (Stage 5, Gate C) for the AP KAVACH Phase 0 + 1 build:
+    cctns-simulator (FR-003), kavach-api (FR-004 … FR-014), the shared AI sign-off endpoints mounted by
+    kavach-api, dopams-api, forensic-api and social-media-api (FR-012), the direct-login amendment of the
+    domain apps (FR-015) and platform-api additions (FR-008).
+
+    Conventions
+    - Every operation carries `x-contract` (id, version, source_requirement, depends_on, status),
+      `x-service`, `x-auth` (public | protected | service) and `x-error-codes` (all codes in error-taxonomy.yaml).
+    - Status enums carry `x-state-machine` naming the entity in state-machines.yaml.
+    - Errors: api-core envelope `ApiError` for kavach-api, cctns-simulator and domain apps; `PlatformError` for
+      platform-api; RFC 6749 `OAuthError` for the token endpoint.
+    - Every protected operation resolves the caller's scope (`jurisdiction.paths`, ltree) server-side from
+      platform-signed token claims (launch token `j`/`r`/`rl`/`dg`, or a delegation token) and has a row in
+      auth-matrix.yaml with the same operationId. Out-of-scope single resources return 404.
+    - Sessions of kavach-api and the domain apps last at most 15 minutes and are renewed only through the
+      platform (re-launch), so a posting change reaches every service within 15 minutes (AC-008-4, ADR-K8).
+
+    v2 (2026-12-02): applies the coordinator's decisions on OPEN-ISSUES (ADR-K8 delegation tokens, token-carried
+    scope, containing-district forecast, evaluation_run status, kavach-api worker mode).
+    - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
+    - Paths shared by several services declare path-level `servers`.
+  x-contract:
+    id: CONTRACT-API
+    version: 3
+    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
+    depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
+    status: active
+servers:
+  - url: http://cctns-simulator:8090/cctns/v1
+    description: cctns-simulator (FR-003); real CCTNS would replace this base URL (CONNECTOR_MODE_CCTNS=real)
+  - url: http://kavach-api:8086
+    description: kavach-api
+  - url: http://dopams-api:3011
+    description: dopams-api (ai-signoff endpoints, direct-login amendment)
+  - url: http://forensic-api:3012
+    description: forensic-api (ai-signoff endpoints, direct-login amendment)
+  - url: http://social-media-api:3013
+    description: social-media-api (ai-signoff endpoints, direct-login amendment)
+  - url: http://platform-api:3000
+    description: platform-api
+tags:
+  - {name: cctns, description: CCTNS simulator (contract faithful; synthetic data only)}
+  - {name: auth}
+  - {name: query, description: FR-004 / FR-005}
+  - {name: images, description: FR-006}
+  - {name: documents, description: FR-005 corpus (public documents only)}
+  - {name: alerts, description: FR-011}
+  - {name: map, description: FR-011}
+  - {name: dashboards, description: FR-011}
+  - {name: analytics, description: FR-010 results surfaced}
+  - {name: recommendations, description: FR-014}
+  - {name: signoff, description: FR-012}
+  - {name: evaluation, description: FR-013}
+  - {name: platform, description: FR-008}
+  - {name: health}
+
+paths:
+  # ═══════════════════════ cctns-simulator (FR-003) ═══════════════════════
+  /oauth/token:
+    servers: [{url: http://cctns-simulator:8090/cctns/v1}]
+    post:
+      operationId: cctnsIssueToken
+      summary: OAuth2 client-credentials token (RFC 6749 §4.4)
+      tags: [cctns]
+      security: []
+      x-service: cctns-simulator
+      x-auth: public
+      x-contract: {id: API-CCTNS-001, version: 1, source_requirement: [AC-003-1], depends_on: [ENV-CCTNS_SIM_CLIENT_ID, ENV-CCTNS_SIM_CLIENT_SECRET], status: active}
+      x-error-codes: [invalid_request, invalid_client, unsupported_grant_type, invalid_scope, RATE_LIMITED, CCTNS_UNAVAILABLE]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type: {type: string, const: client_credentials}
+                scope: {type: string, description: "space-separated subset of cctns.fir.read cctns.person.read cctns.changes.read"}
+                client_id: {type: string, description: "only when not using HTTP Basic"}
+                client_secret: {type: string}
+      responses:
+        "200":
+          description: Token issued
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "400": {$ref: "#/components/responses/OAuth400"}
+        "401": {$ref: "#/components/responses/OAuth401"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /firs:
+    servers: [{url: http://cctns-simulator:8090/cctns/v1}]
+    get:
+      operationId: cctnsSearchFirs
+      summary: FIR search (IIF-1) with keyset paging
+      tags: [cctns]
+      security: [{cctnsOAuth: [cctns.fir.read]}]
+      x-service: cctns-simulator
+      x-auth: service
+      x-contract: {id: API-CCTNS-002, version: 1, source_requirement: [AC-003-1, AC-003-2, AC-002-1], depends_on: [API-CCTNS-001], status: active}
+      x-error-codes: [VALIDATION_ERROR, CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
+      parameters:
+        - {name: ps_cd, in: query, schema: {type: string, maxLength: 12}}
+        - {name: dist_cd, in: query, schema: {type: string, maxLength: 8}}
+        - {name: crime_head_cd, in: query, schema: {type: string, maxLength: 8}}
+        - {name: fir_status_cd, in: query, schema: {type: string, enum: [UI, CS, FR, CL]}}
+        - {name: reg_from, in: query, description: "fir_reg_dt >= (IST local date-time)", schema: {type: string, format: date-time}}
+        - {name: reg_to, in: query, schema: {type: string, format: date-time}}
+        - {name: fir_reg_num, in: query, schema: {type: string, maxLength: 32}}
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/PageToken"}
+      responses:
+        "200":
+          description: Page of FIR summaries ordered by fir_id
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CctnsFirPage"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /firs/{firId}:
+    servers: [{url: http://cctns-simulator:8090/cctns/v1}]
+    get:
+      operationId: cctnsGetFir
+      summary: FIR detail with IIF-2 … IIF-7 children (current record_version)
+      tags: [cctns]
+      security: [{cctnsOAuth: [cctns.fir.read]}]
+      x-service: cctns-simulator
+      x-auth: service
+      x-contract: {id: API-CCTNS-003, version: 1, source_requirement: [AC-003-1, AC-002-1, AC-009-3], depends_on: [API-CCTNS-001], status: active}
+      x-error-codes: [CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, CCTNS_NOT_FOUND, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
+      parameters:
+        - {name: firId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        "200":
+          description: FIR detail
+          headers:
+            ETag: {description: "\"<fir_id>:<record_version>\"", schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CctnsFirDetail"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /persons:
+    servers: [{url: http://cctns-simulator:8090/cctns/v1}]
+    get:
+      operationId: cctnsSearchPersons
+      summary: Person search (accused / victim / complainant / witness)
+      tags: [cctns]
+      security: [{cctnsOAuth: [cctns.person.read]}]
+      x-service: cctns-simulator
+      x-auth: service
+      x-contract: {id: API-CCTNS-004, version: 1, source_requirement: [AC-003-1], depends_on: [API-CCTNS-001], status: active}
+      x-error-codes: [VALIDATION_ERROR, CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
+      parameters:
+        - {name: name, in: query, description: "prefix match on name_en or name_te (min 3 chars)", schema: {type: string, minLength: 3, maxLength: 100}}
+        - {name: gender_cd, in: query, schema: {type: string, enum: [M, F, T, U]}}
+        - {name: dist_cd, in: query, schema: {type: string, maxLength: 8}}
+        - {name: role_cd, in: query, schema: {type: string, enum: [ACC, VIC, COMP, WIT]}}
+        - {name: fir_id, in: query, schema: {type: integer, format: int64}}
+        - {$ref: "#/components/parameters/PageSize"}
+        - {$ref: "#/components/parameters/PageToken"}
+      responses:
+        "200":
+          description: Page of persons (uid_no and mobile_no masked to last 4)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CctnsPersonPage"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /changes:
+    servers: [{url: http://cctns-simulator:8090/cctns/v1}]
+    get:
+      operationId: cctnsListChanges
+      summary: Changed-since feed over cctns_outbox.fir_change (AC-009-2)
+      description: |
+        Returns outbox rows with change_seq > after, ascending, only below the safe watermark
+        (rows whose writing transaction is older than pg_snapshot_xmin; DATA_MODEL §8 F-010), so a late commit
+        with a lower change_seq is never skipped. Rolled-back FIRs never appear (same-transaction outbox).
+        Consumers must tolerate re-delivery (event key <fir_id>:<record_version>).
+      tags: [cctns]
+      security: [{cctnsOAuth: [cctns.changes.read]}]
+      x-service: cctns-simulator
+      x-auth: service
+      x-contract: {id: API-CCTNS-005, version: 1, source_requirement: [AC-003-1, AC-009-2, AC-009-5], depends_on: [API-CCTNS-001], status: active}
+      x-error-codes: [VALIDATION_ERROR, CCTNS_CURSOR_INVALID, CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
+      parameters:
+        - {name: after, in: query, required: true, description: "last change_seq processed (0 = from start)", schema: {type: integer, format: int64, minimum: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 500}}
+      responses:
+        "200":
+          description: Ordered changes
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CctnsChangesPage"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+
+  # ═══════════════════════ health (every new service) ═══════════════════════
+  /health:
+    servers:
+      - {url: http://cctns-simulator:8090}
+      - {url: http://kavach-api:8086}
+    get:
+      operationId: getHealth
+      summary: Liveness
+      tags: [health]
+      security: []
+      x-service: [cctns-simulator, kavach-api]
+      x-auth: public
+      x-contract: {id: API-HEALTH-001, version: 1, source_requirement: ["architecture.md §7"], depends_on: [], status: active}
+      x-error-codes: []
+      responses:
+        "200":
+          description: Process alive
+          content:
+            application/json:
+              schema: {type: object, required: [status], properties: {status: {type: string, const: ok}}}
+  /ready:
+    servers:
+      - {url: http://cctns-simulator:8090}
+      - {url: http://kavach-api:8086}
+    get:
+      operationId: getReady
+      summary: Readiness with dependency checks (DB; kavach-api also Kafka, tile server, analytics, connector)
+      tags: [health]
+      security: []
+      x-service: [cctns-simulator, kavach-api]
+      x-auth: public
+      x-contract: {id: API-HEALTH-002, version: 1, source_requirement: ["architecture.md §7", "§5 row 6", "§5 row 7"], depends_on: [], status: active}
+      x-error-codes: []
+      responses:
+        "200":
+          description: Ready (status ok) or degraded (non-critical dependency down, e.g. simulator outage, analytics down)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReadyResponse"}
+        "503":
+          description: Not ready (database down)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReadyResponse"}
+
+  # ═══════════════════════ kavach-api: auth ═══════════════════════
+  /api/v1/auth/platform-sso:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachPlatformSso
+      summary: Exchange a single-use platform launch token for a kavach session
+      description: |
+        Same contract as the existing dopams/forensic/social-media exchange (HMAC token, audience `kavach`,
+        60 s TTL, nonce recorded in sso_launch_nonce, exact-username mapping, no fallback account). The launch
+        token additionally carries `j` (ltree jurisdiction paths of the active postings), `r` (rank), `rl`
+        (rank_level 1-7, null for analyst/admin) and `dg` (designation; `d` stays the display name — ADR-K9 amended, OI-02a resolved) (ADR-K8, OI-02 decision); the local session
+        copies them and expires after <= 15 minutes (renewal = re-launch through the platform). A user with empty `j`
+        and no platform-wide role gets SCOPE_NOT_RESOLVED. The request also carries the aud=kavach delegation token
+        minted at launch (OI-01a decision): kavach-api verifies it (HS256, aud = kavach, unexpired) and requires
+        sub = launch token u (DELEGATION_SUBJECT_MISMATCH otherwise), then keeps it server-side with the session as the
+        subject_token for exchanges. It is never returned to the browser again.
+      tags: [auth]
+      security: []
+      x-service: kavach-api
+      x-auth: public
+      x-contract: {id: API-KAV-AUTH-001, version: 3, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_SSO_SECRET, SU-SCOPE-BINDER, INT-PLATFORM-SSO], status: active}
+      x-error-codes: [VALIDATION_ERROR, PLATFORM_SSO_NOT_CONFIGURED, PLATFORM_SSO_TOKEN_INVALID, PLATFORM_SSO_TOKEN_REPLAYED, PLATFORM_SSO_NO_LOCAL_USER, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_SUBJECT_MISMATCH, RATE_LIMITED]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, delegationToken]
+              properties:
+                token: {type: string, minLength: 16, maxLength: 4096, description: "single-use launch token (#sso=)"}
+                delegationToken: {type: string, minLength: 16, maxLength: 8192, description: "aud=kavach delegation token (TTL 900 s) delivered in the same fragment (#sso=...&dlg=...); OI-01a decision"}
+      responses:
+        "200":
+          description: Session established (httpOnly cookie set; token also returned for API clients)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SessionResponse"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/auth/me:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetSession
+      summary: Current user, roles, rank and scope paths
+      tags: [auth]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-AUTH-002, version: 1, source_requirement: [AC-008-3], depends_on: [API-KAV-AUTH-001], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
+      responses:
+        "200":
+          description: Session
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SessionUser"}
+        "401": {$ref: "#/components/responses/E401"}
+  /api/v1/auth/logout:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachLogout
+      summary: Revoke the session token (jti deny-list) and clear the cookie
+      tags: [auth]
+      security: []
+      x-service: kavach-api
+      x-auth: public
+      x-contract: {id: API-KAV-AUTH-003, version: 1, source_requirement: [NFR-5], depends_on: [API-KAV-AUTH-001], status: active}
+      x-error-codes: []
+      responses:
+        "200":
+          description: Logged out (idempotent)
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean, const: true}}}
+
+  # ═══════════════════════ kavach-api: UI configuration and code masters (UX handoff Q-004, Q-008) ═══════════════════════
+  /api/v1/kavach/config:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetConfig
+      summary: Client configuration for the image-upload notice and pre-checks (image policy, vision model/route, size limit)
+      description: Lets ImageAnalysis show the external-API notice naming the model BEFORE upload and pre-check the restricted policy (UX handoff Q-004). Contains no secrets.
+      tags: [images]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-CFG-001, version: 1, source_requirement: [AC-006-1, AC-006-4, BR-G2, "ux/handoff.md Q-004"], depends_on: [ENV-IMAGE_POLICY, ENV-LLM_VISION_MODEL], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
+      responses:
+        "200":
+          description: Configuration
+          headers:
+            Cache-Control: {schema: {type: string, const: "private, max-age=300"}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/KavachClientConfig"}
+        "401": {$ref: "#/components/responses/E401"}
+  /api/v1/kavach/crime-heads:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListCrimeHeads
+      summary: Crime-head code master (cctns.m_crime_head) for alert-rule forms and dashboard filters
+      description: |
+        Read from the CCTNS crime-head master (code, English and Telugu names, parent). Masters carry no RLS and no
+        personal data, so no scope filter applies; read through the read-only query login (CCTNS_QUERY_DATABASE_URL)
+        and cached for KAVACH_DICTIONARY_TTL_SECONDS (UX handoff Q-008).
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-CFG-002, version: 1, source_requirement: [AC-011-2, AC-011-3, AC-002-1, BR-G5, "ux/handoff.md Q-008"], depends_on: [INT-CCTNS-QUERY-DB, ENV-KAVACH_DICTIONARY_TTL_SECONDS], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, CCTNS_DB_UNAVAILABLE]
+      responses:
+        "200":
+          description: Crime heads ordered by code
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/CrimeHead"}}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "503": {$ref: "#/components/responses/E503"}
+
+  # ═══════════════════════ kavach-api: query (FR-004, FR-005) ═══════════════════════
+  /api/v1/query:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachAskQuestion
+      summary: Ask a natural-language question (English or Telugu) over CCTNS data and/or documents
+      description: |
+        Pipeline (architecture §4 flow 2): HYBRID_ROUTER decides SQL / DOCS / BOTH → (SQL) NL_TO_SQL, AST
+        validation, BEGIN → bind_scope → SET TRANSACTION READ ONLY → statement_timeout → SET LOCAL ROLE kavach_query → one prepared statement (DATA_MODEL §3),
+        rows ≤ 200 → ANSWER_RATIONALE strictly after execution from SQL + returned rows → (DOCS) hybrid
+        retrieval + DOCS_ANSWER with [n] citations → query_log row. Text is PII-masked before every gateway call.
+        Never returns rows on QUERY_REJECTED; never presents a partial SQL result as an answer on LLM_UNAVAILABLE.
+        Rate limit 20/min/user.
+      tags: [query]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: query.run
+      x-contract: {id: API-KAV-QUERY-001, version: 1, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, QUERY_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/QueryRequest"}
+      responses:
+        "200":
+          description: Answered (query_log.outcome = ANSWERED)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueryResponse"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "422":
+          description: QUERY_REJECTED (reason in `reason`; queryId in details for the log)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+              example: {error: QUERY_REJECTED, reason: DISALLOWED_FUNCTION, message: "Generated SQL calls a function that is not allowed", statusCode: 422}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/query/history:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachQueryHistory
+      summary: Caller's own past questions (newest first)
+      tags: [query]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-QUERY-002, version: 1, source_requirement: [AC-004-5], depends_on: [API-KAV-QUERY-001], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      parameters:
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/QueryHistoryItem"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/query/{queryId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetQuery
+      summary: One logged query with SQL, rows sample, citations and retrieval trace (own queries only)
+      tags: [query]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-QUERY-003, version: 1, source_requirement: [AC-005-3], depends_on: [API-KAV-QUERY-001], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {name: queryId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Query record
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueryResponse"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+
+  # ═══════════════════════ kavach-api: images (FR-006) ═══════════════════════
+  /api/v1/images:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachAnalyseImage
+      summary: Upload an image with a question and analyse it via the gateway VISION_ANALYSIS route
+      description: |
+        Type is checked by magic bytes (JPEG/PNG/WebP), size ≤ 10 MB (10485760 bytes). On rejection nothing is
+        stored. Under IMAGE_POLICY=testing any image within limits is accepted and sent unmasked to the configured
+        vision API (BR-G2 image exception); the response echoes `imagePolicy` and the UI shows the external-API notice.
+        Rate limit 20/min/user.
+      tags: [images]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: image.analyse
+      x-contract: {id: API-KAV-IMG-001, version: 1, source_requirement: [AC-006-1, AC-006-2, AC-006-4, NFR-1, "§5 row 1", "§5 row 3"], depends_on: [SU-GATEWAY-VISION, INT-MINIO, ENV-IMAGE_POLICY], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, IMAGE_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, contentMediaType: application/octet-stream, description: "JPEG/PNG/WebP ≤ 10 MB"}
+                question: {type: string, maxLength: 1000}
+                language: {type: string, enum: [en, te], default: en}
+                provenanceNote: {type: string, maxLength: 1000, description: "optional under IMAGE_POLICY=testing; required under restricted"}
+      responses:
+        "201":
+          description: Analysed and stored (image_upload row + MinIO object)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageAnalysis"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "422":
+          description: IMAGE_REJECTED with reason
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiError"}
+              example: {error: IMAGE_REJECTED, reason: TOO_LARGE, message: "Image exceeds 10 MB", statusCode: 422}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/images/{imageId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetImageAnalysis
+      summary: A stored image analysis (uploader only; image bytes via short-lived signed URL)
+      tags: [images]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-IMG-002, version: 1, source_requirement: [AC-006-2, AC-006-4], depends_on: [API-KAV-IMG-001], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {name: imageId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Analysis
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ImageAnalysis"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+
+  # ═══════════════════════ kavach-api: documents (FR-005, CAV-004) ═══════════════════════
+  /api/v1/documents:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListDocuments
+      summary: List the public document corpus (SOPs, Police Manual, Acts, judgments, circulars)
+      tags: [documents]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-DOC-001, version: 1, source_requirement: [AC-005-2], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      parameters:
+        - {name: docType, in: query, schema: {type: string, enum: [SOP, POLICE_MANUAL, ACT, JUDGMENT, CIRCULAR, OTHER]}}
+        - {name: language, in: query, schema: {type: string, enum: [en, te]}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Documents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Document"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+    post:
+      operationId: kavachIngestDocument
+      summary: Ingest a public document (chunk + embed via gateway EMBEDDING route)
+      tags: [documents]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: document.ingest
+      x-contract: {id: API-KAV-DOC-002, version: 1, source_requirement: [AC-005-2, BR-G1, "DATA_MODEL §4 CAV-004"], depends_on: [SU-GATEWAY-EMBED, INT-MINIO], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, CONFLICT, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, title, docType, language, licence]
+              properties:
+                file: {type: string, contentMediaType: application/pdf}
+                title: {type: string, maxLength: 300}
+                docType: {type: string, enum: [SOP, POLICE_MANUAL, ACT, JUDGMENT, CIRCULAR, OTHER]}
+                language: {type: string, enum: [en, te]}
+                sourceUrl: {type: string, format: uri}
+                licence: {type: string, minLength: 3, description: "public licence text; required (public documents only)"}
+      responses:
+        "201":
+          description: Ingested
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Document"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/documents/{documentId}/excerpts/{chunkId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetDocumentExcerpt
+      summary: Resolve a citation [n] to document, page and excerpt
+      tags: [documents]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-DOC-003, version: 1, source_requirement: [AC-005-2], depends_on: [API-KAV-DOC-001], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {name: documentId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: chunkId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Excerpt
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DocumentExcerpt"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+
+  # ═══════════════════════ kavach-api: alert rules + alerts (FR-011) ═══════════════════════
+  /api/v1/alert-rules:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListAlertRules
+      summary: Alert rules whose node is within the caller's scope
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-ALERT-001, version: 1, source_requirement: [AC-011-2], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED]
+      parameters:
+        - {name: enabled, in: query, schema: {type: boolean}}
+        - {$ref: "#/components/parameters/NodePathFilter"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/AlertRule"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+    post:
+      operationId: kavachCreateAlertRule
+      summary: Create an alert rule (sub-division level and above; node within caller's scope)
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: alert_rule.create
+      x-contract: {id: API-KAV-ALERT-002, version: 1, source_requirement: [AC-011-2, NFR-5], depends_on: [SU-SCOPE-BINDER], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE, ALERT_RULE_AREA_OUTSIDE_NODE, RATE_LIMITED]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRuleCreate"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AlertRule"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+  /api/v1/alert-rules/{ruleId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetAlertRule
+      summary: One alert rule
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-ALERT-003, version: 1, source_requirement: [AC-011-2], depends_on: [], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {$ref: "#/components/parameters/RuleId"}
+      responses:
+        "200":
+          description: Rule
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AlertRule"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+    patch:
+      operationId: kavachUpdateAlertRule
+      summary: Edit or enable/disable a rule (owner or a configurer at or above the rule's node)
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: alert_rule.update
+      x-contract: {id: API-KAV-ALERT-004, version: 1, source_requirement: [AC-011-2, NFR-5], depends_on: [API-KAV-ALERT-002], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, OUT_OF_SCOPE, ALERT_RULE_AREA_OUTSIDE_NODE, RATE_LIMITED]
+      parameters:
+        - {$ref: "#/components/parameters/RuleId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AlertRulePatch"}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AlertRule"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+  /api/v1/alerts:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListAlerts
+      summary: In-app alerts whose node is at or below the caller's node (users at or above the rule's node see them)
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-ALERT-005, version: 1, source_requirement: [AC-011-2, AC-010-3], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED]
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/AlertStatus"}}
+        - {name: source, in: query, schema: {type: string, enum: [RULE, ANOMALY]}}
+        - {name: crimeHead, in: query, schema: {type: string, maxLength: 8}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {$ref: "#/components/parameters/NodePathFilter"}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Alerts, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Alert"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/alerts/{alertId}/acknowledge:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachAcknowledgeAlert
+      summary: Acknowledge an OPEN alert — any officer at or above the alert's node (node-level; one acknowledgement for the node, DATA_MODEL §8 F-015)
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: alert.acknowledge
+      x-contract: {id: API-KAV-ALERT-006, version: 2, source_requirement: [AC-011-2], depends_on: [SM-ALERT], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, ALERT_STATUS_INVALID, RATE_LIMITED]
+      parameters:
+        - {$ref: "#/components/parameters/AlertId"}
+      responses:
+        "200":
+          description: Acknowledged
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Alert"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+  /api/v1/alerts/{alertId}/close:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachCloseAlert
+      summary: Close an OPEN or ACKNOWLEDGED alert — any officer at or above the alert's node (OI-09 decision)
+      description: The worker also auto-closes alerts with no activity for ALERT_AUTO_CLOSE_DAYS (7) with actor 'system' (SM-ALERT T-AL-04/05).
+      tags: [alerts]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: alert.close
+      x-contract: {id: API-KAV-ALERT-007, version: 2, source_requirement: [AC-011-2, "OI-09 decision"], depends_on: [SM-ALERT], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, ALERT_STATUS_INVALID, RATE_LIMITED]
+      parameters:
+        - {$ref: "#/components/parameters/AlertId"}
+      responses:
+        "200":
+          description: Closed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Alert"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+
+  # ═══════════════════════ kavach-api: map (FR-011) ═══════════════════════
+  /api/v1/map/incidents:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachMapIncidents
+      summary: Live incidents — FIRs registered in the window (default last 24 h), geo_precision ≠ NONE, within scope
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-MAP-001, version: 1, source_requirement: [AC-011-1, AC-009-3, NFR-2, NFR-3], depends_on: [INT-KAFKA-FIR], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {name: crimeHead, in: query, schema: {type: array, items: {type: string, maxLength: 8}}, style: form, explode: false}
+      responses:
+        "200":
+          description: GeoJSON points (properties fir_id, crime_head_cd, ps_cd, geo_precision, registered_at)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MapLayer"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/map/heatmap:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachMapHeatmap
+      summary: Heatmap (kernel density) grid for area + window; last computed layer with timestamp
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-MAP-002, version: 1, source_requirement: [AC-011-1, AC-010-1, NFR-3, "§5 row 7"], depends_on: [INT-ANALYTICS], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {$ref: "#/components/parameters/WindowDays"}
+        - {name: crimeHead, in: query, schema: {type: string, maxLength: 8}}
+      responses:
+        "200":
+          description: Heatmap layer (stale=true when analytics is down)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MapLayer"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/map/grid-counts:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachMapGridCounts
+      summary: Aggregated hex/grid FIR counts for area + window, computed only from FIRs within the caller's scope
+      description: All crime layers (points, heat, grid counts, hotspots) come from kavach-api scoped per user; Martin serves no crime data (OI-21a decision). Cells are clipped to the caller's scope.
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-MAP-006, version: 1, source_requirement: [AC-011-1, NFR-3, NFR-5, "OI-21a decision"], depends_on: [INT-KAFKA-FIR], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {$ref: "#/components/parameters/WindowDays"}
+        - {name: cell, in: query, schema: {type: string, enum: [H3_7, H3_8, GRID_1KM, GRID_500M], default: H3_8}}
+        - {name: crimeHead, in: query, schema: {type: string, maxLength: 8}}
+        - {name: format, in: query, schema: {type: string, enum: [geojson, mvt], default: geojson}}
+      responses:
+        "200":
+          description: Cells with counts (GeoJSON, or Mapbox Vector Tile when format=mvt)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MapLayer"}
+            application/vnd.mapbox-vector-tile:
+              schema: {type: string, contentMediaType: application/vnd.mapbox-vector-tile}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/map/hotspots:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachMapHotspots
+      summary: Latest stored hotspot clusters (DBSCAN / K-means, APPROVED model version) for area + window
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-MAP-003, version: 1, source_requirement: [AC-011-1, AC-010-1, "§5 row 7", "§5 row 8"], depends_on: [INT-ANALYTICS, SM-MODEL-VERSION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {$ref: "#/components/parameters/WindowDays"}
+        - {name: method, in: query, schema: {type: string, enum: [DBSCAN, KMEANS], default: DBSCAN}}
+        - {name: crimeHead, in: query, schema: {type: string, maxLength: 8}}
+      responses:
+        "200":
+          description: Hotspot polygons with fir_count, cluster_no, model version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MapLayer"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/map/hotspots/compute:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachComputeHotspots
+      summary: Recompute hotspots for an area + window via services/analytics
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: analytics.hotspots.compute
+      x-contract: {id: API-KAV-MAP-004, version: 1, source_requirement: [AC-010-1, "§5 row 7"], depends_on: [INT-ANALYTICS], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE, ANALYTICS_UNAVAILABLE, RATE_LIMITED]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [areaPath, windowDays, method]
+              properties:
+                areaPath: {$ref: "#/components/schemas/NodePath"}
+                windowDays: {type: integer, minimum: 1, maximum: 365}
+                method: {type: string, enum: [DBSCAN, KMEANS]}
+                crimeHead: {type: string, maxLength: 8}
+                params: {type: object, description: "eps_m, min_pts (DBSCAN) or k (KMEANS); bounded server-side"}
+      responses:
+        "200":
+          description: New hotspot layer
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MapLayer"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/map/data-quality:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachDataQuality
+      summary: Data-quality panel — counts by geo_precision (NONE counted, excluded from layers) and consumer lag
+      tags: [map]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-MAP-005, version: 1, source_requirement: ["§5 row 5", AC-009-3], depends_on: [INT-KAFKA-FIR], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {$ref: "#/components/parameters/WindowDays"}
+      responses:
+        "200":
+          description: Counts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DataQuality"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+
+  # ═══════════════════════ kavach-api: dashboards + analytics results (FR-010, FR-011) ═══════════════════════
+  /api/v1/dashboards/{level}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetDashboard
+      summary: Role dashboard KPIs for a node at the given level (exact KPI set per CAV-002, LLD FR-011)
+      tags: [dashboards]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-DASH-001, version: 1, source_requirement: [AC-011-3, NFR-3, BR-G1], depends_on: [SU-SCOPE-BINDER], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {name: level, in: path, required: true, schema: {type: string, enum: [STATE, RANGE, DISTRICT, SUB_DIVISION, CIRCLE, POLICE_STATION]}}
+        - {name: nodePath, in: query, required: true, schema: {$ref: "#/components/schemas/NodePath"}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: KPI tiles (each labelled synthetic)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Dashboard"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/analytics/trends:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetTrends
+      summary: Weekly counts + STL for the caller's node, and the 4-week forecast (80% interval) of its (containing) district
+      tags: [analytics]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      description: |
+        Counts/STL are computed for `nodePath` (any level within scope). Forecasts exist per district only
+        (analytics.forecast_result); for a node below district the response carries the forecast of its containing
+        district with forecastScope.level = CONTAINING_DISTRICT and the district name, and the UI labels it as such
+        (OI-15 decision). Only the aggregate district forecast is exposed, never other nodes' counts.
+      x-contract: {id: API-KAV-AN-001, version: 2, source_requirement: [AC-010-2, AC-011-3, NFR-3, "§5 row 7"], depends_on: [INT-ANALYTICS, SM-MODEL-VERSION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {name: nodePath, in: query, required: true, schema: {$ref: "#/components/schemas/NodePath"}}
+        - {name: crimeHead, in: query, required: true, schema: {type: string, maxLength: 8}}
+        - {name: weeks, in: query, schema: {type: integer, minimum: 8, maximum: 260, default: 104}}
+      responses:
+        "200":
+          description: Trend + forecast (stale=true with computedAt when analytics is down)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TrendResponse"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/analytics/anomalies:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListAnomalies
+      summary: Isolation-forest anomalies per station × crime head × week within scope
+      tags: [analytics]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-AN-002, version: 1, source_requirement: [AC-010-3], depends_on: [INT-ANALYTICS, SM-MODEL-VERSION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {$ref: "#/components/parameters/AreaPath"}
+        - {name: fromWeek, in: query, schema: {type: string, format: date}}
+        - {name: toWeek, in: query, schema: {type: string, format: date}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Anomalies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, provenance]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Anomaly"}}
+                  provenance: {$ref: "#/components/schemas/Provenance"}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+
+  # ═══════════════════════ kavach-api: recommendations (FR-014) ═══════════════════════
+  /api/v1/recommendations:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachCreateRecommendation
+      summary: Generate patrol + resource recommendations for a district and shift and send them for sign-off
+      description: |
+        Calls services/analytics, raises a PATROL_RECOMMENDATION ai_output (expires_at = end of shift, node =
+        district) through packages/ai-signoff, then inserts recommendation + allocation rows in the same
+        transaction. Result status is PENDING_SIGNOFF.
+      tags: [recommendations]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: recommendation.create
+      x-contract: {id: API-KAV-REC-001, version: 1, source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-1, AC-012-5], depends_on: [INT-ANALYTICS, SU-AI-SIGNOFF, SM-RECOMMENDATION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE, CONFLICT, ANALYTICS_UNAVAILABLE, AI_OUTPUT_EXPIRY_REQUIRED, RECOMMENDATION_OUTPUT_TYPE, RECOMMENDATION_OUTPUT_SCOPE, RECOMMENDATION_EXPIRY_MISMATCH, RECOMMENDATION_OUTPUT_NOT_PENDING, RATE_LIMITED, INTERNAL_ERROR]
+      x-states: {recommendation: [PENDING_SIGNOFF], ai_output: [PENDING_REVIEW]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecommendationCreate"}
+      responses:
+        "201":
+          description: Created, PENDING_SIGNOFF
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Recommendation"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+    get:
+      operationId: kavachListRecommendations
+      summary: Recommendations within scope (SHO sees only ISSUED ones covering their station)
+      tags: [recommendations]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-REC-002, version: 1, source_requirement: [AC-014-1, AC-014-2], depends_on: [SM-RECOMMENDATION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE]
+      parameters:
+        - {name: districtPath, in: query, schema: {$ref: "#/components/schemas/NodePath"}}
+        - {name: shiftDate, in: query, schema: {type: string, format: date}}
+        - {name: shift, in: query, schema: {$ref: "#/components/schemas/Shift"}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/RecommendationStatus"}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Recommendations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Recommendation"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/recommendations/{recommendationId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetRecommendation
+      summary: One recommendation with areas, allocation, reasons, sign-off and issue state
+      tags: [recommendations]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-REC-003, version: 1, source_requirement: [AC-014-1, AC-014-3], depends_on: [SM-RECOMMENDATION], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      parameters:
+        - {$ref: "#/components/parameters/RecommendationId"}
+      responses:
+        "200":
+          description: Recommendation
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Recommendation"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+  /api/v1/recommendations/{recommendationId}/issue:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachIssueRecommendation
+      summary: Issue a signed (CONCUR/MODIFY) recommendation to its stations
+      description: Inserts recommendation_issue with the output's own sign-off (composite FK); DB guard requires ai_output_is_usable.
+      tags: [recommendations]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: recommendation.issue
+      x-contract: {id: API-KAV-REC-004, version: 1, source_requirement: [AC-014-2, AC-012-3, BR-G6], depends_on: [SM-RECOMMENDATION, SU-AI-SIGNOFF], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, RECOMMENDATION_NOT_SIGNED, RECOMMENDATION_OUTPUT_MISMATCH, RECOMMENDATION_ALREADY_ISSUED, RECOMMENDATION_ISSUE_IMMUTABLE, RATE_LIMITED]
+      x-states: {recommendation: [SIGNED, ISSUED]}
+      parameters:
+        - {$ref: "#/components/parameters/RecommendationId"}
+      responses:
+        "201":
+          description: Issued (status ISSUED)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Recommendation"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+
+  # ═══════════════════════ kavach-api: cross-app sign-off queue (FR-012) ═══════════════════════
+  /api/v1/signoff/queue:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachSignoffQueue
+      summary: Federated queue of PENDING_REVIEW outputs from kavach, dopams, forensic and social-media
+      description: |
+        kavach-api obtains one platform delegation token per target app (POST /api/v1/platform/delegation-tokens,
+        aud = dopams | forensic | social-media; ADR-K8), calls each app's GET /api/v1/ai-outputs?status=PENDING_REVIEW
+        with it (each app applies the token's jurisdiction paths), merges by createdAt and tags each item with its app. An unreachable app is
+        reported in `sources[]` with available=false; the others are still returned (architecture §4 flow 8).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-SIGN-001, version: 2, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 8", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-001, API-PLAT-009], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED]
+      x-states: {ai_output: [PENDING_REVIEW]}
+      parameters:
+        - {name: app, in: query, schema: {$ref: "#/components/schemas/AppId"}}
+        - {name: outputType, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/NodePathFilter"}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200":
+          description: Merged queue + per-app availability
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SignoffQueue"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/signoff/queue/{app}/{outputId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachSignoffQueueItem
+      summary: Detail of one output from its owning app (payload, explanation, sources)
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-SIGN-002, version: 2, source_requirement: [AC-012-1, AC-012-6, ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-002, API-PLAT-009], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNOFF_APP_UNAVAILABLE, DELEGATION_UNAVAILABLE]
+      parameters:
+        - {$ref: "#/components/parameters/AppPath"}
+        - {$ref: "#/components/parameters/OutputId"}
+      responses:
+        "200":
+          description: Output
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AiOutput"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "502": {$ref: "#/components/responses/E502"}
+  /api/v1/signoff/queue/{app}/{outputId}/signoff:
+    servers: [{url: http://kavach-api:8086}]
+    post:
+      operationId: kavachForwardSignoff
+      summary: Record a sign-off — locally for app=kavach, otherwise forwarded to the owning app's signoff endpoint
+      description: For app != kavach the sign-off is forwarded with a delegation token for that app (ADR-K8); the owning app takes signer identity, rank, rank_level, designation and node ONLY from the token claims. The owning app's response (success or AI_SIGNOFF_* / DELEGATION_TOKEN_* error) is relayed unchanged. Rate limit 60/min/user.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: signoff.submit
+      x-contract: {id: API-KAV-SIGN-003, version: 2, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-003, API-PLAT-009], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_WRITE_FAILED, SIGNOFF_APP_UNAVAILABLE, DELEGATION_UNAVAILABLE, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
+      parameters:
+        - {$ref: "#/components/parameters/AppPath"}
+        - {$ref: "#/components/parameters/OutputId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SignoffRequest"}
+      responses:
+        "201":
+          description: Sign-off recorded
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+        "502": {$ref: "#/components/responses/E502"}
+        "503": {$ref: "#/components/responses/E503"}
+
+  # ═══════════════════════ kavach-api: evaluation (FR-013) ═══════════════════════
+  /api/v1/evaluation/models:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListModelVersions
+      summary: Model versions with status and latest metrics (each metric labelled synthetic, with baseline)
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-EVAL-001, version: 2, source_requirement: [AC-010-6, AC-013-2, AC-013-3, AC-013-5, BR-G1], depends_on: [SM-MODEL-VERSION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      x-states: {model_version: [CANDIDATE, APPROVED, REJECTED, RETIRED]}
+      parameters:
+        - {name: modelType, in: query, schema: {type: string, enum: [CLASSIFIER, CLUSTERING, FORECAST, ANOMALY, LLM_ROUTE]}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/ModelVersionStatus"}}
+      responses:
+        "200":
+          description: Model versions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/ModelVersion"}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/evaluation/runs:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachListEvaluationRuns
+      summary: Evaluation runs (newest first)
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-EVAL-002, version: 2, source_requirement: [AC-013-2, AC-013-3], depends_on: [SM-EVALUATION-RUN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      parameters:
+        - {name: modelVersionId, in: query, schema: {type: string, format: uuid}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/EvaluationRunStatus"}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/EvaluationRun"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+    post:
+      operationId: kavachStartEvaluationRun
+      summary: Run evaluation (admin button) — proxies services/analytics; 202 with a RUNNING run
+      description: |
+        Re-evaluating an APPROVED version is allowed and always creates a NEW evaluation_run; if that run COMPLETES with passed = false the
+        version moves APPROVED -> REJECTED and serving reinstates the most recent previously approved (RETIRED)
+        version (SM-MODEL-VERSION T-MV-04/T-MV-05, OI-08 decision).
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-audit-action: evaluation.run
+      x-contract: {id: API-KAV-EVAL-003, version: 2, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-010-5, "§5 row 7", "§5 row 8"], depends_on: [INT-ANALYTICS, SM-EVALUATION-RUN, SM-MODEL-VERSION], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, EVALUATION_RUN_IN_PROGRESS, ANALYTICS_UNAVAILABLE, RATE_LIMITED]
+      x-states: {evaluation_run: [RUNNING]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/EvaluationRunCreate"}
+      responses:
+        "202":
+          description: Accepted; poll GET /api/v1/evaluation/runs/{evalRunId}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EvaluationRun"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/evaluation/runs/{evalRunId}:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetEvaluationRun
+      summary: One run with metrics, baselines, thresholds and fairness (BR-G7) rows
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-EVAL-004, version: 2, source_requirement: [AC-013-2, AC-013-5, BR-G7], depends_on: [SM-EVALUATION-RUN], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      x-states: {evaluation_run: [RUNNING, COMPLETED, FAILED, ABORTED]}
+      parameters:
+        - {name: evalRunId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/EvaluationRun"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+  /api/v1/evaluation/runs/{evalRunId}/report:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetUatReport
+      summary: UAT report per RFP 4.14 §2.2 (method, dataset provenance, metrics vs baseline, known failure modes)
+      tags: [evaluation]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-EVAL-005, version: 2, source_requirement: [AC-013-2], depends_on: [SM-EVALUATION-RUN], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT]
+      parameters:
+        - {name: evalRunId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: format, in: query, schema: {type: string, enum: [html, pdf, json], default: html}}
+      responses:
+        "200":
+          description: Report (every metric labelled synthetic)
+          content:
+            text/html: {schema: {type: string}}
+            application/pdf: {schema: {type: string, contentMediaType: application/pdf}}
+            application/json: {schema: {type: object}}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {description: "CONFLICT — run still RUNNING", content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+
+  # ═══════════════════════ shared ai-signoff endpoints (kavach, dopams, forensic, social-media) ═══════════════════════
+  /api/v1/ai-outputs:
+    servers:
+      - {url: http://kavach-api:8086}
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    get:
+      operationId: listAiOutputs
+      summary: AI outputs of this app whose node_path is at or below the caller's scope
+      description: Implemented once by packages/ai-signoff (route factory) and mounted by each app. Accepts the app's own session or a platform delegation token whose aud is this app (ADR-K8); scope = the token's or session's jurisdiction paths.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
+      x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-contract: {id: API-SIGN-001, version: 2, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 6", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/AiOutputStatus"}}
+        - {name: outputType, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/NodePathFilter"}
+        - {name: createdAfter, in: query, schema: {type: string, format: date-time}}
+        - {$ref: "#/components/parameters/Limit"}
+        - {$ref: "#/components/parameters/Cursor"}
+      responses:
+        "200":
+          description: Outputs (oldest pending first when status=PENDING_REVIEW)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, items]
+                properties:
+                  app: {$ref: "#/components/schemas/AppId"}
+                  items: {type: array, items: {$ref: "#/components/schemas/AiOutput"}}
+                  nextCursor: {type: [string, "null"]}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+  /api/v1/ai-outputs/{outputId}:
+    servers:
+      - {url: http://kavach-api:8086}
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    get:
+      operationId: getAiOutput
+      summary: One AI output with its sign-off (if any)
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
+      x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-contract: {id: API-SIGN-002, version: 2, source_requirement: [AC-012-1, AC-012-2, ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      parameters:
+        - {$ref: "#/components/parameters/OutputId"}
+      responses:
+        "200":
+          description: Output
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AiOutput"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+  /api/v1/ai-outputs/{outputId}/signoff:
+    servers:
+      - {url: http://kavach-api:8086}
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    post:
+      operationId: signOffAiOutput
+      summary: Record an officer's sign-off (concur / modify / reject) with independent basis
+      description: |
+        The body carries no timestamp, rank, designation or node: signer_user_id, signer_rank, signer_rank_level,
+        signer_designation and signer_node_path come ONLY from server-verified token claims (delegation token sub,
+        rank, rank_level, designation, jurisdiction; or the session's launch-token claims u/r/rl/dg/j); the
+        jurisdiction path that contains the output node is used. signed_at is the DB now(). DB triggers enforce pending, not expired, signer ≠ requester, jurisdiction, min rank, immutability.
+        Legacy app state (e.g. forensic legal_mapping CONFIRMED) is set in the same transaction. Rate limit 60/min/user.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
+      x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-audit-action: signoff.submit
+      x-contract: {id: API-SIGN-003, version: 2, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
+      parameters:
+        - {$ref: "#/components/parameters/OutputId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SignoffRequest"}
+      responses:
+        "201":
+          description: Sign-off recorded; output status updated by trigger
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/ai-output-types:
+    servers:
+      - {url: http://kavach-api:8086}
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    get:
+      operationId: listAiOutputTypes
+      summary: Output types with adverse / informational / protected flags and minimum rank
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-contract: {id: API-SIGN-004, version: 1, source_requirement: [AC-012-4], depends_on: [SU-AI-SIGNOFF], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
+      responses:
+        "200":
+          description: Types
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/AiOutputType"}}
+        "401": {$ref: "#/components/responses/E401"}
+  /api/v1/ai-output-types/{outputType}:
+    servers:
+      - {url: http://kavach-api:8086}
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    patch:
+      operationId: updateAiOutputType
+      summary: Change the informational list / min rank of a non-protected type (audited; protected types refused)
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-audit-action: ai_output_type.update
+      x-contract: {id: API-SIGN-005, version: 2, source_requirement: [AC-012-4], depends_on: [SM-AI-OUTPUT-TYPE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, AI_OUTPUT_TYPE_UNKNOWN, AI_OUTPUT_TYPE_PROTECTED, AI_OUTPUT_TYPE_FLAGS_INVALID]
+      parameters:
+        - {name: outputType, in: path, required: true, schema: {type: string, pattern: "^[A-Z][A-Z0-9_]{2,63}$"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                informational: {type: boolean}
+                adverseCapable: {type: boolean}
+                minRankLevel: {type: integer, minimum: 1, maximum: 7}
+                reason: {type: string, minLength: 10, maxLength: 500}
+      responses:
+        "200":
+          description: Updated (ai_output_type_audit row written by trigger)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AiOutputType"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+
+  # ═══════════════════════ domain apps: direct login amendment (FR-015) ═══════════════════════
+  /api/v1/auth/login:
+    servers:
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    post:
+      operationId: domainDirectLogin
+      summary: Existing direct password login — returns 403 DIRECT_LOGIN_DISABLED unless AUTH_DIRECT_LOGIN=true (UIs check GET /api/v1/auth/config first)
+      tags: [auth]
+      security: []
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: public
+      x-contract: {id: API-DOM-AUTH-001, version: 1, source_requirement: [AC-015-5, CAV-008], depends_on: [ENV-AUTH_DIRECT_LOGIN], status: active}
+      x-error-codes: [VALIDATION_ERROR, DIRECT_LOGIN_DISABLED, RATE_LIMITED]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login: {type: string}
+                password: {type: string}
+      responses:
+        "200":
+          description: Only when AUTH_DIRECT_LOGIN=true (local dev / tests); unchanged existing response
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/E400"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+
+  /api/v1/auth/config:
+    servers:
+      - {url: http://dopams-api:3011}
+      - {url: http://forensic-api:3012}
+      - {url: http://social-media-api:3013}
+    get:
+      operationId: domainGetAuthConfig
+      summary: Whether direct login is enabled, and where platform sign-in is (UI redirects before rendering a login form)
+      description: Public, no secrets (UX handoff Q-007). directLogin mirrors AUTH_DIRECT_LOGIN; platformLoginUrl from PLATFORM_LOGIN_URL. When directLogin is false the domain UI redirects to platformLoginUrl instead of showing its password form (AC-015-5).
+      tags: [auth]
+      security: []
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: public
+      x-contract: {id: API-DOM-AUTH-002, version: 1, source_requirement: [AC-015-5, "ux/handoff.md Q-007"], depends_on: [ENV-AUTH_DIRECT_LOGIN, ENV-PLATFORM_LOGIN_URL], status: active}
+      x-error-codes: [RATE_LIMITED]
+      responses:
+        "200":
+          description: Auth configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [directLogin, platformLoginUrl]
+                properties:
+                  directLogin: {type: boolean}
+                  platformLoginUrl: {type: string, format: uri}
+        "429": {$ref: "#/components/responses/E429"}
+
+  # ═══════════════════════ platform-api additions (FR-008) ═══════════════════════
+  /api/v1/platform/hierarchy/nodes:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformListHierarchyNodes
+      summary: Search the AP hierarchy master (node picker, area picker)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-001, version: 1, source_requirement: [AC-008-1, AC-008-4], depends_on: [], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, ADMIN_BODY_INVALID]
+      parameters:
+        - {name: q, in: query, description: "matches code, name_en or name_te", schema: {type: string, minLength: 2, maxLength: 100}}
+        - {name: level, in: query, schema: {$ref: "#/components/schemas/HierarchyLevel"}}
+        - {name: parentId, in: query, schema: {type: string}}
+        - {name: under, in: query, description: "only nodes at or below this path", schema: {$ref: "#/components/schemas/NodePath"}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        "200":
+          description: Nodes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nodes]
+                properties:
+                  nodes: {type: array, items: {$ref: "#/components/schemas/HierarchyNode"}}
+        "400": {$ref: "#/components/responses/PE400"}
+        "401": {$ref: "#/components/responses/PE401"}
+  /api/v1/platform/hierarchy/nodes/{nodeId}:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformGetHierarchyNode
+      summary: One node with its ancestors (breadcrumb)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-002, version: 1, source_requirement: [AC-008-1], depends_on: [], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, HIERARCHY_NODE_NOT_FOUND]
+      parameters:
+        - {name: nodeId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Node
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node, ancestors]
+                properties:
+                  node: {$ref: "#/components/schemas/HierarchyNode"}
+                  ancestors: {type: array, items: {$ref: "#/components/schemas/HierarchyNode"}}
+        "401": {$ref: "#/components/responses/PE401"}
+        "404": {$ref: "#/components/responses/PE404"}
+  /api/v1/platform/admin/users/{userId}/postings:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformListPostings
+      summary: Posting history of a user (active, scheduled, ended)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-003, version: 1, source_requirement: [AC-008-4], depends_on: [SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, USER_MANAGE_PERMISSION_REQUIRED, USER_NOT_FOUND]
+      parameters:
+        - {$ref: "#/components/parameters/PlatformUserId"}
+      responses:
+        "200":
+          description: Postings, newest effective_from first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [postings]
+                properties:
+                  postings: {type: array, items: {$ref: "#/components/schemas/Posting"}}
+        "401": {$ref: "#/components/responses/PE401"}
+        "403": {$ref: "#/components/responses/PE403"}
+        "404": {$ref: "#/components/responses/PE404"}
+    post:
+      operationId: platformCreatePosting
+      summary: Add a posting (substantive or additional charge) — scope changes within 15 minutes (claims refresh)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-audit-action: platform.admin.posting:create
+      x-contract: {id: API-PLAT-004, version: 2, source_requirement: [AC-008-2, AC-008-4], depends_on: [SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, USER_MANAGE_PERMISSION_REQUIRED, ADMIN_BODY_INVALID, USER_NOT_FOUND, HIERARCHY_NODE_NOT_FOUND, ROLE_TEMPLATE_UNKNOWN, POSTING_ROLE_LEVEL_MISMATCH, POSTING_DATES_INVALID, POSTING_OVERLAP]
+      x-states: {user_posting: [SCHEDULED, ACTIVE]}
+      parameters:
+        - {$ref: "#/components/parameters/PlatformUserId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PostingCreate"}
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {type: object, required: [posting], properties: {posting: {$ref: "#/components/schemas/Posting"}}}
+        "400": {$ref: "#/components/responses/PE400"}
+        "401": {$ref: "#/components/responses/PE401"}
+        "403": {$ref: "#/components/responses/PE403"}
+        "404": {$ref: "#/components/responses/PE404"}
+        "409": {$ref: "#/components/responses/PE409"}
+  /api/v1/platform/admin/users/{userId}/postings/{postingId}:
+    servers: [{url: http://platform-api:3000}]
+    patch:
+      operationId: platformEndPosting
+      summary: Close a posting by setting/shortening effective_to — the only change allowed once effective_from has passed (OI-12 decision)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-audit-action: platform.admin.posting:end
+      x-contract: {id: API-PLAT-005, version: 2, source_requirement: [AC-008-4], depends_on: [SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, USER_MANAGE_PERMISSION_REQUIRED, ADMIN_BODY_INVALID, USER_NOT_FOUND, POSTING_NOT_FOUND, POSTING_DATES_INVALID, POSTING_OVERLAP, POSTING_HISTORY_IMMUTABLE]
+      x-states: {user_posting: [SCHEDULED, ACTIVE, ENDED]}
+      parameters:
+        - {$ref: "#/components/parameters/PlatformUserId"}
+        - {name: postingId, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [effectiveTo]
+              properties:
+                effectiveTo: {type: string, format: date}
+                reason: {type: string, maxLength: 500}
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: {type: object, required: [posting], properties: {posting: {$ref: "#/components/schemas/Posting"}}}
+        "400": {$ref: "#/components/responses/PE400"}
+        "401": {$ref: "#/components/responses/PE401"}
+        "403": {$ref: "#/components/responses/PE403"}
+        "404": {$ref: "#/components/responses/PE404"}
+        "409": {$ref: "#/components/responses/PE409"}
+  /api/v1/platform/delegation-tokens:
+    servers: [{url: http://platform-api:3000}]
+    post:
+      operationId: platformIssueDelegationToken
+      summary: Mint a platform delegation token (ADR-K8) for one target app
+      description: |
+        Two callers (OI-01a decision):
+        (1) platform session → any audience (dopams, forensic, social-media, kavach), claims computed from the
+            session subject's active postings;
+        (2) token exchange, RFC 8693-style → body `subjectToken` = a valid, unexpired aud = kavach delegation token
+            (from launch or an earlier exchange); audience must be dopams | forensic | social-media
+            (DELEGATION_EXCHANGE_NOT_ALLOWED otherwise). The minted token copies the subject token's claims unchanged
+            (sub, jurisdiction, rank, rank_level, designation, roles) — no widening, postings are NOT re-read — and
+            exp = min(iat + 300, subject_token.exp). The subject token is not consumed.
+        Returns an HS256 JWT signed with PLATFORM_DELEGATION_SECRET (algorithm choice recorded in integration-map INT-PLATFORM-DELEGATION and OPEN-ISSUES OI-01, resolved):
+        iss = platform-api, sub = platform username, aud = target app, iat, exp = iat + 300, jti, jurisdiction (ltree
+        paths of active postings), rank, rank_level, designation, roles. Multi-use within its TTL. Claims are computed
+        from postings at mint time. Audited (platform.delegation:issue, with jti and audience).
+      tags: [platform]
+      security: [{platformSession: []}, {}]
+      x-service: platform-api
+      x-auth: protected
+      x-audit-action: platform.delegation:issue
+      x-contract: {id: API-PLAT-009, version: 2, source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8, "OI-01a decision"], depends_on: [SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, ADMIN_BODY_INVALID, DELEGATION_AUDIENCE_UNKNOWN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_EXCHANGE_NOT_ALLOWED]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [audience]
+              properties:
+                audience: {type: string, enum: [dopams, forensic, social-media, kavach]}
+                subjectToken: {type: string, minLength: 16, maxLength: 8192, description: "token-exchange mode: aud=kavach delegation token; required when no platform session is presented"}
+                subjectTokenType: {type: string, const: "urn:kavach:token-type:delegation", description: "RFC 8693-style marker"}
+      responses:
+        "201":
+          description: Token issued
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DelegationTokenResponse"}
+        "400": {$ref: "#/components/responses/PE400"}
+        "401": {$ref: "#/components/responses/PE401"}
+        "403": {$ref: "#/components/responses/PE403"}
+  /api/v1/platform/me/scope:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformGetMyScope
+      summary: The caller's resolved scope (active postings, node paths, rank ladder level)
+      description: For display in the UI only (header, posting editor). Services never use it for authorization or sign-off; they use token claims (ADR-K8, OI-02 decision).
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-006, version: 2, source_requirement: [AC-008-3, AC-008-4], depends_on: [SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED]
+      responses:
+        "200":
+          description: Scope
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ResolvedScope"}
+        "401": {$ref: "#/components/responses/PE401"}
+  /api/v1/platform/apps:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformListApps
+      summary: Existing app registry listing; amended to include the `kavach` entry (AC-008-5)
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-007, version: 1, source_requirement: [AC-008-5], depends_on: [], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED]
+      responses:
+        "200":
+          description: Registry entries visible to the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apps: {type: array, items: {$ref: "#/components/schemas/PlatformApp"}}
+        "401": {$ref: "#/components/responses/PE401"}
+  /domains/kavach:
+    servers: [{url: http://platform-api:3000}]
+    get:
+      operationId: platformLaunchKavach
+      summary: Launch handoff — entitlement check, then 302 to kavach-ui with `#sso=<launch token>&dlg=<aud=kavach delegation token>`
+      description: |
+        For kavach, platform-api mints in the same request the single-use launch token (60 s) AND a delegation token
+        with aud = kavach and TTL 900 s (same claims as any delegation token), both in the URL fragment, never the query
+        string (OI-01a decision). Other apps keep the existing launch-only redirect.
+      tags: [platform]
+      security: [{platformSession: []}]
+      x-service: platform-api
+      x-auth: protected
+      x-contract: {id: API-PLAT-008, version: 2, source_requirement: [AC-008-5, "architecture.md §4 flow 1", ADR-K8, "OI-01a decision"], depends_on: [ENV-PLATFORM_SSO_SECRET, ENV-PLATFORM_LAUNCH_TARGETS, SU-DELEGATION-TOKEN, ENV-DELEGATION_LAUNCH_TTL_SECONDS], status: active}
+      x-error-codes: []
+      responses:
+        "302":
+          description: Redirect to kavach-ui (fragment token) or to "/" when not signed in
+          headers:
+            Location: {schema: {type: string}}
+        "403":
+          description: Launch denied (HTML page; decision recorded in the authorization ledger)
+          content:
+            text/html: {schema: {type: string}}
+        "503":
+          description: No destination configured (HTML page)
+          content:
+            text/html: {schema: {type: string}}
+
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "local session JWT (HS256) minted at platform-sso exchange"}
+    cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "httpOnly cookie; each domain app uses its own existing cookie name"}
+    platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
+    delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token (HS256, PLATFORM_DELEGATION_SECRET; TTL 300 s for app audiences, 900 s for aud = kavach minted at launch); accepted only on /api/v1/ai-outputs* (aud = that app). The aud = kavach token is used only as subjectToken in the exchange body."}
+    cctnsOAuth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: http://cctns-simulator:8090/cctns/v1/oauth/token
+          scopes:
+            cctns.fir.read: Read FIRs
+            cctns.person.read: Read persons
+            cctns.changes.read: Read the changed-since feed
+  parameters:
+    PageSize: {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    PageToken: {name: page_token, in: query, description: opaque keyset token, schema: {type: string, maxLength: 200}}
+    Limit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+    Cursor: {name: cursor, in: query, description: opaque keyset cursor, schema: {type: string, maxLength: 200}}
+    NodePathFilter: {name: nodePath, in: query, description: "restrict to this node (must be within caller scope)", schema: {$ref: "#/components/schemas/NodePath"}}
+    AreaPath: {name: areaPath, in: query, required: true, schema: {$ref: "#/components/schemas/NodePath"}}
+    WindowDays: {name: windowDays, in: query, schema: {type: integer, minimum: 1, maximum: 365, default: 30}}
+    RuleId: {name: ruleId, in: path, required: true, schema: {type: string, format: uuid}}
+    AlertId: {name: alertId, in: path, required: true, schema: {type: string, format: uuid}}
+    RecommendationId: {name: recommendationId, in: path, required: true, schema: {type: string, format: uuid}}
+    OutputId: {name: outputId, in: path, required: true, schema: {type: string, format: uuid}}
+    AppPath: {name: app, in: path, required: true, schema: {$ref: "#/components/schemas/AppId"}}
+    PlatformUserId: {name: userId, in: path, required: true, schema: {type: string}}
+  responses:
+    E400: {description: VALIDATION_ERROR or other 400 code, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E401: {description: Not authenticated, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E403: {description: Forbidden / out of scope / sign-off rule, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E404: {description: Not found (or out of scope), content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E409: {description: State conflict, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E422: {description: Semantically invalid, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E429:
+      description: RATE_LIMITED
+      headers: {Retry-After: {schema: {type: integer}}}
+      content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}
+    E500: {description: INTERNAL_ERROR (or mapped server-defect DB exception), content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E502: {description: SIGNOFF_APP_UNAVAILABLE, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E503:
+      description: Dependency unavailable (LLM_UNAVAILABLE, ANALYTICS_UNAVAILABLE, CCTNS_UNAVAILABLE, AI_SIGNOFF_WRITE_FAILED, PLATFORM_SSO_NOT_CONFIGURED)
+      headers: {Retry-After: {schema: {type: integer}}}
+      content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}
+    PE400: {description: Platform 400, content: {application/json: {schema: {$ref: "#/components/schemas/PlatformError"}}}}
+    PE401: {description: Platform 401, content: {application/json: {schema: {$ref: "#/components/schemas/PlatformError"}}}}
+    PE403: {description: Platform 403, content: {application/json: {schema: {$ref: "#/components/schemas/PlatformError"}}}}
+    PE404: {description: Platform 404, content: {application/json: {schema: {$ref: "#/components/schemas/PlatformError"}}}}
+    PE409: {description: Platform 409, content: {application/json: {schema: {$ref: "#/components/schemas/PlatformError"}}}}
+    OAuth400: {description: RFC 6749 error, content: {application/json: {schema: {$ref: "#/components/schemas/OAuthError"}}}}
+    OAuth401:
+      description: invalid_client
+      headers: {WWW-Authenticate: {schema: {type: string}}}
+      content: {application/json: {schema: {$ref: "#/components/schemas/OAuthError"}}}
+  schemas:
+    # ── envelopes ──
+    ApiError:
+      type: object
+      required: [error, message, statusCode]
+      properties:
+        error: {type: string, description: "code from error-taxonomy.yaml"}
+        message: {type: string}
+        statusCode: {type: integer}
+        reason: {type: string, description: "sub-code (QUERY_REJECTED, IMAGE_REJECTED)"}
+        requestId: {type: string}
+        details: {type: object}
+    PlatformError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code: {type: string}
+            message: {type: string}
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string, enum: [invalid_request, invalid_client, unsupported_grant_type, invalid_scope]}
+        error_description: {type: string}
+    # ── common ──
+    NodePath: {type: string, pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)*$", maxLength: 512, description: "ltree path, e.g. ap.rng_guntur.dst_guntur"}
+    AppId: {type: string, enum: [kavach, dopams, forensic, social-media]}
+    Shift: {type: string, enum: [MORNING, EVENING, NIGHT]}
+    HierarchyLevel: {type: string, enum: [STATE, RANGE, COMMISSIONERATE, DISTRICT, SUB_DIVISION, CIRCLE, POLICE_STATION, STATEWIDE_UNIT]}
+    Provenance:
+      type: object
+      required: [datasetProvenance]
+      properties:
+        datasetProvenance: {type: string, enum: [synthetic, public], description: "BR-G1: every derived metric labelled"}
+        modelVersionId: {type: [string, "null"], format: uuid}
+        computedAt: {type: [string, "null"], format: date-time}
+        stale: {type: boolean, description: "true when analytics is unavailable and the last computed result is shown"}
+    # ── cctns ──
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        expires_in: {type: integer, description: seconds}
+        scope: {type: string}
+    CctnsPage:
+      type: object
+      required: [page_size]
+      properties:
+        page_size: {type: integer}
+        next_page_token: {type: [string, "null"]}
+    CctnsFirSummary:
+      type: object
+      required: [fir_id, fir_reg_num, ps_cd, fir_reg_dt, fir_status_cd, record_version]
+      properties:
+        fir_id: {type: integer, format: int64}
+        fir_reg_num: {type: string}
+        ps_cd: {type: string}
+        dist_cd: {type: string}
+        fir_reg_dt: {type: string, description: "local IST timestamp without zone, as CCTNS stores it (YYYY-MM-DDTHH:mm:ss)"}
+        crime_head_cd: {type: [string, "null"]}
+        fir_status_cd: {type: string, enum: [UI, CS, FR, CL]}
+        record_version: {type: integer}
+        updated_dt: {type: string}
+    CctnsFirPage:
+      allOf:
+        - {$ref: "#/components/schemas/CctnsPage"}
+        - type: object
+          required: [items]
+          properties:
+            items: {type: array, items: {$ref: "#/components/schemas/CctnsFirSummary"}}
+    CctnsPersonRef:
+      type: object
+      required: [person_id, name_en, name_te, gender_cd]
+      properties:
+        person_id: {type: integer, format: int64}
+        name_en: {type: string}
+        name_te: {type: string}
+        gender_cd: {type: string, enum: [M, F, T, U]}
+        age_yrs: {type: [integer, "null"]}
+        dist_cd: {type: [string, "null"]}
+        uid_no_masked: {type: [string, "null"], description: "last 4 only"}
+        mobile_no_masked: {type: [string, "null"], description: "last 4 only"}
+        role_cd: {type: string, enum: [ACC, VIC, COMP, WIT]}
+    CctnsPersonPage:
+      allOf:
+        - {$ref: "#/components/schemas/CctnsPage"}
+        - type: object
+          required: [items]
+          properties:
+            items: {type: array, items: {$ref: "#/components/schemas/CctnsPersonRef"}}
+    CctnsFirDetail:
+      type: object
+      required: [fir, act_sections, persons, arrests, seizures, final_reports, court_disposals]
+      properties:
+        fir:
+          type: object
+          required: [fir_id, fir_reg_num, ps_cd, fir_reg_dt, occ_geo_prec_cd, fir_status_cd, record_version]
+          properties:
+            fir_id: {type: integer, format: int64}
+            fir_reg_num: {type: string}
+            ps_cd: {type: string}
+            fir_reg_dt: {type: string}
+            info_receipt_dt: {type: [string, "null"]}
+            occ_from_dt: {type: [string, "null"]}
+            occ_to_dt: {type: [string, "null"]}
+            occ_place_text: {type: [string, "null"]}
+            occ_lat: {type: [number, "null"]}
+            occ_long: {type: [number, "null"]}
+            occ_geo_prec_cd: {type: string, enum: [O, S, N]}
+            brief_facts: {type: [string, "null"]}
+            fir_status_cd: {type: string, enum: [UI, CS, FR, CL]}
+            record_version: {type: integer}
+            updated_dt: {type: string}
+        station: {type: object, properties: {ps_cd: {type: string}, dist_cd: {type: string}, ps_name_en: {type: string}, ps_name_te: {type: string}, ps_lat: {type: [number, "null"]}, ps_long: {type: [number, "null"]}}}
+        crime_details: {type: [object, "null"], properties: {crime_head_cd: {type: string}, modus_operandi: {type: [string, "null"]}, property_value: {type: [number, "null"]}, weapon_used: {type: [string, "null"]}}}
+        act_sections: {type: array, items: {type: object, properties: {act_cd: {type: string}, section_cd: {type: string}}}}
+        persons: {type: array, items: {$ref: "#/components/schemas/CctnsPersonRef"}}
+        arrests: {type: array, items: {type: object, properties: {arrest_id: {type: integer}, person_id: {type: integer}, arrest_type_cd: {type: string, enum: [ARR, SUR]}, arrest_dt: {type: string}, ps_cd: {type: string}}}}
+        seizures: {type: array, items: {type: object}}
+        final_reports: {type: array, items: {type: object, properties: {report_type_cd: {type: string, enum: [CS, FR]}, report_dt: {type: string}, court_cd: {type: [string, "null"]}}}}
+        court_disposals: {type: array, items: {type: object, properties: {result_cd: {type: string, enum: [CONV, ACQ, DISC, COMP, PEND]}, disposal_dt: {type: string}, appeals: {type: array, items: {type: object}}}}}
+    CctnsChange:
+      type: object
+      required: [change_seq, fir_id, record_version, change_type, changed_at]
+      properties:
+        change_seq: {type: integer, format: int64}
+        fir_id: {type: integer, format: int64}
+        record_version: {type: integer}
+        change_type: {type: string, enum: [INSERT, UPDATE]}
+        changed_at: {type: string, format: date-time}
+    CctnsChangesPage:
+      type: object
+      required: [items, next_after, has_more]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/CctnsChange"}}
+        next_after: {type: integer, format: int64, description: "max change_seq returned (or the request's after when empty)"}
+        has_more: {type: boolean}
+        watermark: {type: integer, format: int64, description: "highest change_seq safe to read at response time"}
+    # ── health ──
+    ReadyResponse:
+      type: object
+      required: [status, checks]
+      properties:
+        status: {type: string, enum: [ok, degraded, down]}
+        checks:
+          type: object
+          additionalProperties: {type: string, enum: [up, down, degraded, skipped]}
+          description: "db, kafka, tiles, analytics, cctns_connector, llm_gateway (kavach-api); db (simulator)"
+    # ── kavach auth ──
+    SessionUser:
+      type: object
+      required: [userId, username, roles, scopePaths]
+      properties:
+        userId: {type: string}
+        username: {type: string}
+        displayName: {type: string}
+        roles: {type: array, items: {type: string}, description: "role templates (dgp … sho, analyst) and platform_administrator"}
+        rankLevel: {type: [integer, "null"], minimum: 1, maximum: 7, description: "1 SHO … 7 DGP (DATA_MODEL §3); null for analyst/admin"}
+        scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}
+        language: {type: string, enum: [en, te]}
+    SessionResponse:
+      type: object
+      required: [user, token]
+      properties:
+        user: {$ref: "#/components/schemas/SessionUser"}
+        token: {type: string}
+    # ── query ──
+    QueryRequest:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question: {type: string, minLength: 3, maxLength: 1000}
+        language: {type: string, enum: [en, te], description: "detected when omitted"}
+        route: {type: string, enum: [AUTO, SQL, DOCS, BOTH], default: AUTO, description: "AUTO = HYBRID_ROUTER decides (AC-005-1)"}
+    Citation:
+      type: object
+      required: [n, documentId, chunkId, title, excerpt]
+      properties:
+        n: {type: integer, minimum: 1}
+        documentId: {type: string, format: uuid}
+        chunkId: {type: string, format: uuid}
+        title: {type: string}
+        page: {type: [integer, "null"]}
+        excerpt: {type: string, maxLength: 1200}
+    TraceStep:
+      type: object
+      required: [step, startedAt, durationMs]
+      properties:
+        step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK]}
+        startedAt: {type: string, format: date-time}
+        durationMs: {type: integer}
+        detail: {type: object, description: "e.g. route decision + reason, sources retrieved with scores, row count"}
+    QueryResponse:
+      type: object
+      required: [queryId, route, outcome, answer, citations, trace, promptVersion, model, latencyMs]
+      properties:
+        queryId: {type: string, format: uuid}
+        route: {type: string, enum: [SQL, DOCS, BOTH]}
+        routeReason: {type: [string, "null"]}
+        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR]}
+        answer: {type: string}
+        sql: {type: [string, "null"], description: "the SQL actually executed"}
+        rows: {type: array, maxItems: 200, items: {type: object}}
+        rowCount: {type: [integer, "null"]}
+        truncated: {type: boolean, description: "true when more than 200 rows matched"}
+        rationale: {type: [string, "null"], description: "generated after execution from SQL + rows (AC-004-1)"}
+        citations: {type: array, items: {$ref: "#/components/schemas/Citation"}}
+        trace: {type: array, items: {$ref: "#/components/schemas/TraceStep"}}
+        promptVersion: {type: string}
+        model: {type: string}
+        latencyMs: {type: integer}
+        language: {type: string, enum: [en, te]}
+        dataLabel: {type: string, const: synthetic}
+    QueryHistoryItem:
+      type: object
+      required: [queryId, question, route, outcome, createdAt]
+      properties:
+        queryId: {type: string, format: uuid}
+        question: {type: string}
+        route: {type: string, enum: [SQL, DOCS, BOTH]}
+        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR]}
+        latencyMs: {type: integer}
+        createdAt: {type: string, format: date-time}
+    # ── images ──
+    DetectedObject:
+      type: object
+      required: [category, label]
+      properties:
+        category: {type: string, enum: [PERSON, WEAPON, VEHICLE, DRUG_PACKET, OTHER]}
+        label: {type: string}
+        confidence: {type: [number, "null"], minimum: 0, maximum: 1}
+        box: {type: [array, "null"], items: {type: number}, minItems: 4, maxItems: 4, description: "x, y, w, h normalised 0..1"}
+    ImageAnalysis:
+      type: object
+      required: [imageId, sha256, mimeType, sizeBytes, imagePolicy, visionRoute, visionModel, externalApiNotice, result, createdAt]
+      properties:
+        imageId: {type: string, format: uuid}
+        sha256: {type: string, pattern: "^[0-9a-f]{64}$"}
+        mimeType: {type: string, enum: [image/jpeg, image/png, image/webp]}
+        sizeBytes: {type: integer, maximum: 10485760}
+        imagePolicy: {type: string, enum: [testing, restricted]}
+        provenanceNote: {type: [string, "null"]}
+        question: {type: [string, "null"]}
+        visionRoute: {type: string, const: VISION_ANALYSIS}
+        visionModel: {type: string}
+        externalApiNotice: {type: boolean, const: true}
+        result:
+          type: object
+          required: [description, objects, text, plates]
+          properties:
+            description: {type: string}
+            answer: {type: [string, "null"], description: "answer to the question"}
+            objects: {type: array, items: {$ref: "#/components/schemas/DetectedObject"}}
+            text: {type: array, items: {type: string}}
+            plates: {type: array, items: {type: string}}
+        imageUrl: {type: [string, "null"], description: "short-lived signed URL (≤ 5 min)"}
+        createdAt: {type: string, format: date-time}
+    # ── documents ──
+    Document:
+      type: object
+      required: [documentId, title, docType, language, licence, sha256, ingestedAt]
+      properties:
+        documentId: {type: string, format: uuid}
+        title: {type: string}
+        docType: {type: string, enum: [SOP, POLICE_MANUAL, ACT, JUDGMENT, CIRCULAR, OTHER]}
+        language: {type: string, enum: [en, te]}
+        sourceUrl: {type: [string, "null"]}
+        licence: {type: string}
+        sha256: {type: string}
+        pageCount: {type: [integer, "null"]}
+        chunkCount: {type: integer}
+        ingestedAt: {type: string, format: date-time}
+    DocumentExcerpt:
+      type: object
+      required: [documentId, chunkId, title, content]
+      properties:
+        documentId: {type: string, format: uuid}
+        chunkId: {type: string, format: uuid}
+        title: {type: string}
+        page: {type: [integer, "null"]}
+        content: {type: string}
+        sourceUrl: {type: [string, "null"]}
+    # ── alerts ──
+    AlertStatus: {type: string, enum: [OPEN, ACKNOWLEDGED, CLOSED], x-state-machine: SM-ALERT}
+    AlertRuleCreate:
+      type: object
+      additionalProperties: false
+      required: [name, nodePath, crimeHeads, windowMinutes, threshold]
+      properties:
+        name: {type: string, minLength: 3, maxLength: 200}
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        areaPath: {$ref: "#/components/schemas/NodePath"}
+        areaGeom: {type: object, description: "GeoJSON MultiPolygon (EPSG:4326) inside the node"}
+        crimeHeads: {type: array, minItems: 1, items: {type: string, maxLength: 8}}
+        windowMinutes: {type: integer, minimum: 15, maximum: 43200}
+        threshold: {type: integer, minimum: 1}
+        enabled: {type: boolean, default: true}
+    AlertRulePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 3, maxLength: 200}
+        areaPath: {$ref: "#/components/schemas/NodePath"}
+        areaGeom: {type: [object, "null"]}
+        crimeHeads: {type: array, minItems: 1, items: {type: string, maxLength: 8}}
+        windowMinutes: {type: integer, minimum: 15, maximum: 43200}
+        threshold: {type: integer, minimum: 1}
+        enabled: {type: boolean}
+    AlertRule:
+      allOf:
+        - {$ref: "#/components/schemas/AlertRuleCreate"}
+        - type: object
+          required: [ruleId, ownerUserId, createdAt, updatedAt]
+          properties:
+            ruleId: {type: string, format: uuid}
+            ownerUserId: {type: string}
+            createdAt: {type: string, format: date-time}
+            updatedAt: {type: string, format: date-time}
+    Alert:
+      type: object
+      required: [alertId, source, nodePath, status, raisedAt]
+      properties:
+        alertId: {type: string, format: uuid}
+        source: {type: string, enum: [RULE, ANOMALY]}
+        ruleId: {type: [string, "null"], format: uuid}
+        ruleName: {type: [string, "null"]}
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        crimeHeadCd: {type: [string, "null"]}
+        observedCount: {type: [integer, "null"]}
+        windowFrom: {type: [string, "null"], format: date-time}
+        windowTo: {type: [string, "null"], format: date-time}
+        status: {$ref: "#/components/schemas/AlertStatus"}
+        acknowledgedBy: {type: [string, "null"]}
+        acknowledgedAt: {type: [string, "null"], format: date-time}
+        raisedAt: {type: string, format: date-time}
+    # ── map / dashboards / analytics ──
+    MapLayer:
+      type: object
+      required: [type, features, provenance]
+      properties:
+        type: {type: string, const: FeatureCollection}
+        features: {type: array, items: {type: object, required: [type, geometry, properties], properties: {type: {const: Feature}, geometry: {type: object}, properties: {type: object}}}}
+        provenance: {$ref: "#/components/schemas/Provenance"}
+        attribution: {type: string, description: "© OpenStreetMap contributors (ODbL) when served with the basemap"}
+    DataQuality:
+      type: object
+      required: [counts, provenance]
+      properties:
+        counts:
+          type: object
+          required: [OCCURRENCE, STATION, NONE]
+          properties: {OCCURRENCE: {type: integer}, STATION: {type: integer}, NONE: {type: integer}}
+        consumerLagSeconds: {type: [number, "null"]}
+        dlqSize: {type: [integer, "null"]}
+        provenance: {$ref: "#/components/schemas/Provenance"}
+    Dashboard:
+      type: object
+      required: [level, nodePath, tiles, provenance]
+      properties:
+        level: {type: string, enum: [STATE, RANGE, DISTRICT, SUB_DIVISION, CIRCLE, POLICE_STATION]}
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        tiles:
+          type: array
+          items:
+            type: object
+            required: [kpi, value]
+            properties:
+              kpi: {type: string, description: "FIR_COUNT, CRIME_HEAD_MIX, PENDENCY_60, PENDENCY_90, ARRESTS … (CAV-002)"}
+              value: {}
+              baseline: {}
+              labelKey: {type: string}
+        provenance: {$ref: "#/components/schemas/Provenance"}
+    TrendResponse:
+      type: object
+      required: [nodePath, crimeHead, weeks, forecast, forecastScope, provenance]
+      properties:
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        forecastScope:
+          type: object
+          required: [level, districtPath]
+          properties:
+            level: {type: string, enum: [OWN_DISTRICT, CONTAINING_DISTRICT, NONE], description: "NONE above district level"}
+            districtPath: {type: [string, "null"]}
+            districtNameEn: {type: [string, "null"]}
+            districtNameTe: {type: [string, "null"]}
+            labelKey: {type: string, description: "e.g. dashboards.forecast_containing_district"}
+        crimeHead: {type: string}
+        weeks: {type: array, items: {type: object, required: [weekStart, count], properties: {weekStart: {type: string, format: date}, count: {type: integer}, trend: {type: [number, "null"]}, seasonal: {type: [number, "null"]}, resid: {type: [number, "null"]}}}}
+        forecast: {type: array, maxItems: 4, items: {type: object, required: [weekStart, predicted, lower80, upper80], properties: {weekStart: {type: string, format: date}, predicted: {type: number}, lower80: {type: number}, upper80: {type: number}}}}
+        provenance: {$ref: "#/components/schemas/Provenance"}
+    Anomaly:
+      type: object
+      required: [psCd, crimeHeadCd, weekStart, score, isAnomaly]
+      properties:
+        psCd: {type: string}
+        crimeHeadCd: {type: string}
+        weekStart: {type: string, format: date}
+        score: {type: number}
+        isAnomaly: {type: boolean}
+    # ── recommendations ──
+    RecommendationStatus: {type: string, enum: [PENDING_SIGNOFF, SIGNED, REJECTED, EXPIRED, ISSUED], x-state-machine: SM-RECOMMENDATION}
+    RecommendationCreate:
+      type: object
+      additionalProperties: false
+      required: [districtPath, shiftDate, shift]
+      properties:
+        districtPath: {$ref: "#/components/schemas/NodePath"}
+        shiftDate: {type: string, format: date}
+        shift: {$ref: "#/components/schemas/Shift"}
+        topN: {type: integer, minimum: 1, maximum: 50, description: "default per CAV-003 (LLD FR-014)"}
+    RecommendationArea:
+      type: object
+      required: [rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons]
+      properties:
+        rankNo: {type: integer}
+        psCd: {type: string}
+        cellGeom: {type: object, description: GeoJSON Polygon}
+        predictedRisk: {type: number}
+        beatOfficers: {type: integer, minimum: 0}
+        vehicles: {type: integer, minimum: 0}
+        reasons: {type: array, items: {type: object}}
+    Recommendation:
+      type: object
+      required: [recommendationId, districtPath, shiftDate, shift, outputId, status, expiresAt, areas, provenance]
+      properties:
+        recommendationId: {type: string, format: uuid}
+        districtPath: {$ref: "#/components/schemas/NodePath"}
+        shiftDate: {type: string, format: date}
+        shift: {$ref: "#/components/schemas/Shift"}
+        outputId: {type: string, format: uuid}
+        outputStatus: {$ref: "#/components/schemas/AiOutputStatus"}
+        status: {$ref: "#/components/schemas/RecommendationStatus"}
+        expiresAt: {type: string, format: date-time}
+        areas: {type: array, items: {$ref: "#/components/schemas/RecommendationArea"}}
+        signoff: {oneOf: [{$ref: "#/components/schemas/Signoff"}, {type: "null"}]}
+        issue: {oneOf: [{type: object, required: [issuedBy, issuedAt, signoffId], properties: {issuedBy: {type: string}, issuedAt: {type: string, format: date-time}, signoffId: {type: string, format: uuid}}}, {type: "null"}]}
+        provenance: {$ref: "#/components/schemas/Provenance"}
+    # ── sign-off ──
+    AiOutputStatus: {type: string, enum: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED, EXPIRED, INFORMATIONAL], x-state-machine: SM-AI-OUTPUT}
+    AiOutput:
+      type: object
+      required: [outputId, app, outputType, nodePath, payload, explanation, sources, modelRef, requestedBy, status, createdAt]
+      properties:
+        outputId: {type: string, format: uuid}
+        app: {$ref: "#/components/schemas/AppId"}
+        outputType: {type: string}
+        subjectRef: {type: [string, "null"]}
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        payload: {type: object}
+        explanation: {type: object}
+        sources: {type: array, items: {}}
+        modelRef: {type: string}
+        requestedBy: {type: string}
+        status: {$ref: "#/components/schemas/AiOutputStatus"}
+        expiresAt: {type: [string, "null"], format: date-time}
+        createdAt: {type: string, format: date-time}
+        minRankLevel: {type: integer, minimum: 1, maximum: 7}
+        signoff: {oneOf: [{$ref: "#/components/schemas/Signoff"}, {type: "null"}]}
+    SignoffRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, basis]
+      properties:
+        decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+        basis: {type: string, minLength: 20, maxLength: 4000, description: "independent basis; ≥ 2 words of ≥ 3 letters (DB CHECK)"}
+        modifiedPayload: {type: object, description: "required when decision = MODIFY"}
+      not: {anyOf: [{required: [signedAt]}, {required: [signerRank]}, {required: [signerNodePath]}]}
+    Signoff:
+      type: object
+      required: [signoffId, outputId, signerUserId, signerRank, signerRankLevel, signerDesignation, signerNodePath, decision, basis, signedAt]
+      properties:
+        signoffId: {type: string, format: uuid}
+        outputId: {type: string, format: uuid}
+        signerUserId: {type: string}
+        signerRank: {type: string}
+        signerRankLevel: {type: integer, minimum: 1, maximum: 7}
+        signerDesignation: {type: string}
+        signerNodePath: {$ref: "#/components/schemas/NodePath"}
+        decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+        modifiedPayload: {type: [object, "null"]}
+        basis: {type: string}
+        signedAt: {type: string, format: date-time, description: "server time (DB now())"}
+    SignoffResult:
+      type: object
+      required: [signoff, outputStatus]
+      properties:
+        signoff: {$ref: "#/components/schemas/Signoff"}
+        outputStatus: {$ref: "#/components/schemas/AiOutputStatus"}
+    SignoffQueue:
+      type: object
+      required: [items, sources]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - {$ref: "#/components/schemas/AiOutput"}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [app, available]
+            properties:
+              app: {$ref: "#/components/schemas/AppId"}
+              available: {type: boolean}
+              error: {type: [string, "null"], description: "error code when unavailable, e.g. SIGNOFF_APP_UNAVAILABLE"}
+              count: {type: [integer, "null"]}
+    AiOutputType:
+      type: object
+      required: [outputType, adverseCapable, informational, isProtected, requiresExpiry, minRankLevel]
+      properties:
+        outputType: {type: string}
+        adverseCapable: {type: boolean}
+        informational: {type: boolean}
+        isProtected: {type: boolean}
+        requiresExpiry: {type: boolean}
+        minRankLevel: {type: integer, minimum: 1, maximum: 7}
+    # ── evaluation ──
+    ModelVersionStatus: {type: string, enum: [CANDIDATE, APPROVED, REJECTED, RETIRED], x-state-machine: SM-MODEL-VERSION}
+    EvaluationRunStatus: {type: string, enum: [RUNNING, COMPLETED, FAILED, ABORTED], x-state-machine: SM-EVALUATION-RUN, description: "COMPLETED = verdict in `passed`; FAILED = the run errored; ABORTED = cancelled or timed out (kavach.evaluation_run.status, OI-07 decision)"}
+    Metric:
+      type: object
+      required: [metric, value, label]
+      properties:
+        metric: {type: string, enum: [PRECISION, RECALL, AUC, FPR, PRECISION_TOP_DECILE, PAI, MASE, EXECUTION_ACCURACY]}
+        value: {type: number}
+        baselineValue: {type: [number, "null"], description: "naive baseline (AC-013-5)"}
+        threshold: {type: [number, "null"]}
+        passed: {type: [boolean, "null"]}
+        label: {type: string, const: synthetic}
+    ModelVersion:
+      type: object
+      required: [modelVersionId, modelName, version, modelType, status, createdAt]
+      properties:
+        modelVersionId: {type: string, format: uuid}
+        modelName: {type: string}
+        version: {type: string}
+        modelType: {type: string, enum: [CLASSIFIER, CLUSTERING, FORECAST, ANOMALY, LLM_ROUTE]}
+        status: {$ref: "#/components/schemas/ModelVersionStatus"}
+        trainingDataSha256: {type: [string, "null"]}
+        latestRun: {oneOf: [{$ref: "#/components/schemas/EvaluationRun"}, {type: "null"}]}
+        createdAt: {type: string, format: date-time}
+    EvaluationRunCreate:
+      type: object
+      additionalProperties: false
+      required: [modelVersionId]
+      properties:
+        modelVersionId: {type: string, format: uuid}
+        evalSetId: {type: string, format: uuid, description: "defaults to the latest evaluation_set for the model"}
+    EvaluationRun:
+      type: object
+      required: [evalRunId, modelVersionId, evalSetId, datasetProvenance, status, triggeredBy, startedAt]
+      properties:
+        evalRunId: {type: string, format: uuid}
+        modelVersionId: {type: string, format: uuid}
+        evalSetId: {type: string, format: uuid}
+        evalSetVersion: {type: string}
+        evalSetSha256: {type: string}
+        datasetProvenance: {type: string, enum: [synthetic, public]}
+        status: {$ref: "#/components/schemas/EvaluationRunStatus"}
+        passed: {type: [boolean, "null"]}
+        metrics: {type: array, items: {$ref: "#/components/schemas/Metric"}}
+        fairness: {type: array, items: {type: object, properties: {groupDimension: {type: string, enum: [DISTRICT, GENDER]}, groupValue: {type: string}, metric: {type: string}, value: {type: number}, support: {type: integer}}}}
+        uatReportUri: {type: [string, "null"]}
+        triggeredBy: {type: string}
+        startedAt: {type: string, format: date-time}
+        finishedAt: {type: [string, "null"], format: date-time}
+    # ── platform ──
+    HierarchyNode:
+      type: object
+      required: [nodeId, code, level, nameEn, nameTe, path, active]
+      properties:
+        nodeId: {type: string}
+        code: {type: string}
+        level: {$ref: "#/components/schemas/HierarchyLevel"}
+        nameEn: {type: string}
+        nameTe: {type: string}
+        parentId: {type: [string, "null"]}
+        path: {$ref: "#/components/schemas/NodePath"}
+        cctnsPsCd: {type: [string, "null"]}
+        latitude: {type: [number, "null"]}
+        longitude: {type: [number, "null"]}
+        active: {type: boolean}
+    PostingStatus: {type: string, enum: [SCHEDULED, ACTIVE, ENDED], x-state-machine: SM-USER-POSTING}
+    PostingCreate:
+      type: object
+      additionalProperties: false
+      required: [nodeId, roleTemplate, effectiveFrom]
+      properties:
+        nodeId: {type: string}
+        roleTemplate: {type: string, enum: [dgp, addl_dgp, range_ig, range_dig, cp, sp, sdpo, acp, ci, sho, analyst]}
+        isAdditionalCharge: {type: boolean, default: false}
+        effectiveFrom: {type: string, format: date}
+        effectiveTo: {type: [string, "null"], format: date}
+    Posting:
+      type: object
+      required: [postingId, userId, nodeId, nodePath, roleTemplate, isAdditionalCharge, effectiveFrom, status, createdBy, createdAt]
+      properties:
+        postingId: {type: string}
+        userId: {type: string}
+        nodeId: {type: string}
+        nodePath: {$ref: "#/components/schemas/NodePath"}
+        nodeNameEn: {type: string}
+        nodeNameTe: {type: string}
+        roleTemplate: {type: string}
+        isAdditionalCharge: {type: boolean}
+        effectiveFrom: {type: string, format: date}
+        effectiveTo: {type: [string, "null"], format: date}
+        status: {$ref: "#/components/schemas/PostingStatus"}
+        createdBy: {type: string}
+        createdAt: {type: string, format: date-time}
+    ResolvedScope:
+      type: object
+      required: [userId, paths, postings]
+      properties:
+        userId: {type: string}
+        paths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}
+        scope: {type: string, enum: [station, circle, subdivision, district, range, state, national]}
+        rankLevel: {type: [integer, "null"], minimum: 1, maximum: 7}
+        primaryPosting: {oneOf: [{$ref: "#/components/schemas/Posting"}, {type: "null"}]}
+        postings: {type: array, items: {$ref: "#/components/schemas/Posting"}}
+        resolvedAt: {type: string, format: date-time}
+    KavachClientConfig:
+      type: object
+      additionalProperties: false
+      required: [imagePolicy, visionModel, visionRoute, maxImageBytes]
+      properties:
+        imagePolicy: {type: string, enum: [testing, restricted]}
+        visionModel: {type: string, description: "model the VISION_ANALYSIS route currently resolves to (provider config / LLM_VISION_MODEL)"}
+        visionRoute: {type: string, const: VISION_ANALYSIS}
+        maxImageBytes: {type: integer, const: 10485760}
+        acceptedMimeTypes: {type: array, items: {type: string, enum: [image/jpeg, image/png, image/webp]}}
+        provenanceNoteRequired: {type: boolean, description: "true when imagePolicy = restricted"}
+    CrimeHead:
+      type: object
+      required: [code, nameEn, nameTe]
+      properties:
+        code: {type: string, maxLength: 8, description: "cctns.m_crime_head.crime_head_cd"}
+        nameEn: {type: string}
+        nameTe: {type: string}
+        parentCode: {type: [string, "null"]}
+    DelegationTokenResponse:
+      type: object
+      required: [token, tokenType, expiresIn, audience]
+      properties:
+        token: {type: string, description: "HS256 JWT"}
+        tokenType: {type: string, const: Bearer}
+        expiresIn: {type: integer, const: 300}
+        audience: {type: string, enum: [dopams, forensic, social-media, kavach]}
+    DelegationTokenClaims:
+      description: JWT payload of the ADR-K8 delegation token (documentation schema).
+      type: object
+      required: [iss, sub, aud, iat, exp, jti, jurisdiction, roles]
+      properties:
+        iss: {type: string, const: platform-api}
+        sub: {type: string, description: "platform username; exact-username mapping in each app, no fallback"}
+        aud: {type: string, enum: [dopams, forensic, social-media, kavach]}
+        iat: {type: integer}
+        exp: {type: integer, description: "iat + 300"}
+        jti: {type: string}
+        jurisdiction: {type: array, items: {$ref: "#/components/schemas/NodePath"}}
+        rank: {type: [string, "null"]}
+        rank_level: {type: [integer, "null"], minimum: 1, maximum: 7}
+        designation: {type: [string, "null"]}
+        roles: {type: array, items: {type: string}}
+    LaunchTokenClaims:
+      description: Existing SsoTokenPayload (launch-routes.ts:44) extended per ADR-K8 / OI-02 (documentation schema).
+      type: object
+      required: [u, d, p, t, a, e, n, j]
+      properties:
+        u: {type: string}
+        d: {type: string, description: "display name (existing)"}
+        p: {type: string}
+        t: {type: string}
+        a: {type: string}
+        e: {type: integer}
+        n: {type: string}
+        j: {type: array, items: {$ref: "#/components/schemas/NodePath"}, description: "jurisdiction paths of active postings"}
+        r: {type: [string, "null"], description: rank}
+        rl: {type: [integer, "null"], minimum: 1, maximum: 7, description: rank_level}
+        dg: {type: [string, "null"], description: "designation — key `dg`, because `d` holds the display name (ADR-K9 amended, OI-02a resolved)"}
+    PlatformApp:
+      type: object
+      required: [id, label, state, launch_url]
+      properties:
+        id: {type: string, description: "includes kavach"}
+        module: {type: string}
+        domain: {type: string}
+        label: {type: string}
+        state: {type: string, enum: [available, pilot, planned, blocked]}
+        launch_url: {type: string}
+        status_reason_code: {type: string}

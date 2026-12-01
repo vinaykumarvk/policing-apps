@@ -1,0 +1,1328 @@
+# AP KAVACH Phase 0 + 1 — environment contract. Every env var a new or amended service reads.
+authority:
+  id: ENV-AUTHORITY
+  version: 1
+  source_requirement:
+  - architecture.md §6
+  depends_on: []
+  status: active
+  statement: docs/spec/ap-kavach/contracts/env-contract.yaml is the authoritative list of environment variables for AP KAVACH Phase 0 + 1; architecture.md
+    §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
+contract:
+  id: CONTRACT-ENV
+  version: 4
+  source_requirement:
+  - architecture.md §6
+  - NFR-5
+  depends_on: []
+  status: active
+  generated: '2026-12-02'
+rules:
+  secrets: kind=secret values come from Secret Manager in cloud and from an untracked .env locally; never committed, never logged, never returned
+    by /ready.
+  validation: Each service validates required variables at startup and exits non-zero with the variable NAME (never the value) when missing or
+    malformed.
+  pattern_connector_mode: CONNECTOR_MODE_<NAME> per connector (requirements §0.5); only CONNECTOR_MODE_CCTNS exists in this phase.
+  origin_values:
+    architecture.md §6: listed in architecture §6/§5
+    existing code: already read by existing code
+    proposed (not in architecture §6): required by these contracts; listed only here (env-contract is authoritative, ENV-AUTHORITY)
+    coordinator decision 2026-12-02: introduced by the coordinator decisions of 2026-12-02 (ADR-K8, OI-05, OI-07, OI-14)
+variables:
+- id: ENV-KAVACH_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-004
+  - FR-009
+  - FR-010
+  depends_on: []
+  status: active
+  name: KAVACH_DATABASE_URL
+  services:
+  - kavach-api
+  - services/analytics
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: architecture.md §6
+  description: kavach DB (schemas kavach + analytics) for the runtime login (not the migration owner). Read by api-core db.ts as `${envPrefix}_DATABASE_URL`
+    with prefix KAVACH.
+  example: postgres://kavach_app:***@kavach-db:5432/kavach
+- id: ENV-CCTNS_QUERY_DATABASE_URL
+  version: 1
+  source_requirement:
+  - AC-004-2
+  - AC-004-6
+  depends_on:
+  - INT-CCTNS-QUERY-DB
+  status: active
+  name: CCTNS_QUERY_DATABASE_URL
+  services: &id002
+  - kavach-api
+  kind: secret
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: Login that is a member of kavach_query + kavach_scope_binder (can bind_scope then SET ROLE kavach_query); never the owner or cctns_writer.
+  example: postgres://kavach_query_svc:***@kavach-db:5432/cctns_sim
+- id: ENV-KAFKA_BROKERS
+  version: 2
+  source_requirement:
+  - AC-009-2
+  - AC-009-3
+  depends_on:
+  - INT-KAFKA-FIR
+  status: active
+  name: KAFKA_BROKERS
+  services:
+  - 'kavach-api (worker: producer + consumer; api: /ready check)'
+  kind: config
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: Comma-separated bootstrap brokers.
+  example: kafka:9092
+- id: ENV-CONNECTOR_MODE_CCTNS
+  version: 2
+  source_requirement:
+  - AC-009-1
+  - BR-G4
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: CONNECTOR_MODE_CCTNS
+  services: &id001
+  - kavach-api (KAVACH_MODE=worker)
+  kind: config
+  required: required
+  default: simulator
+  origin: architecture.md §6
+  description: Pattern CONNECTOR_MODE_<NAME> (requirements §0.5) for every connector; values simulator | real. Startup fails on real in this phase
+    (no real endpoint).
+  example: simulator
+- id: ENV-CCTNS_SIM_CLIENT_ID
+  version: 2
+  source_requirement:
+  - AC-003-1
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: CCTNS_SIM_CLIENT_ID
+  services: *id001
+  kind: config
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: OAuth2 client id of the connector at the CCTNS (simulator) token endpoint.
+  example: kavach-connector
+- id: ENV-CCTNS_SIM_CLIENT_SECRET
+  version: 2
+  source_requirement:
+  - AC-003-1
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: CCTNS_SIM_CLIENT_SECRET
+  services: *id001
+  kind: secret
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: OAuth2 client secret (≥ 32 chars).
+  example: null
+- id: ENV-MINIO_ENDPOINT
+  version: 1
+  source_requirement:
+  - AC-006-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_ENDPOINT
+  services: *id002
+  kind: config
+  required: required
+  default: null
+  origin: architecture.md §6 (MINIO_*)
+  description: S3 endpoint URL of MinIO.
+  example: http://minio:9000
+- id: ENV-MINIO_ACCESS_KEY
+  version: 1
+  source_requirement:
+  - AC-006-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_ACCESS_KEY
+  services: *id002
+  kind: secret
+  required: required
+  default: null
+  origin: architecture.md §6 (MINIO_*)
+  description: Access key of a bucket-scoped MinIO user (not root).
+  example: null
+- id: ENV-MINIO_SECRET_KEY
+  version: 1
+  source_requirement:
+  - AC-006-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_SECRET_KEY
+  services: *id002
+  kind: secret
+  required: required
+  default: null
+  origin: architecture.md §6 (MINIO_*)
+  description: Secret key.
+  example: null
+- id: ENV-MINIO_BUCKET_IMAGES
+  version: 1
+  source_requirement:
+  - AC-006-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_BUCKET_IMAGES
+  services: *id002
+  kind: config
+  required: optional
+  default: kavach-images
+  origin: architecture.md §6 (MINIO_*)
+  description: Image bucket.
+  example: kavach-images
+- id: ENV-MINIO_BUCKET_DOCUMENTS
+  version: 1
+  source_requirement:
+  - AC-005-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_BUCKET_DOCUMENTS
+  services: *id002
+  kind: config
+  required: optional
+  default: kavach-documents
+  origin: architecture.md §6 (MINIO_*)
+  description: Document bucket.
+  example: kavach-documents
+- id: ENV-MINIO_REGION
+  version: 1
+  source_requirement:
+  - AC-006-2
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_REGION
+  services: *id002
+  kind: config
+  required: optional
+  default: us-east-1
+  origin: architecture.md §6 (MINIO_*)
+  description: Region string required by the S3 client.
+  example: us-east-1
+- id: ENV-IMAGE_POLICY
+  version: 1
+  source_requirement:
+  - AC-006-4
+  - BR-G2
+  depends_on: []
+  status: active
+  name: IMAGE_POLICY
+  services: *id002
+  kind: config
+  required: required
+  default: testing
+  origin: architecture.md §6
+  description: testing | restricted. testing = any image within type/size limits, sent unmasked to the vision API (user decision 2026-12-02);
+    restricted = provenance note required and policy checks enforced. Must be revisited before any real-data use.
+  example: testing
+- id: ENV-ANALYTICS_URL
+  version: 1
+  source_requirement:
+  - FR-010
+  - §5 row 7
+  depends_on:
+  - INT-ANALYTICS
+  status: active
+  name: ANALYTICS_URL
+  services: *id002
+  kind: config
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: Base URL of services/analytics.
+  example: http://analytics:8000
+- id: ENV-TILE_SERVER_URL
+  version: 2
+  source_requirement:
+  - AC-011-1
+  - AC-011-5
+  depends_on:
+  - INT-TILES
+  status: active
+  name: TILE_SERVER_URL
+  services:
+  - kavach-api
+  - kavach-ui (nginx proxy)
+  kind: config
+  required: required
+  default: null
+  origin: architecture.md §6
+  description: Martin base URL; serves ONLY boundaries and basemap overlays, no crime data (OI-21a decision; all crime layers come from kavach-api
+    scoped per user); kavach-api checks it in /ready; kavach-ui proxies /tiles to it.
+  example: http://martin:3000
+- id: ENV-OPEN_AI_API_KEY
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: OPEN_AI_API_KEY
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: one provider key required
+  default: null
+  origin: architecture.md §6 (LLM provider keys, existing)
+  description: Existing gateway env fallback (llm-provider.ts:345) when no llm_provider_config row.
+  example: null
+- id: ENV-OPEN_AI_MODEL
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: OPEN_AI_MODEL
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: gpt-4o
+  origin: existing code
+  description: Existing model override (llm-provider.ts:346).
+  example: null
+- id: ENV-ANTHROPIC_API_KEY
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: ANTHROPIC_API_KEY
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: one provider key required
+  default: null
+  origin: architecture.md §6 (LLM provider keys, existing)
+  description: Existing gateway env fallback (llm-provider.ts:375).
+  example: null
+- id: ENV-ANTHROPIC_MODEL
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: ANTHROPIC_MODEL
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: claude-sonnet-4-20250514
+  origin: existing code
+  description: Existing model override (llm-provider.ts:380).
+  example: null
+- id: ENV-GEMINI_API_KEY
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: GEMINI_API_KEY
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: one provider key required
+  default: null
+  origin: architecture.md §6 (LLM provider keys, existing)
+  description: Existing gateway env fallback (llm-provider.ts:388).
+  example: null
+- id: ENV-GEMINI_MODEL
+  version: 1
+  source_requirement:
+  - BR-G2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: GEMINI_MODEL
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: gemini-2.0-flash
+  origin: existing code
+  description: Existing model override (llm-provider.ts:393).
+  example: null
+- id: ENV-AUTH_DIRECT_LOGIN
+  version: 2
+  source_requirement:
+  - AC-015-5
+  - CAV-008
+  depends_on: []
+  status: active
+  name: AUTH_DIRECT_LOGIN
+  services: &id005
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: 'false'
+  origin: architecture.md §6
+  description: true only in local dev and test; when false POST /api/v1/auth/login (and LDAP login) returns 403 DIRECT_LOGIN_DISABLED, and GET
+    /api/v1/auth/config reports directLogin=false so the UI redirects to PLATFORM_LOGIN_URL.
+  example: 'false'
+- id: ENV-ALLOWED_ORIGINS
+  version: 1
+  source_requirement:
+  - NFR-5
+  depends_on: []
+  status: active
+  name: ALLOWED_ORIGINS
+  services: &id003
+  - kavach-api
+  - cctns-simulator
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: required (production)
+  default: null
+  origin: architecture.md §5 + existing code
+  description: CORS allow-list, validated at startup (existing app-builder pattern).
+  example: https://kavach.example.org
+- id: ENV-DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-008
+  depends_on: []
+  status: active
+  name: DATABASE_URL
+  services:
+  - kavach-api
+  - cctns-simulator
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  - platform-api
+  kind: secret
+  required: fallback
+  default: null
+  origin: existing code
+  description: Generic fallback in api-core db.ts; platform-api primary DB URL (server.ts:20). New services set the prefixed variable instead.
+  example: null
+- id: ENV-DOPAMS_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  depends_on: []
+  status: active
+  name: DOPAMS_DATABASE_URL
+  services:
+  - dopams-api
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: existing code
+  description: Existing; DB now also holds ai_output/ai_signoff (packages/ai-signoff migrations).
+  example: null
+- id: ENV-FORENSIC_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  depends_on: []
+  status: active
+  name: FORENSIC_DATABASE_URL
+  services:
+  - forensic-api
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: existing code
+  description: Existing.
+  example: null
+- id: ENV-SOCIAL_MEDIA_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  depends_on: []
+  status: active
+  name: SOCIAL_MEDIA_DATABASE_URL
+  services:
+  - social-media-api
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: existing code
+  description: Existing.
+  example: null
+- id: ENV-JWT_SECRET
+  version: 1
+  source_requirement:
+  - NFR-5
+  depends_on: []
+  status: active
+  name: JWT_SECRET
+  services: *id003
+  kind: secret
+  required: required (production)
+  default: null
+  origin: existing code
+  description: HS256 secret for local session tokens (auth-middleware.ts:33); FATAL if unset in production.
+  example: null
+- id: ENV-JWT_EXPIRES_IN
+  version: 2
+  source_requirement:
+  - AC-008-4
+  - ADR-K8
+  depends_on: []
+  status: active
+  name: JWT_EXPIRES_IN
+  services: *id003
+  kind: config
+  required: optional
+  default: 15m
+  origin: existing code
+  description: Local session token lifetime. kavach-api and the domain apps MUST use <= 15m (cookie maxAge 900 s) so a posting change applies
+    within 15 min; renewal only by re-launch through the platform (ADR-K8, AC-008-4). Existing default in code is 30m and must change.
+  example: null
+- id: ENV-PLATFORM_SSO_SECRET
+  version: 1
+  source_requirement:
+  - AC-008-5
+  - AC-015-5
+  depends_on:
+  - INT-PLATFORM-SSO
+  status: active
+  name: PLATFORM_SSO_SECRET
+  services:
+  - kavach-api
+  - platform-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: required for SSO
+  default: null
+  origin: existing code
+  description: Shared HMAC secret for launch tokens; unset → PLATFORM_SSO_NOT_CONFIGURED.
+  example: null
+- id: ENV-PLATFORM_SESSION_SECRET
+  version: 1
+  source_requirement:
+  - AC-008-4
+  depends_on: []
+  status: active
+  name: PLATFORM_SESSION_SECRET
+  services:
+  - platform-api
+  kind: secret
+  required: required
+  default: null
+  origin: existing code
+  description: Existing platform session cookie secret.
+  example: null
+- id: ENV-PLATFORM_LAUNCH_TARGETS
+  version: 1
+  source_requirement:
+  - AC-008-5
+  depends_on:
+  - INT-PLATFORM-SSO
+  status: active
+  name: PLATFORM_LAUNCH_TARGETS
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: 'Existing JSON override of DEFAULT_LAUNCH_TARGETS; must gain "kavach": "<kavach-ui origin>".'
+  example: '{"kavach":"https://kavach.example.org"}'
+- id: ENV-PLATFORM_DEMO_ALLOW_PASSWORD_ONLY
+  version: 2
+  source_requirement:
+  - AC-015-2
+  - OI-17 decision
+  depends_on: []
+  status: deprecated
+  name: PLATFORM_DEMO_ALLOW_PASSWORD_ONLY
+  services:
+  - platform-api
+  kind: config
+  required: removed
+  default: null
+  origin: existing code
+  description: 'REMOVED (AC-015-2 as amended, OI-17 decision): platform-api no longer reads it; setting it has no effect — password-only login
+    stays impossible (TS-FR015-INT-02).'
+  example: null
+- id: ENV-PLATFORM_DEMO_TOTP_CODE
+  version: 2
+  source_requirement:
+  - AC-015-2
+  - OI-17 decision
+  depends_on: []
+  status: deprecated
+  name: PLATFORM_DEMO_TOTP_CODE
+  services:
+  - platform-api
+  kind: config
+  required: removed
+  default: null
+  origin: existing code
+  description: 'REMOVED together with PLATFORM_DEMO_ALLOW_PASSWORD_ONLY (AC-015-2 as amended, OI-17 decision): no static shared TOTP code is accepted;
+    setting it has no effect (TS-FR015-INT-02).'
+  example: null
+- id: ENV-NODE_ENV
+  version: 1
+  source_requirement:
+  - NFR-5
+  depends_on: []
+  status: active
+  name: NODE_ENV
+  services:
+  - kavach-api
+  - cctns-simulator
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  - platform-api
+  kind: config
+  required: required
+  default: development
+  origin: existing code
+  description: production enables secure cookies and disables /docs.
+  example: production
+- id: ENV-PORT
+  version: 1
+  source_requirement: []
+  depends_on: []
+  status: active
+  name: PORT
+  services:
+  - kavach-api
+  - cctns-simulator
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  - platform-api
+  kind: config
+  required: optional
+  default: service default
+  origin: existing code
+  description: Listen port (cctns-simulator 8090, kavach-api 8086 in compose).
+  example: '8086'
+- id: ENV-RATE_LIMIT_MAX
+  version: 1
+  source_requirement:
+  - architecture.md §5
+  depends_on: []
+  status: active
+  name: RATE_LIMIT_MAX
+  services: *id003
+  kind: config
+  required: optional
+  default: '100'
+  origin: existing code
+  description: Global per-IP limit (app-builder.ts:76); route limits (query/image 20/min, sign-off 60/min) are code constants.
+  example: null
+- id: ENV-RATE_LIMIT_WINDOW
+  version: 1
+  source_requirement:
+  - architecture.md §5
+  depends_on: []
+  status: active
+  name: RATE_LIMIT_WINDOW
+  services: *id003
+  kind: config
+  required: optional
+  default: 1 minute
+  origin: existing code
+  description: Existing.
+  example: null
+- id: ENV-PG_POOL_MAX
+  version: 1
+  source_requirement:
+  - NFR-3
+  depends_on: []
+  status: active
+  name: PG_POOL_MAX
+  services: *id003
+  kind: config
+  required: optional
+  default: '10'
+  origin: existing code
+  description: Existing pool size.
+  example: null
+- id: ENV-DB_STATEMENT_TIMEOUT_MS
+  version: 1
+  source_requirement:
+  - NFR-3
+  depends_on: []
+  status: active
+  name: DB_STATEMENT_TIMEOUT_MS
+  services: *id003
+  kind: config
+  required: optional
+  default: existing default
+  origin: existing code
+  description: Existing app-pool statement timeout (not the generated-SQL timeout).
+  example: null
+- id: ENV-DATABASE_SSL
+  version: 1
+  source_requirement:
+  - AC-015-1
+  depends_on: []
+  status: active
+  name: DATABASE_SSL
+  services: *id003
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing TLS-to-DB switch.
+  example: null
+- id: ENV-DATABASE_SSL_CA
+  version: 1
+  source_requirement:
+  - AC-015-1
+  depends_on: []
+  status: active
+  name: DATABASE_SSL_CA
+  services: *id003
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing CA (PEM).
+  example: null
+- id: ENV-DATABASE_SSL_CA_PATH
+  version: 1
+  source_requirement:
+  - AC-015-1
+  depends_on: []
+  status: active
+  name: DATABASE_SSL_CA_PATH
+  services: *id003
+  kind: config
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing CA path.
+  example: null
+- id: ENV-DATABASE_SSL_CA_BASE64
+  version: 1
+  source_requirement:
+  - AC-015-1
+  depends_on: []
+  status: active
+  name: DATABASE_SSL_CA_BASE64
+  services: *id003
+  kind: secret
+  required: optional
+  default: null
+  origin: existing code
+  description: Existing CA (base64).
+  example: null
+- id: ENV-SHUTDOWN_TIMEOUT_MS
+  version: 1
+  source_requirement: []
+  depends_on: []
+  status: active
+  name: SHUTDOWN_TIMEOUT_MS
+  services: *id003
+  kind: config
+  required: optional
+  default: existing default
+  origin: existing code
+  description: Existing graceful shutdown; kavach-api also stops the Kafka consumer/producer.
+  example: null
+- id: ENV-CCTNS_SIM_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-002
+  - FR-003
+  depends_on: []
+  status: active
+  name: CCTNS_SIM_DATABASE_URL
+  services: &id004
+  - cctns-simulator
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Simulator runtime login with cctns_writer (api-core db.ts prefix CCTNS_SIM).
+  example: postgres://cctns_sim_app:***@kavach-db:5432/cctns_sim
+- id: ENV-CCTNS_SIM_BASE_URL
+  version: 2
+  source_requirement:
+  - AC-009-2
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: CCTNS_SIM_BASE_URL
+  services: *id001
+  kind: config
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (OI-05)
+  description: Base URL incl. /cctns/v1 used by the connector and the enrichment consumer; swapping to a real endpoint is a config change only.
+  example: http://cctns-simulator:8090/cctns/v1
+- id: ENV-CCTNS_POLL_INTERVAL_MS
+  version: 2
+  source_requirement:
+  - NFR-2
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: CCTNS_POLL_INTERVAL_MS
+  services: *id001
+  kind: config
+  required: optional
+  default: '5000'
+  origin: coordinator decision 2026-12-02 (OI-05)
+  description: Connector poll interval; must keep event-to-map ≤ 60 s.
+  example: '5000'
+- id: ENV-CCTNS_SIM_TOKEN_SECRET
+  version: 1
+  source_requirement:
+  - AC-003-1
+  depends_on: []
+  status: active
+  name: CCTNS_SIM_TOKEN_SECRET
+  services: *id004
+  kind: secret
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Signing key for simulator access tokens.
+  example: null
+- id: ENV-CCTNS_SIM_CLIENTS
+  version: 1
+  source_requirement:
+  - AC-003-1
+  - CAV-B10
+  depends_on: []
+  status: active
+  name: CCTNS_SIM_CLIENTS
+  services: *id004
+  kind: secret
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: 'Seed for the OAuth2 client store: JSON [{client_id, client_secret_hash, scopes[]}] (client store design in LLD FR-003).'
+  example: null
+- id: ENV-CCTNS_SIM_TOKEN_TTL_SECONDS
+  version: 1
+  source_requirement:
+  - AC-003-1
+  depends_on: []
+  status: active
+  name: CCTNS_SIM_TOKEN_TTL_SECONDS
+  services: *id004
+  kind: config
+  required: optional
+  default: '900'
+  origin: proposed (not in architecture §6)
+  description: Access-token lifetime (expires_in).
+  example: null
+- id: ENV-CCTNS_SIM_LATENCY_MS
+  version: 1
+  source_requirement:
+  - AC-003-3
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_SIM_LATENCY_MS
+  services: *id004
+  kind: config
+  required: optional
+  default: '0'
+  origin: proposed (not in architecture §6)
+  description: Injected latency "<fixed>[,<jitter>]".
+  example: 200,100
+- id: ENV-CCTNS_SIM_ERROR_RATE
+  version: 1
+  source_requirement:
+  - AC-003-3
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_SIM_ERROR_RATE
+  services: *id004
+  kind: config
+  required: optional
+  default: '0'
+  origin: proposed (not in architecture §6)
+  description: Probability 0..1 of a 500 INTERNAL_ERROR per request.
+  example: '0.05'
+- id: ENV-CCTNS_SIM_OUTAGE_WINDOWS
+  version: 1
+  source_requirement:
+  - AC-003-3
+  - §5 row 6
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_SIM_OUTAGE_WINDOWS
+  services: *id004
+  kind: config
+  required: optional
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Comma-separated ISO-8601 intervals during which the API returns 503 CCTNS_UNAVAILABLE.
+  example: 2026-12-05T10:00:00Z/2026-12-05T10:05:00Z
+- id: ENV-CCTNS_TRUTH_DATABASE_URL
+  version: 2
+  source_requirement:
+  - AC-002-6
+  - AC-013-1
+  depends_on: []
+  status: active
+  name: CCTNS_TRUTH_DATABASE_URL
+  services:
+  - services/analytics
+  kind: secret
+  required: required for evaluation
+  default: null
+  origin: coordinator decision 2026-12-02 (OI-14)
+  description: Login with role kavach_eval (SELECT on cctns_truth.* and cctns.*, used ONLY by the evaluation job; DDL added by the coordinator,
+    OI-14 decision).
+  example: null
+- id: ENV-ANALYTICS_SERVICE_TOKEN
+  version: 1
+  source_requirement:
+  - NFR-5
+  depends_on:
+  - INT-ANALYTICS
+  status: active
+  name: ANALYTICS_SERVICE_TOKEN
+  services:
+  - kavach-api
+  - services/analytics
+  kind: secret
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Shared bearer secret for kavach-api → analytics calls.
+  example: null
+- id: ENV-KAFKA_CLIENT_ID
+  version: 2
+  source_requirement:
+  - AC-009-2
+  depends_on:
+  - INT-KAFKA-FIR
+  status: active
+  name: KAFKA_CLIENT_ID
+  services: *id001
+  kind: config
+  required: optional
+  default: kavach-api
+  origin: proposed (not in architecture §6)
+  description: kafkajs client id.
+  example: null
+- id: ENV-KAFKA_CONSUMER_GROUP
+  version: 2
+  source_requirement:
+  - AC-009-3
+  depends_on:
+  - INT-KAFKA-FIR
+  status: active
+  name: KAFKA_CONSUMER_GROUP
+  services: *id001
+  kind: config
+  required: optional
+  default: kavach-enrichment
+  origin: proposed (not in architecture §6)
+  description: Consumer group id.
+  example: null
+- id: ENV-QUERY_STATEMENT_TIMEOUT_MS
+  version: 1
+  source_requirement:
+  - AC-004-2
+  - NFR-1
+  depends_on:
+  - INT-CCTNS-QUERY-DB
+  status: active
+  name: QUERY_STATEMENT_TIMEOUT_MS
+  services: *id002
+  kind: config
+  required: optional
+  default: '10000'
+  origin: proposed (not in architecture §6)
+  description: SET LOCAL statement_timeout for generated SQL (architecture §4 flow 2 uses 10 s).
+  example: '10000'
+- id: ENV-KAVACH_DICTIONARY_TTL_SECONDS
+  version: 1
+  source_requirement:
+  - AC-004-3
+  depends_on:
+  - INT-CCTNS-QUERY-DB
+  status: active
+  name: KAVACH_DICTIONARY_TTL_SECONDS
+  services: *id002
+  kind: config
+  required: optional
+  default: '600'
+  origin: proposed (not in architecture §6)
+  description: Data-dictionary cache TTL; a new column appears after ≤ TTL with no code change.
+  example: null
+- id: ENV-KAVACH_SCOPE_REFRESH_SECONDS
+  version: 2
+  source_requirement:
+  - AC-008-4
+  depends_on:
+  - INT-PLATFORM-SCOPE
+  status: deprecated
+  name: KAVACH_SCOPE_REFRESH_SECONDS
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: '900'
+  origin: proposed (not in architecture §6)
+  description: 'Superseded: scope comes from token claims and sessions expire after <= 15 min (OI-02 decision); no separate refresh interval.'
+  example: null
+- id: ENV-PLATFORM_API_URL
+  version: 2
+  source_requirement:
+  - AC-008-3
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: PLATFORM_API_URL
+  services:
+  - kavach-api
+  kind: config
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (ADR-K8)
+  description: platform-api base URL for minting delegation tokens (INT-PLATFORM-DELEGATION).
+  example: http://platform-api:3000
+- id: ENV-DOPAMS_API_URL
+  version: 2
+  source_requirement:
+  - AC-012-6
+  depends_on:
+  - INT-SIGNOFF-FEDERATION
+  status: active
+  name: DOPAMS_API_URL
+  services: *id002
+  kind: config
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Owning-app URL for the federated sign-off queue.
+  example: http://dopams-api:3011
+- id: ENV-FORENSIC_API_URL
+  version: 2
+  source_requirement:
+  - AC-012-6
+  depends_on:
+  - INT-SIGNOFF-FEDERATION
+  status: active
+  name: FORENSIC_API_URL
+  services: *id002
+  kind: config
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Owning-app URL.
+  example: http://forensic-api:3012
+- id: ENV-SOCIAL_MEDIA_API_URL
+  version: 2
+  source_requirement:
+  - AC-012-6
+  depends_on:
+  - INT-SIGNOFF-FEDERATION
+  status: active
+  name: SOCIAL_MEDIA_API_URL
+  services: *id002
+  kind: config
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Owning-app URL.
+  example: http://social-media-api:3013
+- id: ENV-MARTIN_DATABASE_URL
+  version: 2
+  source_requirement:
+  - AC-011-5
+  depends_on:
+  - INT-TILES
+  status: active
+  name: MARTIN_DATABASE_URL
+  services:
+  - martin
+  kind: secret
+  required: required
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Read-only login for Martin with SELECT on analytics.area_boundary only; no grant on any FIR, alert, hotspot or count table/function
+    (OI-21a decision).
+  example: null
+- id: ENV-KAVACH_PMTILES_URL
+  version: 1
+  source_requirement:
+  - AC-011-5
+  depends_on:
+  - INT-TILES
+  status: active
+  name: KAVACH_PMTILES_URL
+  services:
+  - kavach-ui
+  kind: config
+  required: optional
+  default: /tiles/ap.pmtiles
+  origin: proposed (not in architecture §6)
+  description: Location of the bundled AP PMTiles basemap (build-time VITE_ variable).
+  example: null
+- id: ENV-KAVACH_CI_TOKEN
+  version: 1
+  source_requirement:
+  - AC-013-3
+  depends_on: []
+  status: active
+  name: KAVACH_CI_TOKEN
+  services:
+  - kavach-api
+  - CI
+  kind: secret
+  required: required in CI
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Credential for svc_ci to start evaluation runs from CI.
+  example: null
+- id: ENV-LLM_VISION_MODEL
+  version: 2
+  source_requirement:
+  - AC-006-1
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: LLM_VISION_MODEL
+  services: *id002
+  kind: config
+  required: optional
+  default: provider default vision model
+  origin: proposed (not in architecture §6)
+  description: Vision model for VISION_ANALYSIS (recorded per upload; reported to the UI by GET /api/v1/kavach/config).
+  example: null
+- id: ENV-LLM_EMBEDDING_MODEL
+  version: 1
+  source_requirement:
+  - AC-005-2
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: LLM_EMBEDDING_MODEL
+  services: *id002
+  kind: config
+  required: optional
+  default: provider default 1536-d model
+  origin: proposed (not in architecture §6)
+  description: Embedding model; dimension must be 1536 (document_chunk.embedding).
+  example: null
+- id: ENV-BHASHINI_USER_ID
+  version: 1
+  source_requirement:
+  - BR-G5
+  depends_on:
+  - INT-BHASHINI
+  status: proposed
+  name: BHASHINI_USER_ID
+  services: []
+  kind: secret
+  required: not used in Phase 0/1
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Later-phase placeholder.
+  example: null
+- id: ENV-BHASHINI_API_KEY
+  version: 1
+  source_requirement:
+  - BR-G5
+  depends_on:
+  - INT-BHASHINI
+  status: proposed
+  name: BHASHINI_API_KEY
+  services: []
+  kind: secret
+  required: not used in Phase 0/1
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Later-phase placeholder.
+  example: null
+- id: ENV-BHASHINI_PIPELINE_URL
+  version: 1
+  source_requirement:
+  - BR-G5
+  depends_on:
+  - INT-BHASHINI
+  status: proposed
+  name: BHASHINI_PIPELINE_URL
+  services: []
+  kind: config
+  required: not used in Phase 0/1
+  default: null
+  origin: proposed (not in architecture §6)
+  description: Later-phase placeholder.
+  example: null
+- id: ENV-PLATFORM_DELEGATION_SECRET
+  version: 1
+  source_requirement:
+  - AC-012-6
+  - ADR-K8
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: PLATFORM_DELEGATION_SECRET
+  services:
+  - platform-api
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: secret
+  required: required
+  default: null
+  origin: coordinator decision 2026-12-02 (ADR-K8)
+  description: 'HS256 key for delegation tokens: platform-api signs, every app verifies (>= 32 random bytes; distinct from PLATFORM_SSO_SECRET
+    and JWT_SECRET).'
+  example: null
+- id: ENV-DELEGATION_TOKEN_TTL_SECONDS
+  version: 1
+  source_requirement:
+  - ADR-K8
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: DELEGATION_TOKEN_TTL_SECONDS
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: '300'
+  origin: coordinator decision 2026-12-02 (ADR-K8)
+  description: Delegation token lifetime; must not exceed 300.
+  example: '300'
+- id: ENV-KAVACH_MODE
+  version: 1
+  source_requirement:
+  - AC-009-2
+  - OI-05 decision
+  depends_on:
+  - INT-CCTNS-CONNECTOR
+  status: active
+  name: KAVACH_MODE
+  services:
+  - kavach-api
+  kind: config
+  required: required
+  default: api
+  origin: coordinator decision 2026-12-02 (OI-05)
+  description: api = HTTP only, no background jobs; worker = CCTNS connector, enrichment consumer and schedulers (serves only /health, /ready).
+    Same image, separate containers.
+  example: worker
+- id: ENV-PLATFORM_LOGIN_URL
+  version: 1
+  source_requirement:
+  - AC-015-5
+  depends_on:
+  - API-DOM-AUTH-002
+  status: active
+  name: PLATFORM_LOGIN_URL
+  services: *id005
+  kind: config
+  required: required when AUTH_DIRECT_LOGIN=false
+  default: null
+  origin: coordinator decision 2026-12-02 (UX handoff Q-007)
+  description: Platform sign-in URL returned by GET /api/v1/auth/config so the domain UI redirects there when direct login is off.
+  example: https://platform.example.org/
+- id: ENV-DELEGATION_LAUNCH_TTL_SECONDS
+  version: 1
+  source_requirement:
+  - ADR-K8
+  - OI-01a decision
+  depends_on:
+  - INT-PLATFORM-DELEGATION
+  status: active
+  name: DELEGATION_LAUNCH_TTL_SECONDS
+  services:
+  - platform-api
+  kind: config
+  required: optional
+  default: '900'
+  origin: coordinator decision 2026-12-02 (OI-01a)
+  description: TTL of the aud=kavach delegation token minted at launch together with the launch token; must not exceed 900 (equals the kavach
+    session maximum).
+  example: '900'
+- id: ENV-ALERT_AUTO_CLOSE_DAYS
+  version: 1
+  source_requirement:
+  - AC-011-2
+  - OI-09 decision
+  depends_on:
+  - SM-ALERT
+  status: active
+  name: ALERT_AUTO_CLOSE_DAYS
+  services: *id001
+  kind: config
+  required: optional
+  default: '7'
+  origin: coordinator decision 2026-12-02 (OI-09)
+  description: Alerts with no activity for this many days are auto-closed by the worker with actor system.
+  example: '7'
+- id: ENV-EVALUATION_RUN_TIMEOUT_S
+  version: 1
+  source_requirement:
+  - AC-013-2
+  depends_on:
+  - SM-EVALUATION-RUN
+  status: active
+  name: EVALUATION_RUN_TIMEOUT_S
+  services: *id001
+  kind: config
+  required: optional
+  default: '3600'
+  origin: coordinator decision 2026-12-02 (OI-07)
+  description: RUNNING evaluation runs older than this are marked ABORTED by the worker watchdog.
+  example: '3600'

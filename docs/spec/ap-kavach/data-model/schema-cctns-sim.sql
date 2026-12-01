@@ -311,3 +311,19 @@ BEGIN
     EXECUTE format('CREATE POLICY p_writer ON cctns.%I FOR ALL TO cctns_writer USING (true) WITH CHECK (true)', t);
   END LOOP;
 END $$;
+
+-- Evaluation job role (contracts OI-14): reads planted truth and source data; used only by services/analytics evaluate.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_eval') THEN CREATE ROLE kavach_eval NOLOGIN; END IF;
+END $$;
+GRANT USAGE ON SCHEMA cctns, cctns_truth TO kavach_eval;
+GRANT SELECT ON ALL TABLES IN SCHEMA cctns, cctns_truth TO kavach_eval;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['t_fir_registration','t_fir_act_section','t_crime_details','t_fir_person','t_arrest',
+                           't_property_seizure','t_final_report','t_court_disposal','t_appeal','t_person'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS p_eval ON cctns.%I', t);
+    EXECUTE format('CREATE POLICY p_eval ON cctns.%I FOR SELECT TO kavach_eval USING (true)', t);
+  END LOOP;
+END $$;

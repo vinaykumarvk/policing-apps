@@ -1,0 +1,457 @@
+# AP KAVACH Phase 0 + 1 — dependency register (Stage 5, Gate C)
+# Every NEW third-party component. BR-G3: OSI-approved licence; GPL/AGPL only as a separate process/container,
+# never linked into our code; source-available editions (Timescale TSL, BSL, SSPL) excluded. CI enforces this with
+# license-checker (npm) and pip-licenses (Python) against `allow_list` below.
+contract:
+  id: CONTRACT-DEPENDENCY-REGISTER
+  version: 2
+  source_requirement: [BR-G3, "policing-project-context rule 5", "architecture.md §2"]
+  depends_on: []
+  status: active
+  generated: 2026-12-02
+
+licence_policy:
+  id: DEP-POLICY
+  version: 2
+  source_requirement: [BR-G3]
+  depends_on: []
+  status: active
+  allow_list_linked: [MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, PostgreSQL, 0BSD, Python-2.0, MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
+  lgpl_rule: "LGPL is OSI-approved and allowed when used as an unmodified library (import / dynamic linking); a modified LGPL library must have its changes published. Decision 2026-12-02 (OI-18)." 
+  allow_list_separate_process: [GPL-2.0-or-later, GPL-3.0, AGPL-3.0]
+  deny: ["Timescale License (TSL)", "BSL-1.1 (e.g. Redpanda)", "SSPL", "Elastic License", "Commons Clause", "proprietary / unlicensed", "Oracle Database Free"]
+  ci_check:
+    npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;MPL-2.0;Python-2.0' --excludePrivatePackages"
+    python: "pip-licenses --format=json --fail-on 'GNU General Public License v3 (GPLv3);GNU Affero General Public License v3;Server Side Public License'"
+    containers: "deploy image list checked against this register by scripts/check-licences.mjs (fails on an unregistered image)"
+  existing_dependencies_note: "Already-present packages (fastify, pg, jsonwebtoken, @fastify/multipart, @aws-sdk/client-s3, vitest, @playwright/test, zod) are not re-registered unless newly used by a new service."
+
+dependencies:
+  # ═══════════ npm — linked into our code ═══════════
+  - id: DEP-NPM-KAFKAJS
+    version: 1
+    source_requirement: [AC-009-2, AC-009-3, ADR-K3]
+    depends_on: [DEP-SVC-KAFKA]
+    status: active
+    name: kafkajs
+    ecosystem: npm
+    version_range: "^2.2.4"
+    licence: MIT
+    osi_approved: true
+    linkage: linked
+    used_by: [kavach-api, packages/api-integrations (cctns-connector)]
+    purpose: "Kafka producer (idempotent) and consumer for cctns.fir.v1 / .dlq"
+    br_g3: pass
+  - id: DEP-NPM-LIBPG-QUERY
+    version: 1
+    source_requirement: [AC-004-6, CAV-B07]
+    depends_on: []
+    status: active
+    name: libpg-query
+    ecosystem: npm
+    version_range: "^16.2.0"
+    licence: MIT (bundles libpg_query, BSD-3-Clause; PostgreSQL parser source under PostgreSQL licence)
+    osi_approved: true
+    linkage: linked (WASM/native)
+    used_by: [kavach-api (SU-SQL-VALIDATOR)]
+    purpose: "Parse generated SQL with the real PostgreSQL 16 grammar into an AST for single-statement / SELECT-only / schema / function allow-list checks"
+    br_g3: pass
+  - id: DEP-NPM-PGSQL-AST-PARSER
+    version: 1
+    source_requirement: [AC-004-6]
+    depends_on: []
+    status: proposed
+    name: pgsql-ast-parser
+    ecosystem: npm
+    version_range: "^12.0.1"
+    licence: MIT
+    osi_approved: true
+    linkage: linked
+    used_by: [kavach-api]
+    purpose: "Fallback pure-JS parser named in architecture §2; use only if libpg-query cannot be built in the target image (its grammar is a subset — unparseable SQL must be rejected, never passed)"
+    br_g3: pass
+  - id: DEP-NPM-MAPLIBRE-GL
+    version: 1
+    source_requirement: [AC-011-1, AC-011-5]
+    depends_on: [DEP-NPM-PMTILES, DEP-SVC-MARTIN]
+    status: active
+    name: maplibre-gl
+    ecosystem: npm
+    version_range: "^4.7.1"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked (browser bundle)
+    used_by: [kavach-ui (CrimeMap.tsx, Recommendations.tsx)]
+    purpose: "Interactive map, heatmap/hotspot/incident layers"
+    br_g3: pass
+  - id: DEP-NPM-PMTILES
+    version: 1
+    source_requirement: [AC-011-5]
+    depends_on: [DEP-DATA-PROTOMAPS-OSM]
+    status: active
+    name: pmtiles
+    ecosystem: npm
+    version_range: "^3.2.1"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked (browser bundle)
+    used_by: [kavach-ui]
+    purpose: "Read the bundled offline AP PMTiles basemap via MapLibre protocol"
+    br_g3: pass
+  - id: DEP-NPM-PROTOMAPS-THEMES
+    version: 1
+    source_requirement: [AC-011-5]
+    depends_on: [DEP-NPM-PMTILES]
+    status: proposed
+    name: "@protomaps/basemaps"
+    ecosystem: npm
+    version_range: "^4.0.0"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked (style generation)
+    used_by: [kavach-ui]
+    purpose: "MapLibre style layers for the Protomaps basemap (light/dark)"
+    br_g3: pass
+  - id: DEP-NPM-S3-PRESIGNER
+    version: 1
+    source_requirement: [AC-006-2]
+    depends_on: [DEP-SVC-MINIO]
+    status: active
+    name: "@aws-sdk/s3-request-presigner"
+    ecosystem: npm
+    version_range: "^3.700.0 (match the existing @aws-sdk/client-s3 ^3.998.0 major)"
+    licence: Apache-2.0
+    osi_approved: true
+    linkage: linked
+    used_by: [kavach-api]
+    purpose: "Short-lived presigned GET URLs for images/documents (client-s3 itself already in the repo)"
+    br_g3: pass
+  - id: DEP-NPM-LICENSE-CHECKER
+    version: 1
+    source_requirement: [BR-G3]
+    depends_on: []
+    status: active
+    name: license-checker
+    ecosystem: npm (devDependency, CI only)
+    version_range: "^25.0.1"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: tool (not shipped)
+    used_by: [CI]
+    purpose: "Licence allow-list gate (BR-G3)"
+    br_g3: pass
+  - id: DEP-NPM-OPENAPI-CONTRACT-TEST
+    version: 1
+    source_requirement: [AC-003-2]
+    depends_on: []
+    status: proposed
+    name: "@readme/openapi-parser + ajv (ajv-formats)"
+    ecosystem: npm (devDependency)
+    version_range: "@readme/openapi-parser ^2.6.0; ajv ^8.17.1; ajv-formats ^3.0.1"
+    licence: MIT
+    osi_approved: true
+    linkage: tool (tests only)
+    used_by: [apps/cctns-simulator contract tests, contracts validation]
+    purpose: "Validate the OpenAPI 3.1 document and response bodies against it in contract tests"
+    br_g3: pass
+
+  # ═══════════ Python — services/analytics ═══════════
+  - id: DEP-PY-FASTAPI
+    version: 1
+    source_requirement: [FR-010, ADR-K6]
+    depends_on: []
+    status: active
+    name: fastapi (+ uvicorn)
+    ecosystem: pypi
+    version_range: "fastapi>=0.115,<1; uvicorn>=0.30,<1"
+    licence: "MIT (fastapi); BSD-3-Clause (uvicorn)"
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "HTTP API of the analytics service"
+    br_g3: pass
+  - id: DEP-PY-PYDANTIC
+    version: 1
+    source_requirement: [FR-010]
+    depends_on: [DEP-PY-FASTAPI]
+    status: active
+    name: pydantic
+    ecosystem: pypi
+    version_range: ">=2.7,<3"
+    licence: MIT
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "Request/response models"
+    br_g3: pass
+  - id: DEP-PY-PSYCOPG
+    version: 2
+    source_requirement: [FR-010]
+    depends_on: []
+    status: active
+    name: "psycopg[binary] (psycopg 3)"
+    ecosystem: pypi
+    version_range: ">=3.2,<4"
+    licence: LGPL-3.0-only
+    osi_approved: true
+    linkage: "dynamic import (unmodified library); no static linking or modification"
+    used_by: [services/analytics]
+    purpose: "PostgreSQL driver (architecture §2 names psycopg 3)"
+    br_g3: "pass — LGPL-3.0-only is OSI-approved; used as an unmodified library (OI-18 decision). Note: architecture §2's 'MIT/BSD/Apache' summary for analytics does not cover this licence."
+  - id: DEP-PY-NUMPY-PANDAS-SCIPY
+    version: 1
+    source_requirement: [FR-010]
+    depends_on: []
+    status: active
+    name: numpy, pandas, scipy
+    ecosystem: pypi
+    version_range: "numpy>=1.26,<3; pandas>=2.2,<3; scipy>=1.13,<2"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "Numerics and data frames"
+    br_g3: pass
+  - id: DEP-PY-SCIKIT-LEARN
+    version: 1
+    source_requirement: [AC-010-1, AC-010-3, AC-010-4, AC-013-2]
+    depends_on: [DEP-PY-NUMPY-PANDAS-SCIPY]
+    status: active
+    name: scikit-learn
+    ecosystem: pypi
+    version_range: ">=1.5,<2"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "DBSCAN (haversine), K-means, KDE, IsolationForest, LogisticRegression, RandomForest, metrics (precision/recall/ROC AUC)"
+    br_g3: pass
+  - id: DEP-PY-STATSMODELS
+    version: 1
+    source_requirement: [AC-010-2]
+    depends_on: [DEP-PY-NUMPY-PANDAS-SCIPY]
+    status: active
+    name: statsmodels
+    ecosystem: pypi
+    version_range: ">=0.14,<0.15"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "STL decomposition, SARIMA/ETS 4-week forecasts with 80% intervals"
+    br_g3: pass
+  - id: DEP-PY-FAIRLEARN
+    version: 1
+    source_requirement: [BR-G7]
+    depends_on: [DEP-PY-SCIKIT-LEARN]
+    status: active
+    name: fairlearn
+    ecosystem: pypi
+    version_range: ">=0.11,<1"
+    licence: MIT
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics (evaluate.py)]
+    purpose: "Disparity report by district and gender for person-level models (kavach.fairness_metric)"
+    br_g3: pass
+  - id: DEP-PY-SHAPELY
+    version: 2
+    source_requirement: [AC-010-1, AC-014-1]
+    depends_on: []
+    status: active
+    name: shapely
+    ecosystem: pypi
+    version_range: ">=2.0,<3"
+    licence: BSD-3-Clause (links GEOS, LGPL-2.1, shipped in wheels as a shared library)
+    osi_approved: true
+    linkage: linked (GEOS dynamically)
+    used_by: [services/analytics]
+    purpose: "Hotspot polygons (convex/concave hulls), patrol grid cells"
+    br_g3: "pass — shapely BSD-3-Clause; bundled GEOS LGPL-2.1 used as an unmodified shared library (OI-18 decision)"
+  - id: DEP-PY-HTTPX
+    version: 1
+    source_requirement: [FR-010]
+    depends_on: []
+    status: active
+    name: httpx
+    ecosystem: pypi
+    version_range: ">=0.27,<1"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked (tests + outbound)
+    used_by: [services/analytics]
+    purpose: "FastAPI TestClient transport and outbound HTTP"
+    br_g3: pass
+  - id: DEP-PY-PYTEST
+    version: 1
+    source_requirement: [FR-010, FR-013]
+    depends_on: []
+    status: active
+    name: pytest
+    ecosystem: pypi (dev)
+    version_range: ">=8,<9"
+    licence: MIT
+    osi_approved: true
+    linkage: tool (tests only)
+    used_by: [services/analytics]
+    purpose: "Python test runner"
+    br_g3: pass
+  - id: DEP-PY-PIP-LICENSES
+    version: 1
+    source_requirement: [BR-G3]
+    depends_on: []
+    status: active
+    name: pip-licenses
+    ecosystem: pypi (dev, CI)
+    version_range: ">=4.4,<6"
+    licence: MIT
+    osi_approved: true
+    linkage: tool (not shipped)
+    used_by: [CI]
+    purpose: "Python licence allow-list gate"
+    br_g3: pass
+
+  # ═══════════ Separate processes / containers ═══════════
+  - id: DEP-SVC-KAFKA
+    version: 1
+    source_requirement: [FR-009, ADR-K3]
+    depends_on: []
+    status: active
+    name: Apache Kafka (KRaft)
+    ecosystem: container (apache/kafka)
+    version_range: "3.8.x (3.x per architecture)"
+    licence: Apache-2.0
+    osi_approved: true
+    linkage: separate-process
+    used_by: [deploy/kavach-demo, deploy/docker-compose/policing-platform.yml]
+    purpose: "Event stream cctns.fir.v1 (+ .dlq); Redpanda excluded (BSL)"
+    br_g3: pass
+  - id: DEP-SVC-POSTGRES
+    version: 1
+    source_requirement: [FR-002, FR-004, AC-015-3]
+    depends_on: []
+    status: active
+    name: PostgreSQL 16 (deploy/kavach-db image)
+    ecosystem: container
+    version_range: "16.x"
+    licence: PostgreSQL
+    osi_approved: true
+    linkage: separate-process
+    used_by: [kavach DB, cctns_sim DB]
+    purpose: "Databases kavach and cctns_sim (Oracle-style schema per user decision; Oracle Database Free excluded)"
+    br_g3: pass
+  - id: DEP-SVC-POSTGIS
+    version: 1
+    source_requirement: [AC-011-1, AC-009-3]
+    depends_on: [DEP-SVC-POSTGRES]
+    status: active
+    name: PostGIS
+    ecosystem: PostgreSQL extension (in deploy/kavach-db)
+    version_range: "3.5–3.7 (3.7.0 verified, DATA_MODEL §7)"
+    licence: GPL-2.0-or-later
+    osi_approved: true
+    linkage: "separate-process (runs inside the PostgreSQL server; our code talks SQL over the wire)"
+    used_by: [kavach DB]
+    purpose: "geometry columns, spatial indexes, ST_* functions"
+    br_g3: pass-separate-process
+  - id: DEP-SVC-TIMESCALEDB-APACHE
+    version: 1
+    source_requirement: [AC-015-3, AIC-001]
+    depends_on: [DEP-SVC-POSTGRES]
+    status: active
+    name: TimescaleDB — Apache-2 edition only
+    ecosystem: PostgreSQL extension
+    version_range: "2.x with timescaledb.license = apache (2.32.2 verified)"
+    licence: Apache-2.0
+    osi_approved: true
+    linkage: separate-process
+    used_by: [kavach DB (analytics.fir_event hypertable, time_bucket)]
+    purpose: "Hypertables + time_bucket; TSL features (continuous aggregates, compression policies) forbidden — dashboards use plain materialized views"
+    br_g3: "pass (TSL edition denied; CI asserts SHOW timescaledb.license = 'apache')"
+  - id: DEP-SVC-PGVECTOR
+    version: 1
+    source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"]
+    depends_on: [DEP-SVC-POSTGRES]
+    status: active
+    name: pgvector
+    ecosystem: PostgreSQL extension
+    version_range: ">=0.7 (0.8.7 verified)"
+    licence: PostgreSQL
+    osi_approved: true
+    linkage: separate-process
+    used_by: [kavach DB (document_chunk.embedding, HNSW)]
+    purpose: "Vector search for hybrid retrieval"
+    br_g3: pass
+  - id: DEP-SVC-MINIO
+    version: 1
+    source_requirement: [AC-006-2]
+    depends_on: []
+    status: active
+    name: MinIO
+    ecosystem: container (minio/minio)
+    version_range: "RELEASE.2025-* or later community release"
+    licence: AGPL-3.0
+    osi_approved: true
+    linkage: "separate-process (S3 API over HTTP only; no MinIO client SDK linked — @aws-sdk/client-s3)"
+    used_by: [kavach-api]
+    purpose: "Object storage for images and documents"
+    br_g3: pass-separate-process
+  - id: DEP-SVC-MARTIN
+    version: 1
+    source_requirement: [AC-011-5]
+    depends_on: [DEP-SVC-POSTGIS]
+    status: active
+    name: Martin tile server
+    ecosystem: container (ghcr.io/maplibre/martin)
+    version_range: "0.14.x or later"
+    licence: "Apache-2.0 OR MIT"
+    osi_approved: true
+    linkage: separate-process
+    used_by: [kavach-ui]
+    purpose: "Vector tiles from PostGIS (boundaries, hotspot polygons)"
+    br_g3: pass
+
+  - id: DEP-TOOL-TESTSSL
+    version: 1
+    source_requirement: [AC-015-1]
+    depends_on: []
+    status: active
+    name: testssl.sh
+    ecosystem: CLI tool (CI / operator runbook only)
+    version_range: "3.2.x"
+    licence: GPL-2.0-only
+    osi_approved: true
+    linkage: "separate-process (invoked as a CLI against the endpoint; never linked or shipped)"
+    used_by: [TS-FR015-OPS-01]
+    purpose: "Verify TLS 1.3-only on external endpoints and the compose proxy"
+    br_g3: pass-separate-process
+
+  # ═══════════ Data (not software; recorded for provenance) ═══════════
+  - id: DEP-DATA-PROTOMAPS-OSM
+    version: 1
+    source_requirement: [AC-011-5]
+    depends_on: []
+    status: active
+    name: Protomaps basemap extract for Andhra Pradesh (OpenStreetMap data)
+    ecosystem: data file (PMTiles)
+    version_range: "build pinned by date in deploy/kavach-demo (sha256 recorded)"
+    licence: "ODbL-1.0 (data); attribution '© OpenStreetMap contributors' shown on the map"
+    osi_approved: "n/a (open data licence)"
+    linkage: data
+    used_by: [kavach-ui]
+    purpose: "Offline basemap; India boundary depicted as per Survey of India (AC-011-5)"
+    br_g3: "n/a — data licence; attribution required"
+  - id: DEP-DATA-BOUNDARIES
+    version: 1
+    source_requirement: [CAV-006, CAV-B01]
+    depends_on: []
+    status: proposed
+    name: AP district boundary polygons (Government of India open data)
+    ecosystem: data (GeoJSON/Shapefile → analytics.area_boundary)
+    version_range: "exact dataset pinned at load (sha256)"
+    licence: "Government Open Data Licence – India (to be verified and recorded in analytics.area_boundary.licence)"
+    osi_approved: "n/a (open data licence)"
+    linkage: data
+    used_by: [kavach DB, Martin]
+    purpose: "District polygons; sub-division/circle/station cells are synthetic (is_synthetic = true)"
+    br_g3: "n/a — CAV-B01 open until the dataset and licence text are recorded"

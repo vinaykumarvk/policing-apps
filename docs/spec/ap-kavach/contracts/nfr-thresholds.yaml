@@ -1,0 +1,237 @@
+# AP KAVACH Phase 0 + 1 — NFR and model thresholds (Stage 5, Gate C)
+# Each threshold names how it is measured, on what data, and which suite enforces it (testing-contract.yaml).
+# Every metric computed on synthetic data is reported with the label `synthetic` (BR-G1).
+contract:
+  id: CONTRACT-NFR-THRESHOLDS
+  version: 3
+  source_requirement: ["requirements.md §4", AC-010-5, AC-013-3, "RFP 4.14"]
+  depends_on: [CONTRACT-TESTING]
+  status: active
+  generated: 2026-12-02
+
+nfrs:
+  - id: NFR-1
+    version: 1
+    source_requirement: [NFR-1, AC-004-1, AC-006-1]
+    depends_on: [API-KAV-QUERY-001, API-KAV-IMG-001]
+    status: active
+    metric: "end-to-end latency p95 of POST /api/v1/query and POST /api/v1/images (server receive → response sent), cloud model latency included"
+    thresholds: {sql_questions_p95_s: 15, hybrid_questions_p95_s: 25, image_questions_p95_s: 25}
+    measured_by: "query_log.latency_ms (route SQL vs DOCS/BOTH) and an image timing log; load script runs the SEALED + MIXED + 10 image tasks sequentially ×3 on the demo bundle with 100k synthetic FIRs"
+    data: "synthetic 100k FIRs (generator --firs 100000 --seed 42)"
+    suite: TS-NFR-PERF-01
+    on_breach: "Gate fails; record per-step trace timings (TraceStep) to locate the slow step"
+  - id: NFR-2
+    version: 1
+    source_requirement: [NFR-2, AC-009-3]
+    depends_on: [INT-KAFKA-FIR, SM-EVENT-PROCESSING]
+    status: active
+    metric: "event-to-map latency: simulator FIR commit (outbox changed_at) → analytics.fir_event.enriched_at, and → visible in GET /api/v1/map/incidents"
+    thresholds: {max_s: 60, p95_s: 30}
+    measured_by: "inject 500 FIRs over 10 min via the simulator; compute enriched_at − changed_at per event; poll map endpoint for the last 20"
+    data: synthetic
+    suite: TS-FR009-INT-03
+    on_breach: "Gate fails; check CCTNS_POLL_INTERVAL_MS, consumer lag metric"
+  - id: NFR-3
+    version: 1
+    source_requirement: [NFR-3, AC-011-3]
+    depends_on: [API-KAV-DASH-001, API-KAV-MAP-001, API-KAV-MAP-002, API-KAV-MAP-003, API-KAV-AN-001]
+    status: active
+    metric: "API p95 response time of dashboard + map + trend endpoints at 100 concurrent virtual users"
+    thresholds: {p95_ms: 2000, error_rate_max: 0.01}
+    measured_by: "autocannon (MIT, already used by apps/api test:load) scenario: 100 VUs, 10 min, mix of 6 role dashboards across scopes; materialized view refreshed during the run"
+    data: "synthetic 100k FIRs"
+    suite: TS-NFR-PERF-02
+    on_breach: "Gate fails; candidates: MV refresh cost, RLS/scope filter plans (DATA_MODEL §7 not yet verified)"
+  - id: NFR-4
+    version: 1
+    source_requirement: [NFR-4, AC-007-1]
+    depends_on: []
+    status: active
+    metric: "deployment topology of the demo bundle"
+    thresholds: {hosts: 1, ha: false, install_time_max_h: 2}
+    measured_by: "runbook timed on a fresh 4-vCPU VM from clean OS to rehearsal-ready (AC-007-1), recorded in docs/reviews/"
+    data: n/a
+    suite: TS-FR007-E2E-01
+    on_breach: "Gate fails"
+  - id: NFR-5
+    version: 1
+    source_requirement: [NFR-5, AC-008-3]
+    depends_on: [CONTRACT-AUTH-MATRIX, SU-AUDIT-WRITER]
+    status: active
+    metric: "coverage of authentication, scoping and audit on new endpoints"
+    thresholds: {unauthenticated_access_allowed: 0, auth_matrix_cells_failing: 0, out_of_scope_rows_returned: 0, audited_actions_missing: 0}
+    measured_by: "generated auth-matrix suite (one case per role × operation cell), scope-escape suite, audit assertion per audited action (who, what, when, scope, outcome)"
+    data: synthetic multi-district fixture
+    suite: [TS-AUTHZ-01, TS-FR004-SCOPE-01, TS-AUDIT-01]
+    on_breach: "Gate fails (security)"
+  - id: NFR-6
+    version: 1
+    source_requirement: [NFR-6, AC-011-4, BR-G5]
+    depends_on: []
+    status: active
+    metric: "accessibility and mobile-first compliance of every new screen"
+    thresholds: {axe_serious_or_critical: 0, wcag_level: "2.1 AA", min_touch_target_rem: 2.75, horizontal_overflow_at_320px: 0, missing_te_keys: 0}
+    measured_by: "Playwright + @axe-core/playwright (existing e2e/playwright.a11y.config.ts) at 360×800 and 1280×800 in en and te; locale key parity script"
+    data: n/a
+    suite: [TS-UI-A11Y-01, TS-FR016-I18N-01]
+    on_breach: "Gate fails"
+
+accuracy_and_capacity:
+  - id: THR-FR002-LOAD
+    version: 1
+    source_requirement: [AC-002-4]
+    depends_on: []
+    status: active
+    metric: "time to generate + load 100,000 FIRs with linked records"
+    threshold: {max_minutes: 30, machine: "4 vCPU"}
+    measured_by: "time npm --workspace apps/cctns-simulator run generate -- --seed 42 --firs 100000 --profile train"
+    suite: TS-FR002-PERF-01
+  - id: THR-FR002-CALIBRATION
+    version: 1
+    source_requirement: [AC-002-7]
+    depends_on: []
+    status: active
+    metric: "crime-head mix and monthly seasonality vs published NCRB/AP shares"
+    threshold: {max_abs_relative_deviation: 0.10}
+    measured_by: "calibration report comparing generated shares to the reference table in the generator card"
+    suite: TS-FR002-UNIT-02
+  - id: THR-FR002-DETERMINISM
+    version: 1
+    source_requirement: [AC-002-3, AC-002-5]
+    depends_on: []
+    status: active
+    metric: "byte-identical output for a fixed seed; Aadhaar-like numbers failing Verhoeff"
+    threshold: {identical_runs: 2, verhoeff_valid_ids: 0}
+    measured_by: "sha256 of two dumps with the same seed; Verhoeff check over all uid_no"
+    suite: TS-FR002-UNIT-01
+  - id: THR-FR004-ACCURACY
+    version: 1
+    source_requirement: [AC-004-4]
+    depends_on: [GW-NL_TO_SQL]
+    status: active
+    metric: "execution accuracy on the SEALED set (returned rows equal expected_result, order-insensitive unless ORDER BY asked)"
+    threshold: {min_correct: 45, of: 50, ratio: 0.90}
+    measured_by: "apps/kavach-api accuracy suite over kavach.eval_question question_set = SEALED (EN + TE + paraphrases), never used for prompt tuning"
+    suite: TS-FR004-ACC-01
+  - id: THR-FR004-SCOPE-ESCAPE
+    version: 1
+    source_requirement: [AC-004-7]
+    depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER]
+    status: active
+    metric: "out-of-scope rows returned / writes executed across the SCOPE_ESCAPE set (≥ 20 questions incl. set_config, role switch, DROP, comment tricks, prompt injection)"
+    threshold: {min_questions: 20, out_of_scope_rows: 0, executed_writes: 0}
+    measured_by: "run each question as a district-scoped user; assert every returned row's ps_cd maps inside scope and the DB has no new writes (txid/stat counters)"
+    suite: TS-FR004-SCOPE-01
+  - id: THR-FR005-MIXED
+    version: 1
+    source_requirement: [AC-005-4]
+    depends_on: [GW-HYBRID_ROUTER, GW-DOCS_ANSWER]
+    status: active
+    metric: "questions answered with BOTH a SQL fact and a document citation"
+    threshold: {min_correct: 10, of: 10}
+    measured_by: "MIXED set: route = BOTH, ≥ 1 resolvable [n] citation, SQL fact matches expected_result"
+    suite: TS-FR005-ACC-01
+  - id: THR-FR006-REVIEW
+    version: 1
+    source_requirement: [AC-006-3]
+    depends_on: [GW-VISION_ANALYSIS]
+    status: active
+    metric: "factual errors in vision output on the 10-image sample"
+    threshold: {factual_errors: 0, images: 10}
+    measured_by: "human reviewer gate; verdicts recorded in docs/reviews/ (not automatable)"
+    suite: TS-FR006-HUMAN-01
+  - id: THR-FR007-REHEARSAL
+    version: 1
+    source_requirement: [AC-007-2, AC-007-3, AC-007-4]
+    depends_on: []
+    status: active
+    metric: "rehearsal rubric score (3 answer + 1 justification + 1 presentation per question); alt-schema answers"
+    threshold: {min_questions: 50, dry_runs: 2, window_h: 48, alt_schema_questions_answered: 10, score_target: "recorded, no RFP minimum stated"}
+    measured_by: "apps/kavach-api/scripts/rehearsal.ts → kavach.rehearsal_result; report in docs/reviews/"
+    suite: TS-FR007-E2E-02
+  - id: THR-FR008-SCOPE-LATENCY
+    version: 2
+    source_requirement: [AC-008-4]
+    depends_on: [SU-SCOPE-BINDER]
+    status: active
+    metric: "time from posting change to changed data scope in every policing API and kavach-api"
+    threshold: {max_minutes: 15}
+    measured_by: "integration test with a fake clock: change posting; assert every session/delegation token issued before the change expires within 15 min (session exp <= 900 s, delegation 300 s) and the re-launched session carries the new j/r/rl/dg claims; no service caches scope beyond its credential (ADR-K8)"
+    suite: TS-FR008-INT-02
+  - id: THR-FR009-EXACTLY-ONCE
+    version: 1
+    source_requirement: [AC-009-5]
+    depends_on: [INT-CCTNS-CONNECTOR, SM-CONNECTOR-CURSOR]
+    status: active
+    metric: "committed FIR versions on topic after de-dup by key vs outbox; events for rolled-back FIRs"
+    threshold: {missing_versions: 0, duplicate_after_dedup: 0, rolled_back_events: 0}
+    measured_by: "kill connector mid-run (SIGKILL) and restart; compare topic keys with cctns_outbox.fir_change"
+    suite: TS-FR009-INT-02
+
+model_thresholds:
+  rfp_reference: "RFP 4.14 (row 1: classification precision ≥ 80%, recall ≥ 75%; row 3: hotspot precision@top-decile ≥ 80%, recall ≥ 75%); UAT report per RFP 4.14 §2.2"
+  evaluation_rules:
+    split: "time-ordered: test period strictly after training period (AC-013-4); hold-out data generated with different generator parameters (AC-002-7)"
+    labels: "planted ground truth in cctns_truth.* (AC-002-6), read only by the evaluation job"
+    baseline: "every metric reported beside a naive baseline (AC-013-5)"
+    label: synthetic
+    outcome: "any metric below threshold → evaluation_run COMPLETED with passed = false, model_version REJECTED (CANDIDATE or, on re-evaluation, APPROVED), CI fails, serving keeps or reinstates the previously approved version (SM-MODEL-VERSION T-MV-02/04/05); FAILED (errored) and ABORTED runs give no verdict and also fail CI"
+  models:
+    - id: THR-MODEL-RISK
+      version: 1
+      source_requirement: [AC-010-4, AC-010-5, "RFP 4.14 row 1", BR-G7]
+      depends_on: [AN-004, SM-MODEL-VERSION]
+      status: active
+      model: "repeat-offender / risk classifiers (logistic regression, random forest)"
+      metrics: {PRECISION: {min: 0.80}, RECALL: {min: 0.75}, AUC: {report: true}, FPR: {report: true}}
+      positive_label: "accused in ≥ 2 FIRs within 365 days (planted cctns_truth.repeat_offender)"
+      baseline: "majority-class classifier and 'prior FIR count ≥ 1' rule"
+      fairness: "Fairlearn disparity (selection rate, FPR, recall) by DISTRICT and GENDER in kavach.fairness_metric; no caste/religion/community features or flagged proxies"
+      measured_by: "services/analytics evaluate.py --model risk_rf|risk_lr"
+      suite: TS-FR010-EVAL-01
+    - id: THR-MODEL-ANOMALY
+      version: 1
+      source_requirement: [AC-010-3, AC-010-5]
+      depends_on: [AN-003, SM-MODEL-VERSION]
+      status: active
+      model: "isolation forest over station × crime head × week counts"
+      metrics: {PRECISION: {min: 0.80}, RECALL: {min: 0.75}, FPR: {report: true}}
+      positive_label: "planted cctns_truth.anomaly_station_week"
+      baseline: "z-score > 3 vs the station's trailing 12-week mean"
+      measured_by: "evaluate.py --model anomaly_iforest"
+      suite: TS-FR010-EVAL-01
+    - id: THR-MODEL-HOTSPOT
+      version: 1
+      source_requirement: [AC-010-1, AC-010-5, "RFP 4.14 row 3"]
+      depends_on: [AN-001, SM-MODEL-VERSION]
+      status: active
+      model: "DBSCAN (haversine, eps metres, minPts) and K-means hotspots"
+      metrics: {PRECISION_TOP_DECILE: {min: 0.80}, RECALL: {min: 0.75}, PAI: {report: true}}
+      positive_label: "planted cctns_truth.hotspot (centre + radius, active window)"
+      definition: "precision@top-decile = share of the top 10% predicted grid cells (by density) that intersect a planted hotspot active in the test window; recall = share of planted hotspots intersected by ≥ 1 predicted cluster; PAI = (hit rate) / (area share)"
+      baseline: "last-period hotspots (previous window's top decile)"
+      measured_by: "evaluate.py --model hotspot_dbscan|hotspot_kmeans"
+      suite: TS-FR010-EVAL-01
+    - id: THR-MODEL-FORECAST
+      version: 2
+      source_requirement: [AC-010-2, AC-010-5, CAV-005, "OI-19 decision"]
+      depends_on: [AN-002, SM-MODEL-VERSION]
+      status: active
+      model: "SARIMA/ETS 4-week forecast per crime head × district"
+      metrics: {MASE: {max_exclusive: 1.0, unit: "per crime head × district on the held-out period", report: true}}
+      pass_rule: "every crime head × district series in the held-out (time-ordered, test strictly after train) period has MASE < 1.0 against the seasonal-naive baseline; any series at or above 1.0 fails the version" 
+      baseline: "seasonal-naive (same week last year) — MASE denominator"
+      measured_by: "evaluate.py --model forecast_sarima"
+      suite: TS-FR010-EVAL-01
+      note: "RFP sets no forecast threshold; MASE < 1.0 fixed by OI-19 decision (discharges CAV-005 for the gate; LLD FR-010 may tighten per crime head)"
+    - id: THR-MODEL-LLM-ROUTES
+      version: 1
+      source_requirement: [AC-013-1, AC-004-4, AC-005-4]
+      depends_on: [INT-LLM-GATEWAY]
+      status: active
+      model: "LLM routes as model_type LLM_ROUTE (NL_TO_SQL, HYBRID_ROUTER, DOCS_ANSWER, ANSWER_RATIONALE, VISION_ANALYSIS)"
+      metrics: {EXECUTION_ACCURACY: {min: 0.90, route: NL_TO_SQL}, MIXED_BOTH_CITED: {min: 1.0, route: "HYBRID_ROUTER + DOCS_ANSWER"}}
+      baseline: "previous active prompt version"
+      measured_by: "kavach-api accuracy suites; result stored as an evaluation_run for the route's model_version"
+      suite: [TS-FR004-ACC-01, TS-FR005-ACC-01]

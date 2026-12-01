@@ -1,0 +1,345 @@
+# AP KAVACH Phase 0 + 1 — state machines (Stage 5, Gate C)
+# Transitions marked `enforced_by: db` are implemented by the DDL triggers named (data-model/*.sql) and must be
+# matched exactly; `enforced_by: application` transitions have no DB trigger today and are enforced in code.
+# Any transition an LLD or implementation needs that is not listed here is a contract defect (amend + Gate C).
+contract:
+  id: CONTRACT-STATE-MACHINES
+  version: 3
+  source_requirement: [FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, "requirements.md §5"]
+  depends_on: [CONTRACT-ERROR-TAXONOMY]
+  status: active
+  generated: 2026-12-02
+
+machines:
+  # ───────────────────────────── ai_output ─────────────────────────────
+  - id: SM-AI-OUTPUT
+    version: 1
+    source_requirement: [AC-012-1, AC-012-3, AC-012-4, AC-012-5, "§5 row 9"]
+    depends_on: [SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE]
+    status: active
+    entity: ai_output
+    table: "ai_output (per app DB: kavach, dopams, forensic, social_media)"
+    column: status
+    ddl: data-model/schema-ai-signoff.sql
+    states:
+      - {name: PENDING_REVIEW, initial: true, terminal: false, description: "adverse-capable output awaiting officer sign-off; not usable downstream"}
+      - {name: INFORMATIONAL, initial: true, terminal: true, description: "type is informational (TREND_SUMMARY, TRANSLATION); usable without sign-off"}
+      - {name: SIGNED_CONCUR, initial: false, terminal: true, description: "signed CONCUR; usable"}
+      - {name: SIGNED_MODIFIED, initial: false, terminal: true, description: "signed MODIFY with modified_payload; usable (modified payload governs)"}
+      - {name: REJECTED, initial: false, terminal: true, description: "signed REJECT; never usable"}
+      - {name: EXPIRED, initial: false, terminal: true, description: "expires_at passed while pending (patrol recommendations at end of shift); never usable"}
+    usable_states: {function: "ai_output_is_usable(output_id)", rule: "INFORMATIONAL, or SIGNED_CONCUR/SIGNED_MODIFIED with an ai_signoff row whose decision is CONCUR/MODIFY"}
+    creation:
+      trigger: trg_ai_output_insert (BEFORE INSERT, ai_output_insert_fn)
+      rule: "status := INFORMATIONAL if ai_output_type.informational else PENDING_REVIEW — client-supplied status ignored; requested_by normalised lower(btrim()); created_at := now()"
+      rejects: [{condition: "type.requires_expiry AND expires_at IS NULL", error: AI_OUTPUT_EXPIRY_REQUIRED}]
+    transitions:
+      - {id: T-AO-01, from: PENDING_REVIEW, to: SIGNED_CONCUR, trigger: "INSERT ai_signoff (decision CONCUR) → trg_ai_signoff_apply (AFTER INSERT) updates status", actor: "signer meeting SR-SIGNER", guard: "ai_output_update_guard_fn finds ai_signoff row with decision CONCUR", enforced_by: db, side_effects: ["legacy app state set in same txn (e.g. forensic legal_mapping CONFIRMED)", "audit signoff.submit"]}
+      - {id: T-AO-02, from: PENDING_REVIEW, to: SIGNED_MODIFIED, trigger: "INSERT ai_signoff (decision MODIFY)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision MODIFY and modified_payload NOT NULL", enforced_by: db, side_effects: ["audit signoff.submit"]}
+      - {id: T-AO-03, from: PENDING_REVIEW, to: REJECTED, trigger: "INSERT ai_signoff (decision REJECT)", actor: "signer meeting SR-SIGNER", guard: "sign-off decision REJECT", enforced_by: db, side_effects: ["legacy app state REJECTED in same txn", "audit signoff.submit"]}
+      - {id: T-AO-04, from: PENDING_REVIEW, to: EXPIRED, trigger: "ai_output_expire_due() sweep (each app's scheduler) or direct UPDATE", actor: "system scheduler", guard: "OLD.expires_at IS NOT NULL AND OLD.expires_at <= now()", enforced_by: db, side_effects: ["recommendation becomes EXPIRED (derived)"]}
+      - {id: T-AO-05, from: PENDING_REVIEW, to: PENDING_REVIEW, trigger: "UPDATE with unchanged status and unchanged content", actor: any, guard: "no-op (guard returns NEW)", enforced_by: db, side_effects: []}
+    forbidden:
+      - {from: "*", to: "*", condition: "any change to output_id, app, output_type, subject_ref, node_path, payload, explanation, sources, model_ref, requested_by, expires_at, created_at", error: AI_OUTPUT_IMMUTABLE, enforced_by: db}
+      - {from: "*", to: "(deleted)", condition: "DELETE", error: AI_OUTPUT_IMMUTABLE, enforced_by: db}
+      - {from: "*", to: "(truncated)", condition: "TRUNCATE ai_output", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
+      - {from: [SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED, EXPIRED, INFORMATIONAL], to: "* (different status)", error: AI_OUTPUT_STATUS_FINAL, enforced_by: db}
+      - {from: PENDING_REVIEW, to: [SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED, INFORMATIONAL], condition: "no ai_signoff row for the output", error: AI_OUTPUT_NO_SIGNOFF, enforced_by: db}
+      - {from: PENDING_REVIEW, to: [SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED, INFORMATIONAL], condition: "status differs from the one implied by the sign-off decision", error: AI_OUTPUT_STATUS_MISMATCH, enforced_by: db}
+      - {from: PENDING_REVIEW, to: EXPIRED, condition: "expires_at IS NULL or in the future", error: AI_OUTPUT_NOT_EXPIRED, enforced_by: db}
+    compensation:
+      - "Sign-off write fails (§5 row 9): the whole transaction (ai_signoff insert + status update + legacy state) rolls back; output stays PENDING_REVIEW; API returns AI_SIGNOFF_WRITE_FAILED; no downstream action."
+      - "Expiry never relies on a rolled-back update (DATA_MODEL §8 F-009)."
+
+  # ───────────────────────────── ai_signoff ─────────────────────────────
+  - id: SM-AI-SIGNOFF
+    version: 1
+    source_requirement: [AC-012-2, AC-012-3, AC-012-5]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    entity: ai_signoff
+    table: "ai_signoff (per app DB)"
+    column: "(row existence; decision is immutable)"
+    ddl: data-model/schema-ai-signoff.sql
+    states:
+      - {name: ABSENT, initial: true, terminal: false, description: "no sign-off for the output"}
+      - {name: RECORDED, initial: false, terminal: true, description: "one immutable row per output (UNIQUE output_id); decision ∈ CONCUR | MODIFY | REJECT"}
+    transitions:
+      - id: T-SO-01
+        from: ABSENT
+        to: RECORDED
+        trigger: "INSERT ai_signoff via packages/ai-signoff signOff() (POST /api/v1/ai-outputs/{id}/signoff)"
+        actor: "officer meeting SR-SIGNER (rank/node from active posting)"
+        guard: "trg_ai_signoff_validate (BEFORE INSERT): output PENDING_REVIEW; not expired; lower(btrim(signer)) <> requested_by; output.node_path <@ signer_node_path; signer_rank_level >= type.min_rank_level; CHECK basis >= 20 chars with two words of >= 3 letters; CHECK MODIFY needs modified_payload"
+        enforced_by: db
+        side_effects: ["signed_at := now() (client value ignored — no backdating)", "signer_user_id normalised", "trg_ai_signoff_apply sets ai_output.status (SM-AI-OUTPUT T-AO-01..03)"]
+    forbidden:
+      - {from: ABSENT, to: RECORDED, condition: "output not PENDING_REVIEW (incl. second sign-off)", error: AI_SIGNOFF_NOT_PENDING, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "expires_at <= now()", error: AI_SIGNOFF_EXPIRED, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "signer = requester", error: AI_SIGNOFF_SELF, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "output node not within signer node", error: AI_SIGNOFF_OUT_OF_SCOPE, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "rank below type minimum", error: AI_SIGNOFF_RANK, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "basis CHECK fails", error: AI_SIGNOFF_BASIS_INVALID, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "MODIFY without modified_payload", error: AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, enforced_by: db}
+      - {from: ABSENT, to: RECORDED, condition: "no active posting with a rank (API, before insert)", error: SIGNER_POSTING_REQUIRED, enforced_by: application}
+      - {from: RECORDED, to: "*", condition: "UPDATE or DELETE", error: AI_SIGNOFF_IMMUTABLE, enforced_by: db}
+      - {from: RECORDED, to: "(truncated)", condition: "TRUNCATE", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
+    compensation:
+      - "Any failure rolls back the insert; SM-AI-OUTPUT stays PENDING_REVIEW."
+
+  # ───────────────────────────── ai_output_type flags ─────────────────────────────
+  - id: SM-AI-OUTPUT-TYPE
+    version: 1
+    source_requirement: [AC-012-4]
+    depends_on: []
+    status: active
+    entity: ai_output_type
+    table: "ai_output_type (per app DB)"
+    column: "(adverse_capable, informational, is_protected, requires_expiry, min_rank_level)"
+    ddl: data-model/schema-ai-signoff.sql
+    states:
+      - {name: PROTECTED_ADVERSE, initial: true, terminal: true, description: "RISK_FLAG, SUSPECT_LINK, PATROL_RECOMMENDATION, LEGAL_SECTION_SUGGESTION, DRAFTED_DOCUMENT, ESCALATION"}
+      - {name: ADVERSE, initial: true, terminal: false, description: "adverse_capable, not protected (none seeded)"}
+      - {name: INFORMATIONAL_TYPE, initial: true, terminal: false, description: "informational (TREND_SUMMARY, TRANSLATION)"}
+      - {name: NEUTRAL, initial: true, terminal: false, description: "neither adverse nor informational (requires sign-off status PENDING_REVIEW by default)"}
+    transitions:
+      - {id: T-OT-01, from: [ADVERSE, NEUTRAL, INFORMATIONAL_TYPE], to: [ADVERSE, NEUTRAL, INFORMATIONAL_TYPE], trigger: "PATCH /api/v1/ai-output-types/{type}", actor: platform_administrator, guard: "CHECK NOT (adverse_capable AND informational); reserved names stay protected", enforced_by: db, side_effects: ["trg_ai_output_type_audit writes ai_output_type_audit with app.user_id and current_user"]}
+      - {id: T-OT-02, from: PROTECTED_ADVERSE, to: PROTECTED_ADVERSE, trigger: "raise min_rank_level", actor: platform_administrator, guard: "NEW.min_rank_level >= OLD.min_rank_level; no other column changes", enforced_by: db, side_effects: ["audit row"]}
+      - {id: T-OT-03, from: "(none)", to: [ADVERSE, NEUTRAL, INFORMATIONAL_TYPE], trigger: "INSERT new type (migration)", actor: migration role, guard: "CHECKs; reserved names must be protected", enforced_by: db, side_effects: ["audit row"]}
+    forbidden:
+      - {from: PROTECTED_ADVERSE, to: "*", condition: "rename, change is_protected/requires_expiry/adverse_capable/informational, lower min_rank_level", error: AI_OUTPUT_TYPE_PROTECTED, enforced_by: db}
+      - {from: PROTECTED_ADVERSE, to: "(deleted)", error: AI_OUTPUT_TYPE_PROTECTED, enforced_by: db}
+      - {from: "*", to: "adverse AND informational", error: AI_OUTPUT_TYPE_FLAGS_INVALID, enforced_by: db}
+      - {from: "(none)", to: "reserved AC-012-1 name not protected", error: AI_OUTPUT_TYPE_FLAGS_INVALID, enforced_by: db}
+      - {from: "*", to: "(audit row changed)", condition: "UPDATE/DELETE on ai_output_type_audit", error: AUDIT_APPEND_ONLY, enforced_by: db}
+
+  # ───────────────────────────── alert ─────────────────────────────
+  - id: SM-ALERT
+    version: 2
+    source_requirement: [AC-011-2, AC-010-3, "OI-09 decision"]
+    depends_on: [ENV-ALERT_AUTO_CLOSE_DAYS]
+    status: active
+    entity: alert
+    table: kavach.alert
+    column: status
+    ddl: data-model/schema-kavach.sql
+    note: "No DDL trigger guards alert.status (CHECK only); all transitions are enforced in kavach-api. One alert per rule per window: UNIQUE (rule_id, window_from). The DDL has acknowledged_by/at but no closed_by/closed_at: the closing actor (user id or 'system') and time are recorded in kavach.audit_event (action alert.close / alert.auto_close); adding closed_by/closed_at columns to kavach.alert is recommended to the data-model owner."
+    who: "any officer at or above the alert's node (alert.node_path <@ ANY(caller.scope_paths)) may acknowledge or close (OI-09 decision)"
+    activity: "last_activity = greatest(raised_at, acknowledged_at, time of the latest analytics.fir_event that matches the alert's rule (crime heads, area) after raised_at)"
+    states:
+      - {name: OPEN, initial: true, terminal: false, description: "raised by rule evaluation (consumer per event + 5-minute scheduler) or by an anomaly result"}
+      - {name: ACKNOWLEDGED, initial: false, terminal: false, description: "acknowledged at node level (one acknowledgement for the node; DATA_MODEL §8 F-015)"}
+      - {name: CLOSED, initial: false, terminal: true, description: "closed by an officer or auto-closed by the system; no further changes"}
+    transitions:
+      - {id: T-AL-01, from: OPEN, to: ACKNOWLEDGED, trigger: "POST /api/v1/alerts/{id}/acknowledge", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = OPEN (conditional UPDATE … WHERE status='OPEN')", enforced_by: application, side_effects: ["acknowledged_by, acknowledged_at := caller, now()", "audit alert.acknowledge"]}
+      - {id: T-AL-02, from: ACKNOWLEDGED, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = ACKNOWLEDGED", enforced_by: application, side_effects: ["audit alert.close (actor = caller)"]}
+      - {id: T-AL-03, from: OPEN, to: CLOSED, trigger: "POST /api/v1/alerts/{id}/close", actor: "officer at or above the alert node (SR-NODE-DESC)", guard: "status = OPEN", enforced_by: application, side_effects: ["acknowledged_by/at stay NULL", "audit alert.close (actor = caller)"]}
+      - {id: T-AL-04, from: OPEN, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["audit alert.auto_close with actor_user_id = 'system'"]}
+      - {id: T-AL-05, from: ACKNOWLEDGED, to: CLOSED, trigger: "kavach-api worker sweep (hourly)", actor: system, guard: "now() - last_activity >= ALERT_AUTO_CLOSE_DAYS (7 days)", enforced_by: application, side_effects: ["audit alert.auto_close with actor_user_id = 'system'"]}
+    forbidden:
+      - {from: ACKNOWLEDGED, to: OPEN, error: ALERT_STATUS_INVALID, enforced_by: application}
+      - {from: CLOSED, to: [OPEN, ACKNOWLEDGED, CLOSED], error: ALERT_STATUS_INVALID, enforced_by: application}
+      - {from: ACKNOWLEDGED, to: ACKNOWLEDGED, condition: "second acknowledge", error: ALERT_STATUS_INVALID, enforced_by: application}
+      - {from: [OPEN, ACKNOWLEDGED], to: CLOSED, condition: "caller's scope does not contain the alert node (single resource -> 404)", error: NOT_FOUND, enforced_by: application}
+
+  # ───────────────────────────── model_version ─────────────────────────────
+  - id: SM-MODEL-VERSION
+    version: 2
+    source_requirement: [AC-010-5, AC-010-6, AC-013-3, "§5 row 8"]
+    depends_on: [SM-EVALUATION-RUN]
+    status: active
+    entity: model_version
+    table: kavach.model_version
+    column: status
+    ddl: data-model/schema-kavach.sql
+    note: "CHECK only (CANDIDATE/APPROVED/REJECTED/RETIRED); no DDL trigger — transitions enforced by services/analytics evaluate.py and kavach-api. The apps' existing model_registry.status is unrelated and unchanged."
+    states:
+      - {name: CANDIDATE, initial: true, terminal: false, description: "registered with training-data hash; not served"}
+      - {name: APPROVED, initial: false, terminal: false, description: "passed all thresholds; the newest APPROVED version per model_name is served"}
+      - {name: REJECTED, initial: false, terminal: true, description: "below threshold; never served; shortfall in UAT report"}
+      - {name: RETIRED, initial: false, terminal: false, description: "superseded by a newer APPROVED version; can be reinstated only by T-MV-05"}
+    transitions:
+      - {id: T-MV-01, from: CANDIDATE, to: APPROVED, trigger: "evaluation run COMPLETED with passed = true", actor: "services/analytics evaluate.py (CLI, admin button, CI)", guard: "every applicable metric >= nfr-thresholds.yaml threshold on a time-ordered hold-out set", enforced_by: application, side_effects: ["previous APPROVED version of the same model_name → RETIRED in the same transaction"]}
+      - {id: T-MV-02, from: CANDIDATE, to: REJECTED, trigger: "evaluation run COMPLETED with passed = false", actor: "evaluate.py", guard: "any metric below threshold", enforced_by: application, side_effects: ["MODEL_BELOW_THRESHOLD logged; CI exits non-zero; serving keeps previous APPROVED"]}
+      - {id: T-MV-03, from: APPROVED, to: RETIRED, trigger: "a newer version of the same model_name becomes APPROVED", actor: "evaluate.py", guard: "newer APPROVED exists", enforced_by: application, side_effects: []}
+      - {id: T-MV-04, from: APPROVED, to: REJECTED, trigger: "re-evaluation: a NEW evaluation_run on this version (e.g. newer evaluation_set version) finishes COMPLETED with passed = false", actor: "evaluate.py (CLI, admin button, CI)", guard: "the new run is COMPLETED with passed = false; earlier runs are never modified", enforced_by: application, side_effects: ["T-MV-05 for the same model_name in the same transaction", "MODEL_BELOW_THRESHOLD; CI fails"], note: "OI-08 decision"}
+      - {id: T-MV-05, from: RETIRED, to: APPROVED, trigger: "reinstatement when the serving APPROVED version of the same model_name is REJECTED by T-MV-04", actor: "evaluate.py", guard: "most recent RETIRED version of the model_name; if none, the model has no serving version and its layers show stale results", enforced_by: application, side_effects: ["serving keeps a previously approved version (§5 row 8)"], note: "OI-08 decision"}
+    forbidden:
+      - {from: REJECTED, to: [CANDIDATE, APPROVED, RETIRED], error: MODEL_BELOW_THRESHOLD, enforced_by: application, note: "re-train as a new version instead"}
+      - {from: RETIRED, to: [CANDIDATE, REJECTED], error: CONFLICT, enforced_by: application}
+      - {from: RETIRED, to: APPROVED, condition: "any trigger other than T-MV-05 reinstatement", error: CONFLICT, enforced_by: application}
+      - {from: APPROVED, to: CANDIDATE, error: CONFLICT, enforced_by: application}
+      - {from: APPROVED, to: REJECTED, condition: "without a new COMPLETED run with passed = false (e.g. editing an old run, or a FAILED/ABORTED run)", error: CONFLICT, enforced_by: application}
+      - {from: CANDIDATE, to: RETIRED, error: CONFLICT, enforced_by: application}
+
+  # ───────────────────────────── evaluation_run ─────────────────────────────
+  - id: SM-EVALUATION-RUN
+    version: 2
+    source_requirement: [AC-013-2, AC-013-3]
+    depends_on: []
+    status: active
+    entity: evaluation_run
+    table: kavach.evaluation_run
+    column: "status (RUNNING | COMPLETED | FAILED | ABORTED) + passed (verdict, NULL unless COMPLETED) — DDL schema-kavach.sql kavach.evaluation_run (OI-07 decision)"
+    ddl: data-model/schema-kavach.sql
+    consistency: {RUNNING: "passed IS NULL AND finished_at IS NULL", COMPLETED: "passed IS NOT NULL AND finished_at IS NOT NULL", FAILED: "passed IS NULL AND finished_at IS NOT NULL", ABORTED: "passed IS NULL AND finished_at IS NOT NULL"}
+    verdict: "only COMPLETED runs carry a verdict: passed = true (all applicable metrics >= threshold) or passed = false (at least one below)"
+    note: "CHECK only, no DDL trigger; transitions enforced by evaluate.py and the kavach-api worker. A run is never re-used: re-evaluation always inserts a new run."
+    states:
+      - {name: RUNNING, initial: true, terminal: false}
+      - {name: COMPLETED, initial: false, terminal: true, description: "finished with a verdict in passed (true = pass, false = below threshold)"}
+      - {name: FAILED, initial: false, terminal: true, description: "the run itself errored (exception, data/connection error); no verdict; model_version unchanged"}
+      - {name: ABORTED, initial: false, terminal: true, description: "cancelled or exceeded EVALUATION_RUN_TIMEOUT_S (worker watchdog); no verdict; model_version unchanged"}
+    transitions:
+      - {id: T-ER-01, from: RUNNING, to: COMPLETED, trigger: "evaluate.py writes evaluation_metric (+ fairness_metric for person-level models) then sets status, passed, finished_at, uat_report_uri", actor: evaluate.py, guard: "every applicable metric computed; dataset_provenance recorded", enforced_by: application, side_effects: ["passed = true -> SM-MODEL-VERSION T-MV-01", "passed = false -> T-MV-02 (CANDIDATE) or T-MV-04 (APPROVED); MODEL_BELOW_THRESHOLD; CI fails"]}
+      - {id: T-ER-02, from: RUNNING, to: FAILED, trigger: "evaluate.py exception handler", actor: evaluate.py, guard: "status = RUNNING", enforced_by: application, side_effects: ["finished_at := now()", "model_version unchanged", "CI fails (no verdict is not a pass)"]}
+      - {id: T-ER-03, from: RUNNING, to: ABORTED, trigger: "operator cancel, or kavach-api worker watchdog for runs RUNNING longer than EVALUATION_RUN_TIMEOUT_S", actor: "platform_administrator / kavach-api worker", guard: "status = RUNNING", enforced_by: application, side_effects: ["finished_at := now()", "model_version unchanged", "CI fails"]}
+    forbidden:
+      - {from: [COMPLETED, FAILED, ABORTED], to: "*", condition: "status, metrics or passed changed after finish", error: CONFLICT, enforced_by: application}
+      - {from: RUNNING, to: COMPLETED, condition: "passed left NULL", error: CONFLICT, enforced_by: application}
+      - {from: RUNNING, to: RUNNING, condition: "second run for same model_version + eval_set while one is RUNNING", error: EVALUATION_RUN_IN_PROGRESS, enforced_by: application}
+
+  # ───────────────────────────── recommendation ─────────────────────────────
+  - id: SM-RECOMMENDATION
+    version: 2
+    source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-5]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    entity: recommendation
+    table: "kavach.recommendation (+ recommendation_area, recommendation_issue)"
+    column: "derived: ai_output.status of recommendation.output_id + existence of recommendation_issue"
+    ddl: [data-model/schema-kavach.sql, data-model/schema-kavach-post-signoff.sql]
+    derivation:
+      PENDING_SIGNOFF: "ai_output.status = PENDING_REVIEW"
+      SIGNED: "ai_output.status IN (SIGNED_CONCUR, SIGNED_MODIFIED) AND no recommendation_issue"
+      REJECTED: "ai_output.status = REJECTED"
+      EXPIRED: "ai_output.status = EXPIRED"
+      ISSUED: "recommendation_issue row exists"
+    states:
+      - {name: PENDING_SIGNOFF, initial: true, terminal: false}
+      - {name: SIGNED, initial: false, terminal: false}
+      - {name: REJECTED, initial: false, terminal: true}
+      - {name: EXPIRED, initial: false, terminal: true}
+      - {name: ISSUED, initial: false, terminal: true}
+    creation:
+      trigger: "trg_recommendation_guard (BEFORE INSERT) after raiseOutput(PATROL_RECOMMENDATION) in the same transaction"
+      rule: "output_type = PATROL_RECOMMENDATION; district_path <@ output.node_path; expires_at = output.expires_at; output PENDING_REVIEW; output_id UNIQUE; allocation rows inserted while PENDING_REVIEW"
+      rejects:
+        - {condition: "wrong output type", error: RECOMMENDATION_OUTPUT_TYPE}
+        - {condition: "district outside output node", error: RECOMMENDATION_OUTPUT_SCOPE}
+        - {condition: "expiry differs", error: RECOMMENDATION_EXPIRY_MISMATCH}
+        - {condition: "output not pending", error: RECOMMENDATION_OUTPUT_NOT_PENDING}
+        - {condition: "patrol output without expires_at", error: AI_OUTPUT_EXPIRY_REQUIRED}
+    transitions:
+      - {id: T-RC-01, from: PENDING_SIGNOFF, to: SIGNED, trigger: "sign-off CONCUR/MODIFY (SM-AI-OUTPUT T-AO-01/02)", actor: "officer rank >= 4 (SP/CP) in scope, not the requester", guard: SR-SIGNER, enforced_by: db, side_effects: []}
+      - {id: T-RC-02, from: PENDING_SIGNOFF, to: REJECTED, trigger: "sign-off REJECT (T-AO-03)", actor: "same", guard: SR-SIGNER, enforced_by: db, side_effects: []}
+      - {id: T-RC-03, from: PENDING_SIGNOFF, to: EXPIRED, trigger: "end of shift sweep (T-AO-04)", actor: scheduler, guard: "expires_at <= now()", enforced_by: db, side_effects: []}
+      - {id: T-RC-04, from: SIGNED, to: ISSUED, trigger: "POST /api/v1/recommendations/{id}/issue → INSERT recommendation_issue", actor: "officer DISTRICT level or above in scope", guard: "trg_recommendation_issue_guard: output_id = recommendation.output_id; ai_output_is_usable; composite FK (signoff_id, output_id) → ai_signoff", enforced_by: db, side_effects: ["issued_at := now()", "audit recommendation.issue", "SHO stations see it (SR-RECO-SHO)"]}
+    forbidden:
+      - {from: [PENDING_SIGNOFF, REJECTED, EXPIRED], to: ISSUED, error: RECOMMENDATION_NOT_SIGNED, enforced_by: db}
+      - {from: SIGNED, to: ISSUED, condition: "issue references another output's sign-off", error: RECOMMENDATION_OUTPUT_MISMATCH, enforced_by: db}
+      - {from: ISSUED, to: ISSUED, condition: "second issue (PK recommendation_id)", error: RECOMMENDATION_ALREADY_ISSUED, enforced_by: db}
+      - {from: ISSUED, to: "*", condition: "UPDATE/DELETE recommendation_issue", error: RECOMMENDATION_ISSUE_IMMUTABLE, enforced_by: db}
+      - {from: "*", to: "*", condition: "UPDATE/DELETE recommendation; UPDATE/DELETE recommendation_area; INSERT area after output left PENDING_REVIEW", error: RECOMMENDATION_IMMUTABLE, enforced_by: db}
+      - {from: "*", to: "(truncated)", condition: "TRUNCATE recommendation tables", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
+      - {from: SIGNED, to: ISSUED, condition: "now() > expires_at (end of shift)", error: RECOMMENDATION_NOT_SIGNED, enforced_by: application, note: "contract rule (OI-06 resolved); a DB guard may follow per DATA_MODEL §10 CAV-B10"}
+
+  # ───────────────────────────── connector cursor (producer) ─────────────────────────────
+  - id: SM-CONNECTOR-CURSOR
+    version: 1
+    source_requirement: [AC-009-1, AC-009-2, AC-009-4, AC-009-5, "§5 row 4", "§5 row 6"]
+    depends_on: [INT-CCTNS-CONNECTOR, INT-KAFKA-FIR]
+    status: active
+    entity: cctns connector poll cycle
+    table: "kavach.connector_cursor (connector = 'cctns')"
+    column: "cursor_value (last published change_seq); cycle state is in-process"
+    ddl: data-model/schema-kavach.sql
+    invariant: "cursor_value only advances AFTER every event up to it was acknowledged by Kafka (acks=all) — at-least-once; duplicates removed downstream by event key"
+    states:
+      - {name: IDLE, initial: true, terminal: false, description: "waiting for next poll interval"}
+      - {name: POLLING, initial: false, terminal: false, description: "GET /changes?after=<cursor_value>"}
+      - {name: PUBLISHING, initial: false, terminal: false, description: "idempotent producer sends cctns.fir.v1 keyed <fir_id>:<record_version>"}
+      - {name: COMMITTING, initial: false, terminal: false, description: "UPDATE connector_cursor SET cursor_value = next_after"}
+      - {name: BACKOFF, initial: false, terminal: false, description: "exponential backoff with jitter (retry.ts: base 1 s, max 30 s, 3 retries)"}
+      - {name: DEGRADED, initial: false, terminal: false, description: "retry budget exhausted; item dead-lettered; /ready degraded; keeps polling at max interval"}
+    transitions:
+      - {id: T-CC-01, from: IDLE, to: POLLING, trigger: "poll timer (CCTNS_POLL_INTERVAL_MS)", actor: connector, guard: "CONNECTOR_MODE_CCTNS ∈ {simulator, real}", enforced_by: application}
+      - {id: T-CC-02, from: POLLING, to: PUBLISHING, trigger: "200 with items", actor: connector, guard: "-", enforced_by: application}
+      - {id: T-CC-03, from: POLLING, to: IDLE, trigger: "200 with no items", actor: connector, guard: "-", enforced_by: application}
+      - {id: T-CC-04, from: PUBLISHING, to: COMMITTING, trigger: "all sends acknowledged", actor: connector, guard: "-", enforced_by: application}
+      - {id: T-CC-05, from: COMMITTING, to: IDLE, trigger: "cursor row updated", actor: connector, guard: "new cursor > old cursor", enforced_by: application}
+      - {id: T-CC-06, from: [POLLING, PUBLISHING], to: BACKOFF, trigger: "CCTNS_UNAVAILABLE / 5xx / timeout / KAFKA_UNAVAILABLE", actor: connector, guard: "retries remaining", enforced_by: application}
+      - {id: T-CC-07, from: BACKOFF, to: POLLING, trigger: "delay elapsed", actor: connector, guard: "-", enforced_by: application}
+      - {id: T-CC-08, from: BACKOFF, to: DEGRADED, trigger: "retry budget exhausted", actor: connector, guard: "-", enforced_by: application, side_effects: ["connector_dead_letter row (CONNECTOR_DEAD_LETTERED)", "cursor NOT advanced"]}
+      - {id: T-CC-09, from: DEGRADED, to: POLLING, trigger: "next interval", actor: connector, guard: "-", enforced_by: application}
+      - {id: T-CC-10, from: POLLING, to: POLLING, trigger: "401 CCTNS_TOKEN_INVALID → fetch new token once, retry", actor: connector, guard: "first 401 in this cycle", enforced_by: application}
+    forbidden:
+      - {from: PUBLISHING, to: COMMITTING, condition: "any send unacknowledged", error: KAFKA_UNAVAILABLE, enforced_by: application}
+      - {from: COMMITTING, to: IDLE, condition: "cursor decreases", error: CONFLICT, enforced_by: application}
+      - {from: "*", to: POLLING, condition: "two connector instances polling the same connector row concurrently (row lock / advisory lock required)", error: CONFLICT, enforced_by: application}
+
+  # ───────────────────────────── event processing (consumer) ─────────────────────────────
+  - id: SM-EVENT-PROCESSING
+    version: 1
+    source_requirement: [AC-009-3, AC-009-4, AC-009-5, AC-011-2, NFR-2, "§5 row 4", "§5 row 5"]
+    depends_on: [INT-KAFKA-FIR, INT-KAFKA-FIR-DLQ]
+    status: active
+    entity: cctns.fir.v1 message in kavach-api consumer group kavach-enrichment
+    table: "kavach.consumed_event, analytics.fir_event, kavach.alert"
+    column: "(per message, in-process)"
+    ddl: data-model/schema-kavach.sql
+    states:
+      - {name: RECEIVED, initial: true, terminal: false}
+      - {name: DUPLICATE_SKIPPED, initial: false, terminal: true, description: "consumed_event already has the key"}
+      - {name: ENRICHED, initial: false, terminal: false, description: "FIR detail fetched; geom/geo_precision/UTC times/node_path computed"}
+      - {name: STORED, initial: false, terminal: false, description: "one txn: INSERT fir_event, evaluate alert rules (INSERT alert ON CONFLICT (rule_id, window_from) DO NOTHING), INSERT consumed_event"}
+      - {name: COMMITTED, initial: false, terminal: true, description: "Kafka offset committed after DB commit"}
+      - {name: RETRYING, initial: false, terminal: false}
+      - {name: DEAD_LETTERED, initial: false, terminal: true, description: "published to cctns.fir.v1.dlq with error; offset committed"}
+    transitions:
+      - {id: T-EV-01, from: RECEIVED, to: DUPLICATE_SKIPPED, trigger: "event_key in consumed_event", actor: consumer, guard: "-", enforced_by: "db (PRIMARY KEY event_key) + application"}
+      - {id: T-EV-02, from: RECEIVED, to: ENRICHED, trigger: "GET /firs/{fir_id} (record_version >= event version) + station_scope path lookup", actor: consumer, guard: "schema valid (cctns.fir.v1)", enforced_by: application, side_effects: ["geo_precision OCCURRENCE (occ_lat/long) else STATION (ps_lat/long) else NONE (GEO_UNRESOLVED counted)"]}
+      - {id: T-EV-03, from: ENRICHED, to: STORED, trigger: "DB transaction commits", actor: consumer, guard: "-", enforced_by: "db (single transaction)"}
+      - {id: T-EV-04, from: [STORED, DUPLICATE_SKIPPED, DEAD_LETTERED], to: COMMITTED, trigger: "commit offset", actor: consumer, guard: "-", enforced_by: application}
+      - {id: T-EV-05, from: [ENRICHED, RECEIVED], to: RETRYING, trigger: "transient error (simulator 5xx/503, DB)", actor: consumer, guard: "attempts < max", enforced_by: application}
+      - {id: T-EV-06, from: RETRYING, to: RECEIVED, trigger: "backoff elapsed", actor: consumer, guard: "-", enforced_by: application}
+      - {id: T-EV-07, from: [RETRYING, RECEIVED], to: DEAD_LETTERED, trigger: "retries exhausted or non-retryable (schema invalid, FIR 404)", actor: consumer, guard: "-", enforced_by: application, side_effects: ["EVENT_ENRICHMENT_FAILED", "DLQ message carries original key/value + error + attempts"]}
+      - {id: T-EV-08, from: DEAD_LETTERED, to: RECEIVED, trigger: "operator replay from cctns.fir.v1.dlq (AC-009-4)", actor: "platform_administrator via replay script", guard: "-", enforced_by: application}
+    forbidden:
+      - {from: RECEIVED, to: COMMITTED, condition: "offset committed before DB commit (would lose events)", error: INTERNAL_ERROR, enforced_by: application}
+      - {from: STORED, to: STORED, condition: "same event_key stored twice", error: CONFLICT, enforced_by: "db (consumed_event PK; fir_event PK (fir_id, record_version, registered_at_utc))"}
+
+  # ───────────────────────────── user_posting ─────────────────────────────
+  - id: SM-USER-POSTING
+    version: 2
+    source_requirement: [AC-008-2, AC-008-4]
+    depends_on: []
+    status: active
+    entity: user_posting
+    table: platform.user_posting
+    column: "derived from (effective_from, effective_to) vs current_date — no status column"
+    ddl: data-model/schema-amendments.sql
+    derivation: {SCHEDULED: "effective_from > current_date", ACTIVE: "effective_from <= current_date AND (effective_to IS NULL OR effective_to >= current_date)", ENDED: "effective_to < current_date"}
+    note: "DB constraints: posting_dates_ck, posting_no_overlap (substantive postings), role_template CHECK, FKs. History rule (OI-12 decision): once effective_from has passed the posting is immutable except closing it via effective_to; enforced by platform-api. Scope change reaches services within 15 min because sessions last <= 15 min and are renewed through the platform (ADR-K8)."
+    rules:
+      - "SCHEDULED (effective_from in the future): effective_to may be corrected, or the posting deleted (cancelled)."
+      - "ACTIVE: only effective_to may be set or moved earlier (closing), never before effective_from."
+      - "ENDED: immutable and never deleted (history)."
+      - "role_template must match the node level per auth-matrix.yaml role_level_rules (POSTING_ROLE_LEVEL_MISMATCH)."
+    states:
+      - {name: SCHEDULED, initial: true, terminal: false}
+      - {name: ACTIVE, initial: true, terminal: false}
+      - {name: ENDED, initial: false, terminal: true}
+    transitions:
+      - {id: T-UP-01, from: "(none)", to: [SCHEDULED, ACTIVE], trigger: "POST /api/v1/platform/admin/users/{userId}/postings", actor: platform_administrator, guard: "posting_dates_ck; posting_no_overlap for substantive postings; role_template level matches node level (API)", enforced_by: "db + application", side_effects: ["audit platform.admin.posting:create", "scope recomputed at next claims refresh (<= 15 min)"]}
+      - {id: T-UP-02, from: SCHEDULED, to: ACTIVE, trigger: "calendar (effective_from reached)", actor: time, guard: "-", enforced_by: derived}
+      - {id: T-UP-03, from: ACTIVE, to: ENDED, trigger: "calendar (effective_to passed) or PATCH effectiveTo < today", actor: "time / platform_administrator", guard: "effectiveTo >= effective_from", enforced_by: "db + application", side_effects: ["audit platform.admin.posting:end"]}
+      - {id: T-UP-04, from: SCHEDULED, to: SCHEDULED, trigger: "PATCH effectiveTo (correct a future posting)", actor: platform_administrator, guard: "posting_dates_ck; posting_no_overlap", enforced_by: "db + application"}
+      - {id: T-UP-05, from: ACTIVE, to: ACTIVE, trigger: "PATCH effectiveTo set or moved earlier but still >= today", actor: platform_administrator, guard: "new effective_to <= old effective_to (or old NULL) and >= effective_from", enforced_by: application}
+      - {id: T-UP-06, from: SCHEDULED, to: "(deleted)", trigger: "cancel a posting that has not started", actor: platform_administrator, guard: "effective_from > current_date", enforced_by: application}
+    forbidden:
+      - {from: "*", to: "*", condition: "effective_to < effective_from", error: POSTING_DATES_INVALID, enforced_by: db}
+      - {from: "*", to: [SCHEDULED, ACTIVE], condition: "overlapping substantive posting", error: POSTING_OVERLAP, enforced_by: db}
+      - {from: ENDED, to: [ACTIVE, SCHEDULED], condition: "reopen by extending effective_to", error: POSTING_HISTORY_IMMUTABLE, enforced_by: application}
+      - {from: [ACTIVE, ENDED], to: "*", condition: "change node_id, role_template, effective_from or is_additional_charge, extend effective_to, or delete", error: POSTING_HISTORY_IMMUTABLE, enforced_by: application}
+      - {from: "(none)", to: [SCHEDULED, ACTIVE], condition: "role_template level != node level", error: POSTING_ROLE_LEVEL_MISMATCH, enforced_by: application}

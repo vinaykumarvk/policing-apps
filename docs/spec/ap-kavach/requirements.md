@@ -1,7 +1,7 @@
 # Requirements — AP KAVACH Phase 0 + Phase 1
 
-Version 1.6 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
-v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict).
+Version 1.7 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
+v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
 
 Conventions: FR = functional requirement, AC = acceptance criterion (each testable), BR = business rule. "Synthetic" = generated or public data; no department data exists.
 
@@ -82,7 +82,7 @@ Conventions: FR = functional requirement, AC = acceptance criterion (each testab
 | CAV-002 | Exact KPI set per role dashboard (UX handoff is an input) | Stage 6 (LLD FR-011) |
 | CAV-003 | Grid size and N for patrol recommendations; allocation rule and station-strength source for resource recommendations | Stage 6 (LLD FR-014) |
 | CAV-004 | FR-005 document retrieval: reuse the Knowledge/RAG service (Generic-RAG-app) over HTTP vs. embed retrieval in kavach-api | Stage 2 (data model: decides whether kavach-api stores documents) |
-| CAV-005 | Forecast accuracy threshold (the RFP sets none for forecasts): MASE target per crime head | Stage 6 (LLD FR-010) |
+| CAV-005 | Forecast accuracy threshold (the RFP sets none for forecasts): MASE target per crime head — **discharged 2026-12-02: MASE < 1.0 against the seasonal-naive baseline per crime head × district on the held-out period** | Stage 6 (LLD FR-010) |
 | CAV-007 | Routing rule for hybrid answers (SQL / document / both) and its decision inputs | Stage 6 (LLD FR-005) |
 | CAV-008 | How the API test suites authenticate once direct login is off by default (AC-015-5 vs AC-001-2) | Stage 6 (LLD FR-015) |
 | CAV-009 | How AES-256 at-rest disk encryption is verified for the demo bundle (AC-015-4) | Stage 7 (acceptance) |
@@ -274,7 +274,7 @@ The DOPAMS, Forensic and Social Media API test suites pass against a database bu
 
 ### FR-015 Security baseline (X11, X3)
 - AC-015-1: All external endpoints and the local compose proxy accept TLS 1.3 only.
-- AC-015-2: MFA (TOTP) is enforced at sign-in for every user of the platform and of every policing app, with no password-only mode. Users enrol through the existing admin TOTP reveal (`UsersPanel.tsx:258-259`) and sign in with the existing TOTP field (`LoginScreen.tsx:106`). The current `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` setting is removed.
+- AC-015-2: MFA (TOTP) is enforced at sign-in for every user of the platform and of every policing app, with no password-only mode. Users enrol through the existing admin TOTP reveal (`UsersPanel.tsx:258-259`) and sign in with the existing TOTP field (`LoginScreen.tsx:106`). The current `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` and `PLATFORM_DEMO_TOTP_CODE` settings are removed (a TOTP code shared by every user is an MFA bypass; amendment v1.7, contracts OI-17).
 - AC-015-3: Time-series analytics data lives in TimescaleDB, Apache-2 edition only (hypertables, `time_bucket`); dashboard aggregates use PostgreSQL materialized views refreshed on a schedule, not TSL continuous aggregates.
 - AC-015-4: Data at rest uses AES-256 disk encryption in deployment; Aadhaar, PAN and bank account numbers use AES-256-GCM field encryption (`apps/dopams-api/src/services/pii-field.ts`, existing).
 - AC-015-5: The direct password-login endpoints and screens of dopams-api/ui, forensic-api/ui and social-media-api/ui are disabled outside local development (`AUTH_DIRECT_LOGIN=false` by default); the only way in is platform SSO, so every session has passed platform MFA. A test confirms `POST /api/v1/auth/login` returns 403 in each app when disabled.

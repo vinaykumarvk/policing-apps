@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS ai_signoff (
   signer_node_path   ltree       NOT NULL,
   decision           varchar(8)  NOT NULL CHECK (decision IN ('CONCUR','MODIFY','REJECT')),
   modified_payload   jsonb,
-  basis              text        NOT NULL CHECK (length(btrim(basis)) >= 20 AND basis ~ '[[:alpha:]]{3,}.*[[:alpha:]]{3,}'),
+  basis              text        NOT NULL CHECK (length(btrim(basis)) >= 20 AND basis ~ '[^[:space:][:punct:][:digit:]]{3,}.*[[:space:]].*[^[:space:][:punct:][:digit:]]{3,}'),
   signed_at          timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ai_signoff_modify_needs_payload CHECK (decision <> 'MODIFY' OR modified_payload IS NOT NULL),
   CONSTRAINT ai_signoff_id_output_uq UNIQUE (signoff_id, output_id)   -- target for composite FKs

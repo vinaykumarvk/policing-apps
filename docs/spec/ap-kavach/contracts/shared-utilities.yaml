@@ -1,0 +1,258 @@
+# AP KAVACH Phase 0 + 1 — shared utilities (Stage 5, Gate C)
+# Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
+contract:
+  id: CONTRACT-SHARED-UTILITIES
+  version: 3
+  source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
+  depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
+  status: active
+  generated: 2026-12-02
+
+utilities:
+  - id: SU-AI-SIGNOFF
+    version: 2
+    source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9"]
+    depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
+    status: active
+    package: packages/ai-signoff (new, name "@puda/ai-signoff")
+    consumers: [kavach-api, dopams-api, forensic-api, social-media-api]
+    migrations: ["001 = data-model/schema-ai-signoff.sql", "002 = data-model/schema-ai-signoff-links.sql (dopams, forensic, social_media only)"]
+    migration_rule: "applied by each app's migration runner after the app's own migrations (and after api-core shared migrations; gap-analysis X-07)"
+    api: |
+      type AppId = 'kavach' | 'dopams' | 'forensic' | 'social-media';
+      type Decision = 'CONCUR' | 'MODIFY' | 'REJECT';
+      type OutputStatus = 'PENDING_REVIEW' | 'SIGNED_CONCUR' | 'SIGNED_MODIFIED' | 'REJECTED' | 'EXPIRED' | 'INFORMATIONAL';
+      interface ActingUser { userId: string }                       // set as SET LOCAL app.user_id for audit
+      interface SignerPosting { rank: string; rankLevel: 1|2|3|4|5|6|7; designation: string; nodePath: string } // ONLY from verified token claims (session launch claims r/rl/dg/j or delegation token), never the request body
+      signerFromClaims(claims: VerifiedPrincipal, outputNodePath: string): SignerPosting   // picks the claim path containing the output node; throws SIGNER_POSTING_REQUIRED
+      interface RaiseOutputInput { app: AppId; outputType: string; subjectRef?: string; nodePath: string;
+        payload: object; explanation?: object; sources?: unknown[]; modelRef: string; requestedBy: string; expiresAt?: Date }
+      raiseOutput(client: PoolClient, input: RaiseOutputInput): Promise<{ outputId: string; status: OutputStatus }>
+        // must run inside the caller's transaction so dependent rows (recommendation, legacy link) commit atomically
+      signOff(client: PoolClient, args: { outputId: string; signer: ActingUser; posting: SignerPosting;
+        decision: Decision; basis: string; modifiedPayload?: object;
+        applyLegacyState?: (client: PoolClient, outcome: OutputStatus) => Promise<void> }): Promise<{ signoffId: string; outputStatus: OutputStatus; signedAt: Date }>
+        // one transaction: SET LOCAL app.user_id; INSERT ai_signoff (no signed_at supplied); legacy state; COMMIT
+        // DB exceptions mapped through SU-DB-ERROR-MAPPER (AI_SIGNOFF_*); infra failure → AI_SIGNOFF_WRITE_FAILED
+      assertUsable(client: PoolClient, outputId: string, allowedTypes?: string[]): Promise<void>
+        // SELECT ai_output_is_usable($1) → throws AI_GATE_SIGNOFF_REQUIRED / AI_GATE_TYPE_MISMATCH
+      list(client: PoolClient, q: { scopePaths: string[]; status?: OutputStatus; outputType?: string; nodePath?: string;
+        requestedBy?: string; createdAfter?: Date; limit: number; cursor?: string }): Promise<{ items: AiOutput[]; nextCursor: string | null }>
+      get(client: PoolClient, outputId: string, scopePaths: string[]): Promise<AiOutput | null>  // null when out of scope
+      listTypes(client: PoolClient): Promise<AiOutputType[]>
+      updateType(client: PoolClient, actor: ActingUser, outputType: string, patch: { informational?: boolean; adverseCapable?: boolean; minRankLevel?: number }): Promise<AiOutputType>
+      expireDue(client: PoolClient): Promise<number>               // SELECT ai_output_expire_due(); scheduler every 5 min
+      registerAiSignoffRoutes(app: FastifyInstance, deps: { app: AppId; pool: Pool; delegation: DelegationVerifier /* SU-DELEGATION-TOKEN, aud = app */ }): void
+        // principal = local session (claims copied from launch token) OR delegation token (aud = app); both yield VerifiedPrincipal
+        // mounts GET /api/v1/ai-outputs, GET /api/v1/ai-outputs/:id, POST /api/v1/ai-outputs/:id/signoff,
+        // GET /api/v1/ai-output-types, PATCH /api/v1/ai-output-types/:type (API-SIGN-001..005)
+    invariants:
+      - "No function accepts signedAt, status or signer rank/node from an HTTP body; signer data come only from VerifiedPrincipal claims (OI-02 decision)."
+      - "requested_by and signer ids are passed through unchanged; the DB normalises (lower/btrim)."
+      - "Out-of-scope get → null (route answers 404)."
+    tests: [TS-FR012-UNIT-01, TS-FR012-INT-01, TS-FR012-DB-01]
+
+  - id: SU-SCOPE-BINDER
+    version: 2
+    source_requirement: [AC-004-6, AC-008-3, AC-008-4, NFR-5, ADR-K2, ADR-K8]
+    depends_on: [SU-DELEGATION-TOKEN, INT-CCTNS-QUERY-DB]
+    status: active
+    package: "packages/authz (scope resolution, claims) + apps/kavach-api/src/query/scope-binder.ts (DB binding)"
+    api: |
+      // packages/authz
+      type ScopeLevel = 'station' | 'circle' | 'subdivision' | 'district' | 'range' | 'state' | 'national';  // additive widening (gap-analysis C-05, X-04)
+      interface JurisdictionClaim { /* existing fields */ scope: ScopeLevel; paths: string[] }             // ltree paths
+      resolveScopePaths(postings: Posting[], today: Date): string[]          // platform-api only, at launch/delegation mint: union of active postings
+      scopeFromPrincipal(p: VerifiedPrincipal): string[]                      // services: jurisdiction claim of the session or delegation token
+      isWithinScope(nodePath: string, scopePaths: string[]): boolean          // ltree descendant-or-self (pure TS, mirrors <@)
+      assertWithinScope(nodePath: string, scopePaths: string[]): void         // throws OUT_OF_SCOPE
+      requireScope(request): string[]                                         // throws SCOPE_NOT_RESOLVED when empty
+      // apps/kavach-api (query service only)
+      withBoundScope<T>(pool: Pool /* CCTNS_QUERY_DATABASE_URL */, scopePaths: string[], timeoutMs: number,
+        fn: (client: PoolClient) => Promise<T>): Promise<T>
+        // BEGIN; SELECT cctns_scope.bind_scope($1::ltree[]); SET TRANSACTION READ ONLY;
+        // SET LOCAL statement_timeout = timeoutMs; SET LOCAL ROLE kavach_query;
+        // fn(client) sends the generated SQL as ONE prepared statement (extended protocol); COMMIT (ROLLBACK on error)
+        // order per DATA_MODEL §3: bind_scope writes, so it must precede SET TRANSACTION READ ONLY
+        // SCOPE_ALREADY_BOUND → INTERNAL_ERROR; 57014 → QUERY_REJECTED(STATEMENT_TIMEOUT); 42501 → QUERY_REJECTED(PERMISSION_DENIED)
+    invariants:
+      - "Empty scope never means 'everything': SCOPE_NOT_RESOLVED."
+      - "Scope paths come only from platform-signed claims (launch token j / delegation token jurisdiction), never from the request."
+      - "AC-008-4 (<= 15 min) holds because sessions expire after <= 15 min and delegation tokens after 300 s; services never cache scope longer than the credential."
+    tests: [TS-FR008-UNIT-01, TS-FR004-SCOPE-01]
+
+  - id: SU-DELEGATION-TOKEN
+    version: 2
+    source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8]
+    depends_on: [ENV-PLATFORM_DELEGATION_SECRET, ENV-PLATFORM_SSO_SECRET]
+    status: active
+    package: packages/authz/src/delegation.ts (new) + launch-token claim extension in apps/platform-api/src/auth/launch-routes.ts
+    consumers: [platform-api (mint), kavach-api, dopams-api, forensic-api, social-media-api (verify)]
+    api: |
+      type Audience = 'dopams' | 'forensic' | 'social-media' | 'kavach';
+      interface DelegationClaims { iss: 'platform-api'; sub: string; aud: Audience; iat: number; exp: number; jti: string;
+        jurisdiction: string[]; rank: string | null; rank_level: 1|2|3|4|5|6|7 | null; designation: string | null; roles: string[] }
+      interface VerifiedPrincipal { username: string; source: 'session' | 'delegation'; scopePaths: string[];
+        rank: string | null; rankLevel: number | null; designation: string | null; roles: string[]; jti?: string }
+      mintDelegationToken(subject: { username: string; postings: Posting[]; roles: string[] }, aud: Audience,
+        secret: string, now: Date, ttlSeconds = 300): { token: string; expiresIn: number }   // HS256; claims computed from active postings
+      mintLaunchPair(subject, secret: { sso: string; delegation: string }, now: Date): { launchToken: string; kavachDelegationToken: string }
+        // OI-01a: launch token (60 s, single-use) + aud=kavach delegation token (900 s), both placed in the #sso= fragment
+      exchangeDelegationToken(subjectToken: string, aud: 'dopams' | 'forensic' | 'social-media', secret: string, now: Date):
+        { token: string; expiresIn: number }   // verifies subjectToken (aud=kavach); copies claims unchanged; exp = min(iat+300, subject exp)
+        // throws DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED | DELEGATION_EXCHANGE_NOT_ALLOWED
+      verifyDelegationToken(token: string, expectedAud: Audience, secret: string, now: Date):
+        VerifiedPrincipal   // throws DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED (30 s skew) | DELEGATION_TOKEN_AUDIENCE
+      createDelegationAuth(app: AppId, opts: { secret: string; routePrefix: '/api/v1/ai-outputs' }): onRequestHook
+        // runs before createAuthMiddleware on that prefix only; maps sub -> local user by exact username (no fallback: PLATFORM_SSO_NO_LOCAL_USER)
+      // launch token (existing SsoTokenPayload) gains: j: string[]; r: string | null; rl: number | null; dg: string | null
+      principalFromSession(authUser): VerifiedPrincipal   // session JWT carries the launch-token j/r/rl/dg claims; exp <= 15 min
+    invariants:
+      - "HS256 only (alg pinned, 'none' and RS/HS confusion rejected); secret distinct from PLATFORM_SSO_SECRET and JWT_SECRET."
+      - "A delegation token is never accepted outside /api/v1/ai-outputs*; the aud=kavach token is accepted only as subjectToken of the exchange and at the kavach SSO exchange."
+      - "Exchange never widens: no claim of the minted token differs from the subject token except aud, iat, exp, jti; exp never exceeds the subject's."
+      - "The token is a bearer credential: never logged (log jti only), never put in URLs."
+    tests: [TS-FR012-INT-02, TS-FR008-UNIT-01]
+
+  - id: SU-SQL-VALIDATOR
+    version: 1
+    source_requirement: [AC-004-2, AC-004-6, AC-004-7, "§5 row 2", "DATA_MODEL §8 F-012", CAV-B07]
+    depends_on: [DEP-NPM-LIBPG-QUERY]
+    status: active
+    package: apps/kavach-api/src/query/sql-validator.ts (promote to packages/api-core when a second consumer appears)
+    api: |
+      interface SqlValidationPolicy { allowedSchemas: string[]; allowedTables?: string[]; allowedFunctions: string[]; maxLength: number }
+      type SqlRejectReason = 'PARSE_ERROR' | 'NOT_SELECT' | 'MULTI_STATEMENT' | 'DISALLOWED_SCHEMA' | 'DISALLOWED_TABLE' | 'DISALLOWED_FUNCTION';
+      validateGeneratedSql(sql: string, policy: SqlValidationPolicy): { ok: true; normalizedSql: string; tables: string[] } | { ok: false; reason: SqlRejectReason; detail: string }
+    policy_default:
+      allowedSchemas: [cctns]
+      allowedFunctions: "aggregates (count, sum, avg, min, max), date_trunc, extract, coalesce, nullif, lower, upper, trim, round, to_char, now — explicit allow-list; everything else rejected"
+      always_rejected: [set_config, current_setting, pg_sleep, dblink, lo_import, pg_read_file, pg_ls_dir, "any function in pg_catalog not on the allow-list", "SELECT … INTO", "FOR UPDATE/SHARE", "data-modifying CTE", "comments hiding statements"]
+    invariants:
+      - "Parsed with a real PostgreSQL grammar (AST), not regex; exactly one statement; top-level SELECT or WITH … SELECT."
+      - "Second layer only — scope is enforced by RLS (SU-SCOPE-BINDER), so a validator miss cannot widen scope."
+    tests: [TS-FR004-UNIT-02, TS-FR004-SCOPE-01]
+
+  - id: SU-PII-MASKER
+    version: 1
+    source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1]
+    depends_on: []
+    status: active
+    package: packages/api-core/src/llm/pii-masker.ts (new; port of IQW privacy.py pattern)
+    api: |
+      interface MaskResult { text: string; replacements: Array<{ kind: PiiKind; placeholder: string }>; inputSha256: string }
+      type PiiKind = 'AADHAAR' | 'PAN' | 'PHONE' | 'EMAIL' | 'BANK_ACCOUNT' | 'IFSC' | 'VEHICLE_REG' | 'PERSON_NAME' | 'ADDRESS';
+      maskText(text: string, opts?: { kinds?: PiiKind[]; reversible?: false }): MaskResult
+      maskRows(rows: Record<string, unknown>[], columnHints: Record<string, PiiKind>): Record<string, unknown>[]   // for ANSWER_RATIONALE input
+    rules:
+      - "Applied inside the gateway to every text message for every use case — callers cannot opt out."
+      - "Deterministic placeholders per call ([PERSON_1], [PHONE_2]) so the model can still refer to them."
+      - "Telugu script names and addresses covered (column hints from the data dictionary: name_te, address_text)."
+      - "Images are not masked under IMAGE_POLICY=testing (BR-G2 exception); restricted policy may add face/plate blurring later."
+    tests: [TS-GW-UNIT-01]
+
+  - id: SU-GATEWAY-ROUTES
+    version: 1
+    source_requirement: [BR-G2, AC-004-5, AC-013-1]
+    depends_on: [INT-LLM-GATEWAY, SU-PII-MASKER]
+    status: active
+    package: packages/api-core/src/llm/llm-provider.ts (amend)
+    api: |
+      type LlmUseCase = /* existing */ 'CLASSIFICATION' | 'TRANSLATION' | 'NARCOTICS_ANALYSIS' | 'RISK_NARRATIVE' | 'INVESTIGATION_SUMMARY'
+        | 'CASE_SUMMARY' | 'LEGAL_REFERENCES' | 'FINAL_SUBMISSION' | 'NL_QUERY' | 'PAGE_AGENT'
+        /* new */ | 'NL_TO_SQL' | 'ANSWER_RATIONALE' | 'HYBRID_ROUTER' | 'DOCS_ANSWER' | 'VISION_ANALYSIS' | 'EMBEDDING';
+      interface LlmCompletionRequest { /* existing */ useCase: LlmUseCase /* now required for new callers */; promptVersion?: string }
+      interface LlmCompletionResponse { /* existing */ promptVersion: string /* '<USE_CASE>@<n>' */; inputSha256: string }
+      class LlmUnavailableError extends Error { code = 'LLM_UNAVAILABLE' }   // thrown instead of returning null for new use cases
+    invariants:
+      - "Existing callers keep current behaviour (PUDA createNlQueryRoutes contract, gap-analysis X-01)."
+      - "Every call logs use case, prompt version, model, input hash, output, latency (model_prediction_log; table clash gap-analysis X-06)."
+
+  - id: SU-GATEWAY-VISION
+    version: 1
+    source_requirement: [AC-006-1, AC-006-2, AC-006-4, BR-G2]
+    depends_on: [SU-GATEWAY-ROUTES]
+    status: active
+    package: packages/api-core/src/llm/llm-provider.ts (amend; gap-analysis C-04)
+    api: |
+      interface VisionRequest { image: { bytes: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; sha256: string };
+        question?: string; language?: 'en' | 'te'; useCase: 'VISION_ANALYSIS' }
+      interface VisionResult { description: string; answer?: string; objects: Array<{ category: 'PERSON'|'WEAPON'|'VEHICLE'|'DRUG_PACKET'|'OTHER'; label: string; confidence?: number; box?: [number, number, number, number] }>;
+        text: string[]; plates: string[]; provider: string; model: string; promptVersion: string; latencyMs: number }
+      LlmProvider.vision(req: VisionRequest): Promise<VisionResult>   // throws LlmUnavailableError
+    invariants:
+      - "Question text is PII-masked; image bytes are sent as-is only when IMAGE_POLICY=testing."
+      - "Provider-specific image message formats live only inside the gateway."
+
+  - id: SU-GATEWAY-EMBED
+    version: 1
+    source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"]
+    depends_on: [SU-GATEWAY-ROUTES]
+    status: active
+    package: packages/api-core/src/llm/llm-provider.ts (amend)
+    api: |
+      LlmProvider.embed(req: { texts: string[]; useCase: 'EMBEDDING' }): Promise<{ vectors: number[][]; model: string; dimensions: 1536; latencyMs: number }>
+    invariants:
+      - "dimensions must equal 1536 (kavach.document_chunk.embedding); mismatch is a startup error."
+      - "Texts are PII-masked (public documents, but masking is unconditional)."
+      - "Batch ≤ 64 texts; retries per provider config."
+
+  - id: SU-NL-QUERY-HOOKS
+    version: 1
+    source_requirement: [AC-004-1, AC-004-2, "§5 row 1", "§5 row 2"]
+    depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-GATEWAY-ROUTES]
+    status: active
+    package: packages/api-core/src/routes/nl-query-routes.ts (amend; opt-in hooks, default off — gap-analysis C-01..C-03, X-01)
+    api: |
+      interface NlQueryRouteDeps { /* existing */
+        executeScoped?: (sql: string, user: { userId: string; scopePaths: string[] }) => Promise<{ rows: object[]; rowCount: number; truncated: boolean }>  // SU-SCOPE-BINDER
+        validateSql?: (sql: string) => ReturnType<typeof validateGeneratedSql>                                                                      // SU-SQL-VALIDATOR
+        postExecutionRationale?: boolean   // when true: summary is NOT taken from the SQL-generation call; ANSWER_RATIONALE runs after execution
+        typedErrors?: boolean              // when true: LLM failure → LLM_UNAVAILABLE (503), rejected SQL → QUERY_REJECTED (422); no regex fallback
+        rowCap?: number                    // 200 for KAVACH
+        useCases?: { generate: LlmUseCase; rationale: LlmUseCase }   // KAVACH: NL_TO_SQL / ANSWER_RATIONALE; default NL_QUERY
+        logQuery?: (entry: QueryLogEntry) => Promise<void>            // KAVACH writes kavach.query_log
+      }
+    invariants:
+      - "PUDA (only current consumer) keeps its {summary, data, citations} response with hooks off; a PUDA regression test lands first."
+
+  - id: SU-DB-ERROR-MAPPER
+    version: 1
+    source_requirement: ["architecture.md §5", NFR-5]
+    depends_on: [MAP-DB-EXCEPTIONS]
+    status: active
+    package: packages/api-core/src/db-errors.ts (new)
+    api: |
+      mapDbError(err: unknown): { statusCode: number; code: string; reason?: string } | null
+        // P0001 → code = message up to ':' if listed in error-taxonomy.yaml (origin db-trigger); else INTERNAL_ERROR
+        // 23505/23514/23P01/23503 → by constraint name (error-taxonomy db_constraint)
+        // 57014 → QUERY_REJECTED/STATEMENT_TIMEOUT (query service only); 42501 → QUERY_REJECTED/PERMISSION_DENIED
+      sendMappedDbError(reply: FastifyReply, err: unknown): boolean   // uses sendError (errors.ts:5)
+    invariants:
+      - "Raw DB messages never reach clients; the mapping table is generated from error-taxonomy.yaml and unit-tested against it."
+
+  - id: SU-AUDIT-WRITER
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: []
+    status: active
+    package: apps/kavach-api/src/audit.ts (kavach.audit_event); domain apps keep their existing hash-chained audit
+    api: |
+      audit(entry: { actorUserId: string; action: string; resource: string; scopePaths: string[];
+        outcome: 'ALLOWED' | 'DENIED' | 'ERROR'; requestId?: string; detail?: object }): Promise<void>
+      registerAuditHook(app: FastifyInstance): void   // onResponse hook: every route with x-audit-action, incl. 401/403 denials
+    invariants:
+      - "Append-only (AUDIT_APPEND_ONLY trigger); detail never contains SQL rows or image bytes."
+
+  - id: SU-CONNECTOR-MODE
+    version: 1
+    source_requirement: [AC-009-1, BR-G4]
+    depends_on: [INT-CCTNS-CONNECTOR]
+    status: active
+    package: packages/api-integrations/src/connectors/types.ts (amend)
+    api: |
+      type ConnectorMode = 'simulator' | 'real';
+      interface ExternalConnector { /* existing */ readonly mode: ConnectorMode }
+      resolveConnectorMode(name: string, env = process.env): ConnectorMode   // reads CONNECTOR_MODE_<NAME>; default simulator; throws on unknown value
+    invariants:
+      - "Switching mode is configuration only; simulator and real share one code path and one contract-test suite."

@@ -47,9 +47,10 @@ section "$D/schema-amendments.sql" "platform DB" "dopams DB" > $tmp/plat.sql
 section "$D/schema-amendments.sql" "dopams DB" "forensic DB" > $tmp/dop.sql
 section "$D/schema-amendments.sql" "forensic DB" "social_media DB" > $tmp/for.sql
 section "$D/schema-amendments.sql" "social_media DB" "" > $tmp/sm.sql
-section "$D/schema-ai-signoff-links.sql" "═ dopams" "═ forensic" > $tmp/l-dop.sql
-section "$D/schema-ai-signoff-links.sql" "═ forensic" "═ social_media" > $tmp/l-for.sql
-section "$D/schema-ai-signoff-links.sql" "═ social_media" "" > $tmp/l-sm.sql
+section "$D/schema-ai-signoff-links.sql" "═ common" "═ dopams" > $tmp/l-common.sql
+{ cat $tmp/l-common.sql; section "$D/schema-ai-signoff-links.sql" "═ dopams" "═ forensic"; } > $tmp/l-dop.sql
+{ cat $tmp/l-common.sql; section "$D/schema-ai-signoff-links.sql" "═ forensic" "═ social_media"; } > $tmp/l-for.sql
+{ cat $tmp/l-common.sql; section "$D/schema-ai-signoff-links.sql" "═ social_media" ""; } > $tmp/l-sm.sql
 apply_twice $PORT_APPS  cctns_sim         "cctns_sim: schema-cctns-sim"                 "$D/schema-cctns-sim.sql"
 apply_twice $PORT_APPS  policing_platform "platform: amendments"                        $tmp/plat.sql
 apply_twice $PORT_APPS  dopams            "dopams: amendments+signoff+links"            $tmp/dop.sql "$D/schema-ai-signoff.sql" $tmp/l-dop.sql
@@ -96,8 +97,8 @@ E=$(mk PATROL_RECOMMENDATION "now() - interval '1 minute'")
 expect_err $K "expiry: sign-off after expiry"  AI_SIGNOFF_EXPIRED "$(so $E sp1 4 ap.r1 CONCUR)"
 expect_val $K "expiry: sweep marks EXPIRED" "EXPIRED" "select ai_output_expire_due(); select status from ai_output where output_id='$E'"
 expect_err $K "audit: append-only" AUDIT_APPEND_ONLY "insert into kavach.audit_event (actor_user_id,action,resource,outcome) values ('u','x','r','ALLOWED'); update kavach.audit_event set action='y'"
-# links: FKs present in each app DB (dopams 4, forensic 3, social_media 3)
-for spec in dopams:4 forensic:3 social_media:3; do db=${spec%%:*}; n=${spec##*:}
+# links: FKs present in each app DB (dopams 5 incl. alert, forensic 3, social_media 4 incl. sm_alert — CAV-B08)
+for spec in dopams:5 forensic:3 social_media:4; do db=${spec%%:*}; n=${spec##*:}
   expect_val $PORT_APPS $db "links($db): $n ai_output FKs present" $n "select count(*) from pg_constraint where contype='f' and conname like 'fk\\_%\\_ai\\_output'"
 done
 # ── Gate B attempt 2 regressions (kavach) ──
@@ -111,6 +112,8 @@ expect_err $K "type audit: delete"                   AUDIT_APPEND_ONLY "update a
 expect_err $K "expiry: patrol output needs expires_at" AI_OUTPUT_EXPIRY_REQUIRED "insert into ai_output (app,output_type,node_path,payload,model_ref,requested_by) values ('kavach','PATROL_RECOMMENDATION','ap.r1.d1','{}','m','a')"
 expect_err $K "signoff: self with case/space variant" AI_SIGNOFF_SELF "$(so $(mk RISK_FLAG) ' Analyst1 ' 4 ap.r1 CONCUR)"
 expect_err $K "signoff: basis of punctuation"        ai_signoff_basis_check "insert into ai_signoff (output_id,signer_user_id,signer_rank,signer_rank_level,signer_designation,signer_node_path,decision,basis) values ('$(mk RISK_FLAG)','sp1','R',4,'D','ap.r1','CONCUR','....................')"
+TB="'కేసు వివరాలు పరిశీలించాను, సాక్ష్యాలు సరిపోతాయి'"
+expect_val $K "signoff: Telugu basis accepted" SIGNED_CONCUR "insert into ai_signoff (output_id,signer_user_id,signer_rank,signer_rank_level,signer_designation,signer_node_path,decision,basis) values ('$(mk RISK_FLAG)','sp1','R',4,'D','ap.r1','CONCUR',$TB); select status from ai_output o join ai_signoff s using (output_id) where s.basis=$TB"
 P=$(mk PATROL_RECOMMENDATION "date_trunc('second', now()) + interval '8 hours'")
 PEXP=$(psqlq $K -c "select expires_at from ai_output where output_id='$P'")
 rec() { echo "insert into kavach.recommendation (recommendation_id,district_path,shift_date,shift,model_version_id,output_id,expires_at) values ('$1','$2',current_date,'NIGHT','00000000-0000-0000-0000-0000000000aa','$3','$4')"; }
@@ -139,6 +142,115 @@ expect_err $PORT_APPS social_media "gate(social_media): AI classification REVIEW
   "insert into classification_result (entity_type, entity_id, classified_by, review_status) values ('post', gen_random_uuid(), 'SYSTEM', 'REVIEWED')"
 expect_val $PORT_APPS social_media "gate(social_media): human classification not gated" 1 \
   "begin; insert into classification_result (entity_type, entity_id, classified_by, review_status) values ('post', gen_random_uuid(), 'analyst1', 'REVIEWED'); select count(*) from classification_result where classified_by='analyst1'; rollback"
+# ── CAV-B08: legacy approval paths bound to one signed output (Gate B attempt 3 F-001/F-002 vectors) ──
+u() { printf '00000000-0000-0000-0000-%012d' "$1"; }
+sref() { [ -n "$1" ] && echo "'$1'" || echo NULL; }
+# amk db app type subject node -> output_id (requested by analyst1)
+amk() { psqlq $PORT_APPS $1 -c "insert into ai_output (app,output_type,subject_ref,node_path,payload,model_ref,requested_by) values ('$2','$3',$(sref "$4"),'$5','{}','m@1','analyst1') returning output_id" | head -1; }
+# asign db output [decision] -> state-level SP signs (rank 4, node ap)
+asign() { psqlq $PORT_APPS $1 -c "insert into ai_signoff (output_id,signer_user_id,signer_rank,signer_rank_level,signer_designation,signer_node_path,decision,basis) values ('$2','sp1','SP',4,'SP','ap','${3:-CONCUR}',$B)" >/dev/null; }
+signed() { local o; o=$(amk "$@"); asign $1 $o; echo $o; }
+A=$PORT_APPS
+
+# ---- dopams ----
+psqlq $A dopams <<SQL >/dev/null
+INSERT INTO organization_unit (unit_id,name,code,unit_type,hierarchy_path) VALUES
+  ('$(u 901)','D1','CB8D1','DISTRICT','ap.r1.d1'),('$(u 902)','D2','CB8D2','DISTRICT','ap.r1.d2'),('$(u 903)','UM','CB8UM','DISTRICT',NULL);
+INSERT INTO statute_library (statute_id,act_name,section) VALUES ('$(u 911)','NDPS','8');
+INSERT INTO alert (alert_id,alert_type,title,unit_id) VALUES
+  ('$(u 921)','RULE','a1','$(u 901)'),('$(u 922)','RULE','a2','$(u 901)'),('$(u 923)','RULE','a3','$(u 903)');
+INSERT INTO legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) VALUES
+  ('$(u 931)','dopams_alert','$(u 921)','$(u 911)','AUTO'),('$(u 932)','dopams_alert','$(u 921)','$(u 911)',NULL),
+  ('$(u 933)','dopams_alert','$(u 921)','$(u 911)','AUTO'),('$(u 934)','dopams_alert','$(u 921)','$(u 911)','AUTO');
+INSERT INTO classification_result (classification_id,entity_type,entity_id) VALUES ('$(u 941)','dopams_alert','$(u 921)');
+SQL
+expect_err $A dopams "cavb08(dopams) legal: /confirm on AUTO mapping without link"      AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 931)'"
+expect_err $A dopams "cavb08(dopams) legal: reviewer_status APPROVED without link"      AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set reviewer_status='APPROVED' where mapping_id='$(u 931)'"
+expect_err $A dopams "cavb08(dopams) legal: NULL mapping_source counts as AI"           AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 932)'"
+expect_err $A dopams "cavb08(dopams) legal: AUTO->MANUAL relabel"                       AI_GATE_ORIGIN_ONE_WAY   "update legal_mapping set mapping_source='MANUAL' where mapping_id='$(u 933)'"
+expect_err $A dopams "cavb08(dopams) legal: NULL->MANUAL relabel"                       AI_GATE_ORIGIN_ONE_WAY   "update legal_mapping set mapping_source='MANUAL', confirmed=true where mapping_id='$(u 932)'"
+OM1=$(signed dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 931)" ap.r1.d1)
+expect_err $A dopams "cavb08(dopams) legal: reuse another row's signed output"          AI_GATE_SUBJECT_MISMATCH "update legal_mapping set ai_output_id='$OM1', confirmed=true where mapping_id='$(u 934)'"
+expect_err $A dopams "cavb08(dopams) legal: signed output with no subject_ref"          AI_GATE_SUBJECT_MISMATCH "update legal_mapping set ai_output_id='$(signed dopams dopams LEGAL_SECTION_SUGGESTION '' ap.r1.d1)', confirmed=true where mapping_id='$(u 934)'"
+expect_err $A dopams "cavb08(dopams) legal: output of wrong type"                       AI_GATE_TYPE_MISMATCH    "update legal_mapping set ai_output_id='$(signed dopams dopams RISK_FLAG "legal_mapping:$(u 934)" ap.r1.d1)', confirmed=true where mapping_id='$(u 934)'"
+expect_err $A dopams "cavb08(dopams) legal: linked output still pending"                AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set ai_output_id='$(amk dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 934)" ap.r1.d1)', confirmed=true where mapping_id='$(u 934)'"
+expect_err $A dopams "cavb08(dopams) legal: linked output REJECTed"                     AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set ai_output_id='$(o=$(amk dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 934)" ap.r1.d1); asign dopams $o REJECT; echo $o)', confirmed=true where mapping_id='$(u 934)'"
+expect_err $A dopams "cavb08(dopams) legal: output node does not cover the row's unit"  AI_GATE_UNIT_MISMATCH    "update legal_mapping set ai_output_id='$(signed dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 934)" ap.r1.d2)', confirmed=true where mapping_id='$(u 934)'"
+expect_val $A dopams "cavb08(dopams) legal: own signed output approves its row (happy)" 1 "update legal_mapping set ai_output_id='$OM1', confirmed=true, confirmed_by=gen_random_uuid(), confirmed_at=now() where mapping_id='$(u 931)'; select count(*) from legal_mapping where mapping_id='$(u 931)' and confirmed and ai_output_id='$OM1'"
+expect_val $A dopams "cavb08(dopams) legal: approval recorded in ai_output_use" "legal_mapping:$(u 931)" "select subject_ref from ai_output_use where output_id='$OM1'"
+expect_err $A dopams "cavb08(dopams) legal: unlink after approval"                     AI_GATE_LINK_FROZEN      "update legal_mapping set ai_output_id=NULL where mapping_id='$(u 931)'"
+expect_err $A dopams "cavb08(dopams) legal: swap link after approval"                  AI_GATE_LINK_FROZEN      "update legal_mapping set ai_output_id='$(signed dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 931)" ap.r1.d1)' where mapping_id='$(u 931)'"
+expect_err $A dopams "cavb08(dopams) legal: unlink together with un-confirm"            AI_GATE_LINK_FROZEN      "update legal_mapping set ai_output_id=NULL, confirmed=false where mapping_id='$(u 931)'"
+psqlq $A dopams -c "update legal_mapping set confirmed=false where mapping_id='$(u 931)'" >/dev/null
+expect_err $A dopams "cavb08(dopams) legal: same output re-approves after un-confirm"   AI_GATE_OUTPUT_CONSUMED  "update legal_mapping set confirmed=true where mapping_id='$(u 931)'"
+expect_err $A dopams "cavb08(dopams) ai_output_use: append-only"                        AI_GATE_USE_APPEND_ONLY  "delete from ai_output_use"
+expect_err $A dopams "cavb08(dopams) alert: ESCALATED without link (ESCALATE action)"   AI_GATE_SIGNOFF_REQUIRED "update alert set state_id='ESCALATED', severity='HIGH' where alert_id='$(u 921)'"
+expect_err $A dopams "cavb08(dopams) alert: output for another unit (cross-unit)"       AI_GATE_UNIT_MISMATCH    "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 922)" ap.r1.d2)', state_id='ESCALATED' where alert_id='$(u 922)'"
+expect_err $A dopams "cavb08(dopams) alert: escalation output of another alert"        AI_GATE_SUBJECT_MISMATCH "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 921)" ap.r1)', state_id='ESCALATED' where alert_id='$(u 922)'"
+expect_val $A dopams "cavb08(dopams) alert: own signed ESCALATION output (happy)" ESCALATED "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 921)" ap.r1)', state_id='ESCALATED' where alert_id='$(u 921)'; select state_id from alert where alert_id='$(u 921)'"
+expect_err $A dopams "cavb08(dopams) alert: unmapped unit needs state-node output"     AI_GATE_UNIT_MISMATCH    "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 923)" ap.r1.d1)', state_id='ESCALATED' where alert_id='$(u 923)'"
+expect_val $A dopams "cavb08(dopams) alert: unmapped unit with state-node output (happy)" ESCALATED "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 923)" ap)', state_id='ESCALATED' where alert_id='$(u 923)'; select state_id from alert where alert_id='$(u 923)'"
+expect_err $A dopams "cavb08(dopams) escalation_request: APPROVED without link"        AI_GATE_SIGNOFF_REQUIRED "insert into escalation_request (alert_id,requested_by,reason,status) values ('$(u 922)',gen_random_uuid(),'r','APPROVED')"
+expect_val $A dopams "cavb08(dopams) unocross: own signed output approves draft (happy)" APPROVED "insert into unocross_draft (draft_id,created_by,state_id) values ('$(u 951)',gen_random_uuid(),'PENDING_APPROVAL'); update unocross_draft set ai_output_id='$(signed dopams dopams DRAFTED_DOCUMENT "unocross_draft:$(u 951)" ap)', state_id='APPROVED', approved_by=gen_random_uuid(), approved_at=now() where draft_id='$(u 951)'; select state_id from unocross_draft where draft_id='$(u 951)'"
+expect_err $A dopams "cavb08(dopams) unocross: approved_by stamp alone without link"    AI_GATE_SIGNOFF_REQUIRED "insert into unocross_draft (created_by,state_id,approved_by) values (gen_random_uuid(),'PENDING_APPROVAL',gen_random_uuid())"
+expect_err $A dopams "cavb08(dopams) classification: SYSTEM->human relabel"            AI_GATE_ORIGIN_ONE_WAY   "update classification_result set classified_by='analyst1' where classification_id='$(u 941)'"
+expect_val $A dopams "cavb08(dopams) MANUAL mapping entered confirmed needs no output" 1 "begin; insert into legal_mapping (entity_type,entity_id,statute_id,mapping_source,confirmed,confirmed_by,confirmed_at) values ('dopams_alert','$(u 921)','$(u 911)','MANUAL',true,gen_random_uuid(),now()); select count(*) from legal_mapping where mapping_source='MANUAL'; rollback"
+
+# ---- forensic ----
+psqlq $A forensic <<SQL >/dev/null
+INSERT INTO organization_unit (unit_id,name,code,hierarchy_path) VALUES ('$(u 901)','D1','CB8D1','ap.r1.d1'),('$(u 902)','D2','CB8D2','ap.r1.d2');
+INSERT INTO forensic_case (case_id,title,unit_id) VALUES ('$(u 961)','c1','$(u 901)');
+INSERT INTO statute_library (statute_id,act_name,section) VALUES ('$(u 911)','NDPS','8');
+INSERT INTO legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) VALUES
+  ('$(u 931)','forensic_case','$(u 961)','$(u 911)','AUTO'),('$(u 932)','forensic_case','$(u 961)','$(u 911)','AUTO'),
+  ('$(u 933)','forensic_case','$(u 961)','$(u 911)','AUTO');
+INSERT INTO ai_finding (finding_id,case_id,finding_type,title) VALUES ('$(u 971)','$(u 961)','LINK','f1'),('$(u 972)','$(u 961)','LINK','f2');
+INSERT INTO report (report_id,case_id,title,ai_assisted) VALUES ('$(u 981)','$(u 961)','r1',true),('$(u 982)','$(u 961)','r2',true),('$(u 983)','$(u 961)','r3',false);
+SQL
+expect_err $A forensic "cavb08(forensic) legal: /confirm path sets confirmed=true only"  AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true, confirmed_by=gen_random_uuid(), confirmed_at=now() where mapping_id='$(u 931)'"
+expect_err $A forensic "cavb08(forensic) legal: approved_by stamp alone"                 AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set approved_by=gen_random_uuid() where mapping_id='$(u 931)'"
+expect_err $A forensic "cavb08(forensic) legal: state CONFIRMED without link"            AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set state_id='CONFIRMED' where mapping_id='$(u 931)'"
+expect_err $A forensic "cavb08(forensic) legal: AUTO->MANUAL relabel"                    AI_GATE_ORIGIN_ONE_WAY   "update legal_mapping set mapping_source='MANUAL', confirmed=true where mapping_id='$(u 932)'"
+expect_err $A forensic "cavb08(forensic) legal: output node does not cover case unit"    AI_GATE_UNIT_MISMATCH    "update legal_mapping set ai_output_id='$(signed forensic forensic LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 933)" ap.r1.d2)', state_id='CONFIRMED' where mapping_id='$(u 933)'"
+expect_val $A forensic "cavb08(forensic) legal: /approve with own signed output (happy)" CONFIRMED "update legal_mapping set ai_output_id='$(signed forensic forensic LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 931)" ap.r1.d1)', state_id='CONFIRMED', confirmed=true, confirmed_by=gen_random_uuid(), confirmed_at=now(), approved_by=gen_random_uuid(), approved_at=now() where mapping_id='$(u 931)'; select state_id from legal_mapping where mapping_id='$(u 931)'"
+expect_err $A forensic "cavb08(forensic) legal: unlink after approval"                   AI_GATE_LINK_FROZEN      "update legal_mapping set ai_output_id=NULL where mapping_id='$(u 931)'"
+expect_val $A forensic "cavb08(forensic) finding: FALSE_POSITIVE (rejection) not gated" FALSE_POSITIVE "update ai_finding set state_id='FALSE_POSITIVE' where finding_id='$(u 972)'; select state_id from ai_finding where finding_id='$(u 972)'"
+expect_err $A forensic "cavb08(forensic) finding: ESCALATED without link"               AI_GATE_SIGNOFF_REQUIRED "update ai_finding set state_id='ESCALATED' where finding_id='$(u 971)'"
+expect_val $A forensic "cavb08(forensic) finding: own signed SUSPECT_LINK confirms (happy)" CONFIRMED "update ai_finding set ai_output_id='$(signed forensic forensic SUSPECT_LINK "ai_finding:$(u 971)" ap.r1.d1)', state_id='CONFIRMED' where finding_id='$(u 971)'; select state_id from ai_finding where finding_id='$(u 971)'"
+expect_err $A forensic "cavb08(forensic) report: ai_assisted true->false"               AI_GATE_ORIGIN_ONE_WAY   "update report set ai_assisted=false where report_id='$(u 981)'"
+expect_err $A forensic "cavb08(forensic) report: approve AI-assisted without link"      AI_GATE_SIGNOFF_REQUIRED "update report set approved_at=now() where report_id='$(u 982)'"
+expect_val $A forensic "cavb08(forensic) report: two-statement approve in one txn (happy)" APPROVED "begin; update report set ai_output_id='$(signed forensic forensic DRAFTED_DOCUMENT "report:$(u 982)" ap.r1.d1)', approved_at=now() where report_id='$(u 982)'; update report set state_id='APPROVED' where report_id='$(u 982)'; commit; select state_id from report where report_id='$(u 982)'"
+expect_err $A forensic "cavb08(forensic) report: unlink after approval"                 AI_GATE_LINK_FROZEN      "update report set ai_output_id=NULL where report_id='$(u 982)'"
+expect_val $A forensic "cavb08(forensic) report: linking derives ai_assisted=true" t "update report set ai_output_id='$(amk forensic forensic DRAFTED_DOCUMENT "report:$(u 983)" ap.r1.d1)' where report_id='$(u 983)'; select ai_assisted from report where report_id='$(u 983)'"
+expect_err $A forensic "cavb08(forensic) report: clearing link of a derived AI report"  AI_GATE_ORIGIN_ONE_WAY   "update report set ai_output_id=NULL, ai_assisted=false where report_id='$(u 983)'"
+
+# ---- social_media ----
+psqlq $A social_media <<SQL >/dev/null
+INSERT INTO organization_unit (unit_id,name,unit_type,hierarchy_path) VALUES ('$(u 901)','D1','DISTRICT','ap.r1.d1');
+INSERT INTO sm_alert (alert_id,alert_type,title,unit_id) VALUES ('$(u 921)','AUTO_DETECTED','s1','$(u 901)'),('$(u 922)','AUTO_DETECTED','s2','$(u 901)');
+INSERT INTO statute_library (statute_id,act_name,section) VALUES ('$(u 911)','IT Act','67');
+INSERT INTO legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) VALUES ('$(u 931)','sm_alert','$(u 921)','$(u 911)','AUTO');
+INSERT INTO classification_result (classification_id,entity_type,entity_id,classified_by_llm) VALUES ('$(u 941)','content_item',gen_random_uuid(),true);
+INSERT INTO report_instance (report_id,title,unit_id,ai_assisted) VALUES ('$(u 981)','r1','$(u 901)',true),('$(u 982)','r2','$(u 901)',true);
+SQL
+expect_err $A social_media "cavb08(sm) classification: LLM/SYSTEM->human relabel"        AI_GATE_ORIGIN_ONE_WAY   "update classification_result set classified_by='analyst1', classified_by_llm=false where classification_id='$(u 941)'"
+expect_val $A social_media "cavb08(sm) classification: LLM->rules reclassify stays AI (allowed)" f "update classification_result set classified_by_llm=false where classification_id='$(u 941)'; select classified_by_llm from classification_result where classification_id='$(u 941)'"
+expect_err $A social_media "cavb08(sm) classification: NULL origin markers count as AI"  AI_GATE_SIGNOFF_REQUIRED "insert into classification_result (entity_type,entity_id,classified_by,classified_by_llm,review_status) values ('content_item',gen_random_uuid(),NULL,NULL,'REVIEWED')"
+expect_val $A social_media "cavb08(sm) alert: escalation request (pending, level+1) not gated" t "update sm_alert set pending_approval=true, escalation_level=escalation_level+1, approval_requested_at=now() where alert_id='$(u 921)'; select pending_approval from sm_alert where alert_id='$(u 921)'"
+expect_err $A social_media "cavb08(sm) alert: approveEscalation without link"            AI_GATE_SIGNOFF_REQUIRED "update sm_alert set pending_approval=false, approved_at=now(), state_id='ESCALATED', escalation_level=escalation_level+1 where alert_id='$(u 921)'"
+expect_err $A social_media "cavb08(sm) alert: workflow ESCALATE_SUP without link"        AI_GATE_SIGNOFF_REQUIRED "update sm_alert set state_id='ESCALATED_SUPERVISOR' where alert_id='$(u 922)'"
+SA1=$(signed social_media social-media ESCALATION "sm_alert:$(u 921)" ap.r1)
+expect_val $A social_media "cavb08(sm) alert: approveEscalation with own signed output (happy)" ESCALATED "update sm_alert set ai_output_id='$SA1', pending_approval=false, approved_at=now(), state_id='ESCALATED', escalation_level=escalation_level+1 where alert_id='$(u 921)'; select state_id from sm_alert where alert_id='$(u 921)'"
+psqlq $A social_media -c "update sm_alert set pending_approval=true, escalation_level=escalation_level+1 where alert_id='$(u 921)'" >/dev/null
+expect_err $A social_media "cavb08(sm) alert: next escalation step reuses consumed output" AI_GATE_OUTPUT_CONSUMED "update sm_alert set pending_approval=false, approved_at=now(), escalation_level=escalation_level+1 where alert_id='$(u 921)'"
+expect_err $A social_media "cavb08(sm) alert: swap link outside an escalation step"      AI_GATE_LINK_FROZEN      "update sm_alert set ai_output_id='$(signed social_media social-media ESCALATION "sm_alert:$(u 921)" ap.r1)' where alert_id='$(u 921)'"
+expect_val $A social_media "cavb08(sm) alert: next escalation step with fresh signed output (happy)" f "update sm_alert set ai_output_id='$(signed social_media social-media ESCALATION "sm_alert:$(u 921)" ap.r1)', pending_approval=false, approved_at=now(), escalation_level=escalation_level+1 where alert_id='$(u 921)'; select pending_approval from sm_alert where alert_id='$(u 921)'"
+expect_err $A social_media "cavb08(sm) report: ai_assisted true->false"                  AI_GATE_ORIGIN_ONE_WAY   "update report_instance set ai_assisted=false where report_id='$(u 981)'"
+expect_err $A social_media "cavb08(sm) report: approved_by without link"                 AI_GATE_SIGNOFF_REQUIRED "update report_instance set approved_by=gen_random_uuid() where report_id='$(u 981)'"
+expect_val $A social_media "cavb08(sm) report: approve with own signed output (happy)" APPROVED "begin; update report_instance set ai_output_id='$(signed social_media social-media DRAFTED_DOCUMENT "report_instance:$(u 982)" ap.r1.d1)', state_id='APPROVED' where report_id='$(u 982)'; commit; select state_id from report_instance where report_id='$(u 982)'"
+expect_err $A social_media "cavb08(sm) legal: reviewer_status APPROVED without link"     AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set reviewer_status='APPROVED' where mapping_id='$(u 931)'"
+expect_err $A social_media "cavb08(sm) legal: /confirm without link"                     AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 931)'"
+expect_val $A social_media "cavb08(sm) legal: own signed output approves mapping (happy)" APPROVED "update legal_mapping set ai_output_id='$(signed social_media social-media LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 931)" ap.r1.d1)', reviewer_status='APPROVED', reviewed_at=now() where mapping_id='$(u 931)'; select reviewer_status from legal_mapping where mapping_id='$(u 931)'"
 expect_err $PORT_APPS policing_platform "hierarchy: path not under parent" HIERARCHY_PATH_INVALID \
   "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('n1','AP','STATE','AP','AP','ap'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('n2','R1','RANGE','R','R','n1','other.r1')" 2>/dev/null
 

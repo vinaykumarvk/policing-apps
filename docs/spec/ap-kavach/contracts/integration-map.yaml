@@ -1,0 +1,298 @@
+# AP KAVACH Phase 0 + 1 — integration map (Stage 5, Gate C)
+# Every service-to-service, event, gateway and infrastructure integration. External systems stay simulators
+# (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
+contract:
+  id: CONTRACT-INTEGRATION-MAP
+  version: 3
+  source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
+  depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
+  status: active
+  generated: 2026-12-02
+
+integrations:
+  # ═══════════════════ Event stream ═══════════════════
+  - id: INT-KAFKA-FIR
+    version: 2
+    source_requirement: [AC-009-2, AC-009-3, AC-009-5, NFR-2, "§5 row 4", ADR-K3]
+    depends_on: [ENV-KAFKA_BROKERS, INT-CCTNS-CONNECTOR]
+    status: active
+    kind: kafka-topic
+    topic: cctns.fir.v1
+    broker: "Apache Kafka 3.x KRaft, single broker in compose (NFR-4: no HA this phase)"
+    client_library: kafkajs
+    partitions: 3
+    replication_factor: 1
+    retention: {ms: 1209600000, note: "14 days; replay source for AC-009-5 tests"}
+    cleanup_policy: delete
+    message_key: "<fir_id>:<record_version>  (e.g. '104233:2'); same key → same partition → per-FIR ordering"
+    idempotency_key: "event_key = message key; consumer de-duplicates via kavach.consumed_event PRIMARY KEY"
+    producer:
+      single_producer: "CCTNS connector (AC-009-2) — no other component publishes to this topic"
+      config: {idempotent: true, acks: all, maxInFlightRequests: 1, retry: {retries: 8, initialRetryTime: 300, maxRetryTime: 30000}}
+      on_broker_unavailable: "retry with backoff; cursor not advanced (KAFKA_UNAVAILABLE); no event loss"
+    consumer:
+      group_id: kavach-enrichment
+      service: "kavach-api in KAVACH_MODE=worker (src/events/); the HTTP-serving api mode never consumes (OI-05 decision)"
+      offset_commit: "manual, after the DB transaction commits (at-least-once + idempotent store = effectively once)"
+      from_beginning: false
+      on_restart: "resume from committed offset"
+      processing_state_machine: SM-EVENT-PROCESSING
+      sla: "FIR insert → analytics.fir_event ≤ 60 s (NFR-2, AC-009-3)"
+    headers: {content-type: application/json, schema: cctns.fir.v1, producer: cctns-connector}
+    schema_version_policy: "Additive optional fields only within v1; any breaking change creates cctns.fir.v2 and both run in parallel until consumers migrate."
+    json_schema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: https://kavach.local/schemas/cctns.fir.v1.json
+      title: cctns.fir.v1
+      description: Change notification for one committed FIR version (thin event; consumer fetches detail by fir_id).
+      type: object
+      additionalProperties: false
+      required: [schema, event_id, event_key, fir_id, record_version, change_seq, change_type, ps_cd, changed_at, source, produced_at]
+      properties:
+        schema: {const: cctns.fir.v1}
+        event_id: {type: string, format: uuid, description: "unique per publish attempt (diagnostics only; NOT the idempotency key)"}
+        event_key: {type: string, pattern: "^[0-9]+:[0-9]+$", description: "<fir_id>:<record_version>"}
+        fir_id: {type: integer, minimum: 1}
+        record_version: {type: integer, minimum: 1}
+        change_seq: {type: integer, minimum: 1, description: "outbox sequence (cursor value)"}
+        change_type: {enum: [INSERT, UPDATE]}
+        fir_reg_num: {type: [string, "null"]}
+        ps_cd: {type: string, maxLength: 12}
+        changed_at: {type: string, format: date-time, description: "outbox changed_at, UTC"}
+        source:
+          type: object
+          additionalProperties: false
+          required: [connector, mode]
+          properties:
+            connector: {const: cctns}
+            mode: {enum: [simulator, real]}
+        produced_at: {type: string, format: date-time}
+        data_classification: {const: synthetic, description: "BR-G1; real mode would carry 'restricted' and is out of scope"}
+    example: {schema: cctns.fir.v1, event_id: 6f1c0d6e-3a52-4c1f-9f5b-0f3a2b7c9e11, event_key: "104233:2", fir_id: 104233, record_version: 2, change_seq: 880131, change_type: UPDATE, fir_reg_num: "PS0412/2026/00311", ps_cd: PS0412, changed_at: "2026-11-30T10:15:02Z", source: {connector: cctns, mode: simulator}, produced_at: "2026-11-30T10:15:04Z", data_classification: synthetic}
+
+  - id: INT-KAFKA-FIR-DLQ
+    version: 1
+    source_requirement: [AC-009-4]
+    depends_on: [INT-KAFKA-FIR]
+    status: active
+    kind: kafka-topic
+    topic: cctns.fir.v1.dlq
+    partitions: 1
+    retention: {ms: 2592000000, note: "30 days"}
+    producer: "kavach-api consumer (T-EV-07)"
+    replay: "operator script apps/kavach-api/scripts/replay-dlq.ts re-publishes the original key/value to cctns.fir.v1 (de-dup makes replay safe)"
+    json_schema:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: https://kavach.local/schemas/cctns.fir.v1.dlq.json
+      title: cctns.fir.v1.dlq
+      type: object
+      additionalProperties: false
+      required: [original_topic, original_partition, original_offset, original_key, original_value, error_code, error_message, attempts, failed_at]
+      properties:
+        original_topic: {const: cctns.fir.v1}
+        original_partition: {type: integer}
+        original_offset: {type: string}
+        original_key: {type: string}
+        original_value: {type: string, description: "raw message value (JSON text); may be schema-invalid"}
+        error_code: {type: string, description: "error-taxonomy code, e.g. EVENT_ENRICHMENT_FAILED, VALIDATION_ERROR, CCTNS_NOT_FOUND"}
+        error_message: {type: string, maxLength: 2000}
+        attempts: {type: integer, minimum: 1}
+        failed_at: {type: string, format: date-time}
+
+  # ═══════════════════ CCTNS ═══════════════════
+  - id: INT-CCTNS-CONNECTOR
+    version: 2
+    source_requirement: [AC-009-1, AC-009-2, AC-009-4, AC-009-5, BR-G4, "§5 row 6"]
+    depends_on: [INT-CCTNS-SIM-API, INT-KAFKA-FIR, ENV-KAVACH_MODE, ENV-CONNECTOR_MODE_CCTNS, ENV-CCTNS_SIM_BASE_URL, ENV-CCTNS_SIM_CLIENT_ID, ENV-CCTNS_SIM_CLIENT_SECRET, ENV-CCTNS_POLL_INTERVAL_MS]
+    status: active
+    kind: connector
+    code: packages/api-integrations/src/connectors/cctns-connector.ts (new), implements ExternalConnector (types.ts) + mode
+    host_process: "kavach-api started with KAVACH_MODE=worker — same image as the API, separate container/process (OI-05 decision). Worker mode runs: CCTNS connector poller, cctns.fir.v1 enrichment consumer, schedulers (alert-rule 5-min sweep, ai_output_expire_due, evaluation-run watchdog). It serves only /health and /ready. KAVACH_MODE=api serves HTTP and runs no background jobs. Exactly one worker replica in this phase (single-host NFR-4); a second worker must not poll (advisory lock on connector_cursor row)."
+    mode: {env: CONNECTOR_MODE_CCTNS, values: [simulator, real], implemented: [simulator], real: "same code path, different base URL + credentials; contract tests must pass unchanged (FR-003 AC-003-2)"}
+    types_amendment: "ExternalConnector gains `readonly mode: 'simulator' | 'real'`; ConnectorResult.nextCursor carries change_seq as a decimal string"
+    durable_cursor: {table: kavach.connector_cursor, key: connector = 'cctns', value: "last change_seq fully published", advance_rule: "after all events of the page are acked (acks=all)"}
+    idempotency: {key: "<fir_id>:<record_version>", producer: "kafkajs idempotent producer", consumer: kavach.consumed_event}
+    auth: {type: oauth2-client-credentials, token_endpoint: "{CCTNS_SIM_BASE_URL}/oauth/token", scopes: [cctns.changes.read, cctns.fir.read], token_cache: "in memory until expires_in - 30 s", on_401: "refresh token once then retry"}
+    paging: "GET /changes?after=<cursor>&limit=500 until has_more = false"
+    retry: {library: packages/api-integrations/src/connectors/retry.ts, maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000, jitterFactor: 0.5}
+    dead_letter: {table: connector_dead_letter (packages/api-core/src/migrations/shared/002_connector_dead_letter.sql), code: dead-letter.ts createDeadLetterQueue, external_id: "change_seq or fir_id:version", note: "applied to the kavach DB first (DATA_MODEL apply order)"}
+    health: "/ready check cctns_connector = degraded after a dead-letter or lag > 60 s"
+    state_machine: SM-CONNECTOR-CURSOR
+    test: "AC-009-5 kill-and-restart test (testing-contract TS-FR009-INT-02)"
+
+  - id: INT-CCTNS-SIM-API
+    version: 1
+    source_requirement: [AC-003-1, AC-003-2, AC-003-3]
+    depends_on: [CONTRACT-API]
+    status: active
+    kind: http-api
+    provider: apps/cctns-simulator
+    contract: "api.openapi.yaml operations cctnsIssueToken, cctnsSearchFirs, cctnsGetFir, cctnsSearchPersons, cctnsListChanges (copied to apps/cctns-simulator/openapi.yaml)"
+    consumers: [INT-CCTNS-CONNECTOR, "kavach-api enrichment consumer (GET /firs/{id})"]
+    fault_injection: {env: [CCTNS_SIM_LATENCY_MS, CCTNS_SIM_ERROR_RATE, CCTNS_SIM_OUTAGE_WINDOWS], behaviour: "added latency (fixed + jitter), random 500 INTERNAL_ERROR at the given rate, 503 CCTNS_UNAVAILABLE with Retry-After inside outage windows"}
+    paging: keyset (page_token = opaque base64 of last fir_id/person_id)
+    rate_limit: "600 req/min per client (RATE_LIMITED)"
+    data: "synthetic only; generated by apps/cctns-simulator/scripts/generate.ts (--seed --firs --profile train|holdout)"
+
+  - id: INT-CCTNS-QUERY-DB
+    version: 1
+    source_requirement: [AC-004-2, AC-004-6, ADR-K2, "DATA_MODEL §3.2"]
+    depends_on: [ENV-CCTNS_QUERY_DATABASE_URL, SU-SCOPE-BINDER, SU-SQL-VALIDATOR]
+    status: active
+    kind: database (read-only, scoped)
+    provider: "cctns_sim database (real mode: CCTNS read replica)"
+    login: "query-service login (e.g. kavach_query_svc), member of kavach_query + kavach_scope_binder"
+    per_transaction: ["BEGIN", "SELECT cctns_scope.bind_scope($1::ltree[])  -- writes txn_scope, so it precedes READ ONLY", "SET TRANSACTION READ ONLY", "SET LOCAL statement_timeout = <QUERY_STATEMENT_TIMEOUT_MS>", "SET LOCAL ROLE kavach_query", "<validated generated SQL as ONE prepared statement (extended query protocol rejects multiple commands)>", "COMMIT"]
+    sequence_source: "DATA_MODEL.md §3 (Gate B attempt 3 F-003)"
+    data_dictionary: "generated at startup and on demand from information_schema/pg_catalog + COMMENT ON + code-master distinct values (AC-004-3); cached KAVACH_DICTIONARY_TTL_SECONDS"
+    row_cap: 200
+
+  # ═══════════════════ LLM gateway ═══════════════════
+  - id: INT-LLM-GATEWAY
+    version: 1
+    source_requirement: [BR-G2, AC-004-5, AC-006-1, AC-013-1, "§5 row 1"]
+    depends_on: [ENV-OPEN_AI_API_KEY, ENV-ANTHROPIC_API_KEY, ENV-GEMINI_API_KEY, SU-GATEWAY-ROUTES, SU-PII-MASKER]
+    status: active
+    kind: llm-gateway
+    code: packages/api-core/src/llm/llm-provider.ts (createLlmProvider)
+    rule: "Every LLM / vision / embedding call goes through the gateway with a named route (LlmUseCase) and a prompt version; no app imports a provider SDK (BR-G2)."
+    provider_selection: "existing: DB llm_provider_config (default, active) with env key fallback OPEN_AI_API_KEY → ANTHROPIC_API_KEY → GEMINI_API_KEY; timeout_ms/max_retries from config"
+    prompt_versioning:
+      store: "llm_system_prompt (use_case, version, prompt_text, is_active) — highest active version per use case is served (existing getSystemPrompt)"
+      version_id: "'<USE_CASE>@<version>' recorded on every call (query_log.prompt_version, image_upload.vision_route, model_prediction_log)"
+      change_rule: "a new prompt version is a new row; the old row is deactivated, never edited; a route's evaluation set must pass (nfr-thresholds) before activation in CI"
+      cache: "5 min in-process cache (existing CACHE_TTL_MS); activation visible ≤ 5 min"
+    logging: "model_prediction_log per call: use_case, provider, model, prompt version, input hash (sha256 of masked input), output, latency, tokens, fallback flag; officer correction captured on sign-off (policing-project-context rule 3). Table-name clash with app model_prediction_log: gap-analysis X-06."
+    masking: "SU-PII-MASKER applied to every text message (including returned SQL rows sent to ANSWER_RATIONALE) before the provider call; images exempt under IMAGE_POLICY=testing (BR-G2 image exception)"
+    failure: "timeout/5xx/parse failure after max_retries → LLM_UNAVAILABLE; no fallback to regex for KAVACH routes (gap-analysis C-03)"
+    routes:
+      - {id: GW-NL_TO_SQL, version: 2, source_requirement: [AC-004-1, AC-004-3, AC-004-4], depends_on: [INT-LLM-GATEWAY], status: active, use_case: NL_TO_SQL, method: completeJson, input: "masked question + data dictionary (+ few-shot from TUNING set)", output_schema: "{sql: string, tables: string[], assumptions: string[]}", temperature: 0.0, max_tokens: 1024, timeout_ms: 8000, eval_set: "kavach.eval_question SEALED (50, EN+TE), threshold EXECUTION_ACCURACY >= 0.90", note: "new use case; existing NL_QUERY stays for PUDA (OI-04 resolved)"}
+      - {id: GW-ANSWER_RATIONALE, version: 2, source_requirement: [AC-004-1], depends_on: [GW-NL_TO_SQL], status: active, use_case: ANSWER_RATIONALE, method: completeJson, input: "question + executed SQL + returned rows (≤ 200, masked) — strictly after execution", output_schema: "{answer: string, rationale: string, language: 'en'|'te'}", temperature: 0.2, max_tokens: 1024, timeout_ms: 8000, eval_set: "REHEARSAL justification score (rubric 1 point)"}
+      - {id: GW-HYBRID_ROUTER, version: 2, source_requirement: [AC-005-1, CAV-007], depends_on: [INT-LLM-GATEWAY], status: active, use_case: HYBRID_ROUTER, method: completeJson, input: "masked question + dictionary table list + document catalogue (titles/types)", output_schema: "{route: 'SQL'|'DOCS'|'BOTH', reason: string}", temperature: 0.0, max_tokens: 200, timeout_ms: 4000, eval_set: "MIXED set (10) must route BOTH; routing accuracy reported", note: "rule vs LLM decided in LLD FR-005 (CAV-007)"}
+      - {id: GW-DOCS_ANSWER, version: 2, source_requirement: [AC-005-2, AC-005-4], depends_on: [GW-EMBEDDING], status: active, use_case: DOCS_ANSWER, method: completeJson, input: "masked question + retrieved chunks (id, title, page, excerpt) [+ SQL facts for BOTH]", output_schema: "{answer: string, citations: [{n, chunkId}]}", temperature: 0.2, max_tokens: 1024, timeout_ms: 10000, eval_set: "MIXED set: both sources cited in 10/10", note: "names the cited-answer step of architecture §4 flow 2 (OI-04 resolved)"}
+      - {id: GW-VISION_ANALYSIS, version: 2, source_requirement: [AC-006-1, AC-006-3, AC-006-4], depends_on: [SU-GATEWAY-VISION], status: active, use_case: VISION_ANALYSIS, method: vision, input: "image bytes (unmasked, IMAGE_POLICY=testing) + masked question", output_schema: "{description: string, answer?: string, objects: [{category, label, confidence?, box?}], text: string[], plates: string[]}", temperature: 0.0, max_tokens: 1500, timeout_ms: 20000, eval_set: "10-image sample, human reviewer gate (AC-006-3)"}
+      - {id: GW-EMBEDDING, version: 2, source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"], depends_on: [SU-GATEWAY-EMBED], status: active, use_case: EMBEDDING, method: embed, input: "masked text chunks (≤ 8k tokens each, batch ≤ 64)", output_schema: "number[1536] per input (must equal kavach.document_chunk.embedding dimension)", timeout_ms: 15000, eval_set: "retrieval recall@5 on MIXED set (reported)", note: "changing the embedding model requires re-embedding the corpus (embedding_model column)"}
+      - {id: GW-TRANSLATION, version: 1, source_requirement: [BR-G5, AC-004-1], depends_on: [INT-LLM-GATEWAY], status: active, use_case: TRANSLATION, method: complete, input: "masked text en↔te", output_schema: "string", temperature: 0.0, timeout_ms: 8000, eval_set: "translation spot-check set (en/te pairs)", note: "existing use case; output type TRANSLATION is informational (no sign-off)"}
+      - {id: GW-RISK_NARRATIVE, version: 1, source_requirement: [AC-010-4, AC-012-1], depends_on: [INT-LLM-GATEWAY], status: active, use_case: RISK_NARRATIVE, method: complete, input: "masked feature contributions", output_schema: "string", note: "existing; any narrative attached to a risk score is part of an adverse output → PENDING_REVIEW"}
+
+  - id: INT-BHASHINI
+    version: 1
+    source_requirement: [BR-G5, "policing-project-context rule 5 (Bhashini allowed as API)"]
+    depends_on: [INT-LLM-GATEWAY]
+    status: proposed
+    kind: external-api (later phase placeholder)
+    phase: "Phase 2+ (speech-to-text is out of scope for Phase 0/1)"
+    intent: "Indic ASR/translation via Bhashini ULCA pipeline API, routed through the gateway as use cases SPEECH_TO_TEXT / TRANSLATION (provider = bhashini)"
+    env: [BHASHINI_USER_ID, BHASHINI_API_KEY, BHASHINI_PIPELINE_URL]
+    rule: "Not called in Phase 0/1; no code path may reference it until a Phase 2 contract amendment."
+
+  # ═══════════════════ Analytics service ═══════════════════
+  - id: INT-ANALYTICS
+    version: 2
+    source_requirement: [FR-010, FR-013, FR-014, "§5 row 7", "§5 row 8", ADR-K6]
+    depends_on: [ENV-ANALYTICS_URL, ENV-ANALYTICS_SERVICE_TOKEN, ENV-KAVACH_DATABASE_URL]
+    status: active
+    kind: internal-http-api
+    provider: services/analytics (Python 3.12, FastAPI)
+    consumer: kavach-api (only caller; UI never calls analytics directly)
+    auth: "Authorization: Bearer <ANALYTICS_SERVICE_TOKEN> (shared secret, network-internal); acting user id + scope paths passed in body for audit"
+    timeouts: {default_ms: 10000, evaluation_start_ms: 5000}
+    failure: "connect error / 5xx / timeout → kavach-api returns ANALYTICS_UNAVAILABLE for compute calls; read endpoints serve stored results with stale = true"
+    data_access: "reads analytics.fir_current, writes result tables + kavach.model_version/evaluation_*; ONLY the evaluation job reads cctns_truth.* and cctns.* in cctns_sim through role kavach_eval (SELECT only; DDL added by the coordinator, OI-14 decision) via CCTNS_TRUTH_DATABASE_URL"
+    error_envelope: ENV-API-CORE
+    endpoints:
+      - {id: AN-001, version: 1, source_requirement: [AC-010-1], depends_on: [], status: active, method: POST, path: /v1/hotspots/compute, request: "{areaPath, windowFrom, windowTo, method: DBSCAN|KMEANS|KDE, crimeHead?, params?}", response: "{modelVersionId, resultIds[], computedAt}"}
+      - {id: AN-002, version: 1, source_requirement: [AC-010-2], depends_on: [], status: active, method: POST, path: /v1/trends/compute, request: "{districtPath?, crimeHead?}", response: "{modelVersionId, series: n, computedAt}"}
+      - {id: AN-003, version: 1, source_requirement: [AC-010-3], depends_on: [], status: active, method: POST, path: /v1/anomalies/compute, request: "{weekStart?}", response: "{modelVersionId, flagged: n}"}
+      - {id: AN-004, version: 1, source_requirement: [AC-010-4, CAV-001, BR-G7], depends_on: [], status: active, method: POST, path: /v1/risk/score, request: "{nodePath}", response: "{modelVersionId, scores: [{personRef, score, contributions}]}", note: "kavach-api raises each above-threshold score as a RISK_FLAG ai_output (CAV-B09)"}
+      - {id: AN-005, version: 1, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [], status: active, method: POST, path: /v1/recommendations/compute, request: "{districtPath, shiftDate, shift, topN}", response: "{modelVersionId, areas: [{rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons}]}"}
+      - {id: AN-006, version: 1, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-013-5], depends_on: [], status: active, method: POST, path: /v1/evaluations, request: "{evalRunId, modelVersionId, evalSetId, triggeredBy}", response: "202 {evalRunId}"}
+      - {id: AN-007, version: 2, source_requirement: [AC-013-2], depends_on: [], status: active, method: GET, path: "/v1/evaluations/{evalRunId}", response: "{status: RUNNING|COMPLETED|FAILED|ABORTED, passed: boolean|null, metrics[], fairness[], uatReportUri}"}
+      - {id: AN-008, version: 1, source_requirement: ["architecture.md §7"], depends_on: [], status: active, method: GET, path: /health, response: "{status}"}
+    schedules:
+      - {job: refresh analytics.mv_weekly_counts, every: "15 min", note: "plain MV, REFRESH CONCURRENTLY"}
+      - {job: anomalies + trends recompute, every: "daily 01:00 IST"}
+      - {job: risk scoring, every: "daily 02:00 IST"}
+      - {job: ai_output_expire_due() sweep, every: "5 min (kavach-api worker mode; each domain app runs its own)"}
+      - {job: "evaluation-run watchdog (RUNNING older than EVALUATION_RUN_TIMEOUT_S -> ABORTED)", every: "5 min (kavach-api worker mode)"}
+
+  # ═══════════════════ Sign-off federation ═══════════════════
+  - id: INT-SIGNOFF-FEDERATION
+    version: 2
+    source_requirement: [AC-012-6, ADR-K5, ADR-K8, "architecture.md §4 flow 8"]
+    depends_on: [API-SIGN-001, API-SIGN-002, API-SIGN-003, INT-PLATFORM-DELEGATION, ENV-DOPAMS_API_URL, ENV-FORENSIC_API_URL, ENV-SOCIAL_MEDIA_API_URL]
+    status: active
+    kind: internal-http-api
+    caller: kavach-api
+    providers: [dopams-api, forensic-api, social-media-api, "kavach-api (local, no HTTP)"]
+    calls: ["GET /api/v1/ai-outputs?status=PENDING_REVIEW", "GET /api/v1/ai-outputs/{id}", "POST /api/v1/ai-outputs/{id}/signoff"]
+    identity: "ADR-K8: per request batch kavach-api obtains one delegation token per target app (INT-PLATFORM-DELEGATION, aud = dopams | forensic | social-media), caches it per officer+audience until 30 s before exp, and sends it as Authorization: Bearer. The owning app verifies it (SR-DELEGATED) and uses its sub/jurisdiction/rank claims; on DELEGATION_TOKEN_EXPIRED kavach-api mints once more and retries."
+    timeouts_ms: 4000
+    partial_failure: "queue: sources[].available = false + banner (app down -> SIGNOFF_APP_UNAVAILABLE, platform down -> DELEGATION_UNAVAILABLE); sign-off forward: 502 with that code, nothing recorded"
+    no_cross_db: "no cross-database query or FK; each app's triggers enforce the rules in its own DB"
+
+  # ═══════════════════ Platform ═══════════════════
+  - id: INT-PLATFORM-SSO
+    version: 3
+    source_requirement: [AC-008-4, AC-008-5, AC-015-2, AC-015-5, ADR-K8]
+    depends_on: [ENV-PLATFORM_SSO_SECRET, ENV-PLATFORM_LAUNCH_TARGETS]
+    status: active
+    kind: browser-redirect + token exchange
+    flow: "platform-web → GET /domains/kavach (entitlement) → 302 {kavach-ui}/#sso=<launch token>&dlg=<aud=kavach delegation token, TTL 900 s> → kavach-ui POST /api/v1/auth/platform-sso {token, delegationToken} (OI-01a decision)"
+    token: "HMAC-SHA256 base64url payload {u,d,p,t,a,e,n} (launch-routes.ts SsoTokenPayload) + j (jurisdiction ltree paths of active postings), r (rank), rl (rank_level), dg (designation; `d` stays the display name — ADR-K9 amended, OI-02a resolved); audience per app, TTL 60 s, single-use nonce; schema api.openapi.yaml LaunchTokenClaims"
+    amendment: "SSO_REDIRECT_BUILDERS and DEFAULT_LAUNCH_TARGETS gain 'kavach' (fragment delivery)"
+    scope_source: "the token's j/r/rl/dg claims, copied into the local session (OI-02 decision); applies to kavach-api AND dopams/forensic/social-media exchanges"
+    session_lifetime: "local sessions of kavach-api and the domain apps expire after <= 15 min (JWT exp and cookie maxAge 900 s) and are renewed only by re-launch through the platform (silent re-launch from the UI when the session expires); this is how a posting change reaches every service within 15 min (AC-008-4)"
+
+  - id: INT-PLATFORM-SCOPE
+    version: 2
+    source_requirement: [AC-008-3, AC-008-4]
+    depends_on: [API-PLAT-006]
+    status: active
+    kind: browser-http-api
+    caller: [platform-web, kavach-ui]
+    provider: platform-api GET /api/v1/platform/me/scope
+    use: "display only (header, posting editor); never used by services for authorization or sign-off (OI-02 decision)"
+
+  - id: INT-PLATFORM-DELEGATION
+    version: 2
+    source_requirement: [AC-012-5, AC-012-6, ADR-K8]
+    depends_on: [API-PLAT-009, SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, ENV-PLATFORM_API_URL]
+    status: active
+    kind: internal-http-api + signed token
+    caller: kavach-api (api mode)
+    provider: platform-api POST /api/v1/platform/delegation-tokens
+    verifiers: [dopams-api, forensic-api, social-media-api, kavach-api]
+    algorithm: "HS256 with PLATFORM_DELEGATION_SECRET (chosen over RS256: matches the existing HMAC launch-token design and needs no key distribution in a single-host bundle; switching to RS256/JWKS later is a key-material change only — recorded in OPEN-ISSUES OI-01)"
+    claims: "iss platform-api, sub, aud, iat, exp = iat + 300, jti, jurisdiction[], rank, rank_level, designation, roles (api.openapi.yaml DelegationTokenClaims)"
+    reuse: "multi-use within TTL; no replay store; audience-bound; accepted only on /api/v1/ai-outputs*"
+    bootstrap: "OI-01a decision: at launch platform-api mints an aud=kavach delegation token (TTL DELEGATION_LAUNCH_TTL_SECONDS = 900) next to the single-use launch token, both in the #sso= fragment. kavach-api verifies it at the SSO exchange (sub must equal launch u) and keeps it server-side with the session."
+    exchange: "kavach-api POSTs /api/v1/platform/delegation-tokens {audience: dopams|forensic|social-media, subjectToken: <aud=kavach token>} (RFC 8693-style, no platform session needed); platform copies the subject token's claims unchanged (no widening), exp = min(iat + 300, subject exp). When the aud=kavach token expires the UI re-launches (same as the 15-minute session renewal)."
+    ttl_by_audience: {kavach: 900, dopams: 300, forensic: 300, social-media: 300}
+
+  # ═══════════════════ Maps ═══════════════════
+  - id: INT-TILES
+    version: 3
+    source_requirement: [AC-011-1, AC-011-5, NFR-5, "OI-21a decision"]
+    depends_on: [ENV-TILE_SERVER_URL, ENV-MARTIN_DATABASE_URL]
+    status: active
+    kind: tile-server
+    provider: "Martin (Apache-2.0/MIT) container reading ONLY analytics.area_boundary through a read-only login"
+    consumer: kavach-ui (MapLibre GL JS) via TILE_SERVER_URL (proxied through the UI origin)
+    sources:
+      - {layer: area_boundary, table: analytics.area_boundary, note: "district polygons (open data, licence recorded), synthetic sub-division/circle/station cells"}
+    scope: "OI-21a decision: Martin has no user context and serves ONLY boundaries and basemap overlays — no crime data of any kind. ALL crime layers (FIR points, heatmap, hex/grid counts, hotspots, alerts) are served by kavach-api scoped per user: GET /api/v1/map/incidents, /heatmap, /grid-counts (GeoJSON or MVT), /hotspots."
+    crime_layers_provider: "kavach-api (api.openapi.yaml kavachMapIncidents, kavachMapHeatmap, kavachMapGridCounts, kavachMapHotspots)"
+    basemap: {format: PMTiles, file: "Protomaps AP extract", served: "static file from kavach-ui (KAVACH_PMTILES_URL)", library: pmtiles, offline: true, attribution: "© OpenStreetMap contributors (ODbL); India boundary as per Survey of India"}
+
+  # ═══════════════════ Object storage ═══════════════════
+  - id: INT-MINIO
+    version: 1
+    source_requirement: [AC-006-2, AC-005-2]
+    depends_on: [ENV-MINIO_ENDPOINT, ENV-MINIO_ACCESS_KEY, ENV-MINIO_SECRET_KEY, ENV-MINIO_BUCKET_IMAGES, ENV-MINIO_BUCKET_DOCUMENTS]
+    status: active
+    kind: object-storage
+    provider: "MinIO (AGPL-3.0) as a separate container; accessed only over the S3 API (@aws-sdk/client-s3)"
+    buckets: {images: "key images/<yyyy>/<mm>/<sha256>.<ext>, private", documents: "key documents/<sha256>.pdf, private"}
+    access: "server-side only; UI gets presigned GET URLs valid ≤ 5 min"
+    encryption: "SSE-S3 at rest; volume on AES-256 encrypted disk (AC-015-4, CAV-009)"

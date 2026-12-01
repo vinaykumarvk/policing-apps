@@ -40,8 +40,11 @@
       "artefact": "docs/spec/ap-kavach/architecture.md"
     },
     "contracts": {
-      "status": "pending",
-      "gate": "C"
+      "status": "in_review",
+      "gate": "C",
+      "artefacts_dir": "docs/spec/ap-kavach/contracts/",
+      "validator": "validate.py PASS (64 ops, 96+6 error codes, 80 env vars)",
+      "open_issues": "25 resolved, 0 open"
     },
     "gap_analysis": {
       "status": "complete",
@@ -56,10 +59,37 @@
       }
     },
     "ux_handoff": {
-      "status": "pending"
+      "status": "complete",
+      "artefacts": [
+        "docs/spec/ap-kavach/ux/handoff.md",
+        "docs/spec/ap-kavach/ux/developer_handoff.json"
+      ],
+      "validator": "pass",
+      "notes": "17 screens; Telugu copy is draft \u2014 native-speaker review required before release",
+      "decisions": {
+        "query_console_access": "all officers at own node + Analysts",
+        "legacy_approvals": "basis field added (LLD FR-012)",
+        "modify_fields": "per output type (LLD FR-012)",
+        "sub_district_trends": "LLD FR-011",
+        "patrol_plan_send": "creation raises pending output; unsigned expiry accepted",
+        "new_endpoints": [
+          "GET /api/v1/kavach/config",
+          "GET /api/v1/kavach/crime-heads",
+          "GET /api/v1/auth/config (3 apps)"
+        ],
+        "branding": "AP profile (FR-008)",
+        "fonts": "add Noto Sans Telugu (OFL)",
+        "basis_check": "Telugu-safe regex (schema-ai-signoff.sql)"
+      }
     },
     "lld": {
-      "status": "pending"
+      "status": "in_progress",
+      "done": [
+        "FR-012-legacy-enforcement (CAV-B08 exit check: verify.sh 135/135 x2)"
+      ],
+      "running": [
+        "FR-001"
+      ]
     },
     "acceptance": {
       "status": "pending"
@@ -81,7 +111,8 @@
     },
     {
       "id": "CAV-002",
-      "discharge_by": "Stage 6"
+      "discharge_by": "Stage 6",
+      "status": "input provided by UX handoff KPI sets; finalised in LLD FR-011"
     },
     {
       "id": "CAV-003",
@@ -93,7 +124,8 @@
     },
     {
       "id": "CAV-005",
-      "discharge_by": "Stage 6"
+      "discharge_by": "Stage 6",
+      "status": "discharged: MASE < 1.0 vs seasonal-naive"
     },
     {
       "id": "CAV-006",
@@ -142,7 +174,8 @@
     },
     {
       "id": "CAV-B08",
-      "discharge_by": "Stage 6 (exit check before FR-012 code)"
+      "discharge_by": "Stage 6 (exit check before FR-012 code)",
+      "status": "exit check passed 2026-12-02 (verify.sh 135/135 x2); LLD lld/FR-012-legacy-enforcement.md"
     },
     {
       "id": "CAV-B09",
