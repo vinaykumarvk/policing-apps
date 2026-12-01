@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 3
+  version: 4
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -39,7 +39,7 @@ envelopes:
 
 platform_envelope_mapping:
   id: MAP-PLATFORM-ENVELOPE
-  version: 2
+  version: 3
   source_requirement: ["architecture.md §5", "OI-03 decision"]
   depends_on: [ENV-PLATFORM, ENV-API-CORE]
   status: active
@@ -67,6 +67,17 @@ platform_envelope_mapping:
     DELEGATION_TOKEN_EXPIRED: AUTHENTICATION_REQUIRED
     DELEGATION_TOKEN_AUDIENCE: FORBIDDEN
     DELEGATION_EXCHANGE_NOT_ALLOWED: FORBIDDEN
+    DELEGATION_EXCHANGE_UNAUTHENTICATED: AUTHENTICATION_REQUIRED
+
+validation_policy:
+  id: VAL-POLICY
+  version: 1
+  source_requirement: [FR-001, "LLD FR-001 D-3", "LLD FR-001 F12/F13"]
+  depends_on: [ERR-VALIDATION_ERROR]
+  status: active
+  strict_bodies: "Every route schema declares additionalProperties: false and the three policing APIs (and kavach-api, cctns-simulator) set ajv.customOptions.removeAdditional = false, so an unknown property → 400 VALIDATION_ERROR (never silently stripped)."
+  pagination: "limit is 1..200 and offset >= 0 by schema; limit > 200 or offset < 0 → 400 VALIDATION_ERROR (no clamping)."
+  mapping: "Fastify FST_ERR_VALIDATION → 400 VALIDATION_ERROR in the api-core error handler (OI-10)."
 
 db_exception_mapping:
   id: MAP-DB-EXCEPTIONS
@@ -241,7 +252,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Resource does not exist or is outside scope (out-of-scope single resources return 404, not 403, to avoid existence leaks)."
   - id: ERR-CONFLICT
-    version: 1
+    version: 2
     source_requirement: []
     depends_on: [ENV-API-CORE]
     status: active
@@ -252,8 +263,8 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: api
-    emitted_by: [kavach-api]
-    meaning: "Generic state conflict where no more specific code applies."
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Generic state conflict where no more specific code applies (e.g. D-4 ESCALATE on an already ESCALATED alert, DRAFTED_DOCUMENT contentHash mismatch before sign-off)."
   - id: ERR-RATE_LIMITED
     version: 1
     source_requirement: ["architecture.md §5 rate limits"]
@@ -686,6 +697,105 @@ errors:
     origin: api
     emitted_by: [platform-api]
     meaning: "Token exchange requested an audience other than dopams | forensic | social-media (e.g. re-minting aud = kavach to extend its life), or the subjectToken is not an aud = kavach token."
+  - id: ERR-AI_SIGNOFF_MODIFY_NOT_ALLOWED
+    version: 1
+    source_requirement: [AC-012-2, "LLD FR-012-legacy-enforcement §5.1", "Gate C F-003"]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_MODIFY_NOT_ALLOWED
+    http_status: 422
+    retryable: false
+    user_message_key: errors.ai_signoff_modify_not_allowed
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "decision=MODIFY for an output type whose MODIFY is not allowed (only LEGAL_SECTION_SUGGESTION and PATROL_RECOMMENDATION accept MODIFY; LLD §5.1)."
+  - id: ERR-DELEGATION_EXCHANGE_UNAUTHENTICATED
+    version: 1
+    source_requirement: [ADR-K8, "Gate C F-005"]
+    depends_on: [SU-DELEGATION-TOKEN, ENV-KAVACH_SERVICE_CLIENT_ID]
+    status: active
+    code: DELEGATION_EXCHANGE_UNAUTHENTICATED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.delegation_token_invalid
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Token exchange without a valid kavach-api service credential (HTTP Basic client_credentials). A subjectToken alone is never enough."
+  - id: ERR-DOCUMENT_DUPLICATE
+    version: 1
+    source_requirement: [AC-005-2, "Gate C F-012"]
+    depends_on: []
+    status: active
+    code: DOCUMENT_DUPLICATE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.document_duplicate
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "kavach.document document_sha256_key (23505)"
+    emitted_by: [kavach-api]
+    meaning: "A document with the same sha256 is already ingested."
+  - id: ERR-INVALID_STATE
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 D-4"]
+    depends_on: []
+    status: active
+    code: INVALID_STATE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.invalid_state
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Workflow engine (packages/workflow-engine, FOR UPDATE lock): the transition is not allowed from the entity's current state."
+  - id: ERR-TRANSITION_NOT_FOUND
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 D-4"]
+    depends_on: []
+    status: active
+    code: TRANSITION_NOT_FOUND
+    http_status: 409
+    retryable: false
+    user_message_key: errors.invalid_state
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Workflow engine: the transitionId does not exist for the entity's workflow."
+  - id: ERR-INVALID_TRANSITION
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 D-4"]
+    depends_on: []
+    status: deprecated
+    code: INVALID_TRANSITION
+    http_status: 400
+    retryable: false
+    user_message_key: errors.invalid_state
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: []
+    meaning: "Pre-dae019c route pre-check code; no longer emitted. Tests expecting it are oracle defects (FR-001 TX-08); use INVALID_STATE / TRANSITION_NOT_FOUND (409)."
+  - id: ERR-REPORT_NOT_FOUND
+    version: 1
+    source_requirement: [FR-001, "LLD FR-001 FX-21"]
+    depends_on: []
+    status: active
+    code: REPORT_NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [forensic-api]
+    meaning: "GET /api/v1/reports/{id}: no report with that id in the caller's unit."
   - id: ERR-DELEGATION_AUDIENCE_UNKNOWN
     version: 1
     source_requirement: [ADR-K8]
@@ -1070,7 +1180,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "decision=MODIFY without modifiedPayload."
   - id: ERR-AI_GATE_SIGNOFF_REQUIRED
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6, BR-G6]
     depends_on: [SM-AI-OUTPUT]
     status: active
@@ -1081,12 +1191,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "ai_gate_require (called by trg_gate triggers in schema-ai-signoff-links.sql)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "Legacy approve/confirm/publish on an AI-originated row without a linked, usable (CONCUR/MODIFY) output."
   - id: ERR-AI_GATE_TYPE_MISMATCH
-    version: 1
+    version: 2
     source_requirement: [AC-012-6]
     depends_on: [SM-AI-OUTPUT]
     status: active
@@ -1097,12 +1207,12 @@ errors:
     user_visible: false
     triggers_alert: true
     origin: db-trigger
-    db_source: "ai_gate_require"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "Linked output is of a type not allowed for that legacy table."
   - id: ERR-AI_GATE_SUBJECT_MISMATCH
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1113,12 +1223,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "The linked AI output's subject_ref does not name this row (table:pk)."
   - id: ERR-AI_GATE_UNIT_MISMATCH
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1129,12 +1239,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "The linked AI output's node does not cover the row's unit hierarchy path."
   - id: ERR-AI_GATE_OUTPUT_CONSUMED
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1145,12 +1255,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "The signed AI output already approved another row; one output approves exactly one row."
   - id: ERR-AI_GATE_ORIGIN_ONE_WAY
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1161,12 +1271,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "Origin markers are one-way: AI-originated rows cannot be relabelled as officer-originated (NULL counts as AI)."
   - id: ERR-AI_GATE_LINK_FROZEN
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1177,12 +1287,12 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_gate_enforce (SECURITY DEFINER), called by the trg_gate triggers of schema-ai-signoff-links.sql"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "The AI-output link of an approved row cannot be cleared or swapped."
   - id: ERR-AI_GATE_USE_APPEND_ONLY
-    version: 1
+    version: 2
     source_requirement: [AC-012-3, AC-012-6]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1193,7 +1303,7 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: db-trigger
-    db_source: "schema-ai-signoff-links.sql (CAV-B08, LLD FR-012-legacy-enforcement)"
+    db_source: "ai_output_use_append_only_fn (trg on ai_output_use, schema-ai-signoff-links.sql)"
     sqlstate: P0001
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "Gate use records are append-only."
@@ -1232,7 +1342,7 @@ errors:
     emitted_by: [kavach-api]
     meaning: "Issue attempted while the output is not usable (pending, rejected, expired)."
   - id: ERR-RECOMMENDATION_OUTPUT_MISMATCH
-    version: 1
+    version: 2
     source_requirement: [AC-014-2]
     depends_on: [SM-RECOMMENDATION]
     status: active
@@ -1244,6 +1354,7 @@ errors:
     triggers_alert: true
     origin: db-trigger
     db_source: "kavach.recommendation_issue_guard_fn"
+    db_constraint: "kavach.recommendation_issue fk_issue_signoff (23503) — sign-off of another output, mapped to this code (Gate C F-012)"
     sqlstate: P0001
     emitted_by: [kavach-api]
     meaning: "Issue references another output's sign-off."

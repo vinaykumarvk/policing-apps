@@ -15,18 +15,21 @@ info:
     - Errors: api-core envelope `ApiError` for kavach-api, cctns-simulator and domain apps; `PlatformError` for
       platform-api; RFC 6749 `OAuthError` for the token endpoint.
     - Every protected operation resolves the caller's scope (`jurisdiction.paths`, ltree) server-side from
-      platform-signed token claims (launch token `j`/`r`/`rl`/`dg`, or a delegation token) and has a row in
+      platform-signed token claims (launch token `j` + `postings`, or a delegation token) and has a row in
       auth-matrix.yaml with the same operationId. Out-of-scope single resources return 404.
     - Sessions of kavach-api and the domain apps last at most 15 minutes and are renewed only through the
       platform (re-launch), so a posting change reaches every service within 15 minutes (AC-008-4, ADR-K8).
 
     v2 (2026-12-02): applies the coordinator's decisions on OPEN-ISSUES (ADR-K8 delegation tokens, token-carried
     scope, containing-district forecast, evaluation_run status, kavach-api worker mode).
+    v4 (2026-12-02): Gate C fixes — single sign-off write path signOffAndApply (F-002), legacy approval endpoints
+    (F-003, `x-breaking-change: true`), per-posting claims (F-006), delegation exchange needs the kavach service
+    credential (F-005), DOCUMENT_DUPLICATE (F-012), per-source queue cursors (F-016).
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 3
+    version: 4
     source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
@@ -55,6 +58,7 @@ tags:
   - {name: analytics, description: FR-010 results surfaced}
   - {name: recommendations, description: FR-014}
   - {name: signoff, description: FR-012}
+  - {name: legacy, description: FR-001 routes of the existing apps}
   - {name: evaluation, description: FR-013}
   - {name: platform, description: FR-008}
   - {name: health}
@@ -273,18 +277,23 @@ paths:
       description: |
         Same contract as the existing dopams/forensic/social-media exchange (HMAC token, audience `kavach`,
         60 s TTL, nonce recorded in sso_launch_nonce, exact-username mapping, no fallback account). The launch
-        token additionally carries `j` (ltree jurisdiction paths of the active postings), `r` (rank), `rl`
-        (rank_level 1-7, null for analyst/admin) and `dg` (designation; `d` stays the display name — ADR-K9 amended, OI-02a resolved) (ADR-K8, OI-02 decision); the local session
+        token additionally carries `j` (ltree jurisdiction paths of the active postings, used for scope) and
+        `postings` ([{path, rank, rank_level, designation}] — one entry per active posting incl. additional charge;
+        rank_level null for analyst) (ADR-K8/K9, Gate C F-006); `d` stays the display name. The local session
         copies them and expires after <= 15 minutes (renewal = re-launch through the platform). A user with empty `j`
         and no platform-wide role gets SCOPE_NOT_RESOLVED. The request also carries the aud=kavach delegation token
         minted at launch (OI-01a decision): kavach-api verifies it (HS256, aud = kavach, unexpired) and requires
         sub = launch token u (DELEGATION_SUBJECT_MISMATCH otherwise), then keeps it server-side with the session as the
-        subject_token for exchanges. It is never returned to the browser again.
+        subject_token for exchanges. It is never returned to the browser again; kavach-ui removes the fragment with
+        history.replaceState before any other script runs (Gate C F-005). On logout kavach-api discards the stored
+        aud=kavach token and its cached app tokens; already-minted tokens stay valid until their TTL (no jti deny-list,
+        Gate C F-016 decision — max exposure 300 s for app audiences, and they are useless without kavach-api's
+        service credential for exchange).
       tags: [auth]
       security: []
       x-service: kavach-api
       x-auth: public
-      x-contract: {id: API-KAV-AUTH-001, version: 3, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_SSO_SECRET, SU-SCOPE-BINDER, INT-PLATFORM-SSO], status: active}
+      x-contract: {id: API-KAV-AUTH-001, version: 4, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_SSO_SECRET, SU-SCOPE-BINDER, INT-PLATFORM-SSO], status: active}
       x-error-codes: [VALIDATION_ERROR, PLATFORM_SSO_NOT_CONFIGURED, PLATFORM_SSO_TOKEN_INVALID, PLATFORM_SSO_TOKEN_REPLAYED, PLATFORM_SSO_NO_LOCAL_USER, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_SUBJECT_MISMATCH, RATE_LIMITED]
       requestBody:
         required: true
@@ -317,7 +326,7 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-AUTH-002, version: 1, source_requirement: [AC-008-3], depends_on: [API-KAV-AUTH-001], status: active}
+      x-contract: {id: API-KAV-AUTH-002, version: 2, source_requirement: [AC-008-3], depends_on: [API-KAV-AUTH-001], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
       responses:
         "200":
@@ -599,8 +608,8 @@ paths:
       x-service: kavach-api
       x-auth: protected
       x-audit-action: document.ingest
-      x-contract: {id: API-KAV-DOC-002, version: 1, source_requirement: [AC-005-2, BR-G1, "DATA_MODEL §4 CAV-004"], depends_on: [SU-GATEWAY-EMBED, INT-MINIO], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, CONFLICT, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
+      x-contract: {id: API-KAV-DOC-002, version: 2, source_requirement: [AC-005-2, BR-G1, "DATA_MODEL §4 CAV-004"], depends_on: [SU-GATEWAY-EMBED, INT-MINIO], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, DOCUMENT_DUPLICATE, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR]
       requestBody:
         required: true
         content:
@@ -1226,17 +1235,22 @@ paths:
         aud = dopams | forensic | social-media; ADR-K8), calls each app's GET /api/v1/ai-outputs?status=PENDING_REVIEW
         with it (each app applies the token's jurisdiction paths), merges by createdAt and tags each item with its app. An unreachable app is
         reported in `sources[]` with available=false; the others are still returned (architecture §4 flow 8).
+        Paging (Gate C F-016): each source keeps its own keyset cursor; the response `nextCursor` is the composite of the
+        per-source cursors and `sources[].nextCursor` exposes each. A source that was unavailable keeps its previous
+        cursor, so no item is skipped when it recovers. The merged page holds at most `limit` items in createdAt order;
+        items beyond it stay behind each source's cursor.
       tags: [signoff]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-SIGN-001, version: 2, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 8", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-001, API-PLAT-009], status: active}
+      x-contract: {id: API-KAV-SIGN-001, version: 3, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 8", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-001, API-PLAT-009], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED]
       x-states: {ai_output: [PENDING_REVIEW]}
       parameters:
         - {name: app, in: query, schema: {$ref: "#/components/schemas/AppId"}}
         - {name: outputType, in: query, schema: {type: string}}
         - {$ref: "#/components/parameters/NodePathFilter"}
+        - {name: cursor, in: query, description: "opaque composite cursor = base64url(JSON {kavach?, dopams?, forensic?, social-media?: <that app's nextCursor>}); each source is paged independently (Gate C F-016)", schema: {type: string, maxLength: 2000}}
         - {$ref: "#/components/parameters/Limit"}
       responses:
         "200":
@@ -1276,14 +1290,14 @@ paths:
     post:
       operationId: kavachForwardSignoff
       summary: Record a sign-off — locally for app=kavach, otherwise forwarded to the owning app's signoff endpoint
-      description: For app != kavach the sign-off is forwarded with a delegation token for that app (ADR-K8); the owning app takes signer identity, rank, rank_level, designation and node ONLY from the token claims. The owning app's response (success or AI_SIGNOFF_* / DELEGATION_TOKEN_* error) is relayed unchanged. Rate limit 60/min/user.
+      description: For app != kavach the sign-off is forwarded with a delegation token for that app (ADR-K8); the owning app takes signer identity and posting ONLY from the token claims and runs the same signOffAndApply() as its own endpoints, so the legacy row state is applied in the same transaction (Gate C F-002). For app = kavach it calls signOffAndApply() locally. The owning app's response (success or AI_SIGNOFF_* / AI_GATE_* / DELEGATION_TOKEN_* error) is relayed unchanged. Rate limit 60/min/user.
       tags: [signoff]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: signoff.submit
-      x-contract: {id: API-KAV-SIGN-003, version: 2, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-003, API-PLAT-009], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_WRITE_FAILED, SIGNOFF_APP_UNAVAILABLE, DELEGATION_UNAVAILABLE, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, RATE_LIMITED]
+      x-contract: {id: API-KAV-SIGN-003, version: 3, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8], depends_on: [INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION, API-SIGN-003, API-PLAT-009], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, CONFLICT, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, SIGNOFF_APP_UNAVAILABLE, DELEGATION_UNAVAILABLE, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
       parameters:
         - {$ref: "#/components/parameters/AppPath"}
@@ -1459,12 +1473,12 @@ paths:
     get:
       operationId: listAiOutputs
       summary: AI outputs of this app whose node_path is at or below the caller's scope
-      description: Implemented once by packages/ai-signoff (route factory) and mounted by each app. Accepts the app's own session or a platform delegation token whose aud is this app (ADR-K8); scope = the token's or session's jurisdiction paths.
+      description: Implemented once by packages/ai-signoff (route factory) and mounted by each app. dopams/forensic/social-media accept their own session or a platform delegation token whose aud is that app (ADR-K8); kavach-api accepts a kavach SESSION ONLY — any delegation token, including aud = kavach, is rejected with DELEGATION_TOKEN_AUDIENCE (Gate C F-005). Scope = the session's or token's jurisdiction paths.
       tags: [signoff]
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
-      x-contract: {id: API-SIGN-001, version: 2, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 6", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-contract: {id: API-SIGN-001, version: 3, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 6", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       parameters:
         - {name: status, in: query, schema: {$ref: "#/components/schemas/AiOutputStatus"}}
@@ -1501,7 +1515,7 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
-      x-contract: {id: API-SIGN-002, version: 2, source_requirement: [AC-012-1, AC-012-2, ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-contract: {id: API-SIGN-002, version: 3, source_requirement: [AC-012-1, AC-012-2, ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       parameters:
         - {$ref: "#/components/parameters/OutputId"}
@@ -1524,18 +1538,23 @@ paths:
       operationId: signOffAiOutput
       summary: Record an officer's sign-off (concur / modify / reject) with independent basis
       description: |
-        The body carries no timestamp, rank, designation or node: signer_user_id, signer_rank, signer_rank_level,
-        signer_designation and signer_node_path come ONLY from server-verified token claims (delegation token sub,
-        rank, rank_level, designation, jurisdiction; or the session's launch-token claims u/r/rl/dg/j); the
-        jurisdiction path that contains the output node is used. signed_at is the DB now(). DB triggers enforce pending, not expired, signer ≠ requester, jurisdiction, min rank, immutability.
-        Legacy app state (e.g. forensic legal_mapping CONFIRMED) is set in the same transaction. Rate limit 60/min/user.
+        The body carries no timestamp, rank, designation or node. signer_user_id and the signer posting come ONLY from
+        server-verified claims (delegation token sub/postings, or the session's launch-token u/postings): the posting
+        whose path is the longest prefix covering the output node is used (ties: highest rank_level) — Gate C F-006.
+        signed_at is the DB now(). The handler calls SU-AI-SIGNOFF signOffAndApply(), the ONLY sign-off write path
+        (Gate C F-002): one transaction inserts ai_signoff AND applies the legacy row state from legacyStateRegistry
+        (keyed by subject_ref table — e.g. legal_mapping CONFIRMED, alert ESCALATED with unit move, report APPROVED;
+        REJECT applies the legacy reject state), which fires the DB gate (trg_gate → ai_gate_enforce, ai_output_use).
+        Any failure rolls back both, so an output is never signed without its legacy state, and never stuck.
+        DB triggers enforce pending, not expired, signer ≠ requester, jurisdiction, min rank, immutability, and the
+        legacy gate rules (AI_GATE_*). Rate limit 60/min/user.
       tags: [signoff]
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-audit-action: signoff.submit
-      x-contract: {id: API-SIGN-003, version: 2, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      x-contract: {id: API-SIGN-003, version: 3, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8, "Gate C F-002"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, CONFLICT, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
       parameters:
         - {$ref: "#/components/parameters/OutputId"}
@@ -1690,6 +1709,914 @@ paths:
                   directLogin: {type: boolean}
                   platformLoginUrl: {type: string, format: uri}
         "429": {$ref: "#/components/responses/E429"}
+
+  # ═══════════════════════ legacy approval paths (FR-012 LLD §5, Gate C F-003) — x-breaking-change ═══════════════════════
+  /api/v1/alerts/{id}/escalate:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyRequestEscalation
+      summary: Request escalation of an alert — now also raises and links an ESCALATION output (D-1, S-1)
+      description: |
+        Raise-only (pattern A): INSERT/UPDATE the request columns, raiseOutput(ESCALATION, subjectRef 'alert:<id>' |
+        'sm_alert:<id>', node = parent unit path, requestedBy = the requesting officer) and link ai_output_id, one transaction.
+        Not gated (pending_approval = TRUE is a request). sm_alert sets escalation_source = 'OFFICER' only for
+        officer-initiated non-AI escalations; AI-sourced requests keep 'AI' (one-way, SM-LEGACY-GATE). DOPAMS needs the
+        additive alert columns (LLD §8 decision 1).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-1, S-1]
+      x-legacy-table: [alert, sm_alert]
+      x-audit-action: ai_output.raise
+      x-contract: {id: API-LEG-001, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      x-states: {legacy_gate: [AI_LINKED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 3, maxLength: 2000}
+      responses:
+        "200":
+          description: Existing response plus the raised output id(s)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacyRaiseResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+  /api/v1/alerts/{id}/escalation/approve:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyApproveEscalation
+      summary: Approve an escalation request — now a sign-off (D-2, S-3)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        applyLegacyState (CONCUR): pending_approval=false, approved_by/at, escalation_level+1, unit move to the
+        parent (S-3), state_id='ESCALATED'. MODIFY not allowed for ESCALATION (AI_SIGNOFF_MODIFY_NOT_ALLOWED).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-2, S-3]
+      x-legacy-table: [alert, sm_alert]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-002, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, REJECTED], legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/alerts/{id}/escalation/reject:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyRejectEscalation
+      summary: Reject an escalation request — now a REJECT sign-off (D-3, S-4)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        decision must be REJECT; applyLegacyState = the existing reject UPDATE (not gated, recorded).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-3, S-4]
+      x-legacy-table: [alert, sm_alert]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-003, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, REJECTED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, const: REJECT}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/alerts/{id}/actions:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyAlertAction
+      summary: Alert actions — ESCALATE now requires a sign-off (D-4, S-5); other actions unchanged
+      description: |
+        For action = ESCALATE: refuse with 409 CONFLICT when the alert is already ESCALATED (D-4); otherwise raise an
+        ESCALATION output (system requester) and run signOffAndApply() with the existing ESCALATE update, one transaction.
+        decision/basis are required only for ESCALATE. Other actions keep their existing behaviour and schema fields.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-4, S-5]
+      x-legacy-table: [alert, sm_alert]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-004, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              unevaluatedProperties: false
+              required: ["action"]
+              properties:
+                action: {type: string, description: "existing action enum; ESCALATE requires decision + basis"}
+                assignedTo: {type: string}
+                note: {type: string, maxLength: 2000}
+                decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+                basis: {type: string, minLength: 20, maxLength: 4000}
+                modifiedPayload: {type: object}
+              dependentRequired: {decision: [basis]}
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/alerts/{id}/transition:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyAlertTransition
+      summary: Alert workflow transition — ESCALATE / ESCALATE_SUP / ESCALATE_CR need a sign-off; AUTO_ESCALATE is raise-only (D-5, S-6)
+      description: |
+        Officer ESCALATE*: body {transitionId, decision, basis} → signOffAndApply() around executeTransition on the same
+        PoolClient. System AUTO_ESCALATE (sla-scheduler) cannot sign: it raises the output and leaves the alert pending
+        (no state change). Unknown transition → 409 TRANSITION_NOT_FOUND; not allowed from the current state → 409
+        INVALID_STATE (FR-001 D-4). sm_alert: only escalation_source = 'AI' escalations are gated (SM-LEGACY-GATE).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-5, S-6]
+      x-legacy-table: [alert, sm_alert]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-005, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              unevaluatedProperties: false
+              required: ["transitionId"]
+              properties:
+                transitionId: {type: string, maxLength: 100}
+                remarks: {type: string, maxLength: 2000}
+                decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+                basis: {type: string, minLength: 20, maxLength: 4000}
+                modifiedPayload: {type: object}
+              dependentRequired: {decision: [basis]}
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/legal/map:
+    servers: [{url: http://dopams-api:3011}, {url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyLegalMap
+      summary: Auto/rule legal mapping — each AUTO / RULE_ENGINE mapping now raises and links a LEGAL_SECTION_SUGGESTION (D-10, D-11, F-5, S-10)
+      description: |
+        Pattern A per inserted row in the same transaction; requestedBy = system:<app>:legal-mapper. RULE_ENGINE is an
+        allowed mapping_source after the CHECK widening (LLD §8 decision 3) and counts as AI-originated.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-10, D-11, F-5, S-10]
+      x-legacy-table: [legal_mapping]
+      x-audit-action: ai_output.raise
+      x-contract: {id: API-LEG-006, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [entityType, entityId]
+              properties:
+                entityType: {type: string, maxLength: 64}
+                entityId: {type: string, format: uuid}
+                text: {type: string, maxLength: 20000}
+      responses:
+        "200":
+          description: Existing response plus the raised output id(s)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacyRaiseResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+  /api/v1/legal/mappings/{mappingId}/confirm:
+    servers: [{url: http://dopams-api:3011}, {url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    patch:
+      operationId: legacyConfirmLegalMapping
+      summary: Confirm a legal mapping — now a sign-off (D-7, F-1, S-7)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        applyLegacyState (CONCUR/MODIFY): confirmed=true, confirmed_by/at; forensic ALSO sets state_id='CONFIRMED',
+        approved_by/at (one confirmed meaning, SM-LEGACY-GATE A-LG-01). MODIFY replaces statute_id/provision_code (LLD §5.1).
+        Unlinked AI rows are raised lazily inside the transaction (requested_by system:<app>:legacy-backfill).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, forensic-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-7, F-1, S-7]
+      x-legacy-table: [legal_mapping]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-007, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED], legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/legal/mappings/{mappingId}/review:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    patch:
+      operationId: legacyReviewLegalMapping
+      summary: Review a legal mapping (approve/reject) — now a sign-off (D-8, S-8)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        APPROVE ⇔ CONCUR/MODIFY → reviewer_status='APPROVED', confirmed=true; REJECT → reviewer_status='REJECTED'.
+        The basis is stored as rationale_text. DOPAMS column names fixed first (LLD §8 decision 2).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-8, S-8]
+      x-legacy-table: [legal_mapping]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-008, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/legal/mappings/{mappingId}/approve:
+    servers: [{url: http://forensic-api:3012}]
+    post:
+      operationId: legacyApproveLegalMapping
+      summary: Forensic — approve a legal mapping — now a sign-off (F-2)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        applyLegacyState: state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at; rationale = basis.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [F-2]
+      x-legacy-table: [legal_mapping]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-009, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/legal/mappings/{mappingId}/reject:
+    servers: [{url: http://forensic-api:3012}]
+    post:
+      operationId: legacyRejectLegalMapping
+      summary: Forensic — reject a legal mapping — now a REJECT sign-off (F-3)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        decision must be REJECT; applyLegacyState: state_id='REJECTED', rejected_by/at, rejection_reason = basis.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [F-3]
+      x-legacy-table: [legal_mapping]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-010, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {ai_output: [PENDING_REVIEW, REJECTED]}
+      parameters:
+        - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, const: REJECT}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/findings/{id}/transition:
+    servers: [{url: http://forensic-api:3012}]
+    post:
+      operationId: legacyFindingTransition
+      summary: Forensic — AI finding transition — CONFIRM_* / ESCALATE_* need a sign-off; FALSE_POSITIVE is a REJECT sign-off (F-6)
+      description: |
+        CONFIRM_*/ESCALATE_* → signOffAndApply() (SUSPECT_LINK when the finding links two persons/entities, else RISK_FLAG,
+        mapped from finding_type in packages/ai-signoff config) around executeTransition. FALSE_POSITIVE → REJECT sign-off
+        plus transition (not gated). NEEDS_REVIEW is not gated and needs no decision. Unknown transition → 409
+        TRANSITION_NOT_FOUND; wrong state → 409 INVALID_STATE.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [F-6]
+      x-legacy-table: [ai_finding]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-011, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              unevaluatedProperties: false
+              required: ["transitionId"]
+              properties:
+                transitionId: {type: string, maxLength: 100}
+                remarks: {type: string, maxLength: 2000}
+                decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+                basis: {type: string, minLength: 20, maxLength: 4000}
+                modifiedPayload: {type: object}
+              dependentRequired: {decision: [basis]}
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/reports/{id}/transition:
+    servers: [{url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyReportTransition
+      summary: Report transition — APPROVE (and SM EXPORT of an unapproved AI report) of an ai_assisted report needs a sign-off (F-7, S-13)
+      description: |
+        APPROVE: the stamp UPDATE and executeTransition share ONE transaction, with signOffAndApply() first when ai_assisted.
+        DRAFTED_DOCUMENT: the API compares payload.contentHash with sha256(content_jsonb) before signing → 409 CONFLICT on
+        mismatch; MODIFY not allowed. Non-AI reports unchanged (decision/basis ignored). Publish step-up per FR-14 (FR-001 FX-16).
+        Unknown transition → 409 TRANSITION_NOT_FOUND; wrong state → 409 INVALID_STATE.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [F-7, S-13]
+      x-legacy-table: [report, report_instance]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-012, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE, MFA_REQUIRED]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              unevaluatedProperties: false
+              required: ["transitionId"]
+              properties:
+                transitionId: {type: string, maxLength: 100}
+                remarks: {type: string, maxLength: 2000}
+                decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+                basis: {type: string, minLength: 20, maxLength: 4000}
+                modifiedPayload: {type: object}
+              dependentRequired: {decision: [basis]}
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/reports/generate:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyGenerateReportDraft
+      summary: LLM report draft — now raises a DRAFTED_DOCUMENT output and returns outputId (D-14, S-14)
+      description: |
+        The generated text is stored only as ai_output.payload (contentHash + sources); the response adds outputId. Saving
+        the text into a report must send that outputId (see report save operations).
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-14, S-14]
+      x-legacy-table: [report_instance]
+      x-audit-action: ai_output.raise
+      x-contract: {id: API-LEG-013, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED, LLM_UNAVAILABLE]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: "existing generate request (unchanged)"}
+      responses:
+        "200":
+          description: Existing response plus the raised output id(s)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacyRaiseResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+  /api/v1/unocross/drafts:
+    servers: [{url: http://dopams-api:3011}]
+    post:
+      operationId: legacyCreateUnocrossDraft
+      summary: DOPAMS — create a UNOCROSS draft — now raises and links a DRAFTED_DOCUMENT (D-12)
+      description: |
+        Pattern A: subjectRef 'unocross_draft:<id>', node = common ancestor of the linked subjects' units, else 'ap'.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-12]
+      x-legacy-table: [unocross_draft]
+      x-audit-action: ai_output.raise
+      x-contract: {id: API-LEG-014, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: "existing create request (unchanged)"}
+      responses:
+        "200":
+          description: Existing response plus the raised output id(s)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacyRaiseResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
+  /api/v1/unocross/drafts/{id}/approve:
+    servers: [{url: http://dopams-api:3011}]
+    post:
+      operationId: legacyDecideUnocrossDraft
+      summary: DOPAMS — approve or reject a UNOCROSS draft — now a sign-off (D-12)
+      description: |
+        Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
+        APPROVE ⇔ CONCUR → state_id='APPROVED', approved_by/at; REJECT → state_id='REJECTED', rejection_reason = basis.
+        The existing self-approval check stays and the DB re-checks it (AI_SIGNOFF_SELF). contentHash mismatch → 409 CONFLICT.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [dopams-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-12]
+      x-legacy-table: [unocross_draft]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-015, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/LegacySignoffFields"}
+                - type: object
+                  required: []
+                  properties:
+                    decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/reports:
+    servers: [{url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    get:
+      operationId: forensicListReports
+      summary: Forensic — list reports across cases (FR-001 FX-21, new route)
+      servers: [{url: http://forensic-api:3012}]
+      tags: [legacy]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-contract: {id: API-FR001-002, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      parameters:
+        - {name: state_id, in: query, schema: {type: string, maxLength: 100}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}, description: "> 200 → 400 VALIDATION_ERROR (no clamping, FR-001 F12)"}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}, description: "< 0 → 400 VALIDATION_ERROR (FR-001 F13)"}
+      responses:
+        "200":
+          description: "{reports, total}, unit-scoped (authUser.unitId)"
+          content:
+            application/json:
+              schema: {type: object, required: [reports, total], properties: {reports: {type: array, items: {type: object}}, total: {type: integer}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+    post:
+      operationId: legacyCreateReport
+      summary: Create a report — accepts outputId of a generated draft and links it (D-14, S-14, F-7)
+      description: |
+        When outputId is present: subject must be re-bound — the API raises/links per pattern A so subject_ref = '<table>:<pk>'
+        of the new row; a contentHash mismatch → 409 CONFLICT.
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-14, S-14, F-7]
+      x-legacy-table: [report, report_instance]
+      x-audit-action: ai_output.raise
+      x-contract: {id: API-LEG-016, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "existing create/update body plus outputId"
+              properties:
+                outputId: {type: string, format: uuid, description: "DRAFTED_DOCUMENT output from POST /api/v1/reports/generate; required when the content came from it. Linking sets ai_assisted = true (one-way)."}
+      responses:
+        "200":
+          description: Saved (existing response)
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+  /api/v1/reports/{id}:
+    servers: [{url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
+    patch:
+      operationId: legacyUpdateReport
+      summary: Social Media — save report content; accepts outputId of a generated draft (S-14)
+      description: |
+        Same rules as legacyCreateReport. Changing content of a linked, approved AI report is refused by the gate
+        (AI_GATE_LINK_FROZEN / ORIGIN_ONE_WAY) and the contentHash check.
+      servers: [{url: http://social-media-api:3013}]
+      tags: [signoff]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [S-14]
+      x-legacy-table: [report_instance]
+      x-audit-action: report.update
+      x-contract: {id: API-LEG-017, version: 1, source_requirement: [AC-012-6, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: "existing create/update body plus outputId"
+              properties:
+                outputId: {type: string, format: uuid, description: "DRAFTED_DOCUMENT output from POST /api/v1/reports/generate; required when the content came from it. Linking sets ai_assisted = true (one-way)."}
+      responses:
+        "200":
+          description: Saved (existing response)
+          content:
+            application/json:
+              schema: {type: object}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+    get:
+      operationId: forensicGetReport
+      summary: Forensic — read one report (FR-001 FX-21, new route)
+      servers: [{url: http://forensic-api:3012}]
+      tags: [legacy]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-contract: {id: API-FR001-003, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, REPORT_NOT_FOUND]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: "{report} incl. content_jsonb; unit-scoped like the case list"
+          content:
+            application/json:
+              schema: {type: object, required: [report], properties: {report: {type: object}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+
+  /alert-rules:
+    servers: [{url: http://forensic-api:3012/api/v1, description: "full path /api/v1/alert-rules; keyed relative to /api/v1 because kavach-api owns the same absolute path key"}]
+    get:
+      operationId: forensicListAlertRules
+      summary: Forensic — list alert rules (FR-001 FX-20, new route; FR-13 AC-FR-13-01)
+      tags: [legacy]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-full-path: /api/v1/alert-rules
+      x-contract: {id: API-FR001-001, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, INTERNAL_ERROR]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: active, in: query, schema: {type: boolean}}
+      responses:
+        "200":
+          description: "{rules, total}"
+          content:
+            application/json:
+              schema: {type: object, required: [rules, total], properties: {rules: {type: array, items: {type: object}}, total: {type: integer}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "500": {$ref: "#/components/responses/E500"}
+    post:
+      operationId: forensicCreateAlertRule
+      summary: Forensic — create an alert rule (FR-001 FX-20, new route)
+      tags: [legacy]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: [forensic-api]
+      x-auth: protected
+      x-full-path: /api/v1/alert-rules
+      x-contract: {id: API-FR001-004, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ruleName, entityType, eventType]
+              properties:
+                ruleName: {type: string, minLength: 1, maxLength: 200}
+                entityType: {type: string, minLength: 1, maxLength: 100}
+                eventType: {type: string, minLength: 1, maxLength: 100}
+                conditions: {type: object}
+                alertType: {type: string, minLength: 1, maxLength: 100}
+                severity: {type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL]}
+                slaHours: {type: integer, minimum: 1, maximum: 720}
+                autoAssignRole: {type: string, maxLength: 100}
+      responses:
+        "201":
+          description: "{rule}"
+          content:
+            application/json:
+              schema: {type: object, required: [rule], properties: {rule: {type: object}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
 
   # ═══════════════════════ platform-api additions (FR-008) ═══════════════════════
   /api/v1/platform/hierarchy/nodes:
@@ -1849,22 +2776,25 @@ paths:
         Two callers (OI-01a decision):
         (1) platform session → any audience (dopams, forensic, social-media, kavach), claims computed from the
             session subject's active postings;
-        (2) token exchange, RFC 8693-style → body `subjectToken` = a valid, unexpired aud = kavach delegation token
-            (from launch or an earlier exchange); audience must be dopams | forensic | social-media
-            (DELEGATION_EXCHANGE_NOT_ALLOWED otherwise). The minted token copies the subject token's claims unchanged
-            (sub, jurisdiction, rank, rank_level, designation, roles) — no widening, postings are NOT re-read — and
-            exp = min(iat + 300, subject_token.exp). The subject token is not consumed.
-        Returns an HS256 JWT signed with PLATFORM_DELEGATION_SECRET (algorithm choice recorded in integration-map INT-PLATFORM-DELEGATION and OPEN-ISSUES OI-01, resolved):
-        iss = platform-api, sub = platform username, aud = target app, iat, exp = iat + 300, jti, jurisdiction (ltree
-        paths of active postings), rank, rank_level, designation, roles. Multi-use within its TTL. Claims are computed
-        from postings at mint time. Audited (platform.delegation:issue, with jti and audience).
+        (2) token exchange, RFC 8693-style → requires BOTH kavach-api's service credential (HTTP Basic,
+            KAVACH_SERVICE_CLIENT_ID / KAVACH_SERVICE_CLIENT_SECRET, client_credentials; missing or wrong →
+            DELEGATION_EXCHANGE_UNAUTHENTICATED) AND body `subjectToken` = a valid, unexpired aud = kavach delegation
+            token. So a leaked dlg token alone is useless (Gate C F-005). Audience must be dopams | forensic |
+            social-media (DELEGATION_EXCHANGE_NOT_ALLOWED otherwise). The minted token copies the subject token's
+            claims unchanged (sub, jurisdiction, postings, roles) — no widening, postings are NOT re-read.
+        TTLs: session mode — 300 s for app audiences, 900 s for aud = kavach; launch-minted aud = kavach — 900 s;
+        exchanged — min(300 s, subject_token.exp - now).
+        Returns an HS256 JWT signed with PLATFORM_DELEGATION_SECRET (algorithm choice recorded in integration-map
+        INT-PLATFORM-DELEGATION): iss = platform-api, sub, aud, iat, exp, jti, jurisdiction (ltree paths, used for
+        scope), postings [{path, rank, rank_level, designation}], roles. Multi-use within its TTL. In session mode claims
+        are computed from postings at mint time. Audited (platform.delegation:issue, with jti, audience and mode).
       tags: [platform]
-      security: [{platformSession: []}, {}]
+      security: [{platformSession: []}, {kavachServiceClient: []}]
       x-service: platform-api
       x-auth: protected
       x-audit-action: platform.delegation:issue
-      x-contract: {id: API-PLAT-009, version: 2, source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8, "OI-01a decision"], depends_on: [SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, SM-USER-POSTING], status: active}
-      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, ADMIN_BODY_INVALID, DELEGATION_AUDIENCE_UNKNOWN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_EXCHANGE_NOT_ALLOWED]
+      x-contract: {id: API-PLAT-009, version: 3, source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8, "OI-01a decision", "Gate C F-005", "Gate C F-006"], depends_on: [SU-DELEGATION-TOKEN, ENV-PLATFORM_DELEGATION_SECRET, ENV-KAVACH_SERVICE_CLIENT_ID, ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH, SM-USER-POSTING], status: active}
+      x-error-codes: [AUTH_REQUIRED, CLAIMS_DENIED, ADMIN_BODY_INVALID, DELEGATION_AUDIENCE_UNKNOWN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_EXCHANGE_NOT_ALLOWED, DELEGATION_EXCHANGE_UNAUTHENTICATED]
       requestBody:
         required: true
         content:
@@ -1962,7 +2892,8 @@ components:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "local session JWT (HS256) minted at platform-sso exchange"}
     cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "httpOnly cookie; each domain app uses its own existing cookie name"}
     platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
-    delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token (HS256, PLATFORM_DELEGATION_SECRET; TTL 300 s for app audiences, 900 s for aud = kavach minted at launch); accepted only on /api/v1/ai-outputs* (aud = that app). The aud = kavach token is used only as subjectToken in the exchange body."}
+    delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token (HS256, PLATFORM_DELEGATION_SECRET). TTL: launch-minted aud = kavach 900 s; session-minted 300 s (apps) / 900 s (kavach); exchanged min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
+    kavachServiceClient: {type: http, scheme: basic, description: "kavach-api service credential (client_credentials: KAVACH_SERVICE_CLIENT_ID / KAVACH_SERVICE_CLIENT_SECRET); required, together with subjectToken, for the delegation exchange (Gate C F-005)"}
     cctnsOAuth:
       type: oauth2
       flows:
@@ -2176,7 +3107,7 @@ components:
         username: {type: string}
         displayName: {type: string}
         roles: {type: array, items: {type: string}, description: "role templates (dgp … sho, analyst) and platform_administrator"}
-        rankLevel: {type: [integer, "null"], minimum: 1, maximum: 7, description: "1 SHO … 7 DGP (DATA_MODEL §3); null for analyst/admin"}
+        postings: {type: array, items: {$ref: "#/components/schemas/PostingClaim"}, description: "from launch-token postings (F-006); rank ladder 1 SHO … 7 DGP"}
         scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}
         language: {type: string, enum: [en, te]}
     SessionResponse:
@@ -2513,6 +3444,7 @@ components:
       type: object
       required: [items, sources]
       properties:
+        nextCursor: {type: [string, "null"], description: "composite per-source cursor (F-016)"}
         items:
           type: array
           items:
@@ -2527,7 +3459,7 @@ components:
               app: {$ref: "#/components/schemas/AppId"}
               available: {type: boolean}
               error: {type: [string, "null"], description: "error code when unavailable, e.g. SIGNOFF_APP_UNAVAILABLE"}
-              count: {type: [integer, "null"]}
+              nextCursor: {type: [string, "null"], description: "this source's own keyset cursor"}
     AiOutputType:
       type: object
       required: [outputType, adverseCapable, informational, isProtected, requiresExpiry, minRankLevel]
@@ -2643,6 +3575,28 @@ components:
         primaryPosting: {oneOf: [{$ref: "#/components/schemas/Posting"}, {type: "null"}]}
         postings: {type: array, items: {$ref: "#/components/schemas/Posting"}}
         resolvedAt: {type: string, format: date-time}
+    LegacySignoffFields:
+      description: "Sign-off fields added to every legacy approve/confirm/escalate body (LLD FR-012 §5); same semantics as SignoffRequest. Never rank, node or time."
+      type: object
+      required: [decision, basis]
+      properties:
+        decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+        basis: {type: string, minLength: 20, maxLength: 4000}
+        modifiedPayload: {type: object, description: "MODIFY only; allowed for LEGAL_SECTION_SUGGESTION (statuteId) per LLD §5.1, otherwise AI_SIGNOFF_MODIFY_NOT_ALLOWED"}
+    LegacySignoffResult:
+      type: object
+      required: [signoff, outputStatus, outputId]
+      properties:
+        outputId: {type: string, format: uuid}
+        signoff: {$ref: "#/components/schemas/Signoff"}
+        outputStatus: {$ref: "#/components/schemas/AiOutputStatus"}
+        legacyState: {type: object, description: "the legacy row after applyLegacyState (e.g. {state_id, confirmed, reviewer_status})"}
+    LegacyRaiseResult:
+      type: object
+      properties:
+        outputId: {type: [string, "null"], format: uuid}
+        outputIds: {type: array, items: {type: string, format: uuid}}
+      description: "existing response body plus the raised output id(s)"
     KavachClientConfig:
       type: object
       additionalProperties: false
@@ -2668,28 +3622,26 @@ components:
       properties:
         token: {type: string, description: "HS256 JWT"}
         tokenType: {type: string, const: Bearer}
-        expiresIn: {type: integer, const: 300}
+        expiresIn: {type: integer, minimum: 1, maximum: 900, description: "300 (session, app audience), 900 (aud = kavach), or min(300, subject remaining) for an exchange"}
         audience: {type: string, enum: [dopams, forensic, social-media, kavach]}
     DelegationTokenClaims:
       description: JWT payload of the ADR-K8 delegation token (documentation schema).
       type: object
-      required: [iss, sub, aud, iat, exp, jti, jurisdiction, roles]
+      required: [iss, sub, aud, iat, exp, jti, jurisdiction, postings, roles]
       properties:
         iss: {type: string, const: platform-api}
         sub: {type: string, description: "platform username; exact-username mapping in each app, no fallback"}
         aud: {type: string, enum: [dopams, forensic, social-media, kavach]}
         iat: {type: integer}
-        exp: {type: integer, description: "iat + 300"}
+        exp: {type: integer, description: "see TTL rules in delegationToken scheme"}
         jti: {type: string}
-        jurisdiction: {type: array, items: {$ref: "#/components/schemas/NodePath"}}
-        rank: {type: [string, "null"]}
-        rank_level: {type: [integer, "null"], minimum: 1, maximum: 7}
-        designation: {type: [string, "null"]}
+        jurisdiction: {type: array, items: {$ref: "#/components/schemas/NodePath"}, description: "scope paths (= postings[].path)"}
+        postings: {type: array, items: {$ref: "#/components/schemas/PostingClaim"}}
         roles: {type: array, items: {type: string}}
     LaunchTokenClaims:
       description: Existing SsoTokenPayload (launch-routes.ts:44) extended per ADR-K8 / OI-02 (documentation schema).
       type: object
-      required: [u, d, p, t, a, e, n, j]
+      required: [u, d, p, t, a, e, n, j, postings]
       properties:
         u: {type: string}
         d: {type: string, description: "display name (existing)"}
@@ -2698,10 +3650,17 @@ components:
         a: {type: string}
         e: {type: integer}
         n: {type: string}
-        j: {type: array, items: {$ref: "#/components/schemas/NodePath"}, description: "jurisdiction paths of active postings"}
-        r: {type: [string, "null"], description: rank}
-        rl: {type: [integer, "null"], minimum: 1, maximum: 7, description: rank_level}
-        dg: {type: [string, "null"], description: "designation — key `dg`, because `d` holds the display name (ADR-K9 amended, OI-02a resolved)"}
+        j: {type: array, items: {$ref: "#/components/schemas/NodePath"}, description: "jurisdiction paths of active postings (scope)"}
+        postings: {type: array, items: {$ref: "#/components/schemas/PostingClaim"}, description: "replaces the earlier single r/rl/dg claims (Gate C F-006)"}
+    PostingClaim:
+      type: object
+      required: [path, rank, rank_level, designation]
+      properties:
+        path: {$ref: "#/components/schemas/NodePath"}
+        rank: {type: [string, "null"]}
+        rank_level: {type: [integer, "null"], minimum: 1, maximum: 7}
+        designation: {type: [string, "null"]}
+        additionalCharge: {type: boolean}
     PlatformApp:
       type: object
       required: [id, label, state, launch_url]

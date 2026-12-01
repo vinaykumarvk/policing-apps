@@ -85,11 +85,15 @@
     "lld": {
       "status": "in_progress",
       "done": [
-        "FR-012-legacy-enforcement (CAV-B08 exit check: verify.sh 135/135 x2)"
+        "FR-012-legacy-enforcement (CAV-B08 exit check: verify.sh 135/135 x2)",
+        "FR-001 (proved in a throwaway copy: 376/377/542 pass, 0 fail, 0 skip)"
       ],
-      "running": [
-        "FR-001"
-      ]
+      "running": [],
+      "operator_decisions": {
+        "FR-001 Q-1": "strict validation approved (UI smoke before merge)",
+        "FR-001 Q-2": "5 oracle corrections approved (AC-001-3)",
+        "FR-012 escalation_source": "one-way while an escalation is open; next request states its own source; OFFICER source requires the requesting officer recorded"
+      }
     },
     "acceptance": {
       "status": "pending"
@@ -137,7 +141,8 @@
     },
     {
       "id": "CAV-008",
-      "discharge_by": "Stage 6"
+      "discharge_by": "Stage 6",
+      "status": "discharged in LLD FR-001: AUTH_DIRECT_LOGIN=true in test config, refused unless NODE_ENV in (development,test); FR-015 adds off-path tests"
     },
     {
       "id": "CAV-009",
@@ -391,11 +396,64 @@
         "CAV-B10",
         "CAV-B11"
       ]
+    },
+    "C": {
+      "attempts": [
+        {
+          "attempt": 1,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 3,
+            "CONDITIONAL": 9,
+            "INFO": 6
+          },
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          },
+          "routing": {
+            "contracts": [
+              "F-001",
+              "F-002",
+              "F-003",
+              "F-004",
+              "F-005",
+              "F-006",
+              "F-007",
+              "F-009",
+              "F-010",
+              "F-011",
+              "F-012",
+              "F-013",
+              "F-014",
+              "F-016"
+            ],
+            "data_model+LLD FR-012": [
+              "F-008 (CAV-C03)",
+              "F-004 LLD side",
+              "F-017"
+            ],
+            "ux": [
+              "F-015"
+            ]
+          },
+          "operator_decisions": {
+            "F-002": "single write path signOffAndApply() with legacyStateRegistry",
+            "F-005": "exchange needs dlg token + kavach-api service credential; kavach /ai-outputs session-only; fragment stripped first",
+            "F-006": "per-posting claims; signer rank from longest covering posting"
+          }
+        }
+      ],
+      "signed_off": false,
+      "notes": "CAV-C03 data-model amendment done (verify.sh 152/152 x2); awaiting contracts fixes, then attempt 2"
     }
   },
   "advisory": {
     "ledger": "docs/agent-insights/ap-kavach.md",
     "insights": 10,
     "accepted": 10
-  }
+  },
+  "requirements_version": "1.7"
 }

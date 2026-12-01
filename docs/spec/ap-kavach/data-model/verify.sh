@@ -251,6 +251,34 @@ expect_val $A social_media "cavb08(sm) report: approve with own signed output (h
 expect_err $A social_media "cavb08(sm) legal: reviewer_status APPROVED without link"     AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set reviewer_status='APPROVED' where mapping_id='$(u 931)'"
 expect_err $A social_media "cavb08(sm) legal: /confirm without link"                     AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 931)'"
 expect_val $A social_media "cavb08(sm) legal: own signed output approves mapping (happy)" APPROVED "update legal_mapping set ai_output_id='$(signed social_media social-media LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 931)" ap.r1.d1)', reviewer_status='APPROVED', reviewed_at=now() where mapping_id='$(u 931)'; select reviewer_status from legal_mapping where mapping_id='$(u 931)'"
+# ── CAV-C03: escalation_source (sm_alert), RULE_ENGINE mappings, dopams escalation-approval columns ──
+psqlq $A social_media <<SQL >/dev/null
+INSERT INTO sm_alert (alert_id,alert_type,title,unit_id) VALUES ('$(u 923)','AUTO_DETECTED','s3','$(u 901)'),('$(u 924)','AUTO_DETECTED','s4','$(u 901)'),
+  ('$(u 925)','AUTO_DETECTED','s5','$(u 901)'),('$(u 926)','AUTO_DETECTED','s6','$(u 901)');
+UPDATE sm_alert SET pending_approval=true, approval_requested_at=now() WHERE alert_id='$(u 925)';
+SQL
+expect_err $A social_media "cavc03(sm) escalation_source: pending AI request relabelled SLA"     AI_GATE_ORIGIN_ONE_WAY "update sm_alert set escalation_source='SLA' where alert_id='$(u 925)'"
+expect_err $A social_media "cavc03(sm) escalation_source: pending AI request relabelled OFFICER" AI_GATE_ORIGIN_ONE_WAY "update sm_alert set escalation_source='OFFICER' where alert_id='$(u 925)'"
+expect_err $A social_media "cavc03(sm) escalation_source: escalated AI alert relabelled OFFICER" AI_GATE_ORIGIN_ONE_WAY "update sm_alert set escalation_source='OFFICER' where alert_id='$(u 921)'"
+expect_err $A social_media "cavc03(sm) escalation_source: relabel in the approving statement"   AI_GATE_ORIGIN_ONE_WAY "update sm_alert set escalation_source='SLA', pending_approval=false, approved_at=now(), state_id='ESCALATED', escalation_level=escalation_level+1 where alert_id='$(u 925)'"
+expect_err $A social_media "cavc03(sm) escalation_source: value outside AI/SLA/OFFICER"         sm_alert_escalation_source_check "update sm_alert set escalation_source='HUMAN' where alert_id='$(u 926)'"
+expect_val $A social_media "cavc03(sm) SLA escalation (request + approve) not gated" ESCALATED "update sm_alert set escalation_source='SLA', pending_approval=true, escalation_level=escalation_level+1 where alert_id='$(u 923)'; update sm_alert set pending_approval=false, approved_at=now(), state_id='ESCALATED', escalation_level=escalation_level+1 where alert_id='$(u 923)'; select state_id from sm_alert where alert_id='$(u 923)'"
+expect_val $A social_media "cavc03(sm) OFFICER escalation (ESCALATE action) not gated" ESCALATED "update sm_alert set escalation_source='OFFICER', state_id='ESCALATED', priority='HIGH' where alert_id='$(u 924)'; select state_id from sm_alert where alert_id='$(u 924)'"
+expect_err $A social_media "cavc03(sm) explicit AI escalation still gated"                      AI_GATE_SIGNOFF_REQUIRED "update sm_alert set escalation_source='AI', state_id='ESCALATED_SUPERVISOR' where alert_id='$(u 926)'"
+expect_val $A social_media "cavc03(sm) RULE_ENGINE mapping accepted by widened CHECK" 1 "begin; insert into legal_mapping (entity_type,entity_id,statute_id,mapping_source,reviewer_status) values ('sm_alert','$(u 921)','$(u 911)','RULE_ENGINE','PENDING'); select count(*) from legal_mapping where mapping_source='RULE_ENGINE'; rollback"
+psqlq $A social_media -c "insert into legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) values ('$(u 935)','sm_alert','$(u 921)','$(u 911)','RULE_ENGINE')" >/dev/null
+expect_err $A social_media "cavc03(sm) RULE_ENGINE mapping approve without link gated"         AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set reviewer_status='APPROVED' where mapping_id='$(u 935)'"
+expect_err $A social_media "cavc03(sm) RULE_ENGINE->MANUAL relabel"                            AI_GATE_ORIGIN_ONE_WAY   "update legal_mapping set mapping_source='MANUAL' where mapping_id='$(u 935)'"
+psqlq $A dopams <<SQL >/dev/null
+INSERT INTO legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) VALUES ('$(u 935)','dopams_alert','$(u 921)','$(u 911)','RULE_ENGINE');
+INSERT INTO alert (alert_id,alert_type,title,unit_id) VALUES ('$(u 924)','RULE','a4','$(u 901)'),('$(u 925)','RULE','a5','$(u 901)');
+SQL
+expect_err $A dopams "cavc03(dopams) RULE_ENGINE mapping confirm without link gated"            AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 935)'"
+expect_val $A dopams "cavc03(dopams) RULE_ENGINE mapping with own signed output (happy)" t "update legal_mapping set ai_output_id='$(signed dopams dopams LEGAL_SECTION_SUGGESTION "legal_mapping:$(u 935)" ap.r1.d1)', confirmed=true where mapping_id='$(u 935)'; select confirmed from legal_mapping where mapping_id='$(u 935)'"
+expect_val $A dopams "cavc03(dopams) escalation request (D-1 columns) not gated" t "update alert set pending_approval=true, escalation_reason='r', approval_requested_at=now() where alert_id='$(u 924)'; select pending_approval from alert where alert_id='$(u 924)'"
+expect_err $A dopams "cavc03(dopams) escalation approve (D-2) without link"                    AI_GATE_SIGNOFF_REQUIRED "update alert set pending_approval=false, state_id='ESCALATED', escalation_level=coalesce(escalation_level,0)+1, approved_at=now() where alert_id='$(u 924)'"
+expect_val $A dopams "cavc03(dopams) escalation approve (D-2) with own signed output (happy)" "ESCALATED|1|false" "update alert set ai_output_id='$(signed dopams dopams ESCALATION "alert:$(u 924)" ap.r1)', pending_approval=false, state_id='ESCALATED', escalation_level=coalesce(escalation_level,0)+1, approved_at=now() where alert_id='$(u 924)'; select state_id||'|'||escalation_level||'|'||pending_approval from alert where alert_id='$(u 924)'"
+expect_val $A dopams "cavc03(dopams) escalation reject (D-3) not gated" f "update alert set pending_approval=true where alert_id='$(u 925)'; update alert set pending_approval=false, approved_at=now() where alert_id='$(u 925)'; select pending_approval from alert where alert_id='$(u 925)'"
 expect_err $PORT_APPS policing_platform "hierarchy: path not under parent" HIERARCHY_PATH_INVALID \
   "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('n1','AP','STATE','AP','AP','ap'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('n2','R1','RANGE','R','R','n1','other.r1')" 2>/dev/null
 

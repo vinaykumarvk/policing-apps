@@ -148,17 +148,18 @@ Existing CHECKs are unchanged. All DDL is `IF NOT EXISTS` or drop-and-recreate f
 
 ### 3.3 Residuals (accepted, recorded)
 
-- **Repeat ESCALATE on an already-escalated dopams alert** (D-4 while `state_id='ESCALATED'`) only raises `severity`. dopams has no `escalation_level` column, so the database does not treat it as a new step. The app must refuse ESCALATE from ESCALATED (§5 D-4).
+- **Repeat ESCALATE on an already-escalated alert** (D-4/S-5 while `state_id='ESCALATED'`) only raises `severity`/`priority`. It is not a new step for the database unless `escalation_level` or `unit_id` changes. The app must refuse ESCALATE from ESCALATED (§5 D-4).
+- **`sm_alert.escalation_source` = `'SLA'`/`'OFFICER'` is the app's claim** (CAV-C03a). The database prevents relabelling an open AI escalation but cannot verify an SLA breach. The API may set `'SLA'` only from the SLA scheduler and `'OFFICER'` only from an authenticated officer request, with `approval_requested_by` recorded (§5 S-1/S-2/S-5).
 - **The unit check runs against the row's unit at approval time.** A later change to `organization_unit.hierarchy_path` does not re-check past approvals.
 - **Rows approved before migration 002 are not re-gated.** Their link stays NULL and is frozen while they remain approved.
 - **The database cannot tell that an officer pasted an LLM draft into a report** (D-14, S-14). `ai_assisted` is only as good as the generate route's raise-and-link (§5).
 
-## 4. Transaction pattern (every gated path)
+## 4. Single write path: `signOffAndApply()` (every sign-off)
 
-All writes go through `@puda/ai-signoff` (SU-AI-SIGNOFF) on a `PoolClient` inside one transaction.
+There is exactly one way to record a sign-off. Every caller goes through `@puda/ai-signoff` `signOffAndApply()` (SU-AI-SIGNOFF): the generic `POST /api/v1/ai-outputs/:id/signoff`, the federated KAVACH queue (forwarded to the owning app), and every legacy approve/confirm/escalate/transition endpoint (thin wrappers, §5). It inserts the `ai_signoff` row **and** applies the legacy row's state or transition in the same transaction. The legacy change is looked up in a `legacyStateRegistry` keyed by the table part of `ai_output.subject_ref`. A sign-off therefore can never land without its legacy effect, and the effect can never land without the sign-off. Pattern "(B) per endpoint" from v1 of this LLD is replaced.
 
 ```
--- (A) when the AI output is produced (or the escalation is requested):
+-- (A) raise + link, when the AI output is produced (or an AI escalation is requested):
 BEGIN;
   SET LOCAL app.user_id = $actingUser;
   INSERT <legacy row> (... pk pre-generated if new ...)  -- or the existing row
@@ -167,54 +168,79 @@ BEGIN;
   UPDATE <table> SET ai_output_id = $outputId WHERE <pk> = $id;       -- allowed: row not yet approved
 COMMIT;
 
--- (B) approve / confirm / escalate (the existing endpoint, now the sign-off submit):
-BEGIN;
-  signOff(client, { outputId, signer, posting /* from verified claims only */, decision, basis, modifiedPayload,
-    applyLegacyState: (c, outcome) => outcome in (SIGNED_CONCUR, SIGNED_MODIFIED)
-        ? <legacy approve UPDATE, unchanged columns + same row>      -- trigger consumes the output
-        : <legacy reject UPDATE> })                                    -- rejects are not gated
-COMMIT;   -- any P0001 → SU-DB-ERROR-MAPPER → 409 with the AI_GATE_* / AI_SIGNOFF_* code; nothing is written
+-- (S) every sign-off, whoever calls it:
+signOffAndApply(pool, { outputId, signer, posting /* verified claims only */, decision, basis, modifiedPayload,
+                        legacyArgs? /* e.g. {transitionId, remarks} from the wrapper */ })
+  BEGIN;
+    SET LOCAL app.user_id = signer.userId;
+    SELECT … FROM ai_output WHERE output_id = $1 FOR UPDATE;          -- subject_ref → (table, pk)
+    INSERT ai_signoff (...)                                            -- DB validates; status applied by trigger
+    entry = legacyStateRegistry[table]                                 -- absent → no legacy effect (kavach-native types)
+    IF decision IN (CONCUR, MODIFY): entry.approve(client, pk, outcome, modifiedPayload, legacyArgs)
+                                     -- gated UPDATE / executeTransition(client, …); trigger consumes the output
+    ELSE:                            entry.reject(client, pk, basis, legacyArgs)   -- not gated, recorded
+  COMMIT;   -- P0001 → SU-DB-ERROR-MAPPER → HTTP status of that code in contracts/error-taxonomy.yaml (§8);
+            -- nothing is written on any error
 ```
+
+`legacyStateRegistry` (in `packages/ai-signoff/src/legacy-registry.ts`; each app registers its entries at startup, and a missing entry for a `subject_ref` table this app owns is a startup error):
+
+| Key (subject_ref table) | App | approve(…) | reject(…) |
+|---|---|---|---|
+| `alert` | dopams | D-2 UPDATE (`pending_approval=FALSE, state_id='ESCALATED', escalation_level+1, approved_by/at`, unit → parent if `legacyArgs.moveToParent`), or `executeTransition(client, …, legacyArgs.transitionId)` for D-4/D-5 | D-3 UPDATE |
+| `escalation_request` | dopams | `status='APPROVED', approved_by, decision_reason=basis` | `status='REJECTED', …` |
+| `legal_mapping` | dopams | `confirmed=true, confirmed_by/at, reviewer_status='APPROVED', reviewed_by/at`; MODIFY also sets `statute_id`/`provision_code` | `reviewer_status='REJECTED', reviewed_by/at` |
+| `unocross_draft` | dopams | `state_id='APPROVED', approved_by/at` | `state_id='REJECTED', rejection_reason=basis` |
+| `legal_mapping` | forensic | `state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at, rationale=basis` | `state_id='REJECTED', rejected_by/at, rejection_reason=basis` |
+| `ai_finding` | forensic | `executeTransition(client, …, CONFIRM_* / ESCALATE_*)` | `executeTransition(client, …, REJECT_FP_*)` |
+| `report` | forensic | `approved_at/by` stamp + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` |
+| `legal_mapping` | social-media | `reviewer_status='APPROVED', reviewed_by/at, confirmed=true, confirmed_by/at` (+ MODIFY section) | `reviewer_status='REJECTED', …` |
+| `sm_alert` | social-media | S-3 UPDATE (unit → parent, level+1, `state_id='ESCALATED'`) or `executeTransition(client, …)` for S-5/S-6 | S-4 UPDATE |
+| `report_instance` | social-media | `approved_by` + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` |
+| `classification_result` | social-media | `review_status='REVIEWED', reviewed_by/at` (no caller today) | no legacy change (the sign-off is recorded; the row stays as classified) |
+
+`executeTransition` must accept the caller's `PoolClient` (workflow-bridge change in all three apps) so the transition commits with the sign-off.
 
 Rules:
 
 - **`requested_by`:**
-  - `system:<app>:<service>` for outputs the system raises (D-10, D-13, F-5, S-10, S-11, S-12, auto escalation S-2 and D-5 AUTO_ESCALATE).
-  - The requesting officer for manual escalation requests (D-1, S-1). The database's signer ≠ requester check then gives four-eyes.
-- **Legacy rows with no link at cutover** (AI rows still pending): the approve endpoint raises the output lazily inside transaction (B), before `signOff`, with `requested_by='system:<app>:legacy-backfill'`.
-- **Escalation steps that move the unit** (S-3, D-6): `node_path` must cover the destination (parent) unit, because the trigger checks the NEW `unit_id`. The signer therefore needs jurisdiction over the parent unit.
-- **Two-statement approvals** (F-7, S-13) must share one transaction. Same-transaction reuse of the consumed output is allowed; across transactions it fails with `AI_GATE_OUTPUT_CONSUMED`.
+  - `system:<app>:<service>` for outputs the system raises (D-10, D-11, F-5, S-10, S-11, S-12, AI-sourced auto escalation D-5 AUTO_ESCALATE).
+  - The requesting officer for officer-requested AI escalations. The database's signer ≠ requester check then gives four-eyes.
+- **Legacy rows with no link at cutover** (AI rows still pending): the wrapper raises the output lazily, with `requested_by='system:<app>:legacy-backfill'`, in its own transaction (A) immediately before calling `signOffAndApply`.
+- **Escalation steps that move the unit** (S-3, D-2): `node_path` must cover the destination (parent) unit, because the trigger checks the NEW `unit_id`.
+- **Two-statement legacy effects** (report stamp + transition) are inside the one transaction. Same-transaction reuse of the consumed output is allowed by the ledger.
 
 ## 5. App-code changes the FR-012 build must make (per path)
 
 Every approve/confirm/escalate endpoint below follows these rules:
 
 - **Request body:** `{ decision: 'CONCUR'|'MODIFY'|'REJECT', basis: string (20..4000, VAL-013), modifiedPayload?: object }`. The body never carries rank, node or time.
-- **Validation:** missing or invalid basis → 422 `AI_SIGNOFF_BASIS_INVALID`.
+- **Validation:** missing or invalid basis → 400 `AI_SIGNOFF_BASIS_INVALID` (taxonomy).
+- **Implementation:** every endpoint below is a thin wrapper. It authenticates, maps legacy params to `{outputId, decision, basis, modifiedPayload, legacyArgs}`, lazily raises if unlinked, and calls `signOffAndApply()` (§4). It never writes the legacy row itself.
 - **Offline:** the UI disables the action when `isOffline`.
 - **Who may act:** the existing role guards stay. Rank and jurisdiction come from the gate.
 
 | Path | Change |
 |---|---|
-| D-1/D-2/D-3 | Pick one (operator decision §7-1). **Recommended (a):** add a DOPAMS migration mirroring `social_media/051_tiered_access.sql:28-36` for `alert` (`pending_approval`, `escalation_reason`, `approval_requested_by/at`, `approved_by/at`, `escalation_level`, `escalated_from_unit_id`), additive. D-1 then raises an ESCALATION output (`subjectRef 'alert:<id>'`, `requestedBy` = requester) and links it. D-2 becomes sign-off (B) with `applyLegacyState` = the existing UPDATE. D-3 becomes a REJECT sign-off plus the existing UPDATE. (b) Retire the routes and send EscalationQueue to D-4. |
-| D-4 | ESCALATE action: refuse when `state_id='ESCALATED'` (409 `CONFLICT`). Otherwise raise an ESCALATION output (system requester) and sign-off (B) in one transaction, with the decision sheet in the UI. |
-| D-5 / S-6 | Workflow ESCALATE/AUTO_ESCALATE/ESCALATE_SUP/ESCALATE_CR: the transition endpoint accepts `{decision, basis}` and runs (B) around `executeTransition`, which must take the caller's `PoolClient` (workflow-bridge change). System AUTO_ESCALATE (sla-scheduler) cannot sign. It must raise the output and leave the alert pending, so the transition is attempted only after sign-off (raise-only, no state change). |
+| D-1/D-2/D-3 | The `alert` columns now exist (decided; `schema-amendments.sql` CAV-C03c, shipped as a DOPAMS migration). D-1 keeps its UPDATE and, in the same transaction, raises an ESCALATION output (`subjectRef 'alert:<id>'`, `requestedBy` = requester, node = parent unit's path) and links it (A). D-2 → wrapper over `signOffAndApply` (CONCUR, registry `alert`.approve). D-3 → wrapper (REJECT). |
+| D-4 | ESCALATE action: refuse when `state_id='ESCALATED'` (409 `CONFLICT`). Otherwise raise (A) and call `signOffAndApply` with `legacyArgs.transitionId`, with the decision sheet in the UI. |
+| D-5 / S-6 | Workflow ESCALATE/AUTO_ESCALATE/ESCALATE_SUP/ESCALATE_CR: the transition endpoint accepts `{decision, basis}` and calls `signOffAndApply` (registry runs `executeTransition(client, …)`). For SM, OFFICER-sourced manual transitions (ESCALATE_SUP/ESCALATE_CR by an analyst) set `escalation_source='OFFICER'` in the same statement and are not gated; AI-sourced ones (AUTO_ESCALATE, escalations of AI-detected alerts without officer request) go through the gate. System AUTO_ESCALATE (sla-scheduler) cannot sign. It must raise the output and leave the alert pending, so the transition is attempted only after sign-off (raise-only, no state change). |
 | D-6 | Delete the dead service, or keep it under the D-1/D-2 rules. |
-| D-7 / F-1 / S-7 (`/confirm`) | Route through (B). `applyLegacyState` = the existing UPDATE, plus forensic must also set `state_id='CONFIRMED', approved_by/at` (one confirmed meaning). Lazily raise if unlinked. |
-| D-8 | Fix the column names (`reviewer_status`, drop `review_reason`, or add it additively; operator §7-2), then (B). |
-| F-2 / S-8 | Route through (B). `rationale` (F-2) gets the basis text, and the basis is required. |
-| F-3 / S-4 / reject branches | REJECT sign-off plus the existing reject UPDATE in one transaction (not gated, but recorded). |
+| D-7 / F-1 / S-7 (`/confirm`) | Wrapper over `signOffAndApply` (CONCUR). The registry sets the full confirmed state; forensic also sets `state_id='CONFIRMED', approved_by/at` (one confirmed meaning). Lazily raise if unlinked. |
+| D-8 | Column-name bug (`review_status`/`review_reason`) is fixed in **FR-001** (green baseline), not here. FR-012 only turns the fixed route into a wrapper over `signOffAndApply`. |
+| F-2 / S-8 | Wrapper over `signOffAndApply`. `rationale` (F-2) gets the basis text, and the basis is required. |
+| F-3 / S-4 / reject branches | Wrapper over `signOffAndApply` (REJECT); the registry's `reject` applies the legacy reject (not gated, but recorded). |
 | D-9 / F-4 / S-9 (manual mapping) | Unchanged (officer-authored, not gated). The UI must not offer "copy AI suggestion as manual". |
 | D-10 / F-5 / S-10 | After each AUTO insert, `raiseOutput` LEGAL_SECTION_SUGGESTION in the same transaction (payload §5.1) and link it. |
-| D-11 / S-10 rules | Fix the `'RULE_ENGINE'` CHECK violation first (operator §7-3). Then same as D-10. |
-| D-12 | Create: raise DRAFTED_DOCUMENT (`subjectRef 'unocross_draft:<id>'`, node = common ancestor of the linked subjects' units, else `ap`) and link. Approve/reject at `:544-553` → (B). The existing self-approval check stays and the database re-checks it. |
-| D-13 | No change required. If a future screen lets an officer "accept" a risk flag, it must use the sm-classification pattern. |
+| D-11 / S-10 rules | The CHECK now admits `'RULE_ENGINE'` (CAV-C03b, AI-originated, gated). Same as D-10. |
+| D-12 | Create: raise DRAFTED_DOCUMENT (`subjectRef 'unocross_draft:<id>'`, node = common ancestor of the linked subjects' units, else `ap`) and link. Approve/reject at `:544-553` → wrapper over `signOffAndApply`. The existing self-approval check stays and the database re-checks it. |
+| D-13 | No change required. If a future screen lets an officer "accept" a risk flag, it must add a registry entry and go through `signOffAndApply`. |
 | D-14 / S-14 | `/reports/generate` raises a DRAFTED_DOCUMENT output for the generated text and returns `outputId`. Saving that text into `report_instance`/`report` must send `outputId`. The API links it, which makes `ai_assisted=true`. |
-| F-6 | Finding transition CONFIRM_*/ESCALATE_* → (B) around `executeTransition` (SUSPECT_LINK when the finding links two persons/entities, else RISK_FLAG. No `finding_type` vocabulary exists in code or migrations today, so the importer must set `finding_type` from a closed list, and the list → type mapping is fixed in `packages/ai-signoff` config). FALSE_POSITIVE → REJECT sign-off plus transition. |
-| F-7 / S-13 | APPROVE: wrap the stamp UPDATE and `executeTransition` in one transaction, with (B) before them when `ai_assisted`. Non-AI reports are unchanged. |
-| S-1/S-2 | Raise and link an ESCALATION output when the request is made (S-1 requester = officer; S-2 `system:social-media:sla`). Node = parent unit path. |
-| S-3 | Becomes (B) with `applyLegacyState` = the existing UPDATE (same transaction as the unit move). For the next step, raise a new output and swap the link in the approving UPDATE (allowed only there). |
-| S-11 | None now. Any future REVIEWED writer uses (B). |
+| F-6 | Finding transition CONFIRM_*/ESCALATE_*/REJECT_FP_* → wrapper over `signOffAndApply` (registry runs `executeTransition`) (SUSPECT_LINK when the finding links two persons/entities, else RISK_FLAG. No `finding_type` vocabulary exists in code or migrations today, so the importer must set `finding_type` from a closed list, and the list → type mapping is fixed in `packages/ai-signoff` config). FALSE_POSITIVE = REJECT decision. |
+| F-7 / S-13 | APPROVE/REJECT on an `ai_assisted` report → wrapper over `signOffAndApply` (registry does the stamp + transition). Non-AI reports keep the existing route, but its stamp + transition move into one transaction. |
+| S-1/S-2/S-5 | S-2 (SLA scheduler) sets `escalation_source='SLA'` with the request: not an AI output, no raise, approval not gated. S-1/S-5 officer requests set `escalation_source='OFFICER'` and `approval_requested_by`: not gated. AI-sourced requests (`escalation_source='AI'`, e.g. a classifier/rule recommending escalation) raise and link an ESCALATION output (A), node = parent unit path. The source is set in the request statement; it cannot be relabelled while the escalation is open. |
+| S-3 | For AI-sourced escalations → wrapper over `signOffAndApply` (registry `sm_alert`.approve = the existing UPDATE incl. the unit move). SLA/OFFICER-sourced approvals keep the existing route with a required basis recorded in `escalation_reason`. For the next step, raise a new output and swap the link in the approving UPDATE (allowed only there). |
+| S-11 | None now. Any future REVIEWED writer goes through `signOffAndApply`. |
 
 **UI changes** (ux/handoff SCR-015, SCR-017, Q-002). Each existing one-click approve/confirm gains the decision sheet: decision radio, required basis with live VAL-013 guidance, and an explicit Reject decision with its own basis. Labels use `<Bilingual tKey>`, buttons use `t()`, and en/hi/pa/te keys go into each app's locales. Screens:
 
@@ -228,11 +254,11 @@ Every approve/confirm/escalate endpoint below follows these rules:
 
 | Output type (legacy source) | `payload` raised | MODIFY allowed? Editable fields | Applied on MODIFY |
 |---|---|---|---|
-| LEGAL_SECTION_SUGGESTION (legal_mapping) | `{statuteId, actName, section, provisionCode?, confidence, rationale?, entityType, entityId}` | **Yes:** `statuteId` (one replacement section; `provisionCode` follows it). Extra sections are added as MANUAL mappings. | `applyLegacyState` also sets `legal_mapping.statute_id`/`provision_code` from `modifiedPayload`. |
+| LEGAL_SECTION_SUGGESTION (legal_mapping) | `{statuteId, actName, section, provisionCode?, confidence, rationale?, entityType, entityId}` | **Yes:** `statuteId` (one replacement section; `provisionCode` follows it). Extra sections are added as MANUAL mappings. | The registry `approve` also sets `legal_mapping.statute_id`/`provision_code` from `modifiedPayload`. |
 | ESCALATION (alert, sm_alert) | `{alertId, reason, fromUnitId, toUnitId, level}` | **No** (concur/reject only). Changing the target is a new request. | — |
 | RISK_FLAG (finding, classification) | `{entityType, entityId, category, riskScore, factors}` | **No.** Analyst override stays a separate human action. | — |
 | SUSPECT_LINK (ai_finding) | `{findingId, findingType, title, evidenceRefs, confidence}` | **No** | — |
-| DRAFTED_DOCUMENT (unocross_draft, report, report_instance, generated text) | `{contentHash (sha256 of content_jsonb), title, templateId?}` + `sources` | **No.** Edit the draft, then raise a new output (the old one is REJECTed or left to expire). The signed content must equal the stored content: the API compares `contentHash` before `signOff` (409 `CONFLICT` on mismatch). | — |
+| DRAFTED_DOCUMENT (unocross_draft, report, report_instance, generated text) | `{contentHash (sha256 of content_jsonb), title, templateId?}` + `sources` | **No.** Edit the draft, then raise a new output (the old one is REJECTed or left to expire). The signed content must equal the stored content: `signOffAndApply` compares `contentHash` before inserting the sign-off (409 `CONFLICT` on mismatch). | — |
 | PATROL_RECOMMENDATION (kavach, not legacy) | per LLD FR-014 | **Yes:** officers/vehicles per area (bounded by station strength) | per LLD FR-014 |
 
 This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes the DRAFTED_DOCUMENT choice explicit.
@@ -247,30 +273,36 @@ This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes th
 6. **Post-deploy.** Run `verify.sh` against a production-like copy, plus the §10 app tests. Monitor `AI_GATE_*` 409 rates.
 7. **Rollback.** `DROP TRIGGER trg_gate ON <table>` (operator approval) restores the legacy behaviour. Columns, indexes and the ledger stay (additive, harmless).
 
-## 7. Needs operator decision
+## 7. Operator decisions (recorded 2026-12-02; details in §11)
 
-1. **DOPAMS escalation routes D-1..D-3 are broken today** (missing `alert` columns). Choose (a) an additive DOPAMS migration adding the columns (recommended), or (b) retire the routes and point EscalationQueue at the ESCALATE action.
-2. **DOPAMS `/legal/mappings/:id/review` and the pending list** use non-existent `review_status`/`review_reason`. Fix them as part of FR-012.
-3. **Rule-engine mappings** (`'RULE_ENGINE'`) violate the live `mapping_source` CHECK in DOPAMS and SM. Either widen the CHECK as a strict superset (`AUTO, MANUAL, RULE_ENGINE`; the gate already treats it as AI) or map it to `'AUTO'` in code.
-4. **SM workflow escalations to supervisor/control room** (`ESCALATED_SUPERVISOR`, `ESCALATED_CONTROL_ROOM`, incl. system AUTO_ESCALATE) are gated as ESCALATION. This is conservative, and every AI-alert escalation then needs an SDPO+ sign-off. The operator may narrow it to `ESCALATED` only.
-5. **Error-taxonomy amendment** (contracts are owned elsewhere). Add `AI_GATE_SUBJECT_MISMATCH`, `AI_GATE_UNIT_MISMATCH`, `AI_GATE_ORIGIN_ONE_WAY`, `AI_GATE_LINK_FROZEN`, `AI_GATE_OUTPUT_CONSUMED` (all 409, P0001, `db_source: ai_gate_enforce`) and `AI_GATE_USE_APPEND_ONLY` (500, alert). Update `db_source` of `AI_GATE_SIGNOFF_REQUIRED`/`AI_GATE_TYPE_MISMATCH` to `ai_gate_enforce`. Gate C must re-run.
+1. **DOPAMS escalation columns:** added (CAV-C03c, `schema-amendments.sql`).
+2. **DOPAMS `/legal/mappings/:id/review` column bug:** fixed in FR-001.
+3. **`mapping_source` CHECK:** widened to RULE_ENGINE (CAV-C03b); RULE_ENGINE rows are gated.
+4. **SM escalations:** gated only when AI-sourced (`sm_alert.escalation_source`, CAV-C03a).
+5. **Error codes:** in `contracts/error-taxonomy.yaml` (validator PASS).
+6. **Single write path:** `signOffAndApply()` + `legacyStateRegistry` (§4).
 
 ## 8. Error cases (API mapping via SU-DB-ERROR-MAPPER)
 
-| Scenario | Code | HTTP |
+| Scenario | Code | HTTP (taxonomy) |
 |---|---|---|
 | Approve without a linked, signed output | `AI_GATE_SIGNOFF_REQUIRED` | 409 |
 | Linked output of the wrong type | `AI_GATE_TYPE_MISMATCH` | 409 |
-| Output belongs to another row / has no subject | `AI_GATE_SUBJECT_MISMATCH` (taxonomy amendment) | 409 |
-| Output node does not cover the row's unit | `AI_GATE_UNIT_MISMATCH` (amendment) | 409 |
-| AI row relabelled as officer-originated | `AI_GATE_ORIGIN_ONE_WAY` (amendment) | 409 |
-| Link cleared or swapped after approval | `AI_GATE_LINK_FROZEN` (amendment) | 409 |
-| Output already used for another approval | `AI_GATE_OUTPUT_CONSUMED` (amendment) | 409 |
-| Basis invalid, self, out of scope, rank, expired, not pending | existing `AI_SIGNOFF_*` | 422/403/409 |
+| Output belongs to another row / has no subject | `AI_GATE_SUBJECT_MISMATCH` | 409 |
+| Output node does not cover the row's unit | `AI_GATE_UNIT_MISMATCH` | 403 |
+| AI row (or open AI escalation) relabelled as officer/SLA-originated | `AI_GATE_ORIGIN_ONE_WAY` | 409 |
+| Link cleared or swapped after approval | `AI_GATE_LINK_FROZEN` | 409 |
+| Output already used for another approval | `AI_GATE_OUTPUT_CONSUMED` | 409 |
+| UPDATE/DELETE on `ai_output_use` | `AI_GATE_USE_APPEND_ONLY` | 409 |
+| Basis invalid | `AI_SIGNOFF_BASIS_INVALID` | 400 |
+| Self / out of scope / rank too low | `AI_SIGNOFF_SELF` / `AI_SIGNOFF_OUT_OF_SCOPE` / `AI_SIGNOFF_RANK` | 403 |
+| Expired / not pending | `AI_SIGNOFF_EXPIRED` / `AI_SIGNOFF_NOT_PENDING` | 409 |
+
+SU-DB-ERROR-MAPPER extracts the code from the P0001 message prefix and answers with that code's `http_status` from `contracts/error-taxonomy.yaml`. There is no blanket "P0001 → 409".
 
 ## 9. Schema grounding (`\d`, fresh build from branch migrations, 2026-12-02)
 
-- **dopams.alert:** `alert_id uuid PK, state_id varchar(64) NOT NULL default 'OPEN', severity, unit_id uuid → organization_unit`. There is **no** `pending_approval`, `escalation_level`, `approved_by` or `escalation_reason`.
+- **dopams.alert:** `alert_id uuid PK, state_id varchar(64) NOT NULL default 'OPEN', severity, unit_id uuid → organization_unit`. Live, there is **no** `pending_approval`, `escalation_level`, `approved_by` or `escalation_reason`; they are added by CAV-C03c.
 - **dopams.legal_mapping:** `mapping_source text default 'AUTO'` CHECK (AUTO, MANUAL); `confirmed bool default false, confirmed_by uuid, confirmed_at, reviewer_status varchar(20) default 'PENDING', reviewed_by, reviewed_at`. No `review_status`/`review_reason`.
 - **dopams.classification_result:** `classified_by text default 'SYSTEM', analyst_override bool, review_status text default 'PENDING'` (no CHECK).
 - **dopams.unocross_draft:** `state_id` CHECK (DRAFT, PENDING_APPROVAL, APPROVED, REJECTED); `approved_by uuid, approved_at, linked_subjects jsonb`.
@@ -287,7 +319,7 @@ This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes th
 
 ## 10. Verification evidence and test specification
 
-**DB evidence:** `docs/spec/ap-kavach/data-model/verify.sh`, run from the repo root. It does a clean build from repo migrations plus the artefact DDL, loaded twice. Result 2026-12-02: **135 passed, 0 failed**, on two consecutive clean runs.
+**DB evidence:** `docs/spec/ap-kavach/data-model/verify.sh`, run from the repo root. It does a clean build from repo migrations plus the artefact DDL, loaded twice. Result 2026-12-02: **135 passed, 0 failed** on two consecutive clean runs; after CAV-C03: **152 passed, 0 failed** on two consecutive clean runs.
 
 - The 61 `cavb08(...)` probes cover every Gate B attempt-3 vector and the happy paths.
 - One `signoff: Telugu basis accepted` probe covers the coordinator's basis CHECK change. The punctuation-only basis test is unchanged and still rejected.
@@ -306,6 +338,7 @@ This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes th
 | Every approval column | dopams `reviewer_status APPROVED`, `/confirm`; unocross `approved_by stamp alone`; report `approved_at`; SM `approved_by`, `approveEscalation`, `workflow ESCALATE_SUP`, `ESCALATED (ESCALATE action)`; `escalation_request APPROVED` |
 | Wrong type / unsigned / rejected | `output of wrong type`, `linked output still pending`, `linked output REJECTed` |
 | Not over-gated | `MANUAL mapping entered confirmed needs no output`, `finding: FALSE_POSITIVE not gated`, `sm alert: escalation request not gated`, `LLM->rules reclassify stays AI (allowed)` |
+| CAV-C03 | `cavc03(sm) escalation_source:` pending AI request relabelled SLA / OFFICER, escalated AI alert relabelled OFFICER, relabel in the approving statement, value outside set (all refused); `SLA escalation (request + approve) not gated`, `OFFICER escalation not gated`, `explicit AI escalation still gated`; `RULE_ENGINE` accepted by CHECK, gated (dopams, SM), `RULE_ENGINE->MANUAL relabel` refused, happy path with own output; dopams `escalation request (D-1 columns) not gated`, `escalation approve (D-2) without link` refused, `with own signed output (happy)`, `escalation reject (D-3) not gated` |
 | Happy paths | own signed output approves its own row: dopams legal / alert / alert-at-state-node / unocross; forensic legal / finding / two-statement report approve in one transaction; SM alert / next step with fresh output / report / legal; ledger row recorded; linking derives `ai_assisted` |
 
 **App tests the FR-012 build must add** (TS-FR012-INT, per app, against a DB with migration 002):
@@ -313,12 +346,14 @@ This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes th
 | Test | Expected |
 |---|---|
 | Each §5 path's happy flow | Raise → sign (other officer, basis) → approve: 200. Legacy columns set, `ai_signoff` row, `ai_output_use` row, all in one transaction. |
-| Approve without basis | 422 `AI_SIGNOFF_BASIS_INVALID`; no row changed |
-| Approve by the requester | 403/409 `AI_SIGNOFF_SELF` |
-| Approve out of jurisdiction or below rank | `AI_SIGNOFF_OUT_OF_SCOPE` / `AI_SIGNOFF_RANK` |
+| Approve without basis | 400 `AI_SIGNOFF_BASIS_INVALID`; no row changed |
+| Approve by the requester | 403 `AI_SIGNOFF_SELF` |
+| Approve out of jurisdiction or below rank | 403 `AI_SIGNOFF_OUT_OF_SCOPE` / `AI_SIGNOFF_RANK`; unit not covered → 403 `AI_GATE_UNIT_MISMATCH` |
 | Reject | `ai_signoff` REJECT plus the legacy reject state; the row is not approvable afterwards without a new output |
 | Forensic `/confirm` | Goes through the gate and sets `state_id='CONFIRMED'` |
-| Old one-click call (no decision/basis) | 422 |
+| Old one-click call (no decision/basis) | 400 `AI_SIGNOFF_BASIS_INVALID` (or `VALIDATION_ERROR` for a missing decision) |
+| Same sign-off via generic, federated and legacy endpoint | All three produce the identical `ai_signoff` + legacy state (one code path) |
+| SM SLA-/OFFICER-sourced escalation | Approved without an output; relabel of an open AI escalation → 409 `AI_GATE_ORIGIN_ONE_WAY` |
 | Concurrent double approve | Exactly one 200; the other gets 409 `AI_SIGNOFF_NOT_PENDING` |
 | Rollback on legacy UPDATE failure | No `ai_signoff`, no `ai_output_use` (single transaction) |
 | Gate probes run as the runtime login (CAV-B05) | `ALTER TABLE … DISABLE TRIGGER` denied; `INSERT INTO ai_output_use` denied |
@@ -336,10 +371,11 @@ SELECT count(*) FROM legal_mapping lm
 SELECT count(*) FROM ai_output_use u JOIN ai_output o USING (output_id) WHERE o.subject_ref IS DISTINCT FROM u.subject_ref;
 ```
 
-## 8. Operator decisions on §7 (2026-12-02)
+## 11. Operator decisions (2026-12-02)
 
-1. DOPAMS `alert` gets the escalation-approval columns via an additive migration modelled on social_media 051 (FR-001/FR-012 implementation).
+1. DOPAMS `alert` gets the escalation-approval columns via an additive migration modelled on social_media 051. Modelled in `data-model/schema-amendments.sql` (dopams section, CAV-C03c) and shipped as a DOPAMS migration with FR-012.
 2. DOPAMS `/legal/mappings/:id/review` writing non-existent columns is an existing bug, fixed with the FR-001 green baseline.
 3. `mapping_source` CHECK in DOPAMS and Social Media is widened (strict superset) to include `RULE_ENGINE`; `RULE_ENGINE` rows are AI-originated and gated.
-4. Social Media escalations: add a one-way `escalation_source` (`AI` | `SLA` | `OFFICER`) on `sm_alert`; only AI-sourced escalations are gated, NULL counts as AI. SLA/time-based and officer-initiated escalations are not AI outputs.
+4. Social Media escalations: add a one-way `escalation_source` (`AI` | `SLA` | `OFFICER`) on `sm_alert`; only AI-sourced escalations are gated, NULL counts as AI. SLA/time-based and officer-initiated escalations are not AI outputs. Implemented in `schema-ai-signoff-links.sql` (CAV-C03a, `gate_alert_escalation_fn`). The one-way rule applies while an escalation is open (pending approval or ESCALATED*): NULL/AI → SLA/OFFICER is refused, including in the approving statement. When no escalation is open, the next request states its own source. This is needed so SLA escalations of legacy (NULL) alerts remain possible; a strict per-row rule would turn every legacy alert's SLA escalation into an AI-gated one.
+6. Single write path: every sign-off goes through `signOffAndApply()` with `legacyStateRegistry` (§4).
 5. The six `AI_GATE_*` codes are in `contracts/error-taxonomy.yaml` (validator PASS).

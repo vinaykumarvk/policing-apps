@@ -107,18 +107,23 @@ END $$;
 REVOKE ALL ON FUNCTION ai_gate_enforce(text, text, text[], uuid, uuid, boolean, boolean, boolean, boolean, ltree[]) FROM PUBLIC;
 REVOKE ALL ON ai_output_use FROM PUBLIC;
 
--- Escalation of an alert (dopams.alert, social_media.sm_alert): type ESCALATION; every alert is AI-originated
--- (rule/classifier generated; no origin marker exists). Approval event = entry into an ESCALATED* state, or a
--- further escalation step while escalated (unit moved up, or escalation_level raised with no approval pending).
--- Optional columns (pending_approval, escalation_level) are read through to_jsonb so the same function serves
--- both tables (dopams.alert has neither column today — see LLD).
+-- Escalation of an alert (dopams.alert, social_media.sm_alert): type ESCALATION. Approval event = entry into an
+-- ESCALATED* state, or a further escalation step while escalated (unit moved up, or escalation_level raised with no
+-- approval pending). Origin (CAV-C03a): an escalation is AI-sourced unless escalation_source is 'SLA' or 'OFFICER'
+-- (NULL counts as AI; dopams.alert has no such column, so it is always AI). Only AI-sourced escalations are gated.
+-- R3 one-way: while an escalation is open (pending approval or ESCALATED*), an AI-sourced escalation cannot be
+-- relabelled SLA/OFFICER (incl. NULL -> SLA/OFFICER). When no escalation is open, the next request states its source.
+-- Optional columns are read through to_jsonb so one function serves both tables.
 CREATE OR REPLACE FUNCTION gate_alert_escalation_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE n jsonb := to_jsonb(NEW); o jsonb; old_appr boolean := false; new_appr boolean; ev boolean;
+        old_ai boolean := false; new_ai boolean;
 BEGIN
   new_appr := NEW.state_id LIKE 'ESCALATED%';
+  new_ai := coalesce(n->>'escalation_source', 'AI') = 'AI';
   IF TG_OP = 'UPDATE' THEN
     o := to_jsonb(OLD);
     old_appr := OLD.state_id LIKE 'ESCALATED%';
+    old_ai := (old_appr OR (o->>'pending_approval') = 'true') AND coalesce(o->>'escalation_source', 'AI') = 'AI';
     ev := new_appr AND (NOT old_appr
             OR NEW.unit_id IS DISTINCT FROM OLD.unit_id
             OR (COALESCE((n->>'escalation_level')::int, 0) > COALESCE((o->>'escalation_level')::int, 0)
@@ -128,7 +133,7 @@ BEGIN
   END IF;
   PERFORM ai_gate_enforce(TG_OP, TG_TABLE_NAME || ':' || NEW.alert_id, ARRAY['ESCALATION'],
     CASE WHEN TG_OP = 'UPDATE' THEN OLD.ai_output_id END, NEW.ai_output_id,
-    true, true, old_appr, ev, ARRAY[ai_gate_unit_path(NEW.unit_id)]);
+    old_ai, new_ai, old_appr, ev, ARRAY[ai_gate_unit_path(NEW.unit_id)]);
   RETURN NEW;
 END $$;
 
@@ -174,7 +179,8 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- legal_mapping (LEGAL_SECTION_SUGGESTION). AI unless mapping_source = 'MANUAL' (NULL, AUTO, RULE_ENGINE = AI).
+-- legal_mapping (LEGAL_SECTION_SUGGESTION). AI unless mapping_source = 'MANUAL' (NULL, AUTO, RULE_ENGINE = AI;
+-- RULE_ENGINE admitted by the widened CHECK in schema-amendments.sql, CAV-C03b).
 -- Approved = confirmed OR reviewer_status = 'APPROVED'; approval stamps confirmed_by, confirmed_at.
 CREATE OR REPLACE FUNCTION gate_dopams_legal_mapping_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE old_ai boolean := false; old_appr boolean := false; new_appr boolean; ev boolean;
@@ -365,6 +371,13 @@ ALTER TABLE legal_mapping         ADD COLUMN IF NOT EXISTS ai_output_id uuid;
 ALTER TABLE classification_result ADD COLUMN IF NOT EXISTS ai_output_id uuid;
 ALTER TABLE report_instance       ADD COLUMN IF NOT EXISTS ai_output_id uuid;
 ALTER TABLE sm_alert              ADD COLUMN IF NOT EXISTS ai_output_id uuid;   -- escalation approval path
+-- CAV-C03(a): who sourced the current escalation. NULL = AI (legacy rows). One-way while open (gate_alert_escalation_fn).
+ALTER TABLE sm_alert              ADD COLUMN IF NOT EXISTS escalation_source text;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'sm_alert_escalation_source_check') THEN
+    ALTER TABLE sm_alert ADD CONSTRAINT sm_alert_escalation_source_check CHECK (escalation_source IN ('AI','SLA','OFFICER'));
+  END IF;
+END $$;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_legal_mapping_ai_output') THEN
     ALTER TABLE legal_mapping ADD CONSTRAINT fk_legal_mapping_ai_output FOREIGN KEY (ai_output_id) REFERENCES ai_output (output_id);
