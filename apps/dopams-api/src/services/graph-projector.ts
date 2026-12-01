@@ -1,4 +1,5 @@
 import { query, getClient } from "../db";
+import { SENSITIVE_DOC_TYPES } from "./pii-field";
 
 /**
  * Graph Projector — materializes link tables into canonical network_node/network_edge.
@@ -95,12 +96,16 @@ export async function projectSubject(subjectId: string): Promise<ProjectionStats
 
   // 3. Project identity links
   const identities = await query(
-    `SELECT id.document_pk, id.document_type, id.normalized_value, sil.confidence
+    `SELECT id.document_pk, id.document_type, id.normalized_value, id.value_last4, sil.confidence
      FROM subject_identity_link sil JOIN identity_document id ON id.document_pk = sil.document_pk
      WHERE sil.subject_id = $1`, [subjectId],
   );
   for (const doc of identities.rows) {
-    const docNodeId = await upsertNode("IDENTITY_DOC", doc.document_pk as string, `${doc.document_type}:${doc.normalized_value}`, { document_type: doc.document_type });
+    // Sensitive documents (Aadhaar, PAN) are labelled with their last four characters only.
+    const docLabel = SENSITIVE_DOC_TYPES.has(doc.document_type as string)
+      ? `${doc.document_type}:XXXX${(doc.value_last4 as string | null) ?? ""}`
+      : `${doc.document_type}:${doc.normalized_value}`;
+    const docNodeId = await upsertNode("IDENTITY_DOC", doc.document_pk as string, docLabel, { document_type: doc.document_type });
     await upsertEdge(subjectNodeId, docNodeId, "HAS_IDENTITY", { confidence: doc.confidence as number });
     nodesUpserted++;
     edgesUpserted++;
@@ -134,12 +139,13 @@ export async function projectSubject(subjectId: string): Promise<ProjectionStats
 
   // 6. Project bank account links
   const accounts = await query(
-    `SELECT ba.account_id, ba.normalized_key, ba.bank_name, sal.confidence
+    `SELECT ba.account_id, ba.account_last4, ba.bank_name, sal.confidence
      FROM subject_account_link sal JOIN bank_account ba ON ba.account_id = sal.account_id
      WHERE sal.subject_id = $1`, [subjectId],
   );
   for (const acc of accounts.rows) {
-    const accNodeId = await upsertNode("BANK_ACCOUNT", acc.account_id as string, acc.normalized_key as string, { bank_name: acc.bank_name });
+    const accLabel = `${(acc.bank_name as string | null) ?? "Account"} *${(acc.account_last4 as string | null) ?? "????"}`;
+    const accNodeId = await upsertNode("BANK_ACCOUNT", acc.account_id as string, accLabel, { bank_name: acc.bank_name });
     await upsertEdge(subjectNodeId, accNodeId, "HAS_ACCOUNT", { confidence: acc.confidence as number });
     nodesUpserted++;
     edgesUpserted++;

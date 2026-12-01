@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { decryptSubjectRow } from "./pii-field";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
 import type { ReportTemplate, ReportSection } from "@puda/api-integrations";
 
@@ -63,7 +64,7 @@ export async function assembleDossier(dossierId: string): Promise<DossierAssembl
       [subjectId],
     );
     if (subjectResult.rows.length > 0) {
-      const s = subjectResult.rows[0] as DbRow;
+      const s = decryptSubjectRow(subjectResult.rows[0] as DbRow);
       const entries: Array<{ label: string; value: string }> = [];
 
       const fieldMap: Array<[string, string]> = [

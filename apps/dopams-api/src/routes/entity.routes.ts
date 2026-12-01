@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { send400, send404, sendError } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
+import { decryptValue, identityLookupKey } from "../services/pii-field";
 import {
   normalizePhone,
   normalizeIdentityDoc,
@@ -60,9 +61,10 @@ export async function registerEntityRoutes(app: FastifyInstance): Promise<void> 
              JOIN identity_document id ON id.document_pk = sil.document_pk
              JOIN subject_profile sp ON sp.subject_id = sil.subject_id
              WHERE id.document_type = $1 AND id.normalized_value = $2 AND sp.is_merged = FALSE`,
-            [doc_type, normalized],
+            [doc_type, identityLookupKey(doc_type, normalized)],
           );
-          return { entityType: "IDENTITY", documentType: doc_type, normalizedValue: normalized, subjects: result.rows };
+          const subjects = result.rows.map((r) => ({ ...r, document_value: decryptValue(r.document_value) }));
+          return { entityType: "IDENTITY", documentType: doc_type, normalizedValue: normalized, subjects };
         }
 
         case "IMEI": {
@@ -170,10 +172,10 @@ export async function registerEntityRoutes(app: FastifyInstance): Promise<void> 
 
       return {
         phones: phones.rows,
-        identities: identities.rows,
+        identities: identities.rows.map((r) => ({ ...r, document_value: decryptValue(r.document_value) })),
         devices: devices.rows,
         vehicles: vehicles.rows,
-        accounts: accounts.rows,
+        accounts: accounts.rows.map((r) => ({ ...r, account_number: r.account_number ? decryptValue(r.account_number) : r.account_number })),
         socials: socials.rows,
         associates: associates.rows,
       };

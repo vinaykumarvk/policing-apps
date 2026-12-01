@@ -34,9 +34,17 @@ export async function findDuplicates(minSimilarity = 0.5): Promise<number> {
        jsonb_build_array(
          CASE WHEN similarity(a.full_name, b.full_name) >= $1 THEN 'name_similarity' END,
          CASE
-           WHEN a.identifiers != '{}' AND b.identifiers != '{}'
-                AND a.identifiers::text != '{}' AND b.identifiers::text != '{}'
-                AND (a.identifiers @> b.identifiers OR b.identifiers @> a.identifiers)
+           WHEN (a.identifiers != '{}' AND b.identifiers != '{}'
+                 AND a.identifiers::text != '{}' AND b.identifiers::text != '{}'
+                 AND (a.identifiers @> b.identifiers OR b.identifiers @> a.identifiers))
+                -- Aadhaar/PAN are encrypted with a random IV, so equal values no longer
+                -- compare equal in the JSON; match them through the blind-indexed
+                -- identity_document rows both subjects link to instead.
+                OR EXISTS (
+                  SELECT 1 FROM subject_identity_link la
+                  JOIN subject_identity_link lb ON lb.document_pk = la.document_pk
+                  WHERE la.subject_id = a.subject_id AND lb.subject_id = b.subject_id
+                )
            THEN 'identifier_match'
          END
        ) - 'null'::jsonb

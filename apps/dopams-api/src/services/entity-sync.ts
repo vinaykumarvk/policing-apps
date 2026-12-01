@@ -7,6 +7,7 @@ import {
   normalizeVehicleReg,
 } from "./entity-normalizer";
 import { rebuildGraph } from "./graph-projector";
+import { decryptSubjectRow, protectBankAccount, protectIdentityDoc } from "./pii-field";
 
 /**
  * Entity Sync — extracts JSONB fields from subject_profile and upserts into
@@ -57,6 +58,7 @@ export async function syncAllEntities(): Promise<SyncStats> {
             addresses, residential_address, native_or_permanent_address
      FROM subject_profile WHERE is_merged = FALSE`,
   );
+  for (const row of subjects.rows) decryptSubjectRow(row);
 
   for (const subject of subjects.rows) {
     try {
@@ -148,12 +150,14 @@ async function syncIdentifiers(
     if (!rawValue || rawValue === "—" || rawValue === "-") continue;
 
     const normalized = normalizeIdentityDoc(docType, rawValue);
+    const stored = protectIdentityDoc(docType, rawValue, normalized);
     const result = await query(
-      `INSERT INTO identity_document (document_type, document_value, normalized_value)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (document_type, normalized_value) DO UPDATE SET document_value = EXCLUDED.document_value
+      `INSERT INTO identity_document (document_type, document_value, normalized_value, value_last4)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (document_type, normalized_value) DO UPDATE
+         SET document_value = EXCLUDED.document_value, value_last4 = EXCLUDED.value_last4
        RETURNING document_pk`,
-      [docType, rawValue, normalized],
+      [docType, stored.documentValue, stored.normalizedValue, stored.valueLast4],
     );
     stats.identityDocsUpserted++;
     await upsertLink("subject_identity_link", "document_pk", subjectId, result.rows[0].document_pk, null, stats);
@@ -226,21 +230,23 @@ async function syncBankAccounts(subjectId: string, bankDetails: unknown, stats: 
       ? `${normalizeBankAccount(accountNumber)}@${ifsc.toUpperCase()}`
       : normalizeBankAccount(accountNumber);
 
+    const stored = protectBankAccount(accountNumber, normalizedKey);
     const result = await query(
       `INSERT INTO bank_account (account_number, ifsc_code, normalized_key, bank_name, branch_name,
-         account_type)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         account_type, account_last4)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (normalized_key) DO UPDATE
          SET bank_name = COALESCE(EXCLUDED.bank_name, bank_account.bank_name),
              branch_name = COALESCE(EXCLUDED.branch_name, bank_account.branch_name)
        RETURNING account_id`,
       [
-        accountNumber,
+        stored.accountNumber,
         ifsc || null,
-        normalizedKey,
+        stored.normalizedKey,
         bankName || null,
         branch || null,
         mapAccountType(acc.type || acc.account_type),
+        stored.accountLast4,
       ],
     );
     stats.bankAccountsUpserted++;

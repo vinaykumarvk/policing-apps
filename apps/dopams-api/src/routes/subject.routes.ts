@@ -6,6 +6,7 @@ import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
 import { upsertPhone, upsertIdentityDoc, linkPhoneToSubject, linkIdentityToSubject } from "../services/entity-normalizer";
 import { insertAssertion } from "../services/assertion-engine";
+import { decryptSubjectRow, decryptValue, encryptBankDetails, encryptIdentifiers, lastFour } from "../services/pii-field";
 
 const PRIVILEGED_ROLES = ["ADMINISTRATOR", "PLATFORM_ADMINISTRATOR", "INTELLIGENCE_ANALYST", "INVESTIGATING_OFFICER"];
 
@@ -13,7 +14,15 @@ const PII_FIELDS = [
   "identifiers", "addresses", "bank_account_details",
   "passport_details", "visa_details", "driving_license_details",
   "fingerprint_nfn", "dna_profile_id", "ration_card_number",
+  "aadhaar_hash", "pan_number",
 ];
+
+/** Decrypted value for privileged roles; "XXXX" + last four characters for everyone else. */
+function revealIdentifier(value: unknown, privileged: boolean): unknown {
+  if (typeof value !== "string" || !value) return value;
+  const plain = decryptValue(value);
+  return privileged ? plain : `XXXX${lastFour(plain)}`;
+}
 
 function maskSubjectPII(row: Record<string, unknown>, userRoles: string[]): Record<string, unknown> {
   if (!userRoles.some((r) => PRIVILEGED_ROLES.includes(r))) {
@@ -197,6 +206,7 @@ const JSON_FIELDS = new Set([
   "aliases", "knownLanguages", "mobileNumbers", "socialHandles", "fieldProvenance",
   "vehicleRcDetails", "drivingLicenseDetails", "passportDetails", "visaDetails", "bankAccountDetails",
   "scars", "tattoos",
+  "transportRoutes", "knownCodeWords",
 ]);
 
 // Fields that are text[] arrays — use $N::text[] casting
@@ -204,7 +214,9 @@ const ARRAY_FIELDS = new Set([
   "sectionOfLaw", "cdatLinks", "dopamsLinks", "offenderRole",
   "whatsappChatReferences", "socialMediaChatReferences", "sourceDocumentReferences",
   "drugTypesDealt", "territoryDistricts", "territoryStates",
-  "concealmentMethods", "transportRoutes", "communicationMethods", "knownCodeWords",
+  // transportRoutes and knownCodeWords are jsonb columns (migration 062), so they are
+  // serialized as JSON (JSON_FIELDS), not cast to text[].
+  "concealmentMethods", "communicationMethods",
 ]);
 
 export async function registerSubjectRoutes(app: FastifyInstance): Promise<void> {
@@ -311,7 +323,7 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     if (result.rows.length === 0) {
       return send404(reply, "SUBJECT_NOT_FOUND", "Subject not found");
     }
-    const subject = maskSubjectPII(result.rows[0], request.authUser?.roles ?? []);
+    const subject = maskSubjectPII(decryptSubjectRow(result.rows[0]), request.authUser?.roles ?? []);
     subject.completeness_score = computeCompleteness(result.rows[0]);
     // Compute age from date_of_birth instead of relying on stored value
     if (subject.date_of_birth) {
@@ -477,11 +489,11 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
       ]);
       response.entities = {
         phones: phones.rows,
-        identities: identities.rows,
+        identities: identities.rows.map((r) => ({ ...r, document_value: revealIdentifier(r.document_value, isPrivileged) })),
         addresses: addresses.rows,
         gang_associates: gangAssociates.rows,
         social_accounts: socialAccounts.rows,
-        bank_accounts: bankAccounts.rows,
+        bank_accounts: bankAccounts.rows.map((r) => ({ ...r, account_number: revealIdentifier(r.account_number, isPrivileged) })),
         vehicles: vehicles.rows,
         devices: devices.rows,
         family_members: familyMembers.rows,
@@ -578,13 +590,13 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
         $72, $73, $74, $75, $76,
         $77::text[], $78, $79, $80,
         $81, $82::text[], $83::text[],
-        $84, $85, $86::text[], $87::text[],
-        $88::text[], $89::text[],
+        $84, $85, $86::text[], $87::jsonb,
+        $88::text[], $89::jsonb,
         $90, $91, $92, $93,
         $94, $95, $96, $97)
        RETURNING subject_id, subject_ref, full_name, aliases, identifiers, state_id, unit_id, created_by, created_at`,
       [
-        subjectRef, fullName, JSON.stringify(aliases || []), JSON.stringify(identifiers || {}), userId, unitId,
+        subjectRef, fullName, JSON.stringify(aliases || []), JSON.stringify(encryptIdentifiers(identifiers || {})), userId, unitId,
         body.fatherName || null, body.motherName || null, body.spouseName || null,
         body.dateOfBirth || null, body.gender || null, body.heightCm || null, body.weightKg || null,
         body.complexion || null, body.distinguishingMarks || null, body.bloodGroup || null,
@@ -604,7 +616,7 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
         body.drivingLicenseDetails ? JSON.stringify(body.drivingLicenseDetails) : null,
         body.passportDetails ? JSON.stringify(body.passportDetails) : null,
         body.visaDetails ? JSON.stringify(body.visaDetails) : null,
-        JSON.stringify(body.bankAccountDetails || []),
+        JSON.stringify(encryptBankDetails(body.bankAccountDetails || [])),
         body.transactionMode || null, body.bankStatementAvailable ?? false,
         body.cdrStatus || "NOT_REQUESTED",
         body.cdatLinks || [], body.dopamsLinks || [],
@@ -628,8 +640,8 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
         body.supplyChainPosition || null, body.operationalLevel || null,
         body.territoryDescription || null, body.territoryDistricts || [], body.territoryStates || [],
         body.typicalQuantity || null, body.quantityCategory || null,
-        body.concealmentMethods || [], body.transportRoutes || [],
-        body.communicationMethods || [], body.knownCodeWords || [],
+        body.concealmentMethods || [], JSON.stringify(body.transportRoutes || []),
+        body.communicationMethods || [], JSON.stringify(body.knownCodeWords || []),
         body.totalConvictions ?? null, body.totalAcquittals ?? null,
         body.lastArrestedAt || null, body.isRecidivist ?? false,
         body.custodyStatus || null, body.jailName || null,
@@ -668,7 +680,7 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     }
 
     reply.code(201);
-    return { subject: maskSubjectPII(result.rows[0], request.authUser?.roles ?? []) };
+    return { subject: maskSubjectPII(decryptSubjectRow(result.rows[0]), request.authUser?.roles ?? []) };
   });
 
   // ---------- UPDATE ----------
@@ -725,7 +737,8 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
           params.push(body[bodyKey]);
         } else if (JSON_FIELDS.has(bodyKey)) {
           sets.push(`${col} = $${idx++}`);
-          params.push(JSON.stringify(body[bodyKey]));
+          const value = bodyKey === "bankAccountDetails" ? encryptBankDetails(body[bodyKey]) : body[bodyKey];
+          params.push(JSON.stringify(value));
         } else {
           sets.push(`${col} = $${idx++}`);
           params.push(body[bodyKey]);

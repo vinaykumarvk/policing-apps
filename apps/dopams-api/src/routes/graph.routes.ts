@@ -301,8 +301,8 @@ export async function registerGraphRoutes(app: FastifyInstance): Promise<void> {
           SELECT
             ft.sender_account_id AS sender_entity_id,
             ft.receiver_account_id AS receiver_entity_id,
-            ba_s.bank_name || ' *' || RIGHT(ba_s.account_number, 4) AS sender_label,
-            ba_r.bank_name || ' *' || RIGHT(ba_r.account_number, 4) AS receiver_label,
+            ba_s.bank_name || ' *' || COALESCE(ba_s.account_last4, '????') AS sender_label,
+            ba_r.bank_name || ' *' || COALESCE(ba_r.account_last4, '????') AS receiver_label,
             'BANK_ACCOUNT' AS sender_type,
             'BANK_ACCOUNT' AS receiver_type,
             ba_s.bank_name AS sender_props_bank,
@@ -317,7 +317,7 @@ export async function registerGraphRoutes(app: FastifyInstance): Promise<void> {
           JOIN bank_account ba_s ON ba_s.account_id = ft.sender_account_id
           JOIN bank_account ba_r ON ba_r.account_id = ft.receiver_account_id
           ${whereSQL}
-          GROUP BY ft.sender_account_id, ft.receiver_account_id, ba_s.bank_name, ba_s.account_number, ba_r.bank_name, ba_r.account_number
+          GROUP BY ft.sender_account_id, ft.receiver_account_id, ba_s.bank_name, ba_s.account_last4, ba_r.bank_name, ba_r.account_last4
           ORDER BY total_amount DESC
           LIMIT 100`;
       }

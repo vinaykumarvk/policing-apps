@@ -3,6 +3,7 @@ import { extractAndStore, getEntityGraph, getEntitiesForSource } from "../servic
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { resolveEntityTable } from "../services/entity-resolver";
+import { decryptDeep } from "../services/pii-field";
 
 export async function registerExtractRoutes(app: FastifyInstance): Promise<void> {
   // Extract entities from a source entity
@@ -37,7 +38,8 @@ export async function registerExtractRoutes(app: FastifyInstance): Promise<void>
         sql = `SELECT COALESCE(summary, '') || ' ' || COALESCE(details, '') AS text FROM ${table} WHERE ${idCol} = $1`;
       } else if (table === "subject_profile") {
         // subject_profile has no single remarks column; concatenate identifiers/addresses JSON + full_name
-        sql = `SELECT COALESCE(full_name, '') || ' ' || COALESCE(identifiers::text, '') || ' ' || COALESCE(addresses::text, '') AS text FROM ${table} WHERE ${idCol} = $1`;
+        // identifiers may hold encrypted Aadhaar/PAN; decrypted below before building the text.
+        sql = `SELECT COALESCE(full_name, '') AS name, identifiers, COALESCE(addresses::text, '') AS addresses FROM ${table} WHERE ${idCol} = $1`;
       } else {
         sql = `SELECT ${resolved.textCol} AS text FROM ${table} WHERE ${idCol} = $1`;
       }
@@ -47,7 +49,10 @@ export async function registerExtractRoutes(app: FastifyInstance): Promise<void>
         return send404(reply, "ENTITY_NOT_FOUND", `${entityType} not found`);
       }
 
-      const text: string = row.rows[0].text || "";
+      const r0 = row.rows[0];
+      const text: string = table === "subject_profile"
+        ? `${r0.name} ${r0.identifiers ? JSON.stringify(decryptDeep(r0.identifiers)) : ""} ${r0.addresses}`
+        : r0.text || "";
       if (!text.trim()) {
         return { entities: [], message: "No text content to extract from" };
       }

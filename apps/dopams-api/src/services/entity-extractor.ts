@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { protectExtractedEntity } from "./pii-field";
 
 interface ExtractedEntity {
   entityType: string;
@@ -77,10 +78,11 @@ export async function extractAndStore(
   const stored: DbRow[] = [];
 
   for (const entity of entities) {
+    const safe = protectExtractedEntity(entity.entityType, entity.entityValue, entity.normalizedValue);
     const result = await query(
-      `INSERT INTO extracted_entity (source_entity_type, source_entity_id, entity_type, entity_value, normalized_value, confidence)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [sourceEntityType, sourceEntityId, entity.entityType, entity.entityValue, entity.normalizedValue, entity.confidence],
+      `INSERT INTO extracted_entity (source_entity_type, source_entity_id, entity_type, entity_value, normalized_value, confidence, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [sourceEntityType, sourceEntityId, entity.entityType, safe.entityValue, safe.normalizedValue, entity.confidence, JSON.stringify(safe.metadata)],
     );
     stored.push(result.rows[0]);
   }

@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { identityLookupKey, protectIdentityDoc } from "./pii-field";
 
 /**
  * Entity Normalizer — standardizes entity values for dedup and graph matching.
@@ -113,12 +114,14 @@ export async function upsertIdentityDoc(
   rawValue: string,
 ): Promise<string> {
   const normalized = normalizeIdentityDoc(docType, rawValue);
+  const stored = protectIdentityDoc(docType, rawValue, normalized);
   const result = await query(
-    `INSERT INTO identity_document (document_type, document_value, normalized_value)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (document_type, normalized_value) DO UPDATE SET document_value = EXCLUDED.document_value
+    `INSERT INTO identity_document (document_type, document_value, normalized_value, value_last4)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (document_type, normalized_value) DO UPDATE
+       SET document_value = EXCLUDED.document_value, value_last4 = EXCLUDED.value_last4
      RETURNING document_pk`,
-    [docType, rawValue, normalized],
+    [docType, stored.documentValue, stored.normalizedValue, stored.valueLast4],
   );
   return result.rows[0].document_pk;
 }
@@ -186,7 +189,7 @@ export async function findSubjectsByIdentity(
      JOIN identity_document id ON id.document_pk = sil.document_pk
      JOIN subject_profile sp ON sp.subject_id = sil.subject_id
      WHERE id.document_type = $1 AND id.normalized_value = $2 AND sp.is_merged = FALSE`,
-    [docType, normalized],
+    [docType, identityLookupKey(docType, normalized)],
   );
   return result.rows;
 }
