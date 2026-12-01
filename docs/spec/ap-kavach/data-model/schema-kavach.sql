@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS kavach.evaluation_run (
   model_version_id uuid        NOT NULL REFERENCES kavach.model_version,
   eval_set_id     uuid         NOT NULL REFERENCES kavach.evaluation_set,
   dataset_provenance varchar(10) NOT NULL CHECK (dataset_provenance IN ('synthetic','public')),
-  passed          boolean      NOT NULL,
+  passed          boolean,                                      -- NULL while the run is in progress
   uat_report_uri  text,
   triggered_by    text         NOT NULL,                        -- user id or 'ci'
   started_at      timestamptz  NOT NULL DEFAULT now(),
@@ -244,6 +244,16 @@ CREATE TABLE IF NOT EXISTS kavach.evaluation_metric (
   baseline_value  numeric(8,5),                                 -- AC-013-5
   threshold       numeric(8,5),
   PRIMARY KEY (eval_run_id, metric)
+);
+
+CREATE TABLE IF NOT EXISTS kavach.fairness_metric (           -- BR-G7 disparity report
+  eval_run_id     uuid         NOT NULL REFERENCES kavach.evaluation_run ON DELETE CASCADE,
+  group_dimension varchar(16)  NOT NULL CHECK (group_dimension IN ('DISTRICT','GENDER')),
+  group_value     text         NOT NULL,
+  metric          varchar(24)  NOT NULL CHECK (metric IN ('PRECISION','RECALL','FPR','SELECTION_RATE')),
+  value           numeric(8,5) NOT NULL,
+  support         integer      NOT NULL,
+  PRIMARY KEY (eval_run_id, group_dimension, group_value, metric)
 );
 
 -- ═════════════ Alerts (FR-011) ═════════════
@@ -259,7 +269,8 @@ CREATE TABLE IF NOT EXISTS kavach.alert_rule (
   threshold       integer      NOT NULL CHECK (threshold > 0),
   enabled         boolean      NOT NULL DEFAULT true,
   created_at      timestamptz  NOT NULL DEFAULT now(),
-  updated_at      timestamptz  NOT NULL DEFAULT now()
+  updated_at      timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT alert_rule_area_within_node CHECK (area_path IS NULL OR area_path <@ node_path)
 );
 CREATE TABLE IF NOT EXISTS kavach.alert (
   alert_id        uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -293,8 +304,8 @@ CREATE TABLE IF NOT EXISTS kavach.recommendation (
   shift_date      date         NOT NULL,
   shift           varchar(8)   NOT NULL CHECK (shift IN ('MORNING','EVENING','NIGHT')),
   model_version_id uuid        NOT NULL REFERENCES kavach.model_version,
-  output_id       uuid         NOT NULL,                        -- kavach.ai_output (sign-off, AC-014-2)
-  expires_at      timestamptz  NOT NULL,                        -- end of shift (AC-012-5)
+  output_id       uuid         NOT NULL UNIQUE,                 -- one recommendation per AI output (sign-off, AC-014-2)
+  expires_at      timestamptz  NOT NULL,                        -- end of shift; must equal ai_output.expires_at (AC-012-5)
   created_at      timestamptz  NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS kavach.recommendation_area (
@@ -310,7 +321,49 @@ CREATE TABLE IF NOT EXISTS kavach.recommendation_area (
 );
 CREATE TABLE IF NOT EXISTS kavach.recommendation_issue (      -- issue-to-station needs a signed output
   recommendation_id uuid       PRIMARY KEY REFERENCES kavach.recommendation,
-  signoff_id      uuid         NOT NULL,                        -- FK to kavach.ai_signoff added in schema-ai-signoff.sql
+  output_id       uuid         NOT NULL,                        -- must equal recommendation.output_id (guard in post-signoff)
+  signoff_id      uuid         NOT NULL,                        -- composite FK (signoff_id, output_id) in schema-kavach-post-signoff.sql
   issued_by       text         NOT NULL,
   issued_at       timestamptz  NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS ix_recommendation_district_shift ON kavach.recommendation (district_path, shift_date);
+
+-- ═════════════ Audit (NFR-5) ═════════════
+CREATE TABLE IF NOT EXISTS kavach.audit_event (
+  audit_id        bigserial    PRIMARY KEY,
+  actor_user_id   text         NOT NULL,
+  action          text         NOT NULL,                        -- e.g. query.run, image.analyse, alert_rule.create, signoff.submit
+  resource        text         NOT NULL,                        -- route or entity reference
+  scope_paths     ltree[]      NOT NULL DEFAULT '{}',
+  outcome         varchar(10)  NOT NULL CHECK (outcome IN ('ALLOWED','DENIED','ERROR')),
+  request_id      text,
+  detail          jsonb        NOT NULL DEFAULT '{}',
+  created_at      timestamptz  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_audit_actor_time ON kavach.audit_event (actor_user_id, created_at DESC);
+CREATE OR REPLACE FUNCTION kavach.audit_append_only_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'AUDIT_APPEND_ONLY' USING ERRCODE = 'P0001'; END $$;
+DROP TRIGGER IF EXISTS trg_audit_append_only ON kavach.audit_event;
+CREATE TRIGGER trg_audit_append_only BEFORE UPDATE OR DELETE ON kavach.audit_event
+  FOR EACH ROW EXECUTE FUNCTION kavach.audit_append_only_fn();
+DROP TRIGGER IF EXISTS trg_audit_no_truncate ON kavach.audit_event;
+CREATE TRIGGER trg_audit_no_truncate BEFORE TRUNCATE ON kavach.audit_event
+  FOR EACH STATEMENT EXECUTE FUNCTION kavach.audit_append_only_fn();
+
+-- ═════════════ Relationships to the model registry (same DB; declared after both exist) ═════════════
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_hotspot_model') THEN
+    ALTER TABLE analytics.hotspot_result ADD CONSTRAINT fk_hotspot_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_forecast_model') THEN
+    ALTER TABLE analytics.forecast_result ADD CONSTRAINT fk_forecast_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_anomaly_model') THEN
+    ALTER TABLE analytics.anomaly_result ADD CONSTRAINT fk_anomaly_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_risk_model') THEN
+    ALTER TABLE analytics.risk_score ADD CONSTRAINT fk_risk_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS ix_alert_rule_path ON kavach.alert_rule USING gist (node_path);
+CREATE INDEX IF NOT EXISTS ix_risk_score_path ON analytics.risk_score USING gist (node_path);

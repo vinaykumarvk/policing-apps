@@ -16,14 +16,19 @@
       "version": "1.6"
     },
     "data_model": {
-      "status": "in_review",
+      "status": "complete",
       "gate": "B",
       "artefacts": [
         "docs/spec/ap-kavach/data-model/DATA_MODEL.md",
         "docs/spec/ap-kavach/data-model/schema-cctns-sim.sql",
         "docs/spec/ap-kavach/data-model/schema-kavach.sql",
         "docs/spec/ap-kavach/data-model/schema-ai-signoff.sql",
-        "docs/spec/ap-kavach/data-model/schema-amendments.sql"
+        "docs/spec/ap-kavach/data-model/schema-ai-signoff-links.sql",
+        "docs/spec/ap-kavach/data-model/schema-kavach-post-signoff.sql",
+        "docs/spec/ap-kavach/data-model/schema-amendments.sql",
+        "docs/spec/ap-kavach/data-model/verify.sh",
+        "docs/spec/ap-kavach/data-model/live-schema-introspection-links.txt",
+        "docs/spec/ap-kavach/live-schema-introspection.txt"
       ],
       "caveats_discharged": [
         "CAV-004",
@@ -31,14 +36,24 @@
       ]
     },
     "architecture": {
-      "status": "pending"
+      "status": "complete",
+      "artefact": "docs/spec/ap-kavach/architecture.md"
     },
     "contracts": {
       "status": "pending",
       "gate": "C"
     },
     "gap_analysis": {
-      "status": "pending"
+      "status": "complete",
+      "artefact": "docs/spec/ap-kavach/gap-analysis.md",
+      "fixtures": "docs/tests/fixture-coverage.md",
+      "summary": {
+        "PARTIAL": 12,
+        "MISSING": 31,
+        "CONFLICT": 7,
+        "UNTESTED": 2,
+        "EXISTS": 0
+      }
     },
     "ux_handoff": {
       "status": "pending"
@@ -95,6 +110,51 @@
     {
       "id": "CAV-009",
       "discharge_by": "Stage 7"
+    },
+    {
+      "id": "CAV-B01",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B02",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B03",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B04",
+      "discharge_by": "Stage 3"
+    },
+    {
+      "id": "CAV-B05",
+      "discharge_by": "Stage 6",
+      "status": "reopened"
+    },
+    {
+      "id": "CAV-B06",
+      "discharge_by": "Stage 7"
+    },
+    {
+      "id": "CAV-B07",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B08",
+      "discharge_by": "Stage 6 (exit check before FR-012 code)"
+    },
+    {
+      "id": "CAV-B09",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B10",
+      "discharge_by": "Stage 6"
+    },
+    {
+      "id": "CAV-B11",
+      "discharge_by": "accepted"
     }
   ],
   "quarantined": [],
@@ -208,6 +268,95 @@
       "caveats": [
         "CAV-008",
         "CAV-009"
+      ]
+    },
+    "B": {
+      "signed_off": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 7,
+            "CONDITIONAL": 8,
+            "INFO": 5
+          },
+          "remediated_in": "DATA_MODEL 1.1",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "requirements.md",
+              "data-model/*",
+              "live-schema-introspection.txt",
+              "manifest.json",
+              "agent-insights",
+              "live DBs read-only"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        },
+        {
+          "attempt": 2,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 5,
+            "CONDITIONAL": 2,
+            "INFO": 6
+          },
+          "remediated_in": "DATA_MODEL 1.2",
+          "verification": "verify.sh 72/72 x2",
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "requirements.md",
+              "data-model/*",
+              "architecture.md",
+              "live DBs via verify.sh"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        },
+        {
+          "attempt": 3,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 2,
+            "CONDITIONAL": 5,
+            "INFO": 5
+          },
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "input_scope": [
+              "requirements.md",
+              "data-model/*",
+              "architecture.md",
+              "verify.sh + own probes"
+            ],
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          }
+        }
+      ],
+      "verdict": "CONDITIONAL",
+      "by": "operator decision after 3 fresh-subagent attempts",
+      "at": "2026-12-02",
+      "escalation": {
+        "reason": "remediation budget exhausted",
+        "operator_decision": "sign off with caveat; legacy-app enforcement to LLD FR-012 with adversarial exit check"
+      },
+      "caveats": [
+        "CAV-B05",
+        "CAV-B06",
+        "CAV-B07",
+        "CAV-B08",
+        "CAV-B09",
+        "CAV-B10",
+        "CAV-B11"
       ]
     }
   },

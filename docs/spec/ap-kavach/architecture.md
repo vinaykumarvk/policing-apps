@@ -1,0 +1,142 @@
+# Architecture — AP KAVACH Phase 0 + Phase 1 (amendment to the policing platform)
+
+Version 1.0 · 2026-12-02 · Inputs: `requirements.md` v1.6 (Gate A), `data-model/DATA_MODEL.md` (Gate B), existing `ARCHITECTURE_AND_DESIGN_v2.0.md`, `.claude/skills/policing-project-context/SKILL.md`.
+
+This document amends the existing platform architecture; anything not stated here follows the existing conventions (npm workspaces, Fastify + `@puda/api-core`, React/Vite UIs, platform SSO).
+
+## 1. System overview
+
+KAVACH adds a query-and-analytics layer over CCTNS data to the existing policing platform. Officers launch it from the platform shell (SSO + MFA). It answers natural-language and image questions through the shared LLM gateway, streams FIR changes into an analytics store, runs crime-pattern models, shows maps and role dashboards scoped to the officer's place in the AP hierarchy, and holds every adverse-action-capable AI output for officer sign-off. External systems are simulated (CCTNS) behind connectors that can later switch to real endpoints.
+
+```mermaid
+flowchart LR
+  subgraph Platform[existing platform]
+    PW[platform-web\nshell + launcher + admin] --> PA[platform-api\nSSO, MFA, claims,\nhierarchy, postings]
+  end
+  subgraph Kavach[new]
+    KUI[kavach-ui] --> KAPI[kavach-api]
+    KAPI --> GW[(LLM gateway\napi-core llm-provider)]
+    KAPI --> KDB[(kavach DB\nkavach + analytics\nTimescale/PostGIS/pgvector)]
+    AN[services/analytics\nPython] --> KDB
+    KAPI <--> AN
+    KAPI --> OBJ[(MinIO\nimages, documents)]
+    TILES[Martin tile server] --> KDB
+    KUI --> TILES
+  end
+  subgraph Sim[external, simulated]
+    SIM[cctns-simulator API] --> CDB[(cctns_sim DB\nIIF-1..7, outbox, RLS)]
+  end
+  PA -- launch token --> KUI
+  CONN[CCTNS connector\napi-integrations] -- changed-since --> SIM
+  CONN -- cctns.fir.v1 --> K[(Apache Kafka)]
+  K --> KAPI
+  KAPI -- bind_scope + SET ROLE kavach_query\n(RLS) --> CDB
+  GW --> LLM[(cloud LLM / vision /\nembedding APIs)]
+  DOP[dopams / forensic / social-media APIs] --> SIGN[(ai_output / ai_signoff\npackages/ai-signoff)]
+  KAPI --> SIGN
+```
+
+## 2. Technology choices
+
+| Concern | Choice | Notes |
+|---|---|---|
+| New Node services | `apps/cctns-simulator`, `apps/kavach-api`: Node 22, TypeScript strict, Fastify via `createApp` (`packages/api-core/src/app-builder.ts:30`), `pg` | same as dopams/forensic/social-media |
+| New UI | `apps/kavach-ui`: React 18 + Vite, TypeScript, `@puda/shared` design tokens, `@puda/nl-assistant` components | i18n en + te (BR-G5) |
+| Analytics | `services/analytics`: Python 3.12, FastAPI, scikit-learn, statsmodels, Fairlearn, psycopg 3, pydantic | MIT/BSD/Apache licences |
+| Databases | PostgreSQL 16 image `deploy/kavach-db` (PostGIS, pgvector, TimescaleDB Apache-2, ltree) for `kavach` and `cctns_sim`; existing Cloud SQL/compose Postgres for platform and apps | AIC-001 |
+| Event stream | Apache Kafka 3.x in KRaft mode (single broker in compose); Node client `kafkajs` (MIT) | Redpanda excluded (BSL, AIC-006) |
+| Object storage | MinIO (AGPL-3.0, separate container — allowed by BR-G3 as a separate process); S3 API via `@aws-sdk/client-s3` | images, documents |
+| Maps | MapLibre GL JS (BSD-3); basemap: Protomaps PMTiles file for AP served as a static file (`pmtiles` JS, BSD-3); vector layers from PostGIS via Martin tile server (Apache-2/MIT) | AC-011-5 |
+| SQL parsing for validation | `pgsql-ast-parser` or `libpg-query` (MIT/BSD) in kavach-api | AC-004-6 |
+| Licence check | `license-checker` (npm, BSD) + `pip-licenses` (MIT) in CI with an allow-list | BR-G3 |
+
+## 3. Project structure (new and changed paths)
+
+```
+apps/
+  cctns-simulator/            new  Fastify: OpenAPI contract, OAuth2 client-credentials, changed-since
+    migrations/               new  = data-model/schema-cctns-sim.sql
+    scripts/generate.ts       new  deterministic generator (--seed --firs --profile train|holdout)
+    openapi.yaml              new  contract (Gate C)
+  kavach-api/                 new  Fastify
+    migrations/               new  = data-model/schema-kavach.sql
+    src/routes/               new  query, image, documents, alerts, dashboards, recommendations, signoff, evaluation proxy
+    src/query/                new  router (SQL/DOCS/BOTH), text-to-SQL via createNlQueryRoutes extension, SQL validator, scope binder
+    src/events/               new  Kafka consumer: enrichment → analytics.fir_event, alert-rule evaluation
+    scripts/rehearsal.ts      new  FR-007 scoring
+  kavach-ui/                  new  React/Vite SPA (views listed in requirements §0.5)
+  platform-api/               amend hierarchy + postings routes, role templates (dgp…sho, analyst), kavach registry entry, MFA-only login
+  platform-web/               amend PostingEditor, LanguageSwitcher, locales en/te
+  dopams-api, forensic-api,   amend platform claims → hierarchy scope; AUTH_DIRECT_LOGIN flag; record AI outputs via packages/ai-signoff;
+  social-media-api                  migration runner also applies packages/api-core/src/migrations/shared + packages/ai-signoff/migrations
+  dopams-ui, forensic-ui,     amend Login → platform redirect when direct login off; Forensic CaseDetail approve/reject
+  social-media-ui
+packages/
+  ai-signoff/                 new  migrations (= data-model/schema-ai-signoff.sql), TS client: raiseOutput, signOff, assertUsable, list
+  api-core/                   amend llm-provider: vision + embedding methods, new use cases; nl-query-routes: scope binder hook, post-execution rationale
+  api-integrations/           amend connectors/types.ts `mode`; new connectors/cctns-connector.ts
+  authz/                      amend JurisdictionClaim.scope += circle|subdivision|range; add `paths: string[]` (ltree) derived from postings
+services/
+  analytics/                  new  Python: kavach_analytics/{hotspots,trends,anomaly,risk,recommend,evaluate}.py, FastAPI app, pytest
+deploy/
+  kavach-db/Dockerfile        new
+  kavach-demo/                new  docker-compose.yml (Phase 0 bundle) + README runbook
+  docker-compose/policing-platform.yml  amend: add kavach services, Kafka, MinIO, Martin
+```
+
+## 4. Key flows
+
+1. **SSO launch** — platform-web → platform-api mints a single-use launch token (existing, hardened 2026-12-01) → kavach-ui `#sso=` → kavach-api `/api/v1/auth/platform-sso` → local session carrying claims incl. `jurisdiction.paths`. KAVACH appears in the launcher only once its registry gate passes (`launch_requires_platform_claim_gate_ck`, live `platform.app_registry`).
+2. **NL query (FR-004/005)** — kavach-api: (a) router decides SQL / DOCS / BOTH (LLM use case `HYBRID_ROUTER`, rule in LLD per CAV-007); (b) SQL path: data dictionary from `information_schema` + code masters → LLM `NL_TO_SQL` → AST validation (single SELECT, allowed schema `cctns`, allow-listed functions — a second layer) → as the query-service login: `BEGIN; SELECT cctns_scope.bind_scope(<paths>); SET LOCAL ROLE kavach_query; SET LOCAL statement_timeout = '10s'` → generated SQL → rows (≤ 200) → `COMMIT`. Scope is enforced by RLS on the bound transaction scope, not by the SQL (DATA_MODEL §3, §3.2) → LLM `ANSWER_RATIONALE` with SQL + rows; (c) DOCS path: hybrid search (pgvector cosine + tsvector) over `kavach.document_chunk` → cited answer; (d) `query_log` row. PII masking (existing IQW-style masker ported to `packages/api-core`) runs on every text sent to the LLM, including returned rows.
+3. **Image (FR-006)** — upload → MinIO + `image_upload` (sha256) → gateway use case `VISION_ANALYSIS` → structured result. `IMAGE_POLICY=testing` (UD-001).
+4. **Events (FR-009)** — CCTNS connector polls `GET /changes?after=<change_seq>`, publishes `cctns.fir.v1` keyed `<fir_id>:<version>`, then advances `connector_cursor` (at-least-once). kavach-api consumer: skip if `consumed_event` has the key; fetch FIR detail; enrich (§0.6 geo/time rule, `station_scope` path); insert `analytics.fir_event`; evaluate alert rules; record `consumed_event` — one transaction. Dead letters: topic `cctns.fir.v1.dlq` + existing connector dead-letter table.
+5. **Analytics (FR-010/013/014)** — `services/analytics` runs on schedule and on demand (kavach-api proxies admin calls): reads `analytics.fir_current`, writes result tables and `model_version`; evaluation reads hold-out sets and `cctns_truth` via a separate read-only role that only the evaluation job uses; risk scores and recommendations are raised as `ai_output` through kavach-api (so the sign-off gate applies).
+6. **Sign-off (FR-012)** — each app raises outputs with `packages/ai-signoff.raiseOutput()` in its own DB; kavach-api aggregates the cross-app queue by calling each app's `/api/v1/ai-outputs?status=PENDING_REVIEW` (scoped) and forwards sign-offs to the owning app; DB triggers enforce the rules (DATA_MODEL §3).
+
+7. **Org-unit → hierarchy mapping (CAV-B04)** — `platform.hierarchy_node` is the master. Each domain app gets a one-off data-repair migration that fills the new nullable `organization_unit.hierarchy_path` from a reviewed mapping file `deploy/hierarchy/org-unit-map.csv` (app, unit code → node code); it touches only that column, is idempotent, and logs unmapped units instead of guessing. Until a unit is mapped, AI outputs from that unit are raised at the state node (visible only to state-level signers), so nothing becomes signable by the wrong officer.
+8. **Federated sign-off queue (CAV-B04)** — there is no cross-database query. kavach-api calls each app's `GET /api/v1/ai-outputs?status=PENDING_REVIEW` with the officer's platform token (each app applies its own scope), merges the lists by `created_at`, and tags each item with its owning app. `POST` sign-offs are forwarded to the owning app's `POST /api/v1/ai-outputs/:id/signoff`, which inserts `ai_signoff` in its own DB (triggers enforce the rules). If an app is down, the queue shows the others plus a per-app "unavailable" banner.
+
+## 5. API design and cross-cutting concerns
+
+- REST + JSON under `/api/v1/` per service; errors use the existing envelope (`sendError`, `packages/api-core/src/errors.ts:5`): `{ error: CODE, message, statusCode }`. New codes: `LLM_UNAVAILABLE`, `QUERY_REJECTED`, `IMAGE_REJECTED`, `ANALYTICS_UNAVAILABLE`, `AI_SIGNOFF_*` (mapped 1:1 from DB exceptions), `PLATFORM_SSO_*` (existing).
+- Auth: `createAuthMiddleware` (`packages/api-core/src/middleware/auth-middleware.ts:39`) with platform claims; every handler resolves `request.scope = claims.jurisdiction.paths` and passes it to queries. No endpoint returns data outside scope (NFR-5).
+- Logging: pino JSON with correlation id; every LLM call logged by the gateway prediction log; audit events through the existing hash-chained audit.
+- Rate limits: query and image endpoints 20/min/user; sign-off 60/min.
+- CORS: `ALLOWED_ORIGINS` env, validated at startup (existing pattern).
+
+## 6. Configuration and secrets
+
+New env (secrets via Secret Manager in cloud, `.env` locally): `KAVACH_DATABASE_URL`, `CCTNS_QUERY_DATABASE_URL` (login that can `SET ROLE kavach_query`), `KAFKA_BROKERS`, `CONNECTOR_MODE_CCTNS=simulator|real`, `CCTNS_SIM_CLIENT_ID/SECRET`, `MINIO_*`, `IMAGE_POLICY=testing|restricted`, `ANALYTICS_URL`, `TILE_SERVER_URL`, LLM provider keys (existing), `AUTH_DIRECT_LOGIN=false` (dopams/forensic/social-media; `true` only in local dev and test, CAV-008).
+
+## 7. Observability
+
+`/health` and `/ready` on every new service (existing convention); `/ready` checks DB, Kafka (kavach-api), tile server reachability. Metrics logged: query latency p95 (NFR-1), event lag FIR-insert→`fir_event` (NFR-2), dashboard API p95 (NFR-3), consumer lag, DLQ size.
+
+## 8. Testing strategy
+
+| Layer | Tooling |
+|---|---|
+| Node unit + integration | vitest against a real Postgres (DB_READY harness, commit e410f62) |
+| Contract | simulator OpenAPI → generated contract tests run against simulator (and later the real endpoint) |
+| Python | pytest; models evaluated by `evaluate.py` on hold-out sets (time-ordered) |
+| Accuracy | sealed question set (FR-004), mixed set (FR-005), scope-escape set (AC-004-7) as automated suites |
+| UI / E2E | Playwright (existing `e2e/`), mobile + desktop viewports, en/te |
+| Licence | CI allow-list check (BR-G3) |
+
+## 9. Deployment
+
+- **Phase 0 demo bundle** (`deploy/kavach-demo`): single-host Docker Compose — cctns-sim DB + simulator, kavach DB, kafka, minio, martin, kavach-api, kavach-ui, analytics; one command up; runbook targets a fresh VM (AC-007-1). Disk encryption verified by runbook check (CAV-009).
+- **Platform environment**: `deploy/docker-compose/policing-platform.yml` gains the same services. Cloud Run remains the target for stateless services (kavach-api, kavach-ui, cctns-simulator, analytics); Kafka, MinIO and the Timescale/PostGIS database need a VM or managed equivalents — decided before the first cloud deploy (outside Phase 0/1 acceptance).
+- Migrations run in each container's start command (existing convention for policing APIs).
+
+## 10. Decisions (ADR summary)
+
+| ID | Decision | Alternatives rejected |
+|---|---|---|
+| ADR-K1 | CCTNS simulator as a separate DB + service | tables inside kavach DB (would hide integration seams) |
+| ADR-K2 | Scope for generated SQL enforced by RLS + `SET LOCAL kavach.scope` | WHERE-clause injection by the LLM (AIC-002) |
+| ADR-K3 | Kafka KRaft + kafkajs; connector polling with outbox-backed changed-since | DB triggers publishing directly (dual write); Redpanda (licence) |
+| ADR-K4 | Embedded pgvector retrieval in kavach (CAV-004) | calling Generic-RAG-app (bundle complexity) |
+| ADR-K5 | Universal sign-off as a shared package + per-app tables; cross-app queue aggregated by kavach-api | one central sign-off DB (cross-DB FKs impossible; apps must stay independently deployable) |
+| ADR-K6 | Analytics in Python as a separate service | models in Node (weaker ML ecosystem) |
+| ADR-K7 | Domain apps lose direct password login outside local/test; platform SSO is the only path (AC-015-5) | adding TOTP to three separate login screens |

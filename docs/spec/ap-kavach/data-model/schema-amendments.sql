@@ -21,12 +21,29 @@ CREATE TABLE IF NOT EXISTS platform.hierarchy_node (
 );
 CREATE INDEX IF NOT EXISTS hierarchy_node_path_gist ON platform.hierarchy_node USING gist (path);
 CREATE UNIQUE INDEX IF NOT EXISTS hierarchy_node_ps_cd ON platform.hierarchy_node (cctns_ps_cd) WHERE cctns_ps_cd IS NOT NULL;
+-- path must be the parent's path plus one label (F-009)
+CREATE OR REPLACE FUNCTION platform.hierarchy_node_path_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_path ltree;
+BEGIN
+  IF NEW.parent_id IS NULL THEN
+    IF nlevel(NEW.path) <> 1 THEN RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001'; END IF;
+  ELSE
+    SELECT path INTO parent_path FROM platform.hierarchy_node WHERE node_id = NEW.parent_id;
+    IF parent_path IS NULL OR subpath(NEW.path, 0, nlevel(NEW.path) - 1) <> parent_path THEN
+      RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_hierarchy_node_path ON platform.hierarchy_node;
+CREATE TRIGGER trg_hierarchy_node_path BEFORE INSERT OR UPDATE OF path, parent_id ON platform.hierarchy_node
+  FOR EACH ROW EXECUTE FUNCTION platform.hierarchy_node_path_fn();
 
 CREATE TABLE IF NOT EXISTS platform.user_posting (            -- AC-008-4
   posting_id           text        PRIMARY KEY,
   user_id              text        NOT NULL REFERENCES platform.platform_user (user_id) ON DELETE CASCADE,
   node_id              text        NOT NULL REFERENCES platform.hierarchy_node (node_id),
-  role_template        text        NOT NULL,                    -- dgp, addl_dgp, range_ig, cp, sp, sdpo, acp, ci, sho, analyst
+  role_template        text        NOT NULL CHECK (role_template IN ('dgp','addl_dgp','range_ig','range_dig','cp','sp','sdpo','acp','ci','sho','analyst')),
   is_additional_charge boolean     NOT NULL DEFAULT false,
   effective_from       date        NOT NULL,
   effective_to         date,
@@ -52,17 +69,12 @@ ALTER TABLE organization_unit ADD CONSTRAINT organization_unit_unit_type_check C
 CREATE EXTENSION IF NOT EXISTS ltree;
 ALTER TABLE organization_unit ADD COLUMN IF NOT EXISTS hierarchy_path ltree;  -- maps unit → platform node
 CREATE INDEX IF NOT EXISTS ix_org_unit_hpath ON organization_unit USING gist (hierarchy_path);
--- Existing approval flows record into the gate (AC-012-6):
-ALTER TABLE escalation_request ADD COLUMN IF NOT EXISTS ai_output_id uuid;   -- FK added after ai_output exists
-ALTER TABLE legal_mapping      ADD COLUMN IF NOT EXISTS ai_output_id uuid;
-ALTER TABLE classification_result ADD COLUMN IF NOT EXISTS ai_output_id uuid;
+-- Link columns to the sign-off gate: see schema-ai-signoff-links.sql (applied after schema-ai-signoff.sql).
 
 -- ═════════════ forensic DB ═════════════
 CREATE EXTENSION IF NOT EXISTS ltree;
 ALTER TABLE organization_unit ADD COLUMN IF NOT EXISTS hierarchy_path ltree;
-ALTER TABLE legal_mapping     ADD COLUMN IF NOT EXISTS ai_output_id uuid;
 
 -- ═════════════ social_media DB ═════════════
 CREATE EXTENSION IF NOT EXISTS ltree;
 ALTER TABLE organization_unit ADD COLUMN IF NOT EXISTS hierarchy_path ltree;
-ALTER TABLE legal_mapping     ADD COLUMN IF NOT EXISTS ai_output_id uuid;

@@ -1,0 +1,1368 @@
+# AP KAVACH Phase 0 + 1 — error taxonomy (Stage 5, Gate C)
+# Every error code that an API, DB trigger/constraint, worker or test may emit.
+# Missing code = contract defect (contracts-generator closure rule).
+contract:
+  id: CONTRACT-ERROR-TAXONOMY
+  version: 1
+  source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
+  depends_on: [CONTRACT-API]
+  status: active
+  generated: 2026-12-02
+
+envelopes:
+  - id: ENV-API-CORE
+    version: 1
+    source_requirement: ["architecture.md §5"]
+    depends_on: []
+    status: active
+    applies_to: [kavach-api, cctns-simulator, dopams-api, forensic-api, social-media-api]
+    shape: '{ "error": "<CODE>", "message": "<text>", "statusCode": <int> }'
+    optional_fields: {reason: "sub-code for QUERY_REJECTED / IMAGE_REJECTED / RATE_LIMITED", requestId: "correlation id", details: "object; never contains SQL rows or PII"}
+    code_ref: packages/api-core/src/errors.ts:5 (sendError)
+  - id: ENV-PLATFORM
+    version: 1
+    source_requirement: ["existing platform-api"]
+    depends_on: []
+    status: active
+    applies_to: [platform-api]
+    shape: '{ "error": { "code": "<CODE>", "message"?: "<text>", ...extra } }'
+    code_ref: apps/platform-api/src/auth/admin-routes.ts (json(4xx, { error: { code } }))
+    note: "Kept for compatibility with existing platform-api routes; see OPEN-ISSUES OI-03."
+  - id: ENV-OAUTH2
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: []
+    status: active
+    applies_to: ["cctns-simulator POST /oauth/token only"]
+    shape: '{ "error": "<rfc6749 code>", "error_description": "<text>" }'
+    note: "RFC 6749 §5.2 format so a real OAuth2 server can replace the simulator unchanged."
+
+db_exception_mapping:
+  id: MAP-DB-EXCEPTIONS
+  version: 1
+  source_requirement: ["architecture.md §5 (AI_SIGNOFF_* mapped 1:1 from DB exceptions)"]
+  depends_on: [CONTRACT-STATE-MACHINES]
+  status: active
+  rule: >-
+    PL/pgSQL RAISE EXCEPTION with SQLSTATE P0001: the API code is the message text up to the first ':' (e.g.
+    'AI_GATE_SIGNOFF_REQUIRED: output not signed' -> AI_GATE_SIGNOFF_REQUIRED). Constraint violations (23505 unique,
+    23514 check, 23P01 exclusion, 23503 FK) are mapped by constraint name as listed per entry (db_constraint).
+    Unmapped P0001 messages -> INTERNAL_ERROR and an error log line (never leak the raw message).
+  implemented_by: SU-DB-ERROR-MAPPER
+
+user_message_keys:
+  convention: "errors.<code in lower_snake_case>; present in en + te locale files of every UI that can show it (BR-G5)"
+
+errors:
+  # ───────────── Generic / existing api-core ─────────────
+  - id: ERR-VALIDATION_ERROR
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: VALIDATION_ERROR
+    http_status: 400
+    retryable: false
+    user_message_key: errors.validation_error
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, cctns-simulator, dopams-api, forensic-api, social-media-api]
+    meaning: "Request body/query failed JSON-schema validation (Fastify FST_ERR_VALIDATION is mapped to this code)."
+  - id: ERR-AUTHENTICATION_REQUIRED
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: AUTHENTICATION_REQUIRED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.authentication_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "No session cookie or bearer token (existing auth-middleware.ts:178)."
+  - id: ERR-INVALID_TOKEN
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: INVALID_TOKEN
+    http_status: 401
+    retryable: false
+    user_message_key: errors.invalid_token
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Token signature/expiry invalid (existing auth-middleware.ts:187)."
+  - id: ERR-TOKEN_REVOKED
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: TOKEN_REVOKED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.token_revoked
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Token jti on the deny list or issued before tokens_revoked_before."
+  - id: ERR-SESSION_INACTIVE
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: SESSION_INACTIVE
+    http_status: 401
+    retryable: false
+    user_message_key: errors.session_inactive
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Session idle longer than the inactivity timeout (15 min default)."
+  - id: ERR-MFA_REQUIRED
+    version: 1
+    source_requirement: [AC-015-2]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: MFA_REQUIRED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.mfa_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "MFA_CHALLENGE token used outside /api/v1/auth/mfa/*."
+  - id: ERR-UNAUTHORIZED
+    version: 1
+    source_requirement: []
+    depends_on: []
+    status: deprecated
+    code: UNAUTHORIZED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.authentication_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: ["packages/api-core nl-query-routes.ts:59 (legacy)"]
+    meaning: "Legacy code for the same condition as AUTHENTICATION_REQUIRED; new KAVACH routes must emit AUTHENTICATION_REQUIRED (OPEN-ISSUES OI-10)."
+  - id: ERR-FORBIDDEN
+    version: 1
+    source_requirement: [NFR-5, AC-008-3]
+    depends_on: [CONTRACT-AUTH-MATRIX]
+    status: active
+    code: FORBIDDEN
+    http_status: 403
+    retryable: false
+    user_message_key: errors.forbidden
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Role not allowed for this operation per auth-matrix.yaml (existing role-guard.ts:21)."
+  - id: ERR-SCOPE_NOT_RESOLVED
+    version: 1
+    source_requirement: [AC-008-2, AC-008-3, NFR-5]
+    depends_on: [SU-SCOPE-BINDER]
+    status: active
+    code: SCOPE_NOT_RESOLVED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.scope_not_resolved
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Caller has no active posting / no jurisdiction paths; data endpoints refuse rather than default to any scope."
+  - id: ERR-OUT_OF_SCOPE
+    version: 1
+    source_requirement: [AC-008-3, NFR-5]
+    depends_on: [SU-SCOPE-BINDER]
+    status: active
+    code: OUT_OF_SCOPE
+    http_status: 403
+    retryable: false
+    user_message_key: errors.out_of_scope
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Requested node/area/district path is not at or below any of the caller's scope paths."
+  - id: ERR-NOT_FOUND
+    version: 1
+    source_requirement: []
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Resource does not exist or is outside scope (out-of-scope single resources return 404, not 403, to avoid existence leaks)."
+  - id: ERR-CONFLICT
+    version: 1
+    source_requirement: []
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CONFLICT
+    http_status: 409
+    retryable: false
+    user_message_key: errors.conflict
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "Generic state conflict where no more specific code applies."
+  - id: ERR-RATE_LIMITED
+    version: 1
+    source_requirement: ["architecture.md §5 rate limits"]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: RATE_LIMITED
+    http_status: 429
+    retryable: true
+    user_message_key: errors.rate_limited
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, cctns-simulator, dopams-api, forensic-api, social-media-api]
+    meaning: "Per-user limit exceeded (query/image 20/min, sign-off 60/min, other mutations 30/min). Retry-After header set."
+  - id: ERR-INTERNAL_ERROR
+    version: 1
+    source_requirement: []
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: INTERNAL_ERROR
+    http_status: 500
+    retryable: true
+    user_message_key: errors.internal_error
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api, cctns-simulator, dopams-api, forensic-api, social-media-api]
+    meaning: "Unexpected error (existing app-builder.ts:135). Also the simulator's injected error-rate response (AC-003-3)."
+  - id: ERR-DIRECT_LOGIN_DISABLED
+    version: 1
+    source_requirement: [AC-015-5]
+    depends_on: [ENV-AUTH_DIRECT_LOGIN]
+    status: active
+    code: DIRECT_LOGIN_DISABLED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.direct_login_disabled
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "POST /api/v1/auth/login (and LDAP login) when AUTH_DIRECT_LOGIN=false; UI redirects to platform sign-in."
+
+  # ───────────── Platform SSO (existing) ─────────────
+  - id: ERR-PLATFORM_SSO_NOT_CONFIGURED
+    version: 1
+    source_requirement: [AC-008-5, AC-015-5]
+    depends_on: [ENV-PLATFORM_SSO_SECRET]
+    status: active
+    code: PLATFORM_SSO_NOT_CONFIGURED
+    http_status: 503
+    retryable: false
+    user_message_key: errors.platform_sso_not_configured
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "PLATFORM_SSO_SECRET unset (existing dopams auth.routes.ts:67)."
+  - id: ERR-PLATFORM_SSO_TOKEN_INVALID
+    version: 1
+    source_requirement: [AC-008-5]
+    depends_on: []
+    status: active
+    code: PLATFORM_SSO_TOKEN_INVALID
+    http_status: 401
+    retryable: false
+    user_message_key: errors.platform_sso_token_invalid
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Launch token signature, audience or expiry (60 s) invalid."
+  - id: ERR-PLATFORM_SSO_TOKEN_REPLAYED
+    version: 1
+    source_requirement: [AC-008-5]
+    depends_on: []
+    status: active
+    code: PLATFORM_SSO_TOKEN_REPLAYED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.platform_sso_token_replayed
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Nonce n already recorded in sso_launch_nonce (single-use token)."
+  - id: ERR-PLATFORM_SSO_NO_LOCAL_USER
+    version: 1
+    source_requirement: [AC-008-5]
+    depends_on: []
+    status: active
+    code: PLATFORM_SSO_NO_LOCAL_USER
+    http_status: 403
+    retryable: false
+    user_message_key: errors.platform_sso_no_local_user
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "No local account with the exact username; never a fallback account."
+
+  # ───────────── Platform-api (existing + new, ENV-PLATFORM envelope) ─────────────
+  - id: ERR-AUTH_REQUIRED
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: AUTH_REQUIRED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.authentication_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "No platform session (existing gateway.ts:132)."
+  - id: ERR-USER_MANAGE_PERMISSION_REQUIRED
+    version: 1
+    source_requirement: [AC-008-2]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: USER_MANAGE_PERMISSION_REQUIRED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.forbidden
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Caller lacks user-management permission (existing gateway.ts:131)."
+  - id: ERR-CLAIMS_DENIED
+    version: 1
+    source_requirement: [AC-008-3]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: CLAIMS_DENIED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.authentication_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Platform claims failed validatePlatformClaims (expired, stale, malformed — e.g. unknown jurisdiction scope)."
+  - id: ERR-ADMIN_BODY_INVALID
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: ADMIN_BODY_INVALID
+    http_status: 400
+    retryable: false
+    user_message_key: errors.validation_error
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Admin request body missing or not JSON (existing)."
+  - id: ERR-USER_NOT_FOUND
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: USER_NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Platform user id unknown (existing)."
+  - id: ERR-ROLE_TEMPLATE_UNKNOWN
+    version: 1
+    source_requirement: [AC-008-2]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: ROLE_TEMPLATE_UNKNOWN
+    http_status: 400
+    retryable: false
+    user_message_key: errors.role_template_unknown
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "role_template not in {dgp, addl_dgp, range_ig, range_dig, cp, sp, sdpo, acp, ci, sho, analyst} (user_posting CHECK) or existing template list."
+  - id: ERR-HIERARCHY_NODE_NOT_FOUND
+    version: 1
+    source_requirement: [AC-008-1]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: HIERARCHY_NODE_NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.hierarchy_node_not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "node_id unknown or inactive."
+  - id: ERR-HIERARCHY_PATH_INVALID
+    version: 1
+    source_requirement: [AC-008-1]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: HIERARCHY_PATH_INVALID
+    http_status: 422
+    retryable: false
+    user_message_key: errors.hierarchy_path_invalid
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "schema-amendments.sql platform.hierarchy_node_path_fn"
+    sqlstate: P0001
+    emitted_by: [platform-api]
+    meaning: "Node path is not parent path + one label (master-data load error)."
+  - id: ERR-POSTING_NOT_FOUND
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: POSTING_NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "posting_id unknown for this user."
+  - id: ERR-POSTING_OVERLAP
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [SM-USER-POSTING]
+    status: active
+    code: POSTING_OVERLAP
+    http_status: 409
+    retryable: false
+    user_message_key: errors.posting_overlap
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "platform.user_posting posting_no_overlap (23P01)"
+    emitted_by: [platform-api]
+    meaning: "Two substantive (non-additional-charge) postings overlap in time."
+  - id: ERR-POSTING_DATES_INVALID
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [SM-USER-POSTING]
+    status: active
+    code: POSTING_DATES_INVALID
+    http_status: 400
+    retryable: false
+    user_message_key: errors.posting_dates_invalid
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "platform.user_posting posting_dates_ck (23514)"
+    emitted_by: [platform-api]
+    meaning: "effective_to earlier than effective_from."
+  - id: ERR-POSTING_ROLE_LEVEL_MISMATCH
+    version: 1
+    source_requirement: [AC-008-2]
+    depends_on: [ENV-PLATFORM]
+    status: proposed
+    code: POSTING_ROLE_LEVEL_MISMATCH
+    http_status: 400
+    retryable: false
+    user_message_key: errors.posting_role_level_mismatch
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Role template level does not match node level (e.g. sho on a DISTRICT node). Not enforced by DDL (OPEN-ISSUES OI-13)."
+  - id: ERR-POSTING_HISTORY_IMMUTABLE
+    version: 1
+    source_requirement: [AC-008-4]
+    depends_on: [SM-USER-POSTING]
+    status: proposed
+    code: POSTING_HISTORY_IMMUTABLE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.posting_history_immutable
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Attempt to change node/role/effective_from of a posting, or to reopen an ENDED posting (application rule; no DB trigger, OPEN-ISSUES OI-12)."
+
+  # ───────────── §5 failure handling (KAVACH) ─────────────
+  - id: ERR-LLM_UNAVAILABLE
+    version: 1
+    source_requirement: ["§5 row 1", AC-004-1, AC-006-1, BR-G2]
+    depends_on: [INT-LLM-GATEWAY]
+    status: active
+    code: LLM_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.llm_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "Gateway call (text, vision or embedding) timed out or errored after retries. Question kept (query_log.outcome=LLM_UNAVAILABLE); no partial SQL result is ever presented as an answer."
+  - id: ERR-QUERY_REJECTED
+    version: 1
+    source_requirement: ["§5 row 2", AC-004-2, AC-004-6, AC-004-7]
+    depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER]
+    status: active
+    code: QUERY_REJECTED
+    http_status: 422
+    retryable: false
+    user_message_key: errors.query_rejected
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    reasons: [PARSE_ERROR, NOT_SELECT, MULTI_STATEMENT, DISALLOWED_SCHEMA, DISALLOWED_TABLE, DISALLOWED_FUNCTION, STATEMENT_TIMEOUT, PERMISSION_DENIED, OUT_OF_SCOPE]
+    meaning: "Generated SQL rejected by the validator or failed at execution as a policy breach (timeout 57014, insufficient_privilege 42501). Logged with reason; no rows returned."
+  - id: ERR-IMAGE_REJECTED
+    version: 1
+    source_requirement: ["§5 row 3", AC-006-1, AC-006-4]
+    depends_on: [ENV-IMAGE_POLICY]
+    status: active
+    code: IMAGE_REJECTED
+    http_status: 422
+    retryable: false
+    user_message_key: errors.image_rejected
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    reasons: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH, POLICY_RESTRICTED]
+    meaning: "Not JPEG/PNG/WebP by magic bytes, > 10 MB, empty, or refused by IMAGE_POLICY=restricted. Nothing is stored (no MinIO object, no image_upload row)."
+  - id: ERR-ANALYTICS_UNAVAILABLE
+    version: 1
+    source_requirement: ["§5 row 7"]
+    depends_on: [INT-ANALYTICS]
+    status: active
+    code: ANALYTICS_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.analytics_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "services/analytics unreachable or 5xx for an on-demand compute/evaluation/recommendation call. Read endpoints for stored layers keep answering with computedAt."
+  - id: ERR-AI_SIGNOFF_WRITE_FAILED
+    version: 1
+    source_requirement: ["§5 row 9", AC-012-3]
+    depends_on: [SU-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_WRITE_FAILED
+    http_status: 503
+    retryable: true
+    user_message_key: errors.ai_signoff_write_failed
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Sign-off transaction failed for an infrastructure reason (connection, serialization). Output stays PENDING_REVIEW; no downstream action."
+  - id: ERR-SIGNOFF_APP_UNAVAILABLE
+    version: 1
+    source_requirement: [AC-012-6, "architecture.md §4 flow 8"]
+    depends_on: [INT-SIGNOFF-FEDERATION]
+    status: active
+    code: SIGNOFF_APP_UNAVAILABLE
+    http_status: 502
+    retryable: true
+    user_message_key: errors.signoff_app_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "Owning app (dopams/forensic/social-media) unreachable when forwarding a sign-off or loading a queue item; queue list shows a per-app unavailable banner instead of failing."
+  - id: ERR-SIGNER_POSTING_REQUIRED
+    version: 1
+    source_requirement: [AC-012-2, AC-012-5, "DATA_MODEL §8 F-008"]
+    depends_on: [SU-AI-SIGNOFF]
+    status: active
+    code: SIGNER_POSTING_REQUIRED
+    http_status: 403
+    retryable: false
+    user_message_key: errors.signer_posting_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Signer has no active posting with a rank (analyst, platform administrator, or no posting); rank/node are never taken from the request body."
+  - id: ERR-EVALUATION_RUN_IN_PROGRESS
+    version: 1
+    source_requirement: [AC-013-2]
+    depends_on: [SM-EVALUATION-RUN]
+    status: active
+    code: EVALUATION_RUN_IN_PROGRESS
+    http_status: 409
+    retryable: true
+    user_message_key: errors.evaluation_run_in_progress
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "A RUNNING evaluation exists for the same model version + evaluation set."
+  - id: ERR-ALERT_STATUS_INVALID
+    version: 1
+    source_requirement: [AC-011-2]
+    depends_on: [SM-ALERT]
+    status: active
+    code: ALERT_STATUS_INVALID
+    http_status: 409
+    retryable: false
+    user_message_key: errors.alert_status_invalid
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api]
+    meaning: "Forbidden alert transition (e.g. acknowledge a CLOSED alert)."
+  - id: ERR-ALERT_RULE_AREA_OUTSIDE_NODE
+    version: 1
+    source_requirement: [AC-011-2]
+    depends_on: []
+    status: active
+    code: ALERT_RULE_AREA_OUTSIDE_NODE
+    http_status: 422
+    retryable: false
+    user_message_key: errors.alert_rule_area_outside_node
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "kavach.alert_rule alert_rule_area_within_node (23514)"
+    emitted_by: [kavach-api]
+    meaning: "areaPath not at or below nodePath."
+  - id: ERR-RECOMMENDATION_ALREADY_ISSUED
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_ALREADY_ISSUED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.recommendation_already_issued
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "kavach.recommendation_issue primary key (23505)"
+    emitted_by: [kavach-api]
+    meaning: "Recommendation already issued to station."
+  - id: ERR-AI_OUTPUT_TYPE_UNKNOWN
+    version: 1
+    source_requirement: [AC-012-4]
+    depends_on: []
+    status: active
+    code: AI_OUTPUT_TYPE_UNKNOWN
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "output_type not in ai_output_type."
+
+  # ───────────── Sign-off gate DB exceptions (schema-ai-signoff.sql) ─────────────
+  - id: ERR-AI_OUTPUT_TYPE_PROTECTED
+    version: 1
+    source_requirement: [AC-012-4]
+    depends_on: [SM-AI-OUTPUT-TYPE]
+    status: active
+    code: AI_OUTPUT_TYPE_PROTECTED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_output_type_protected
+    user_visible: true
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_type_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Attempt to delete, rename, unprotect, re-flag, lower min rank of, or exempt a protected adverse type."
+  - id: ERR-AI_OUTPUT_TYPE_FLAGS_INVALID
+    version: 1
+    source_requirement: [AC-012-4]
+    depends_on: [SM-AI-OUTPUT-TYPE]
+    status: active
+    code: AI_OUTPUT_TYPE_FLAGS_INVALID
+    http_status: 422
+    retryable: false
+    user_message_key: errors.ai_output_type_flags_invalid
+    user_visible: true
+    triggers_alert: true
+    origin: db-constraint
+    db_constraint: "ai_output_type_no_adverse_exemption | ai_output_type_protected_is_adverse | ai_output_type_reserved_names (23514)"
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Adverse type marked informational, protected type not adverse, or reserved AC-012-1 name created unprotected."
+  - id: ERR-AI_OUTPUT_EXPIRY_REQUIRED
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_EXPIRY_REQUIRED
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_insert_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Server raised a PATROL_RECOMMENDATION (requires_expiry) without expires_at — a server defect, never client input."
+  - id: ERR-AI_OUTPUT_IMMUTABLE
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_IMMUTABLE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_output_immutable
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_update_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Content change or DELETE on ai_output."
+  - id: ERR-AI_OUTPUT_STATUS_FINAL
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_STATUS_FINAL
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_output_status_final
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_output_update_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Status change from a non-PENDING_REVIEW status."
+  - id: ERR-AI_OUTPUT_NOT_EXPIRED
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_NOT_EXPIRED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_update_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "PENDING_REVIEW -> EXPIRED while expires_at is NULL or in the future."
+  - id: ERR-AI_OUTPUT_NO_SIGNOFF
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_NO_SIGNOFF
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_output_no_signoff
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_update_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Direct status flip without an ai_signoff row (bypass attempt)."
+  - id: ERR-AI_OUTPUT_STATUS_MISMATCH
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_OUTPUT_STATUS_MISMATCH
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_output_no_signoff
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_output_update_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "New status differs from the status implied by the sign-off decision."
+  - id: ERR-AI_SIGNOFF_NOT_PENDING
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_NOT_PENDING
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_signoff_not_pending
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_signoff_validate_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Output already signed, rejected, expired or informational (includes a second sign-off attempt)."
+  - id: ERR-AI_SIGNOFF_EXPIRED
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_EXPIRED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_signoff_expired
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_signoff_validate_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "expires_at <= now() (patrol recommendation past its shift)."
+  - id: ERR-AI_SIGNOFF_SELF
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_SELF
+    http_status: 403
+    retryable: false
+    user_message_key: errors.ai_signoff_self
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_signoff_validate_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Signer (normalised lower/trim) equals requested_by."
+  - id: ERR-AI_SIGNOFF_OUT_OF_SCOPE
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_OUT_OF_SCOPE
+    http_status: 403
+    retryable: false
+    user_message_key: errors.ai_signoff_out_of_scope
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_signoff_validate_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Output node_path not at or below signer_node_path."
+  - id: ERR-AI_SIGNOFF_RANK
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_RANK
+    http_status: 403
+    retryable: false
+    user_message_key: errors.ai_signoff_rank
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_signoff_validate_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "signer_rank_level < ai_output_type.min_rank_level."
+  - id: ERR-AI_SIGNOFF_IMMUTABLE
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_IMMUTABLE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_signoff_immutable
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_signoff_immutable_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "UPDATE or DELETE on ai_signoff."
+  - id: ERR-AI_SIGNOFF_BASIS_INVALID
+    version: 1
+    source_requirement: [AC-012-2]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_BASIS_INVALID
+    http_status: 400
+    retryable: false
+    user_message_key: errors.ai_signoff_basis_invalid
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "ai_signoff basis CHECK (>= 20 chars, two words of >= 3 letters) (23514); API validates first"
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "Independent basis text missing or too thin."
+  - id: ERR-AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED
+    version: 1
+    source_requirement: [AC-012-2]
+    depends_on: [SM-AI-SIGNOFF]
+    status: active
+    code: AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED
+    http_status: 400
+    retryable: false
+    user_message_key: errors.ai_signoff_modify_payload_required
+    user_visible: true
+    triggers_alert: false
+    origin: db-constraint
+    db_constraint: "ai_signoff_modify_needs_payload (23514); API validates first"
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "decision=MODIFY without modifiedPayload."
+  - id: ERR-AI_GATE_SIGNOFF_REQUIRED
+    version: 1
+    source_requirement: [AC-012-3, AC-012-6, BR-G6]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_GATE_SIGNOFF_REQUIRED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_signoff_required
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "ai_gate_require (called by trg_gate triggers in schema-ai-signoff-links.sql)"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Legacy approve/confirm/publish on an AI-originated row without a linked, usable (CONCUR/MODIFY) output."
+  - id: ERR-AI_GATE_TYPE_MISMATCH
+    version: 1
+    source_requirement: [AC-012-6]
+    depends_on: [SM-AI-OUTPUT]
+    status: active
+    code: AI_GATE_TYPE_MISMATCH
+    http_status: 409
+    retryable: false
+    user_message_key: errors.ai_gate_signoff_required
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_gate_require"
+    sqlstate: P0001
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "Linked output is of a type not allowed for that legacy table."
+  - id: ERR-AI_GATE_NO_TRUNCATE
+    version: 1
+    source_requirement: [AC-012-3]
+    depends_on: []
+    status: active
+    code: AI_GATE_NO_TRUNCATE
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "ai_gate_no_truncate_fn (gate tables, kavach recommendation tables)"
+    sqlstate: P0001
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "TRUNCATE on a gate table; only ever an operator/attack action."
+
+  # ───────────── Recommendation DB exceptions (schema-kavach-post-signoff.sql) ─────────────
+  - id: ERR-RECOMMENDATION_NOT_SIGNED
+    version: 1
+    source_requirement: [AC-014-2, AC-012-3]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_NOT_SIGNED
+    http_status: 409
+    retryable: false
+    user_message_key: errors.recommendation_not_signed
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "kavach.recommendation_issue_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Issue attempted while the output is not usable (pending, rejected, expired)."
+  - id: ERR-RECOMMENDATION_OUTPUT_MISMATCH
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_OUTPUT_MISMATCH
+    http_status: 409
+    retryable: false
+    user_message_key: errors.recommendation_not_signed
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_issue_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Issue references another output's sign-off."
+  - id: ERR-RECOMMENDATION_IMMUTABLE
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_IMMUTABLE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.recommendation_immutable
+    user_visible: true
+    triggers_alert: false
+    origin: db-trigger
+    db_source: "kavach.recommendation_guard_fn, kavach.recommendation_area_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Update/delete of a recommendation or allocation, or allocation insert after the output left PENDING_REVIEW."
+  - id: ERR-RECOMMENDATION_OUTPUT_TYPE
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_OUTPUT_TYPE
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Recommendation bound to an output that is not PATROL_RECOMMENDATION (server defect)."
+  - id: ERR-RECOMMENDATION_OUTPUT_SCOPE
+    version: 1
+    source_requirement: [AC-014-2, AC-008-3]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_OUTPUT_SCOPE
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "district_path not within the output's node_path (server defect)."
+  - id: ERR-RECOMMENDATION_EXPIRY_MISMATCH
+    version: 1
+    source_requirement: [AC-012-5]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_EXPIRY_MISMATCH
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "recommendation.expires_at differs from ai_output.expires_at (server defect)."
+  - id: ERR-RECOMMENDATION_OUTPUT_NOT_PENDING
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_OUTPUT_NOT_PENDING
+    http_status: 409
+    retryable: false
+    user_message_key: errors.conflict
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_guard_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Recommendation created against an output that is no longer PENDING_REVIEW."
+  - id: ERR-RECOMMENDATION_ISSUE_IMMUTABLE
+    version: 1
+    source_requirement: [AC-014-2]
+    depends_on: [SM-RECOMMENDATION]
+    status: active
+    code: RECOMMENDATION_ISSUE_IMMUTABLE
+    http_status: 409
+    retryable: false
+    user_message_key: errors.recommendation_already_issued
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "kavach.recommendation_issue_immutable_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "UPDATE/DELETE of an issue row."
+
+  # ───────────── Other DB exceptions ─────────────
+  - id: ERR-SCOPE_ALREADY_BOUND
+    version: 1
+    source_requirement: [AC-004-6]
+    depends_on: [SU-SCOPE-BINDER]
+    status: active
+    code: SCOPE_ALREADY_BOUND
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "schema-cctns-sim.sql cctns_scope.bind_scope"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "Second bind_scope in one transaction (service defect or widening attempt). Query outcome recorded as ERROR; caller gets INTERNAL_ERROR."
+  - id: ERR-AUDIT_APPEND_ONLY
+    version: 1
+    source_requirement: [NFR-5]
+    depends_on: []
+    status: active
+    code: AUDIT_APPEND_ONLY
+    http_status: 500
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: db-trigger
+    db_source: "schema-kavach.sql kavach.audit_append_only_fn"
+    sqlstate: P0001
+    emitted_by: [kavach-api]
+    meaning: "UPDATE/DELETE/TRUNCATE on kavach.audit_event."
+
+  # ───────────── CCTNS simulator (FR-003) ─────────────
+  - id: ERR-CCTNS_AUTH_REQUIRED
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_AUTH_REQUIRED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "No bearer access token. WWW-Authenticate: Bearer."
+  - id: ERR-CCTNS_TOKEN_INVALID
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_TOKEN_INVALID
+    http_status: 401
+    retryable: true
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: false
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "Access token expired or bad signature; connector re-fetches a token once and retries."
+  - id: ERR-CCTNS_SCOPE_INSUFFICIENT
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_SCOPE_INSUFFICIENT
+    http_status: 403
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "Token lacks the OAuth scope required (cctns.fir.read, cctns.person.read, cctns.changes.read)."
+  - id: ERR-CCTNS_NOT_FOUND
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_NOT_FOUND
+    http_status: 404
+    retryable: false
+    user_message_key: errors.not_found
+    user_visible: false
+    triggers_alert: false
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "FIR id unknown."
+  - id: ERR-CCTNS_CURSOR_INVALID
+    version: 1
+    source_requirement: [AC-009-2]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_CURSOR_INVALID
+    http_status: 400
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "after is negative, non-numeric, or greater than the current max change_seq."
+  - id: ERR-CCTNS_UNAVAILABLE
+    version: 1
+    source_requirement: [AC-003-3, "§5 row 6"]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: CCTNS_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "Injected outage window or DB down; Retry-After header set."
+  - id: ERR-OAUTH_INVALID_REQUEST
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-OAUTH2]
+    status: active
+    code: invalid_request
+    http_status: 400
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "RFC 6749 §5.2: missing/duplicated parameter."
+  - id: ERR-OAUTH_INVALID_CLIENT
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-OAUTH2]
+    status: active
+    code: invalid_client
+    http_status: 401
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "RFC 6749 §5.2: client authentication failed."
+  - id: ERR-OAUTH_UNSUPPORTED_GRANT_TYPE
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-OAUTH2]
+    status: active
+    code: unsupported_grant_type
+    http_status: 400
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "grant_type other than client_credentials."
+  - id: ERR-OAUTH_INVALID_SCOPE
+    version: 1
+    source_requirement: [AC-003-1]
+    depends_on: [ENV-OAUTH2]
+    status: active
+    code: invalid_scope
+    http_status: 400
+    retryable: false
+    user_message_key: errors.internal_error
+    user_visible: false
+    triggers_alert: true
+    origin: api
+    emitted_by: [cctns-simulator]
+    meaning: "Requested scope not granted to this client."
+
+  # ───────────── Non-HTTP (workers, CI) ─────────────
+  - id: ERR-KAFKA_UNAVAILABLE
+    version: 1
+    source_requirement: ["§5 row 4", AC-009-5]
+    depends_on: [INT-KAFKA-FIR]
+    status: active
+    code: KAFKA_UNAVAILABLE
+    http_status: null
+    retryable: true
+    user_message_key: null
+    user_visible: false
+    triggers_alert: true
+    origin: worker
+    emitted_by: [kavach-api (connector worker, event consumer)]
+    meaning: "Broker unreachable. Producer retries with backoff and does not advance the cursor; consumer resumes from committed offset. /ready reports kafka=down."
+  - id: ERR-EVENT_ENRICHMENT_FAILED
+    version: 1
+    source_requirement: [AC-009-4]
+    depends_on: [INT-KAFKA-FIR-DLQ]
+    status: active
+    code: EVENT_ENRICHMENT_FAILED
+    http_status: null
+    retryable: true
+    user_message_key: null
+    user_visible: false
+    triggers_alert: true
+    origin: worker
+    emitted_by: [kavach-api (event consumer)]
+    meaning: "Event could not be enriched/stored after retries; published to cctns.fir.v1.dlq with the error and original record."
+  - id: ERR-CONNECTOR_DEAD_LETTERED
+    version: 1
+    source_requirement: ["§5 row 6", AC-009-4]
+    depends_on: [INT-CCTNS-CONNECTOR]
+    status: active
+    code: CONNECTOR_DEAD_LETTERED
+    http_status: null
+    retryable: true
+    user_message_key: null
+    user_visible: false
+    triggers_alert: true
+    origin: worker
+    emitted_by: [kavach-api (connector worker)]
+    meaning: "Connector fetch/publish failed after retry budget; item written to connector_dead_letter; health degraded."
+  - id: ERR-GEO_UNRESOLVED
+    version: 1
+    source_requirement: ["§5 row 5", AC-009-3]
+    depends_on: [INT-KAFKA-FIR]
+    status: active
+    code: GEO_UNRESOLVED
+    http_status: null
+    retryable: false
+    user_message_key: dataQuality.geo_unresolved
+    user_visible: true
+    triggers_alert: false
+    origin: worker
+    emitted_by: [kavach-api (event consumer)]
+    meaning: "Data-quality outcome, not a failure: neither occurrence nor station coordinates; stored with geom NULL, geo_precision NONE, counted on the data-quality panel."
+  - id: ERR-MODEL_BELOW_THRESHOLD
+    version: 1
+    source_requirement: ["§5 row 8", AC-010-5, AC-013-3]
+    depends_on: [SM-MODEL-VERSION]
+    status: active
+    code: MODEL_BELOW_THRESHOLD
+    http_status: null
+    retryable: false
+    user_message_key: evaluation.model_below_threshold
+    user_visible: true
+    triggers_alert: true
+    origin: worker
+    emitted_by: [services/analytics (evaluate.py), CI]
+    meaning: "Evaluation metric below nfr-thresholds.yaml; version -> REJECTED, serving keeps previous APPROVED, CI exits non-zero."

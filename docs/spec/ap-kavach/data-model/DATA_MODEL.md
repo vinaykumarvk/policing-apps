@@ -1,6 +1,6 @@
 # Data model — AP KAVACH Phase 0 + Phase 1
 
-Version 1.0 · 2026-12-02 · Inputs: `docs/spec/ap-kavach/requirements.md` v1.6 (Gate A CONDITIONAL, signed off), live schema introspection `docs/spec/ap-kavach/live-schema-introspection.txt`.
+Version 1.2 · 2026-12-02 (remediates Gate B attempt 1 and attempt 2; dispositions in §8 and §9) · Inputs: `docs/spec/ap-kavach/requirements.md` v1.6 (Gate A CONDITIONAL, signed off), live schema introspection `docs/spec/ap-kavach/live-schema-introspection.txt`.
 
 DDL (source of truth for table/column names):
 
@@ -8,8 +8,13 @@ DDL (source of truth for table/column names):
 |---|---|---|
 | `schema-cctns-sim.sql` | `cctns_sim` (new) | CCTNS simulator: masters, IIF-1…7 transactions, outbox, planted truth, scope + RLS |
 | `schema-kavach.sql` | `kavach` (new) | Query service, documents, integration hub, analytics store, model registry/evaluation, alerts, recommendations |
-| `schema-ai-signoff.sql` | `kavach`, `dopams`, `forensic`, `social_media` | Universal AI sign-off gate (shipped by `packages/ai-signoff`) |
-| `schema-amendments.sql` | `policing_platform`, `dopams`, `forensic`, `social_media` | Hierarchy, postings, superset enum, link columns |
+| `schema-ai-signoff.sql` | `kavach`, `dopams`, `forensic`, `social_media` | Universal AI sign-off gate (shipped by `packages/ai-signoff`, migration 001) |
+| `schema-ai-signoff-links.sql` | `dopams`, `forensic`, `social_media` | `ai_output_id` link columns + FKs on existing AI-output tables (`packages/ai-signoff` migration 002) |
+| `schema-kavach-post-signoff.sql` | `kavach` | FKs/guards that depend on the gate (recommendation → output, issue → signed output) |
+| `schema-amendments.sql` | `policing_platform`, `dopams`, `forensic`, `social_media` | Hierarchy, postings, superset enum, `hierarchy_path` |
+| `verify.sh` | all | Reproducible verification: clean build from repo migrations + these files, twice-load, 40 rule tests |
+
+**Apply order** — app DBs: repo migrations → `schema-amendments.sql` (section) → `schema-ai-signoff.sql` → `schema-ai-signoff-links.sql` (section). `kavach`: `packages/api-core/src/migrations/shared/*` (incl. `002_connector_dead_letter.sql`, home of the CCTNS connector's dead letters, AC-009-4) → `schema-kavach.sql` → `schema-ai-signoff.sql` → `schema-kavach-post-signoff.sql`. `cctns_sim`: `schema-cctns-sim.sql`. `policing_platform`: repo migrations → `schema-amendments.sql` (platform section).
 
 ## 1. Database topology
 
@@ -34,11 +39,50 @@ DDL (source of truth for table/column names):
 
 - **Hierarchy (FR-008).** `platform.hierarchy_node.path` is an `ltree` (`ap.<range>.<district>.<subdivision>.<circle>.<station>`); commissionerates sit at range level with police districts below; state-wide units hang off the state. CP and SP postings attach to district-level nodes (Gate A attempt 2 F-008). Rank ladder for sign-off (`min_rank_level`/`signer_rank_level`): 1 SHO, 2 CI, 3 SDPO/ACP, 4 SP/CP, 5 Range IG/DIG, 6 Addl. DGP, 7 DGP.
 - **Postings (AC-008-4).** `user_posting` has effective dates and `is_additional_charge`; an exclusion constraint prevents two overlapping substantive postings. Scope = union of active postings' node paths; claims refresh ≤ 15 min (LLD).
-- **Scope enforcement for generated SQL (AC-004-6).** `kavach_query` (non-owner) has SELECT on `cctns` only; RLS policies call `cctns_scope.in_scope(ps_cd)` which matches the transaction-local `kavach.scope` (ltree[]) against `station_scope`. No scope set → no rows. RLS is ENABLEd (not FORCEd) so the simulator's owner can write.
+- **Scope enforcement for generated SQL (AC-004-6).** Scope is not a settable variable. Exact sequence per generated query (Gate B attempt 3 F-003): `BEGIN; SELECT cctns_scope.bind_scope($1); SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '10s'; SET LOCAL ROLE kavach_query;` → the generated SQL sent as ONE prepared statement via the extended query protocol (which rejects multiple commands, so `RESET ROLE`/`COMMIT` cannot be smuggled in) → `COMMIT`. (`bind_scope` writes, so it must run before `SET TRANSACTION READ ONLY`.) The query service's login (member of `kavach_scope_binder` and `kavach_query`) calls `cctns_scope.bind_scope(paths)` once per transaction; this SECURITY DEFINER function writes `cctns_scope.txn_scope` keyed by `pg_current_xact_id()` and refuses a second bind (`SCOPE_ALREADY_BOUND`). The service then `SET LOCAL ROLE kavach_query` and runs the generated SQL. RLS policies call `in_scope(ps_cd)`, which reads only the row for the current transaction. `kavach_query` cannot call `bind_scope`, cannot read or write the scope tables, has no `EXECUTE` on `set_config`, no `UPDATE` on `pg_settings`, no `TEMPORARY`, so generated SQL cannot widen scope or switch role. No binding → no rows.
 - **Change feed (AC-009-2, AC-009-5).** A BEFORE INSERT/UPDATE trigger bumps `record_version` and writes `cctns_outbox.fir_change` in the same transaction. `change_seq` is the changed-since cursor; the connector stores it in `kavach.connector_cursor` and publishes with key `<fir_id>:<record_version>`; consumers de-duplicate via `kavach.consumed_event`.
 - **Analytics.** `fir_event` keeps every version; `fir_current` picks the latest. Dashboard aggregates are a plain materialized view refreshed on a schedule (AIC-001). `geo_precision` ∈ OCCURRENCE / STATION / NONE (§0.6).
-- **Sign-off gate (FR-012).** Status on insert is set by trigger from the output type (client value ignored). `ai_signoff` insert trigger enforces pending-only, not expired, signer ≠ requester, signer node is an ancestor of the output node, signer rank ≥ type minimum, and sets `signed_at = now()`. UPDATE/DELETE raise `AI_SIGNOFF_IMMUTABLE`. CHECK `ai_output_type_no_adverse_exemption` makes exempting an adverse type impossible. Issue-to-station requires a `recommendation_issue.signoff_id` FK to a signed row.
+- **Sign-off gate (FR-012).**
+  - Output types: the six AC-012-1 types are `is_protected`; a BEFORE UPDATE/DELETE trigger rejects any change to their flags (incl. flipping `adverse_capable` and `informational` together) and their deletion (`AI_OUTPUT_TYPE_PROTECTED`). CHECKs forbid adverse+informational and protected-but-not-adverse. Changes are audited with the acting officer (`app.user_id` GUC) and DB role.
+  - `ai_output`: status on insert set by trigger from the type (client value ignored). A BEFORE UPDATE/DELETE guard freezes content, forbids deletes, allows status changes only from `PENDING_REVIEW`, and only to the status implied by an existing `ai_signoff` row (or to `EXPIRED` once `expires_at` has passed). A direct `UPDATE … SET status='SIGNED_CONCUR'` fails with `AI_OUTPUT_NO_SIGNOFF`.
+  - `ai_signoff`: BEFORE INSERT validates pending, not expired, signer ≠ requester, jurisdiction (output node ⊆ signer node), rank ≥ type minimum, and sets `signed_at = now()`; AFTER INSERT applies the status (so the guard sees the row). UPDATE/DELETE rejected. `UNIQUE (signoff_id, output_id)` is the target of composite FKs.
+  - Downstream use: `ai_output_is_usable()` requires status **and** a CONCUR/MODIFY sign-off. `kavach.recommendation_issue` has a composite FK `(signoff_id, output_id)` and a guard requiring `output_id = recommendation.output_id` and `ai_output_is_usable` — issuing against a rejected or another output's sign-off fails.
+  - Expiry: `ai_output_expire_due()` is called by each app's scheduler (AC-012-5); no expiry relies on a rolled-back update.
+- **Audit (NFR-5).** `kavach.audit_event` (actor, action, resource, scope, outcome, request id), append-only by trigger; existing apps keep their own audit tables.
 - **Model status.** KAVACH analytics models use `kavach.model_version.status` ∈ CANDIDATE / APPROVED / REJECTED / RETIRED. The apps' existing `model_registry.status` (live: DRAFT/TESTING/ACTIVE/DEPRECATED/RETIRED) is not altered.
+
+### 3.1 Existing AI-output tables linked to the gate (AC-012-6)
+
+Live review-state CHECKs stay as they are; the app's existing approve/reject action becomes the sign-off submit, and the legacy state is set in the same transaction as the `ai_signoff` insert.
+
+| DB.table (introspected) | Output type | Legacy states (live) | Gate rule |
+|---|---|---|---|
+| dopams.escalation_request | ESCALATION | PENDING / APPROVED / REJECTED (CHECK) | APPROVED ⇔ ai_output SIGNED_CONCUR/MODIFIED; REJECTED ⇔ REJECTED |
+| dopams.legal_mapping | LEGAL_SECTION_SUGGESTION | mapping_source AUTO/MANUAL (CHECK); confirmation flags | AUTO rows get an ai_output; MANUAL rows (officer-entered) need none |
+| dopams.classification_result | RISK_FLAG | free-text status | rows that drive alerts/escalation get an ai_output |
+| dopams.unocross_draft | DRAFTED_DOCUMENT | DRAFT / PENDING_APPROVAL / APPROVED … (CHECK) | APPROVED requires a usable ai_output |
+| dopams LLM report generation (not persisted today) | DRAFTED_DOCUMENT | — | generated drafts stored only as ai_output.payload |
+| forensic.legal_mapping | LEGAL_SECTION_SUGGESTION | SUGGESTED / CONFIRMED / REJECTED / PENDING_APPROVAL (CHECK) | CONFIRMED ⇔ signed; REJECTED ⇔ REJECTED |
+| forensic.ai_finding | SUSPECT_LINK or RISK_FLAG (by finding_type, LLD) | state_id free text, default UNREVIEWED | any reviewed state requires a sign-off |
+| forensic.report | DRAFTED_DOCUMENT (AI-assisted only) | state_id free text | publish requires a usable ai_output when AI-assisted |
+| social_media.legal_mapping | LEGAL_SECTION_SUGGESTION | reviewer_status PENDING/APPROVED/REJECTED (CHECK) | APPROVED ⇔ signed |
+| social_media.classification_result | RISK_FLAG (when it drives escalation) | review_status AUTO_ACCEPTED / NEEDS_REVIEW / REVIEWED / AUTO_REJECTED (CHECK) | escalation from AUTO_ACCEPTED requires a usable ai_output |
+| social_media.report_instance | DRAFTED_DOCUMENT (LLM drafts) | state_id free text | approval requires a usable ai_output |
+
+`dopams.interrogation_report` is officer-authored (not AI output) and is out of scope.
+
+### 3.2 Database roles and ownership (CAV-B05)
+
+| Role | Kind | Privileges |
+|---|---|---|
+| migration role (deployment-owned, e.g. `kavach_migrator`) | LOGIN | owns all tables, functions and triggers; runs migrations only |
+| `cctns_writer` | NOLOGIN, granted to the simulator login | SELECT/INSERT/UPDATE on `cctns`, SELECT/INSERT on `cctns_outbox`; unrestricted RLS policy; may use `set_config` |
+| `kavach_query` | NOLOGIN | SELECT on `cctns` filtered by RLS; USAGE on `cctns_scope` (function lookup only) |
+| `kavach_scope_binder` | NOLOGIN | EXECUTE `cctns_scope.bind_scope` |
+| query-service login (e.g. `kavach_query_svc`) | LOGIN, member of `kavach_query` + `kavach_scope_binder` | nothing directly |
+| app runtime roles (kavach-api, dopams-api, …) | LOGIN, not owners | DML on their own tables; no TRUNCATE, TRIGGER, REFERENCES or ALTER; gate tables additionally block TRUNCATE by trigger |
+
+Runtime roles never own tables, so they cannot disable triggers. `verify.sh` exercises the scope rules through a real non-superuser login (`kq_svc`).
 
 ## 4. Caveat decisions discharged at this stage
 
@@ -51,12 +95,12 @@ DDL (source of truth for table/column names):
 |---|---|---|
 | policing_platform | new `platform.hierarchy_node`, `platform.user_posting` | new tables; `platform_user` untouched (live `jurisdiction` JSONB keeps its shape; scope values extended in `packages/authz` code — no DB CHECK exists, introspection l.459-487) |
 | dopams | `organization_unit_unit_type_check` replaced by strict superset | live {STATE, ZONE, DISTRICT, POLICE_STATION, UNIT} (introspection l.24) ⊂ new {… + RANGE, COMMISSIONERATE, SUB_DIVISION, CIRCLE, STATEWIDE_UNIT} |
-| dopams, forensic, social_media | `organization_unit.hierarchy_path ltree` (nullable) | additive; forensic keeps its `tier_level` CHECK (l.377) |
-| dopams | `ai_output_id uuid` on `escalation_request` (l.222), `legal_mapping` (l.189), `classification_result` (l.249) | additive, nullable; existing status CHECKs (escalation PENDING/APPROVED/REJECTED l.241, legal_mapping states) unchanged |
-| forensic, social_media | `legal_mapping.ai_output_id uuid` | additive; live CHECKs (l.326-327, l.421-422) unchanged |
+| dopams, forensic, social_media | `organization_unit.hierarchy_path ltree` (nullable) | additive; social_media keeps its `tier_level` CHECK (introspection l.377); forensic has no unit-type column |
+| dopams, forensic, social_media | `ai_output_id uuid` + FK → `ai_output` on the tables in §3.1 (`schema-ai-signoff-links.sql`) | additive, nullable; live CHECKs unchanged |
 | all four | `schema-ai-signoff.sql` | new tables only |
 
 ## 6. Migration policy
+
 
 - Every migration is additive and idempotent (`IF NOT EXISTS`, `DROP … IF EXISTS` before re-adding constraints/triggers). The only constraint replacement (dopams `unit_type`) widens the allowed set.
 - New services own numbered migration folders: `apps/cctns-simulator/migrations/`, `apps/kavach-api/migrations/`; `packages/ai-signoff/migrations/` is applied by each app's runner (same mechanism FR-001 adds for `packages/api-core/src/migrations/shared/`).
@@ -64,12 +108,60 @@ DDL (source of truth for table/column names):
 
 ## 7. Assumptions and verification evidence (2026-12-02)
 
-Grounding: all existing tables referenced above were introspected on a fresh database built from the branch's migrations (`live-schema-introspection.txt`, 16 tables).
+Grounding: every existing table referenced above was introspected on a fresh database built from the branch's migrations: 16 tables in `live-schema-introspection.txt` and the 5 tables linked by `schema-ai-signoff-links.sql` (`dopams.unocross_draft`, `forensic.ai_finding`, `forensic.report`, `social_media.classification_result`, `social_media.report_instance`) in `live-schema-introspection-links.txt`, regenerated by every `verify.sh` run.
 
-Executed checks:
-- All four DDL files load on their target databases **twice** without error (idempotency). `kavach` on the `deploy/kavach-db` image: extensions postgis 3.7.0, vector 0.8.7, timescaledb 2.32.2 with `timescaledb.license = apache`, 1 hypertable.
-- Sign-off gate, 11 cases: adverse exemption rejected by CHECK; client-supplied status overridden (`PENDING_REVIEW`); informational type auto-`INFORMATIONAL`; self sign-off, out-of-scope signer, insufficient rank, short basis, second sign-off rejected; backdated `signed_at` replaced by server time; UPDATE and DELETE rejected.
-- CCTNS scope: `kavach_query` sees 0 rows with no scope, only `PS01` FIRs with scope `ap.r1.d01`, both with `ap.r1`; writes and `cctns_truth` access denied.
-- Outbox: UPDATE bumps `record_version` and adds one change row; a rolled-back INSERT adds none.
+Executed check (2026-12-02): `docs/spec/ap-kavach/data-model/verify.sh` — builds two fresh containers from `deploy/kavach-db`, runs the repo migrations, applies every artefact file **twice** in the documented order, then runs the rule tests. Result (two consecutive clean runs): **72 passed, 0 failed**. Covers everything below plus the attempt-2 regressions (§9). Original coverage: protected types (flag flip, unprotect, delete), client status ignored, direct status flip without sign-off, payload edit, delete, usability, self / out-of-scope / low-rank sign-off, backdating, second sign-off, sign-off update, post-final status change, issue against rejected sign-off and against another output's sign-off, expiry (sign after expiry, sweep), audit append-only, link FKs per app (4/3/3), CCTNS scope (none → 0 rows, district → 1 row), denied writes and truth access, outbox rollback. Extensions on the image: postgis 3.7.0, vector 0.8.7, timescaledb 2.32.2 with `timescaledb.license = apache`.
 
 Not yet verified (owner stage): RLS performance at 100k FIRs (Stage 6 LLD FR-004, NFR-1); materialized-view refresh cost (Stage 6 LLD FR-011, NFR-3).
+
+## 8. Gate B attempt 1 — conditional and info findings: dispositions
+
+| Finding | Disposition |
+|---|---|
+| F-008 signer rank/node trusted from client; audit user | API derives rank/node from the signer's active `platform.user_posting` (LLD FR-012, caveat CAV-B03); audit now records `app_user_id` from `app.user_id` GUC (done) |
+| F-009 expiry rolled back | fixed: trigger no longer updates before raising; `ai_output_expire_due()` sweep (tested) |
+| F-010 bigserial cursor can skip late commits | LLD FR-009 (CAV-B03): read only below a safe watermark (`pg_snapshot_xmin`/xid8 on outbox rows) plus re-scan window and key de-dup; concurrent-commit test |
+| F-011 child-table changes emit no event | LLD FR-009 (CAV-B03): child-table writes bump the parent FIR row (`record_version`), so one outbox path |
+| F-012 `set_config` callable from generated SQL | LLD FR-004 (CAV-B03): function allow-list in the SQL validator rejects `set_config`, `current_setting` and admin functions; added to the AC-004-7 scope-escape set |
+| F-013 org-unit → hierarchy mapping, federated queue | Stage 3 architecture §4 flow 6 + LLD (CAV-B04): mapping table seeded from the AP hierarchy; backfill is a data-repair migration touching only the new nullable column |
+| F-014 KPI facts not in analytics store | LLD FR-011 with CAV-002: add `fir_status_cd`, final-report and arrest facts to `fir_event` (additive) |
+| F-015 unenforced relationships | fixed: FKs from result tables to `kavach.model_version`, `risk_score.output_id` → `ai_output`; alert acknowledgement is node-level by design (one acknowledgement closes the alert for the node) |
+| F-016 citation | fixed (§5) |
+| F-017 indexes | fixed: `alert_rule(node_path)`, `risk_score(node_path)`, `recommendation(district_path, shift_date)`, `ai_signoff(signer_user_id)` |
+| F-018 district derivation in MV | LLD FR-011: derive district from `platform.hierarchy_node.level`, not path depth |
+| F-019 role_template, in-progress run | fixed: `role_template` CHECK; `evaluation_run.passed` nullable while running; fixture schema modelled in Stage 7 |
+| CAV-B01 boundary dataset licence | Stage 6: record exact dataset and licence before loading |
+| CAV-B02 RLS / MV performance | Stage 6 sizing |
+
+## 9. Gate B attempt 2 — dispositions
+
+| Finding | Fix | Test in `verify.sh` |
+|---|---|---|
+| F-001 rename-and-recreate a protected type | guard blocks `output_type` change for protected rows; CHECK `ai_output_type_reserved_names` pins the six names to `is_protected` | rename; reserved name re-created as informational |
+| F-002 one sign-off reused / recommendations editable | `recommendation.output_id` UNIQUE; insert guard requires a pending `PATROL_RECOMMENDATION` covering the district with equal expiry; recommendation, allocation and issue rows immutable (allocation insertable only while pending); TRUNCATE blocked | wrong type; out-of-node district; expiry mismatch; second recommendation; update; area after sign-off; allocation edit; delete issue |
+| F-003 generated SQL rewrites scope via `set_config` | scope moved to `txn_scope` written only by `bind_scope()`; `set_config` EXECUTE and `pg_settings` UPDATE revoked from PUBLIC; TEMPORARY revoked; role model §3.2 | CTE `set_config`; role switch via `set_config` and via `pg_settings`; re-bind as query role; widen after bind; temp table — all as non-superuser login |
+| F-004 legacy approvals not tied to a signed output | per-table BEFORE INSERT/UPDATE triggers (`trg_gate`) call `ai_gate_require()` on entry into approved/confirmed/published/reviewed states for AI-originated rows; `ai_assisted` flag added to forensic `report` and social_media `report_instance` | one probe per app; human classification not gated |
+| F-005 five tables not introspected | `live-schema-introspection-links.txt` | regenerated each run |
+| F-006 TRUNCATE bypass, ownership | BEFORE TRUNCATE triggers on `ai_output_type`, `ai_output`, `ai_signoff`, `ai_output_type_audit`, `kavach.audit_event`, recommendation tables; role model §3.2 | truncate type / sign-off (kavach and dopams) / audit |
+| F-007 patrol outputs without expiry | `ai_output_type.requires_expiry` (true for PATROL_RECOMMENDATION); insert trigger rejects NULL `expires_at`; recommendation guard requires equal expiry | patrol output without expiry; expiry mismatch |
+| F-008 id normalisation, punctuation basis | ids lower-cased and trimmed in triggers; basis needs two words of ≥ 3 letters | case/space self sign-off; punctuation basis |
+| F-009 area path, hierarchy path | CHECK `alert_rule_area_within_node`; trigger `trg_hierarchy_node_path` | area outside node; path not under parent |
+| F-010 fairness report home | `kavach.fairness_metric` (district, gender) | — |
+| F-011 manifest artefacts, regression tests | manifest updated; tests above | — |
+| F-012 data-repair discipline for org-unit backfill | applies at implementation (Stage 6 LLD) | — |
+
+Legacy behaviour note: after `schema-ai-signoff-links.sql` the existing approve/confirm/publish actions in DOPAMS, Forensic and Social Media fail unless the app links a signed output, so that migration ships together with the FR-012 application changes (LLD FR-012).
+
+## 10. Gate B sign-off (attempt 3, CONDITIONAL by operator decision 2026-12-02)
+
+The KAVACH-owned model passed adversarial review. The operator chose to sign off with caveats rather than run a fourth attempt:
+
+| Caveat | Content | Discharge |
+|---|---|---|
+| CAV-B08 | Gate enforcement on the existing apps' approval tables (attempt 3 F-001, F-002): one signed output per approved row bound by `subject_ref = '<table>:<pk>'` and the row's unit; one-way origin markers (no AUTO→MANUAL, LLM/SYSTEM→human, ai_assisted true→false; NULL treated as AI); every approval column watched (forensic `confirmed`, dopams `confirmed`/`reviewer_status`); triggers on dopams `classification_result` and on the REAL escalation path (`alert.pending_approval` per gap analysis, not `escalation_request`). **Exit check:** the LLD FR-012 design is re-probed with the attempt-2/3 vectors in `verify.sh` before any FR-012 code is built. | Stage 6 (LLD FR-012) |
+| CAV-B05 (reopened) | Role/grant migrations for kavach and each app DB (migrator owns, runtime DML-only, no ALTER/TRIGGER), deploy URLs switched to runtime logins, gate probes run as the runtime login incl. `ALTER TABLE … DISABLE TRIGGER` denied | Stage 6 (LLD FR-012/FR-015) |
+| CAV-B06 | `fixture_cctns_alt` alternate schema for AC-007-2 | Stage 7 |
+| CAV-B07 | Read-only ordering and single-statement execution tested in `verify.sh` and implemented in the query service | Stage 6 (LLD FR-004) |
+| CAV-B09 | `analytics.risk_score` served only through a view filtered by `ai_output_is_usable()` (or output raised in the same transaction) | Stage 6 (LLD FR-010/FR-012) |
+| CAV-B10 | Issue guard rejects issuing after `expires_at`; hierarchy parent-level check; `COMMENT ON` for the data dictionary; OAuth2 client store, app_registry seed, rehearsal run header | Stage 6 LLDs (FR-014, FR-008, FR-002/003, FR-007) |
+| CAV-B11 | `verify.sh` regenerates `live-schema-introspection-links.txt` (intended); EXPLAIN row-estimate side channel for kavach_query accepted (no row data) | accepted |

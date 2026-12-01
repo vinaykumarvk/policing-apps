@@ -212,24 +212,65 @@ CREATE TABLE IF NOT EXISTS cctns_scope.station_scope (       -- synced from plat
 );
 CREATE INDEX IF NOT EXISTS ix_station_scope_path ON cctns_scope.station_scope USING gist (node_path);
 
--- Caller's scope arrives as a transaction-local setting: SET LOCAL kavach.scope = '{ap.r01.d03,ap.r02}'
+-- ── Roles (Gate B attempt 2 F-003, F-006; CAV-B05) ──
+-- cctns_writer : simulator runtime (reads/writes cctns, writes outbox)       — NOLOGIN, granted to the simulator login
+-- kavach_query : generated-SQL role (SELECT on cctns, filtered by RLS)        — NOLOGIN
+-- kavach_scope_binder : may call cctns_scope.bind_scope()                     — NOLOGIN
+-- The query service logs in as a role that is a member of kavach_query and kavach_scope_binder (created by deployment,
+-- e.g. kavach_query_svc). Tables are owned by the migration role; runtime roles are never owners and hold no
+-- TRUNCATE/TRIGGER/REFERENCES privileges.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cctns_writer') THEN CREATE ROLE cctns_writer NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_query') THEN CREATE ROLE kavach_query NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_scope_binder') THEN CREATE ROLE kavach_scope_binder NOLOGIN; END IF;
+END $$;
+GRANT USAGE ON SCHEMA cctns, cctns_outbox TO cctns_writer;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA cctns TO cctns_writer;
+GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA cctns_outbox TO cctns_writer;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA cctns, cctns_outbox TO cctns_writer;
+GRANT USAGE ON SCHEMA cctns TO kavach_query;
+GRANT SELECT ON ALL TABLES IN SCHEMA cctns TO kavach_query;
+REVOKE ALL ON SCHEMA cctns_truth, cctns_outbox, cctns_scope FROM kavach_query;
+-- Function lookup only: neither role gets any privilege on the cctns_scope tables (functions are SECURITY DEFINER).
+GRANT USAGE ON SCHEMA cctns_scope TO kavach_query, kavach_scope_binder;
+
+-- Scope is bound per transaction in a table that only bind_scope() can write. Generated SQL runs as kavach_query,
+-- which cannot call bind_scope(), cannot write the table, and cannot change settings or roles (revokes below).
+CREATE TABLE IF NOT EXISTS cctns_scope.txn_scope (
+  txid      xid8        PRIMARY KEY,
+  scope     ltree[]     NOT NULL,
+  bound_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE OR REPLACE FUNCTION cctns_scope.bind_scope(p_scope ltree[]) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = cctns_scope, public, pg_temp AS $$
+BEGIN
+  DELETE FROM cctns_scope.txn_scope WHERE bound_at < now() - interval '1 hour';
+  INSERT INTO cctns_scope.txn_scope (txid, scope) VALUES (pg_current_xact_id(), p_scope);
+EXCEPTION WHEN unique_violation THEN
+  RAISE EXCEPTION 'SCOPE_ALREADY_BOUND' USING ERRCODE = 'P0001';   -- scope cannot be widened later in the transaction
+END $$;
+REVOKE ALL ON FUNCTION cctns_scope.bind_scope(ltree[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cctns_scope.bind_scope(ltree[]) TO kavach_scope_binder;
+
 CREATE OR REPLACE FUNCTION cctns_scope.in_scope(p_ps_cd varchar) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = cctns_scope, public, pg_temp AS $$
   SELECT EXISTS (
-    SELECT 1 FROM cctns_scope.station_scope s
-     WHERE s.ps_cd = p_ps_cd
-       AND s.node_path <@ ANY (COALESCE(NULLIF(current_setting('kavach.scope', true), ''), '{}')::ltree[])
+    SELECT 1
+      FROM cctns_scope.txn_scope t
+      JOIN cctns_scope.station_scope s ON s.ps_cd = p_ps_cd
+     WHERE t.txid = pg_current_xact_id_if_assigned()
+       AND s.node_path <@ ANY (t.scope)
   )
 $$;
+REVOKE ALL ON FUNCTION cctns_scope.in_scope(varchar) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION cctns_scope.in_scope(varchar) TO kavach_query, cctns_writer;
 
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_query') THEN
-    CREATE ROLE kavach_query NOLOGIN;       -- assumed via SET ROLE by the query service's login role
-  END IF;
-END $$;
-GRANT USAGE ON SCHEMA cctns TO kavach_query;
-GRANT SELECT ON ALL TABLES IN SCHEMA cctns TO kavach_query;
-REVOKE ALL ON SCHEMA cctns_truth, cctns_outbox FROM kavach_query;
+-- Close the setting/role escape hatches for non-owner roles in this database.
+REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) TO cctns_writer;
+REVOKE UPDATE ON pg_catalog.pg_settings FROM PUBLIC;
+DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
 ALTER TABLE cctns.t_fir_registration ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS p_scope ON cctns.t_fir_registration;
@@ -258,5 +299,15 @@ DROP POLICY IF EXISTS p_scope ON cctns.t_person;
 CREATE POLICY p_scope ON cctns.t_person FOR SELECT TO kavach_query USING (
   EXISTS (SELECT 1 FROM cctns.t_fir_person fp WHERE fp.person_id = t_person.person_id));
 -- Masters (m_*) are not restricted.
--- RLS is ENABLEd, not FORCEd: the simulator's owning role (writer) is not subject to it; kavach_query
--- is a separate non-owner role and sees only rows that pass p_scope.
+-- RLS is ENABLEd, not FORCEd: the owning (migration) role is not subject to it. Policies apply only TO kavach_query;
+-- cctns_writer needs full access, so it gets an unrestricted policy.
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['t_fir_registration','t_fir_act_section','t_crime_details','t_fir_person','t_arrest',
+                           't_property_seizure','t_final_report','t_court_disposal','t_appeal','t_person'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS p_writer ON cctns.%I', t);
+    EXECUTE format('CREATE POLICY p_writer ON cctns.%I FOR ALL TO cctns_writer USING (true) WITH CHECK (true)', t);
+  END LOOP;
+END $$;
