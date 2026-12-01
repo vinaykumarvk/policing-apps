@@ -1,747 +1,543 @@
 ---
 name: local-deployment
-description: Post-feature local deployment verification — builds packages, starts dev servers, validates auth/DB/routes/feature, and confirms the app is ready for manual testing with port and credentials.
-argument-hint: "<app-dir> [feature-description]"
-user_invocable: true
+description: "Post-feature local deployment verification — auto-detects framework, starts dev servers, validates auth and database connectivity, tests new routes and feature endpoints, and confirms the app is ready for manual testing. Reads project.config.yaml for database credentials and test accounts. Use after developing a feature to verify it works end-to-end before declaring it ready for manual testing or cloud deployment. Trigger when the user says 'test this locally', 'verify the feature works', 'start the dev environment', 'run local deployment', 'check it works end to end', 'is it ready for testing', or 'spin up the local stack'. Run project-config-init first if project.config.yaml does not exist."
+allowed-tools: Read Write Bash Glob
 ---
 
-# Local Deployment Verification Playbook
+# Local Deployment Verification
 
-End-to-end local dev environment validation: rebuild dependencies, start servers, verify auth + DB + routing + feature, report readiness with port and credentials.
+If a repository-scoped project skill (for example a `<project>-*` skill committed in that repo's .claude/skills/) covers this area, its commands, ports, thresholds, and policies override the generic guidance here.
 
-## Purpose
+End-to-end local dev environment validation: auto-detect framework → verify database → kill port conflicts → start servers → validate auth and routing → test the feature → report readiness.
 
-Run this skill after developing a feature to verify it works end-to-end in the local dev environment before declaring it ready for manual testing. This catches the integration issues that compile-time checks miss.
+Reads `project.config.yaml` for database config, proxy port, and test credentials. Auto-detects everything else from `package.json`, `pyproject.toml`, and `Dockerfile`.
 
 ## Scoping
 
-The user MUST specify a target app directory (example: `/local-deployment apps/officer`).
+```
+/local-deployment <app-dir> [feature-description] [options]
+```
 
-Optionally, the user can describe the feature being tested (example: `/local-deployment apps/officer NL Assistant module`). If provided, Phase 7 will specifically validate that feature.
+- **`<app-dir>`** — required. E.g. `apps/web`, `apps/api`, `apps/admin`
+- **`[feature-description]`** — optional. If provided, Phase 7 validates that specific feature
+- **Options**: `no-fix` (report only), `api-only`, `ui-only`, `skip-rebuild`
 
-If no target is specified, ask the user which app to deploy locally.
-
-Options the user may append:
-- `no-fix` — report findings only, do not fix issues
-- `api-only` — only start and test the API, skip the frontend
-- `ui-only` — only start and test the frontend (assumes API is already running)
-- `skip-rebuild` — skip package rebuild phase (use when you know packages are up to date)
+If no target: ask which app.
 
 ## Operating Rules
 
-- Evidence-first: cite exact files, line numbers, and command output for every finding.
-- Fix issues in-place as you find them — do not defer fixes unless they depend on an earlier fix.
-- After every fix, verify the fix works before moving on.
-- **Max 3 fix-rebuild cycles** per phase. If still failing after 3 attempts, report the blocker and stop.
-- Kill any stale processes on required ports before starting servers.
-- Always verify end-to-end, not just compilation — a feature that compiles but returns 401/403/500 is NOT working.
+- Evidence-first: cite files, line numbers, command output
+- Fix issues in-place; verify each fix before continuing
+- **Max 3 fix-rebuild cycles** per phase — if still failing, report blocker and stop
+- Kill stale processes on required ports before starting servers
+- Always verify end-to-end — an app that starts but returns 401/500 is NOT working
+
+## Step-Gated Bring-Up
+
+Every bring-up phase below has its own verification command — run it, and do not proceed past a failed verification. The phases are ordered so failures localize: if Phase 2 (database) never passed, a Phase 5 auth failure tells you nothing new. When a later phase fails, first re-confirm the earlier gates still hold before diagnosing forward (the generic `debugging-playbook` skill covers triage method).
 
 ## Severity
 
-- `P0` — App won't start or crashes immediately (BLOCKER — stop and fix before proceeding)
-- `P1` — Feature broken at runtime (auth fails, DB errors, route 404/401/403/500)
-- `P2` — Degraded behavior (missing data, UI glitch, slow response)
+- `P0` — App won't start or crashes immediately (BLOCKER)
+- `P1` — Feature broken at runtime (auth fails, DB error, 404/500)
+- `P2` — Degraded behavior (missing data, UI glitch)
 - `P3` — Cosmetic or hardening issue
 
-If a P0/P1 issue cannot be fixed in 3 cycles, escalate as BLOCKER in the readiness report and stop.
+---
 
-## Troubleshooting Quick Reference
+## Startup: Read Config and Auto-Detect
 
-**API won't start — check in this order:**
-1. Port in use? → `lsof -ti:$API_PORT | xargs kill -9`
-2. Stale package dist? → Rebuild: `npm run build:shared && npm run build:api-core`
-3. Missing env var? → Check `.env` for `DATABASE_URL`, `JWT_SECRET`, `PORT`
-4. DB not running? → `psql "$DATABASE_URL" -c "SELECT 1"`
-5. Migrations not run? → Check for `relation "X" does not exist` in error output
-
-**Frontend loads but features don't work:**
-1. API not running? → `curl -sf http://localhost:$API_PORT/health`
-2. Wrong API URL? → Check `VITE_API_BASE_URL` in `.env` and `apiBaseUrl` in source
-3. Missing `credentials: "include"`? → Check fetch calls for cookie-based auth
-4. CORS blocking? → Check API CORS origin list includes frontend port
-5. Build-time flag missing? → Check `VITE_ENABLE_*` in `.env`
-
-**Enable verbose logging for debugging:**
 ```bash
-# Start API with debug logging
-DEBUG=* npm run dev --workspace=<api-dir> 2>&1 | tee /tmp/api-debug.log &
-# Then search logs: grep -i "error\|warn\|fail" /tmp/api-debug.log
+# Read project.config.yaml
+python3 - << 'EOF'
+import yaml, sys, os
+
+cfg = yaml.safe_load(open('project.config.yaml')) if os.path.exists('project.config.yaml') else {}
+local = cfg.get('local', {})
+svc_dir = sys.argv[1] if len(sys.argv) > 1 else None
+
+print("=== Config ===")
+print(f"DB proxy port:   {local.get('db_proxy_port', '15432')}")  # 15432 is a fallback default — always read the actual value from project.config.yaml / project docs
+print(f"API port (cfg):  {local.get('api_port', 'auto-detect')}")
+print(f"FE ports (cfg):  {local.get('frontend_ports', {})}")
+creds = local.get('test_credentials', [])
+if creds: print(f"Test user:       {creds[0].get('username')} / {creds[0].get('password')}")
+EOF
+
+# Auto-detect framework and ports
+echo "=== Auto-detection ==="
+
+# Framework
+if [ -f "$APP_DIR/package.json" ]; then
+  python3 -c "
+import json
+p = json.load(open('$APP_DIR/package.json'))
+d = {**p.get('dependencies',{}), **p.get('devDependencies',{})}
+fw = [x for x in ['next','express','fastify','vite','react'] if x in d]
+scripts = p.get('scripts', {})
+print(f'Framework: {fw}')
+print(f'Dev script: {next((f\"npm run {k}\" for k in [\"dev\",\"start:dev\",\"develop\"] if k in scripts), \"unknown\")}')
+"
+elif [ -f "$APP_DIR/pyproject.toml" ] || [ -f "$APP_DIR/requirements.txt" ]; then
+  echo "Framework: Python"
+  grep "fastapi\|django\|flask\|uvicorn" $APP_DIR/requirements.txt $APP_DIR/pyproject.toml 2>/dev/null | head -3
+fi
+
+# Port from vite config
+rg "port:" --glob "vite.config.*" $APP_DIR/ -n 2>/dev/null | head -3
+
+# Port from source
+rg "\.listen\(\|PORT" --glob "*.{ts,js,py}" $APP_DIR/src $APP_DIR/app $APP_DIR/ 2>/dev/null | grep -v test | head -5
+
+# Port from Dockerfile EXPOSE
+grep "EXPOSE" Dockerfile* 2>/dev/null | head -3
+
+# Monorepo workspace packages this app depends on
+python3 -c "
+import json, os
+f = '$APP_DIR/package.json'
+if os.path.exists(f):
+  p = json.load(open(f))
+  ws_deps = [k for k in {**p.get('dependencies',{}), **p.get('devDependencies',{})} if k.startswith('@')]
+  if ws_deps: print('Workspace deps:', ws_deps)
+" 2>/dev/null
+
+# Env file
+for envfile in $APP_DIR/.env.local $APP_DIR/.env .env.local .env; do
+  [ -f "$envfile" ] && echo "Env file found: $envfile" && break
+done
+```
+
+Store resolved values. Output a config block:
+```
+App:         apps/[name]
+Framework:   [Express/FastAPI/Vite/Next.js]
+Dev command: [npm run dev / uvicorn app:app ...]
+API port:    [auto-detected or from config]
+FE port:     [auto-detected or from config]
+DB proxy:    [port from config; 15432 is only a default — always read the actual value from project.config.yaml / project docs]
+Test user:   [from config or ask]
 ```
 
 ---
 
-## Phase 0: Preflight — Understand the Environment
-
-### 0.1: Current State
+## Phase 0: Preflight
 
 ```bash
 git status --short
 git log --oneline -3
 ```
 
-Record branch, uncommitted changes, and recent commits for context.
-
-### 0.2: Target App Analysis
-
-```bash
-# Identify app type
-cat <app-dir>/package.json | head -30
-
-# Frontend or API?
-ls <app-dir>/src/index.html <app-dir>/public/ 2>/dev/null   # frontend indicators
-ls <app-dir>/src/server.* <app-dir>/src/app.* 2>/dev/null   # backend indicators
-ls <app-dir>/vite.config.* 2>/dev/null                      # Vite frontend
-
-# Identify the API app this frontend talks to
-rg "apiBaseUrl|API_URL|VITE_API" <app-dir>/src/ --glob '*.{ts,tsx}' | head -5
-```
-
-### Frontend-to-API Mapping
-
-Use this table to determine which API app backs each frontend:
-
-| Frontend App | API App | API Port Default |
-|---|---|---|
-| apps/citizen | apps/api | 3001 |
-| apps/officer | apps/api | 3001 |
-| apps/dopams-ui | apps/dopams-api | 3002 |
-| apps/forensic-ui | apps/forensic-api | 3003 |
-| apps/social-media-ui | apps/social-media-api | 3004 |
-
-Set `<api-dir>` to the API app directory from this table. All subsequent phases use `<api-dir>` to reference the correct API.
-
-### 0.3: Identify the API App
-
-For frontend apps, identify which API app serves the backend (confirm against the mapping table above):
-
-```bash
-# Check vite proxy config or env vars
-rg "proxy|target.*http" <app-dir>/vite.config.* 2>/dev/null
-cat <app-dir>/.env* 2>/dev/null | grep -i "api\|port\|url"
-cat .env 2>/dev/null | grep -i "api\|port\|url\|database"
-```
-
-Determine:
-- **Frontend port**: from vite.config or package.json dev script
-- **API port**: from .env or app.ts listen call
-- **Database URL**: from .env
-
-### 0.4: Monorepo Dependency Graph
-
-```bash
-# Workspace packages this app depends on
-rg '"@puda/' <app-dir>/package.json
-
-# Build order for this monorepo
-# shared → workflow-engine → api-core → api-integrations → <target-app>
-```
-
-Record the build chain. All upstream packages must be rebuilt if their source changed.
+Capture branch, uncommitted changes, and recent commits for context.
 
 ---
 
-## Phase 1: Package Rebuild — Stale dist/ is the #1 Silent Killer
-
-**WHY**: `tsx --watch` auto-reloads the API on source changes to `<api-dir>/src/`, but does NOT detect changes to compiled `dist/` of workspace packages. If you modified `packages/api-core/src/` but didn't rebuild, the API imports stale code and you get runtime errors like `createXxx is not a function`.
-
-### 1.1: Detect Stale Packages
-
-For each workspace package the app depends on, check if source is newer than dist:
+## Phase 1: Build Verification (skip if `skip-rebuild`)
 
 ```bash
-# Check if any package source is newer than its dist
-for pkg in shared workflow-engine api-core api-integrations; do
-  PKG_DIR="packages/$pkg"
-  if [ -d "$PKG_DIR/src" ]; then
-    SRC_TIME=$(find "$PKG_DIR/src" -name '*.ts' -newer "$PKG_DIR/dist/index.js" 2>/dev/null | head -1)
-    if [ -n "$SRC_TIME" ]; then
-      echo "STALE: $pkg — source newer than dist"
-    else
-      echo "OK: $pkg"
-    fi
-  fi
-done
+# Build workspace packages first (monorepo)
+python3 - << 'EOF'
+import json, subprocess
+try:
+  pkg = json.load(open('package.json'))
+  scripts = pkg.get('scripts', {})
+  pkg_builds = [f"npm run {k}" for k in scripts if k.startswith('build:') and 'apps' not in scripts.get(k,'')]
+  print("Package build commands:", pkg_builds)
+except: pass
+EOF
+
+# Build the target app
+npm run build 2>&1 | tail -20
+# or: python3 -m py_compile $APP_DIR/app/*.py && echo "Syntax OK"
 ```
 
-### 1.2: Rebuild Stale Packages (in order)
-
-```bash
-# Rebuild in dependency order
-npm run build:shared 2>&1 | tail -3
-npm run build:workflow-engine 2>&1 | tail -3
-npm run build:api-core 2>&1 | tail -3
-npm run build:api-integrations 2>&1 | tail -3
-# Add any app-specific packages (e.g., nl-assistant for officer/citizen)
-```
-
-**Gate: All package builds must succeed. If a build fails, diagnose and fix before continuing.**
-
-### 1.3: Lockfile Consistency
-
-If any new packages were added to workspaces:
-
-```bash
-# Check if package-lock.json includes all workspaces
-npm ls --depth=0 2>&1 | grep -i "ERR\|missing\|invalid" | head -10
-```
-
-If missing workspace errors appear:
-
-```bash
-npm install --package-lock-only
-```
-
-**Known issue**: Adding a new workspace package (e.g., `packages/nl-assistant`) requires updating `package-lock.json` before `npm ci` will work. This also affects Docker builds.
+**Gate: Build must succeed.**
 
 ---
 
 ## Phase 2: Database Connectivity
 
-**WHY**: The most common local deployment failure is the API starting but every query returning ECONNREFUSED because the database isn't running or the connection string is wrong.
-
-### 2.1: Verify Database Connection String
+### 2.1 Resolve Database Config
 
 ```bash
-# Read the DATABASE_URL from .env
-cat .env 2>/dev/null | grep DATABASE_URL
+python3 - << 'EOF'
+import yaml, os
+cfg = yaml.safe_load(open('project.config.yaml')) if os.path.exists('project.config.yaml') else {}
+local = cfg.get('local', {})
+proxy_port = local.get('db_proxy_port', 15432)
+env_file = local.get('db_url_env_file', '.env.local')
+print(f"Expected DB proxy port: {proxy_port}")
+print(f"Env file for DB URL:    {env_file}")
 
-# Extract host and port
-# Expected format: postgres://user:pass@host:port/dbname
+# Check the DATABASE_URL in env file
+if os.path.exists(env_file):
+    for line in open(env_file):
+        if line.startswith('DATABASE_URL'):
+            url = line.split('=',1)[1].strip()
+            import re
+            port_match = re.search(r':(\d+)/', url)
+            if port_match:
+                actual_port = port_match.group(1)
+                if actual_port != str(proxy_port):
+                    print(f"WARNING: DATABASE_URL uses port {actual_port}, expected {proxy_port}")
+                else:
+                    print(f"DATABASE_URL port: ✓ {actual_port}")
+            break
+EOF
 ```
 
-### 2.2: Verify Database is Running
+### 2.2 Verify Database Proxy (if using Cloud SQL)
 
 ```bash
-# Check if PostgreSQL is running on the expected port
-PGPORT=$(cat .env 2>/dev/null | grep DATABASE_URL | grep -oE ':[0-9]+/' | tr -d ':/')
-echo "Expected PostgreSQL port: $PGPORT"
+# 15432 is only a fallback default — always read the actual value from project.config.yaml / project docs
+DB_PROXY_PORT=$(python3 -c "import yaml; cfg=yaml.safe_load(open('project.config.yaml')); print(cfg.get('local',{}).get('db_proxy_port',15432))" 2>/dev/null || echo "15432")
 
-# Is anything listening on that port?
-lsof -ti:$PGPORT 2>/dev/null && echo "Port $PGPORT: LISTENING" || echo "Port $PGPORT: NOTHING LISTENING"
-
-# Try a connection test
-psql "$(cat .env | grep '^DATABASE_URL=' | cut -d= -f2-)" -c "SELECT 1" 2>&1
+if pgrep -f "cloud-sql-proxy\|cloud_sql_proxy" >/dev/null 2>&1; then
+  echo "✓ cloud-sql-proxy is running"
+  lsof -ti:$DB_PROXY_PORT >/dev/null 2>&1 && echo "✓ Port $DB_PROXY_PORT is listening" || echo "✗ Port $DB_PROXY_PORT not listening"
+else
+  echo "✗ cloud-sql-proxy is NOT running"
+  echo ""
+  echo "Get the connection string from project.config.yaml → gcloud.cloud_sql.instances[].connection_string"
+  echo "Then start it:"
+  echo "  cloud-sql-proxy \"<connection_string>\" --port $DB_PROXY_PORT --gcloud-auth &"
+fi
 ```
 
-### 2.3: Fix Database Issues
+If cloud-sql-proxy is not running: report as **P0 BLOCKER** and stop. Provide the start command. The user must start it manually.
 
-Common fixes (apply as needed):
-
-**Port mismatch** — .env points to Cloud SQL proxy port (5434) but local PostgreSQL is on 5432:
-```bash
-# Update .env to use local PostgreSQL port
-# Change DATABASE_URL port from 5434 to 5432
-```
-
-**Database doesn't exist**:
-```bash
-createdb -U <user> <dbname> 2>/dev/null
-```
-
-**PostgreSQL not running**:
-```bash
-# macOS with brew
-brew services start postgresql@17
-# Or check for PostgreSQL in Docker
-docker ps | grep postgres
-```
-
-### 2.4: Verify Migrations are Applied
+### 2.3 Test Database Connection
 
 ```bash
-# Check if key tables exist
-psql "$(cat .env | grep '^DATABASE_URL=' | cut -d= -f2-)" -c "\dt" 2>&1 | head -30
-
-# If tables are missing, run migrations
-# Check for migration runner in package.json
-cat <api-dir>/package.json | python3 -c "
-import json,sys
-pkg = json.load(sys.stdin)
-scripts = pkg.get('scripts', {})
-for k,v in scripts.items():
-    if 'migrat' in k.lower():
-        print(f'  {k}: {v}')
-"
+DB_URL=$(grep '^DATABASE_URL=' ${ENV_FILE} 2>/dev/null | head -1 | cut -d= -f2-)
+if [ -n "$DB_URL" ]; then
+  psql "$DB_URL" -c "SELECT 1 AS connected" 2>&1 | grep -q "connected" && echo "✓ DB connection OK" || echo "✗ DB connection failed"
+fi
 ```
 
-If migrations haven't been run:
+### 2.4 Schema Check
+
 ```bash
-npm run migrate --workspace=<api-dir> 2>&1
-# Or the specific migration command for this project
+if [ -n "$DB_URL" ]; then
+  psql "$DB_URL" -c "\dt" 2>&1 | head -20
+  TABLE_COUNT=$(psql "$DB_URL" -c "\dt" 2>&1 | grep -c "public")
+  echo "Tables found: $TABLE_COUNT"
+  [ "$TABLE_COUNT" -lt 3 ] && echo "WARNING: Very few tables — schema may need to be applied"
+fi
 ```
 
-**Gate: Database must be connectable and have required tables before starting the API.**
+If schema is missing, run migrations:
+```bash
+# Node: npm run db:push / npx drizzle-kit push / npx prisma migrate dev
+# Python: alembic upgrade head
+```
+
+**Gate: Database must be connectable and have required tables.**
 
 ---
 
-## Phase 3: Port Conflicts — Kill Stale Processes
-
-**WHY**: Previous dev server sessions often leave zombie processes on the required ports. The API silently fails with EADDRINUSE, or Vite auto-increments to a different port, breaking the frontend→API proxy.
-
-### 3.1: Identify Required Ports
+## Phase 3: Kill Port Conflicts
 
 ```bash
-# API port (from .env or app source)
-API_PORT=$(rg "PORT.*=.*[0-9]{4}" .env 2>/dev/null | head -1 | grep -oE '[0-9]{4}')
-echo "API port: ${API_PORT:-3001}"
-
-# Frontend port (from vite.config)
-rg "port:" <app-dir>/vite.config.* 2>/dev/null
-```
-
-### 3.2: Kill Stale Processes
-
-```bash
-# Kill anything on the API port
-API_PORT=${API_PORT:-3001}
-PIDS=$(lsof -ti:$API_PORT 2>/dev/null)
-if [ -n "$PIDS" ]; then
-  echo "Killing stale processes on port $API_PORT: $PIDS"
-  echo "$PIDS" | xargs kill -9
-fi
-
-# Kill anything on the frontend port
-FE_PORT=<detected-frontend-port>
-PIDS=$(lsof -ti:$FE_PORT 2>/dev/null)
-if [ -n "$PIDS" ]; then
-  echo "Killing stale processes on port $FE_PORT: $PIDS"
-  echo "$PIDS" | xargs kill -9
-fi
-```
-
-Wait 2 seconds, then verify ports are free:
-
-```bash
-lsof -ti:$API_PORT 2>/dev/null && echo "STILL IN USE" || echo "FREE"
-lsof -ti:$FE_PORT 2>/dev/null && echo "STILL IN USE" || echo "FREE"
+# Kill anything on the API and frontend ports
+for port in $API_PORT $FE_PORT; do
+  PIDS=$(lsof -ti:$port 2>/dev/null)
+  if [ -n "$PIDS" ]; then
+    echo "Killing stale processes on port $port: $PIDS"
+    echo "$PIDS" | xargs kill -9
+  fi
+done
+sleep 2
+lsof -ti:$API_PORT 2>/dev/null && echo "WARNING: Port $API_PORT still in use" || echo "✓ Port $API_PORT free"
+lsof -ti:$FE_PORT 2>/dev/null  && echo "WARNING: Port $FE_PORT still in use"  || echo "✓ Port $FE_PORT free"
 ```
 
 ---
 
 ## Phase 4: Start Dev Servers
 
-### 4.1: Start API Server
+### 4.1 Start the API / Backend (skip if `ui-only`)
 
 ```bash
-# Start API in background (uses the dev script defined in <api-dir>/package.json)
-cd <project-root>
-npm run dev --workspace=<api-dir> &
+# Detect and run the appropriate dev command
+if [ -f "$APP_DIR/package.json" ]; then
+  # Node.js — find the dev script
+  DEV_CMD=$(python3 -c "
+import json
+p = json.load(open('$APP_DIR/package.json'))
+scripts = p.get('scripts', {})
+cmd = next((scripts[k] for k in ['dev','start:dev','develop','start'] if k in scripts), None)
+print(cmd or 'npm run dev')
+")
+  cd $(git rev-parse --show-toplevel) && $DEV_CMD &
+elif [ -f "$APP_DIR/app.py" ] || [ -f "$APP_DIR/main.py" ]; then
+  # FastAPI / Python
+  source $APP_DIR/.venv/bin/activate 2>/dev/null || true
+  unset GOOGLE_APPLICATION_CREDENTIALS  # prevent a stale credentials path inherited from the shell profile from overriding gcloud auth
+  ENTRY=$([ -f "$APP_DIR/app.py" ] && echo "app:app" || echo "main:app")
+  cd $APP_DIR && uvicorn $ENTRY --host 0.0.0.0 --port $API_PORT --reload &
+fi
 
-# Wait for startup (up to 15 seconds)
-for i in $(seq 1 15); do
+# Wait for startup (up to 20 seconds)
+for i in $(seq 1 20); do
   sleep 1
-  if curl -sf http://localhost:$API_PORT/health >/dev/null 2>&1; then
-    echo "API ready on port $API_PORT"
-    break
-  fi
-  if [ $i -eq 15 ]; then
-    echo "API FAILED TO START — check logs above"
-  fi
+  curl -sf http://localhost:$API_PORT/health >/dev/null 2>&1 && echo "✓ API ready on port $API_PORT" && break
+  [ $i -eq 20 ] && echo "✗ API failed to start in 20s" && echo "Last 20 lines of output:" && jobs -l
 done
 ```
 
-**Common API startup failures:**
+**Common startup failures:**
 
-| Error | Root Cause | Fix |
-|-------|-----------|-----|
-| `createXxx is not a function` | Stale package dist/ | Rebuild packages (Phase 1) |
-| `EADDRINUSE` | Port in use | Kill stale process (Phase 3) |
-| `ECONNREFUSED` on DB | Database not running | Start PostgreSQL (Phase 2) |
-| `FATAL: JWT_SECRET must be set` | Missing .env var | Add to .env |
-| `relation "xxx" does not exist` | Migrations not run | Run migrations (Phase 2.4) |
-| `column "xxx" does not exist` | Migration schema mismatch | Check migration SQL vs actual schema |
+| Error | Cause | Fix |
+|-------|-------|-----|
+| `EADDRINUSE` | Port in use | Phase 3 already killed it — check if another process restarted |
+| `ECONNREFUSED` on DB | Proxy not running | Start cloud-sql-proxy (Phase 2) |
+| `relation "X" does not exist` | Schema not applied | Run migrations (Phase 2.4) |
+| `Missing required env var` | .env.local incomplete | Add the missing var |
+| `ModuleNotFoundError` | Python venv not activated or deps missing | `pip install -r requirements.txt` |
+| Python: `Credentials file not found` | Stale `GOOGLE_APPLICATION_CREDENTIALS` in shell | `unset GOOGLE_APPLICATION_CREDENTIALS` then restart |
+| Edits seem to have no effect | Stale watcher/dev-server process survived a restart and still holds the port, serving old code | Kill the PID holding the port (not all node processes), restart the dev command |
+| Data looks wrong / writes vanish | Wrong database target — `DATABASE_URL` points at a different DB than intended (test vs dev, container vs proxy) | Print the effective `DATABASE_URL`; compare host:port/db against the intended target (Phase 2.1) |
+| Connection errors to a dependency | DB proxy, cache, or upstream service the app needs was never started | Start dependencies before the app; verify each with its own probe (Phase 2) |
 
-### 4.1.1: Verify API is Running (if `ui-only`)
-
-When `ui-only` is passed, the API is NOT started by this skill. Verify it is already running before proceeding:
+### 4.2 Verify API Running (if `ui-only`)
 
 ```bash
-if ! curl -sf http://localhost:$API_PORT/health >/dev/null 2>&1; then
-  echo "BLOCKER: API is not running on port $API_PORT."
-  echo "Start the API first, or re-run without ui-only."
-  echo "Expected: curl http://localhost:$API_PORT/health returns 200"
-  # STOP — do not proceed to frontend startup
-fi
-echo "API confirmed running on port $API_PORT"
+curl -sf http://localhost:$API_PORT/health >/dev/null 2>&1 || {
+  echo "BLOCKER: API not running on port $API_PORT"
+  echo "Start the backend first, then re-run with ui-only"
+  exit 1
+}
 ```
 
-**Gate: If the API health check fails, stop and report the blocker. The frontend will not function without a running API.**
-
-### 4.2: Start Frontend Dev Server (if not `api-only`)
+### 4.3 Start Frontend Dev Server (skip if `api-only`)
 
 ```bash
-npm run dev --workspace=<app-dir> &
+# Find and run the frontend dev command
+FE_DEV_CMD=$(python3 - << 'EOF'
+import json, os, yaml
 
-# Wait for Vite to report the URL
+app_dir = '$APP_DIR'
+cfg = yaml.safe_load(open('project.config.yaml')) if os.path.exists('project.config.yaml') else {}
+fe_ports = cfg.get('local', {}).get('frontend_ports', {})
+port = fe_ports.get(app_dir, '')
+
+try:
+  p = json.load(open(f'{app_dir}/package.json'))
+  scripts = p.get('scripts', {})
+  # Find the dev script for this specific app (monorepo pattern: dev:appname)
+  app_name = app_dir.split('/')[-1]
+  cmd = next((f"npm run {k}" for k in [f"dev:{app_name}", "dev", "start"] if k in scripts), "npm run dev")
+  print(f"{cmd}" + (f" -- --port {port}" if port and "vite" in str(scripts.get('dev','')) else ""))
+except:
+  print(f"cd {app_dir} && npx vite" + (f" --port {port}" if port else ""))
+EOF
+)
+
+cd $(git rev-parse --show-toplevel) && $FE_DEV_CMD &
 sleep 5
-# Vite prints: Local: http://localhost:XXXX/
+# Vite may auto-increment port if the configured port is in use — detect actual port
+ACTUAL_FE_PORT=$(lsof -i -P -n 2>/dev/null | grep LISTEN | grep -E "node|vite" | grep -oP ":\d+" | grep -oP "\d+" | tail -1)
+echo "Frontend running on port: ${ACTUAL_FE_PORT:-$FE_PORT}"
 ```
-
-**NOTE**: If the configured port is in use, Vite auto-increments (5174 → 5175 → 5176...). Record the ACTUAL port from Vite's output — this is what you'll report to the user.
 
 ---
 
 ## Phase 5: Authentication Verification
 
-**WHY**: Auth is the most common point of failure. Cookie-based auth, token-based auth, header-based auth — each has different requirements. A misconfigured auth flow makes every subsequent test return 401.
-
-### 5.1: Find Working Credentials
-
 ```bash
-# Check seed/migration files for test users
-rg -n "INSERT INTO.*user" <api-dir>/src/ --glob '*.{ts,sql}' -i | head -10
-rg -n "password.*:" <api-dir>/src/ --glob '*.{ts,sql}' -i | grep -v node_modules | head -10
+# Resolve test credentials from project.config.yaml
+python3 - << 'EOF'
+import yaml, os
+cfg = yaml.safe_load(open('project.config.yaml')) if os.path.exists('project.config.yaml') else {}
+creds = cfg.get('local', {}).get('test_credentials', [])
+if creds:
+    c = creds[0]
+    print(f"TEST_USER={c.get('username','admin')}")
+    print(f"TEST_PASS={c.get('password','password')}")
+    print(f"TEST_ROLE={c.get('role','admin')}")
+else:
+    print("TEST_USER=admin")
+    print("TEST_PASS=password")
+    print("TEST_ROLE=admin")
+EOF
 
-# Check for dev/test credentials in .env or config
-rg "TEST_USER|DEFAULT_PASSWORD|ADMIN_USER" .env <api-dir>/src/ 2>/dev/null | head -5
+# Auto-detect login field name from source
+LOGIN_FIELD=$(rg "loginSchema\|LoginBody\|loginBody" $APP_DIR/src/ --glob '*.{ts,py}' 2>/dev/null | \
+  head -5 | rg "username|login|email" | grep -oP "username|login|email" | head -1)
+LOGIN_FIELD=${LOGIN_FIELD:-username}
+echo "Login field: $LOGIN_FIELD"
 
-# Check seed scripts
-rg -rn "login.*officer|password.*123|test.*user" <api-dir>/src/ --glob '*.{ts,sql}' -i | head -10
-```
-
-### 5.2: Test Login via API
-
-```bash
-# Try login with discovered credentials
-LOGIN_RESPONSE=$(curl -s -c /tmp/cookies.txt http://localhost:$API_PORT/api/v1/auth/login \
+# Test login
+LOGIN_RESPONSE=$(curl -sv -c /tmp/local-test-cookies.txt http://localhost:$API_PORT/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"login":"<discovered-user>","password":"<discovered-password>"}')
-echo "Login response: $(echo $LOGIN_RESPONSE | head -c 500)"
+  -d "{\"${LOGIN_FIELD}\":\"${TEST_USER}\",\"password\":\"${TEST_PASS}\"}" 2>&1)
+
+# Extract token (handles both JWT body and cookie-based auth)
+TOKEN=$(echo "$LOGIN_RESPONSE" | python3 -c "
+import json, sys, re
+body = re.search(r'\{.*\}', sys.stdin.read(), re.DOTALL)
+if body:
+  try:
+    data = json.loads(body.group())
+    token = data.get('token', data.get('access_token', data.get('data', {}).get('token', '')))
+    print(token)
+  except: pass
+" 2>/dev/null)
+
+if [ -n "$TOKEN" ]; then
+  echo "✓ Auth: PASS (JWT token obtained)"
+else
+  # Check for cookie-based auth
+  grep -q "Set-Cookie\|session" <<< "$LOGIN_RESPONSE" && echo "✓ Auth: PASS (cookie-based)" || echo "✗ Auth: FAIL"
+fi
 ```
-
-Check the response for:
-- **Token in body**: `{"token": "eyJ..."}` → header-based auth
-- **Set-Cookie header**: `puda_auth=eyJ...` → cookie-based auth
-- **Error**: `{"error": "INVALID_CREDENTIALS"}` → wrong credentials, try others
-
-### 5.3: Verify Auth Propagation
-
-```bash
-# Test an authenticated endpoint using the auth method discovered above
-
-# If cookie-based:
-curl -s -b /tmp/cookies.txt http://localhost:$API_PORT/api/v1/<any-protected-endpoint> | head -c 500
-
-# If token-based:
-curl -s http://localhost:$API_PORT/api/v1/<any-protected-endpoint> \
-  -H "Authorization: Bearer $TOKEN" | head -c 500
-```
-
-Expected: 200 with data. If 401, check:
-- Cookie path and domain
-- Token expiration
-- Middleware order (auth middleware registered before routes?)
-
-### 5.4: Frontend Auth Check
-
-If testing a frontend app, verify the UI can authenticate:
-
-```bash
-# Check that the frontend's API base URL points to the running API
-rg "apiBaseUrl|API_URL|VITE_API" <app-dir>/src/ --glob '*.{ts,tsx}' | head -5
-
-# Verify the frontend sends credentials with fetch calls
-rg 'credentials.*include|withCredentials' <app-dir>/src/ --glob '*.{ts,tsx}' | head -10
-```
-
-**Known issue**: If the app uses cookie-based auth (HttpOnly cookies), ALL fetch calls must include `credentials: "include"`. Missing this causes silent 401 failures — the request succeeds from curl (with `-b cookies.txt`) but fails from the browser.
 
 ---
 
 ## Phase 6: Route and Integration Verification
 
-**WHY**: Routes can return 404 (wrong path), 401 (auth middleware conflict), 403 (role check mismatch), or 500 (runtime error) even when the code compiles fine.
-
-### 6.1: Public vs Protected Route Conflicts
-
-```bash
-# Find public route definitions
-rg "PUBLIC_ROUTES|public.*route|skip.*auth" <api-dir>/src/ --glob '*.{ts,js}' | head -20
-
-# Find route prefix patterns that skip auth
-rg "PUBLIC_ROUTE_PREFIXES|public.*prefix" <api-dir>/src/ --glob '*.{ts,js}' | head -10
-```
-
-**Known issue**: If auth middleware skips all routes under a prefix (e.g., `/api/v1/config/*`), then routes registered under that prefix NEVER get `request.authUser` populated. Any route that needs auth must NOT be under a public prefix.
-
-Verify: no protected route is accidentally under a public prefix.
-
-### 6.2: User Object Shape Mismatch
-
-```bash
-# How does auth middleware set the user?
-rg "request\.(authUser|user|auth)\s*=" <api-dir>/src/ --glob '*.{ts,js}' | head -5
-
-# How do route handlers read the user?
-rg "request\.(authUser|user|auth)" packages/ --glob '*.{ts,js}' | head -20
-```
-
-**Known issue**: Generic packages (api-core) may reference `request.user`, but app-specific middleware sets `request.authUser`. Route factories must accept a `getUser` parameter to bridge this gap.
-
-### 6.3: Role/Permission Check Mismatch
-
-```bash
-# What roles does the app use?
-rg "system_role_ids|role_key|userType|roles" <api-dir>/src/ --glob '*.{ts,js}' | head -20
-
-# What roles do route guards check for?
-rg "isAdmin|adminRoles|ADMIN|SUPER_ADMIN" packages/ --glob '*.{ts,js}' | head -20
-```
-
-**Known issue**: Generic `isAdmin()` checks for `["ADMIN", "SUPER_ADMIN"]` but PUDA officers have role IDs like `["CLERK", "SDO", "SENIOR_ASSISTANT"]`. The admin role list must match the app's actual role structure:
-- Flat `roles[]` array
-- Nested `postings[].system_role_ids[]` (array of arrays)
-- `userType` field
-
-### 6.4: Test Key API Endpoints
-
 ```bash
 # Health
-curl -sf http://localhost:$API_PORT/health && echo " Health: OK"
+curl -sf http://localhost:$API_PORT/health && echo "✓ Health: OK"
 
-# Dashboard/main data endpoint (authenticated)
-curl -s -b /tmp/cookies.txt http://localhost:$API_PORT/api/v1/dashboard | head -c 300
+# Authenticated endpoint
+if [ -n "$TOKEN" ]; then
+  curl -s http://localhost:$API_PORT/api/v1/auth/me \
+    -H "Authorization: Bearer $TOKEN" | python3 -c "
+import json,sys
+try:
+  d=json.load(sys.stdin)
+  print('✓ Authenticated as:', d.get('username', d.get('email', d.get('id', 'unknown'))))
+except: print('✗ /auth/me returned non-JSON')
+" 2>/dev/null
+fi
 
-# Feature-specific endpoints (from the feature being tested)
-# Test 2-3 endpoints specific to the developed feature
+# Frontend-to-API integration (if not api-only)
+if [ "$MODE" != "api-only" ]; then
+  rg "proxy.*target\|proxy.*localhost" --glob "vite.config.*" $APP_DIR/ -A3 | head -10
+  rg "credentials.*include\|withCredentials" --glob "*.{ts,tsx}" $APP_DIR/src | head -5
+fi
+
+# Check for runtime errors in API console output
+# (handled by the background process output in terminal)
 ```
-
-For each endpoint, verify:
-- HTTP status is 200 (not 401, 403, 404, 500)
-- Response contains actual data (not empty `{}` or `[]`)
-- No SQL errors in API logs (check for "column X does not exist", "relation does not exist", "invalid input syntax")
-
-### 6.5: Database Schema Accuracy
-
-```bash
-# Check API logs for SQL errors
-# If the feature uses LLM-generated SQL or dynamic queries, verify column names match actual schema
-
-# List actual table columns for key tables
-psql "$DATABASE_URL" -c "\d <table_name>" 2>/dev/null | head -20
-```
-
-**Known issue**: Schema descriptions passed to LLMs for SQL generation must exactly match actual column names. Wrong column names cause `column "X" does not exist` errors at runtime.
-
-### 6.6: Data Type Mismatches
-
-```bash
-# Check for UUID vs TEXT user ID mismatches
-rg "UUID|uuid" packages/api-core/src/migrations/ --glob '*.sql' | grep user_id
-```
-
-**Known issue**: If migrations define `user_id UUID` but the app uses text-based IDs (e.g., `"test-officer-1"`), inserts fail with `invalid input syntax for type uuid`. Use TEXT for user_id columns when the app doesn't guarantee UUID format.
 
 ---
 
 ## Phase 7: Feature-Specific Verification
 
-If the user specified a feature to test, validate it end-to-end.
+Only runs if a feature description was provided.
 
-### 7.1: Identify Feature Endpoints and UI Components
+### 7.1 Identify Feature Components
 
-Based on the feature description, identify:
-- New API routes added
-- New UI components/pages added
-- New database tables/columns
-- New configuration or feature flags
+Based on the feature description, find:
 
-### 7.2: Test Feature API Endpoints
-
-For each new endpoint:
 ```bash
-curl -s -b /tmp/cookies.txt http://localhost:$API_PORT/<endpoint> | head -c 500
+# New or modified routes
+git diff --name-only HEAD~3 -- '*.ts' '*.py' | grep -E "route|controller|api"
+
+# New or modified components
+git diff --name-only HEAD~3 -- '*.tsx' '*.jsx'
+
+# New or modified migrations
+git diff --name-only HEAD~3 -- '*.sql' | head -10
 ```
 
-Verify: 200 response with correct data shape.
-
-### 7.3: Test Feature Flags (if applicable)
+### 7.2 Apply Pending Migrations (if any)
 
 ```bash
-# Check if feature flags are enabled
-curl -s http://localhost:$API_PORT/api/v1/assistant/features/status 2>/dev/null | head -c 200
+# Check for unapplied migrations
+find . -name "*.sql" -newer docs/data-model/schema.sql 2>/dev/null | grep -i migrat | head -5
 
-# If flags exist but are disabled, enable them
-psql "$DATABASE_URL" -c "UPDATE feature_flag SET enabled = TRUE WHERE flag_key IN ('feature_key_1', 'feature_key_2')" 2>/dev/null
+DB_URL=$(grep '^DATABASE_URL=' ${ENV_FILE} | head -1 | cut -d= -f2-)
+# Apply if needed: psql "$DB_URL" -f migrations/NNNN_description.sql
 ```
 
-### 7.4: Verify Frontend Renders Feature
+### 7.3 Test Feature Endpoints
 
-If the feature has UI components:
 ```bash
-# Check that the feature component is imported and rendered
-rg "import.*<FeatureComponent>" <app-dir>/src/ --glob '*.{tsx,ts}' | head -5
+AUTH_HEADER="Authorization: Bearer $TOKEN"
 
-# Check for conditional rendering (build flags, feature flags)
-rg "VITE_ENABLE|featureFlag|flags\." <app-dir>/src/ --glob '*.{tsx,ts}' | head -10
+# Test each new endpoint from the feature's LLD
+# (adapt to the specific feature being tested)
+for endpoint in $FEATURE_ENDPOINTS; do
+  HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+    -H "$AUTH_HEADER" http://localhost:$API_PORT$endpoint)
+  echo "GET $endpoint → HTTP $HTTP_CODE"
+done
 ```
 
-### 7.5: Verify External Service Configuration (if applicable)
+### 7.4 Verify Frontend Renders Feature
 
-If the feature depends on external services (LLM providers, payment gateways, etc.):
 ```bash
-# Check if the service is configured
-# For LLM: check for provider config in DB
-psql "$DATABASE_URL" -c "SELECT provider, display_name, model_id, is_active FROM llm_provider_config" 2>/dev/null
+FE_URL="http://localhost:${ACTUAL_FE_PORT:-$FE_PORT}"
 
-# For API keys: check .env
-rg "API_KEY|SECRET" .env 2>/dev/null | sed 's/=.*/=***/'  # mask values
-```
-
-If a required external service isn't configured, seed it:
-```bash
-# Example: seed an LLM provider
-psql "$DATABASE_URL" -c "INSERT INTO llm_provider_config (...) VALUES (...) ON CONFLICT DO NOTHING"
+# Feature page loads
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" $FE_URL$FEATURE_ROUTE 2>/dev/null)
+SIZE=$(curl -s $FE_URL$FEATURE_ROUTE 2>/dev/null | wc -c)
+echo "GET $FEATURE_ROUTE → HTTP $HTTP_CODE, ${SIZE}B"
+[ "$HTTP_CODE" -eq 200 ] && [ "$SIZE" -gt 1000 ] && echo "✓ Page renders content" || echo "⚠ Page may be empty"
 ```
 
 ---
 
-## Phase 8: Frontend-to-API Integration Check
+## Phase 8: Readiness Report
 
-**WHY**: The frontend and API may each work individually but fail together due to CORS, cookie policy, wrong API URL, or missing `credentials: "include"`.
-
-### 8.1: CORS Configuration
-
-```bash
-# Check API CORS settings
-rg "cors|Access-Control|origin" <api-dir>/src/ --glob '*.{ts,js}' | head -10
-
-# Verify the frontend origin is allowed
-# Frontend runs on http://localhost:XXXX — is that in the CORS allow list?
 ```
-
-### 8.2: Cookie/Credential Propagation
-
-```bash
-# Verify all frontend fetch calls include credentials
-rg "fetch\(" <app-dir>/src/ --glob '*.{ts,tsx}' -A 3 | grep -B 1 "credentials" | head -20
-
-# Find fetch calls MISSING credentials
-rg "fetch\(" <app-dir>/src/ --glob '*.{ts,tsx}' -l > /tmp/fetch-files.txt
-while read f; do
-  MISSING=$(python3 -c "
-import re
-with open('$f') as fh:
-    content = fh.read()
-fetches = re.findall(r'fetch\([^)]+\)', content, re.DOTALL)
-for f in fetches:
-    if 'credentials' not in f and 'include' not in f:
-        print(f[:100])
-" 2>/dev/null)
-  if [ -n "$MISSING" ]; then
-    echo "MISSING credentials in $f:"
-    echo "$MISSING"
-  fi
-done < /tmp/fetch-files.txt
-```
-
-**Known issue**: Cookie-based auth requires `credentials: "include"` on EVERY fetch call. Even one missing fetch causes that specific feature to silently fail with 401.
-
-### 8.3: API Base URL Consistency
-
-```bash
-# What URL does the frontend use for API calls?
-rg "apiBaseUrl|API_BASE|VITE_API" <app-dir>/src/ --glob '*.{ts,tsx}' | head -5
-
-# Is it pointing to the correct port?
-# Must match the actual API port from Phase 4
-```
-
----
-
-## Phase 9: Readiness Report
-
-### 9.1: Summary
-
-Produce the final readiness status:
-
-```text
 LOCAL DEPLOYMENT VERIFICATION REPORT
-=====================================
-
-App:               <app-dir>
-Feature:           <feature-description or "General">
-Branch:            <git branch>
-Commit:            <git commit hash>
+═════════════════════════════════════════════════════
+App:               $APP_DIR
+Feature:           ${FEATURE_DESCRIPTION:-General verification}
+Branch:            $(git rev-parse --abbrev-ref HEAD)
+Commit:            $(git rev-parse --short HEAD)
+Framework:         $DETECTED_FRAMEWORK
 
 CHECKS:
-  Package builds:     [PASS | FAIL]
-  Database:           [PASS | FAIL — details]
+  Build:              [PASS | FAIL — details]
+  DB proxy:           [PASS | FAIL — details]
+  DB connection:      [PASS | FAIL — details]
+  Schema applied:     [PASS | FAIL — details]
   API startup:        [PASS | FAIL — details]
-  Frontend startup:   [PASS | FAIL — details]
+  Frontend startup:   [PASS | FAIL | N/A]
   Authentication:     [PASS | FAIL — details]
-  Route validation:   [PASS | FAIL — details]
-  Feature endpoints:  [PASS | FAIL — details]
-  Frontend↔API:       [PASS | FAIL — details]
+  Feature endpoints:  [PASS | FAIL | N/A]
 
-ISSUES FOUND & FIXED:  <count>
-ISSUES REMAINING:      <count>
+ISSUES FOUND & FIXED:  N
+ISSUES REMAINING:      N
 
 READY FOR TESTING:     [YES | NO — blockers listed]
 
 ACCESS:
-  Frontend URL:   http://localhost:<actual-port>/
-  API URL:        http://localhost:<api-port>/
-  Login:          <userid> / <password>
-  User Type:      <CITIZEN | OFFICER | ADMIN>
+  API:           http://localhost:$API_PORT/
+  Frontend:      http://localhost:${ACTUAL_FE_PORT:-$FE_PORT}/
+  Credentials:   $TEST_USER / $TEST_PASS ($TEST_ROLE)
+  Feature:       [path to the feature in the UI, if applicable]
 
-FEATURE LOCATION:
-  <Where the feature can be found in the UI — menu item, page, button, etc.>
-
-NOTES:
-  <Any caveats, limitations, or things to watch for during manual testing>
+STOP SERVERS WHEN DONE:
+  lsof -ti:$API_PORT | xargs kill
+  lsof -ti:${ACTUAL_FE_PORT:-$FE_PORT} | xargs kill
 ```
-
-### 9.2: Cleanup Reminder
-
-Remind the user:
-- Dev servers are running in the background
-- How to stop them: `lsof -ti:<port> | xargs kill`
-- If they modify package source, they need to rebuild: `npm run build:<package>`
 
 ---
 
-## Appendix: Common Integration Issues Checklist
+## Evidence Standards
 
-These are the most frequent issues discovered during local deployment. The phases above cover them, but this serves as a quick reference.
+A green dev-server startup banner is NOT evidence of a working environment. The minimum proof is a probe that exercises the full dependency path — e.g. a readiness endpoint that performs a real database query — with the actual command output pasted into the report, not "should work" (see the generic `verification-doctrine` skill).
 
-| # | Issue | Root Cause | Fix |
-|---|-------|-----------|-----|
-| 1 | `createXxx is not a function` | Stale workspace package dist/ | Rebuild: `npm run build:<package>` |
-| 2 | `EADDRINUSE` | Previous dev server still running | Kill: `lsof -ti:<port> \| xargs kill -9` |
-| 3 | `ECONNREFUSED` on DB queries | PostgreSQL not running or wrong port | Start PostgreSQL, fix .env port |
-| 4 | 401 on all requests | Cookie auth without `credentials: "include"` | Add to all fetch calls |
-| 5 | 401 on public endpoints | Route under public prefix → auth middleware skipped → no user object | Move route out of public prefix, or remove auth check |
-| 6 | 403 FORBIDDEN on admin routes | Role names don't match (generic vs app-specific) | Pass app-specific `adminRoles` |
-| 7 | `request.user` is undefined | Package reads `request.user`, app sets `request.authUser` | Add `getUser` parameter to route factories |
-| 8 | `column "X" does not exist` | Migration schema doesn't match code expectations | Fix migration SQL or code references |
-| 9 | `invalid input syntax for type uuid` | Column is UUID but app uses text IDs | Change column type to TEXT |
-| 10 | Feature flag not working | Flags disabled in DB or endpoint returns 401 | Enable flags, fix endpoint auth |
-| 11 | Vite on wrong port | Configured port in use, Vite auto-incremented | Kill stale process or use actual port |
-| 12 | Lockfile out of sync | New workspace not in package-lock.json | `npm install --package-lock-only` |
-| 13 | LLM SQL errors | Schema context has wrong column names | Verify schema context against actual DB |
-| 14 | Frontend shows but features missing | Build-time flag not set | Set `VITE_ENABLE_XXX=true` in .env |
-| 15 | API starts, queries fail silently | DB tables missing — migrations not run | Run migrations |
+- State which database topology is active (proxy, container, local) and show the connection proof against it.
+- If any phase was skipped or could not be verified, say so explicitly rather than implying it passed.
 
-### Appendix Severity Reference
+---
 
-| Severity | Issues |
-|----------|--------|
-| P0 | #2 (EADDRINUSE), #3 (ECONNREFUSED), #15 (tables missing) |
-| P1 | #1 (stale dist), #4 (401 all requests), #5 (401 public), #6 (403), #7 (user undefined), #8 (column missing), #9 (UUID mismatch) |
-| P2 | #10 (feature flag), #11 (wrong port), #13 (LLM SQL), #14 (features missing) |
-| P3 | #12 (lockfile sync) |
+## Quality Checklist
 
-### Migration Verification
-
-After starting the API, verify all migrations have been applied:
-
-```bash
-# Check if key tables exist (substitute actual table names for the target app)
-psql "$DATABASE_URL" -c "\dt" 2>/dev/null | head -30
-
-# If using a migration tracking table, check latest migration
-psql "$DATABASE_URL" -c "SELECT * FROM migrations ORDER BY id DESC LIMIT 5" 2>/dev/null
-# Or check the app-specific migration table name
-rg "migrations|migrate" <api-dir>/package.json
-```
+- [ ] project.config.yaml read at startup (or gracefully defaulted)
+- [ ] Framework auto-detected correctly
+- [ ] DB proxy running and connection verified (not just assumed)
+- [ ] Login field name auto-detected (not hardcoded)
+- [ ] Auth test uses actual test credentials from config
+- [ ] Feature endpoints verified with actual HTTP responses
+- [ ] Every phase gate verified before proceeding; failures re-checked against earlier gates
+- [ ] Readiness proven by a full-dependency-path probe with actual output pasted (not a startup banner)
+- [ ] Report includes access credentials and stop-server instructions

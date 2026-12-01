@@ -1,0 +1,395 @@
+# project.config.yaml — policing-apps monorepo
+#
+# Read by the generic deploy-app / local-deployment skills (deploy schema) and by
+# new-project-setup / pipeline skills (pipeline-onboarding schema: `commands`).
+# Project-specific behaviour the schema cannot express lives in the repo-scoped
+# override skills .claude/skills/policing-deploy and .claude/skills/policing-local-dev.
+#
+# SECRETS: this file holds Secret Manager secret NAMES and env var NAMES only.
+# Never put a secret value, password or token in this file.
+#
+# Sources: Dockerfile.*, nginx*.conf, deploy/docker-compose/policing-platform.yml,
+# scripts/dev-up.ps1, package.json scripts, docs/reviews/deploy-readiness-platform-2026-07-02.md,
+# and read-only `gcloud run services describe` / `gcloud sql` / `gcloud builds list`
+# queries run 2026-12-01.
+
+project:
+  name: policing-apps
+  type: monorepo
+  workspaces: ["apps/*", "domains/*/*", "domains/*/packages/*", "packages/*"]
+
+# ---------------------------------------------------------------------------
+# Deploy schema (project-config-init / deploy-app)
+# ---------------------------------------------------------------------------
+gcloud:
+  projects:
+    default: policing-apps        # DOPAMS, Forensic, Social Media, Platform
+    policing: policing-apps
+  region: asia-southeast1
+  artifact_registry:
+    # Every live policing-apps service runs a gcr.io image (verified: gcloud builds list,
+    # services describe). The AR repo asia-southeast1-docker.pkg.dev/policing-apps/policing-apps
+    # also exists (used by sibling repos, e.g. police-complaints) — do not mix them per service.
+    default: gcr.io/policing-apps
+  cloud_sql:
+    instances:
+      - name: policing-db-v2
+        connection_string: policing-apps:asia-southeast1:policing-db-v2
+        engine: POSTGRES_15
+        tier: db-custom-4-16384
+        databases: [dopams, forensic, social_media, policing_platform, puda]
+        db_user: puda             # username only; password lives inside the *-database-url secrets
+      # The old `policing-db` instance no longer exists; its stale Cloud SQL annotation
+      # was removed from dopams-api, forensic-api and social-media-api on 2026-12-01.
+  compute_service_account:
+    email: 809677427844-compute@developer.gserviceaccount.com   # policing-apps
+    project_number: "809677427844"
+  compute_service_accounts:       # per-project (not read by generic skill)
+    policing-apps: 809677427844-compute@developer.gserviceaccount.com
+  cloud_build:
+    gcs_staging: gs://policing-apps_cloudbuild/source           # bucket verified to exist
+    build_region: asia-southeast1
+    # Existing repo cloudbuild-*.yaml files: cloudbuild-frontend.yaml and
+    # cloudbuild-api-generic.yaml are image-only and usable (gcr.io/$PROJECT_ID/<svc>).
+    # cloudbuild-api/citizen/officer.yaml include a deploy step that fails (T11) and need
+    # COMMIT_SHA passed manually (T10).
+    reusable_configs:
+      api: cloudbuild-api-generic.yaml       # _SERVICE_NAME, _DOCKERFILE
+      ui: cloudbuild-frontend.yaml           # _SERVICE_NAME, _APP_NAME, _VITE_API_BASE_URL
+
+# Stale/decoy deploy paths — do NOT run (see policing-deploy skill):
+#   deploy-cloudrun.sh                 (europe-west1, `--tag` + `--dockerfile`, free-trial instance)
+#   scripts/setup-cloudrun.sh          (asia-south1 default; one-time bootstrap)
+#   scripts/migrate-region.sh          (one-time asia-south1 -> asia-southeast1 migration)
+#   .github/workflows/deploy-cloudrun.yml + scripts/deploy-cloudrun-canary.sh (default region asia-south1)
+
+app_groups:
+  dopams:       [apps/dopams-api, apps/dopams-ui]
+  forensic:     [apps/forensic-api, apps/forensic-ui]
+  social-media: [apps/social-media-api, apps/social-media-ui]
+  platform:     [apps/platform-api, apps/platform-web]
+  policing-all: [apps/platform-api, apps/platform-web, apps/dopams-api, apps/dopams-ui,
+                 apps/forensic-api, apps/forensic-ui, apps/social-media-api, apps/social-media-ui]
+
+services:
+  # ---------------- DOPAMS ----------------
+  - app_dir: apps/dopams-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.dopams-api
+    cloud_run_service: dopams-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 10
+    migrations: on-startup       # CMD runs dist/migrate-runner.js before the server
+    login_field: username        # POST /api/v1/auth/login {username,password}
+    secrets:
+      DATABASE_URL: dopams-database-url
+      JWT_SECRET: dopams-jwt-secret
+      OPEN_AI_API_KEY: openai-api-key
+      PII_ENCRYPTION_KEY: dopams-pii-encryption-key   # field-level encryption of Aadhaar/PAN/bank accounts; NEVER rotate without a re-encryption run
+      OPEN_AI_MODEL: dopams-openai-model
+      PLATFORM_SSO_SECRET: platform-sso-secret
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      ALLOWED_ORIGINS: "https://dopams-ui-809677427844.asia-southeast1.run.app,https://dopams-ui-ik2uvb7epq-as.a.run.app,https://police-dopams.adssoftek.com"
+
+  - app_dir: apps/dopams-ui
+    type: ui
+    framework: vite-react
+    dockerfile: Dockerfile.dopams-ui
+    cloud_run_service: dopams-ui
+    gcp_project: policing
+    region: default
+    port: 8080
+    custom_domain: police-dopams.adssoftek.com   # TODO verify domain mapping (needs gcloud beta)
+    nginx_proxy: false
+    nginx_config: nginx.conf
+    api_service: dopams-api
+    memory: 256Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 10
+    build_args:
+      VITE_API_BASE_URL: https://dopams-api-ik2uvb7epq-as.a.run.app   # from last successful build cbcfd4c9
+    secrets: {}
+    env_vars: {}
+
+  # ---------------- Forensic ----------------
+  - app_dir: apps/forensic-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.forensic-api
+    cloud_run_service: forensic-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 10
+    migrations: on-startup
+    login_field: username
+    secrets:
+      FORENSIC_DATABASE_URL: forensic-database-url
+      JWT_SECRET: forensic-jwt-secret
+      PLATFORM_SSO_SECRET: platform-sso-secret
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      ALLOWED_ORIGINS: "https://forensic-ui-ik2uvb7epq-as.a.run.app,https://forensic-ui-809677427844.asia-southeast1.run.app,https://police-forensic.adssoftek.com"
+
+  - app_dir: apps/forensic-ui
+    type: ui
+    framework: vite-react
+    dockerfile: Dockerfile.forensic-ui
+    cloud_run_service: forensic-ui
+    gcp_project: policing
+    region: default
+    port: 8080
+    custom_domain: police-forensic.adssoftek.com  # TODO verify domain mapping
+    nginx_proxy: false
+    nginx_config: nginx.conf
+    api_service: forensic-api
+    memory: 256Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 5
+    build_args:
+      VITE_API_BASE_URL: https://forensic-api-ik2uvb7epq-as.a.run.app
+    secrets: {}
+    env_vars: {}
+
+  # ---------------- Social Media ----------------
+  - app_dir: apps/social-media-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.social-media-api
+    cloud_run_service: social-media-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 1Gi
+    cpu: 1
+    min_instances: 0
+    max_instances: 5
+    migrations: on-startup
+    login_field: username
+    secrets:
+      SM_DATABASE_URL: sm-database-url
+      JWT_SECRET: sm-jwt-secret
+      OPEN_AI_API_KEY: sm-openai-api-key
+      APIFY_API_TOKEN: sm-apify-api-key
+      YOUTUBE_API_KEY: sm-youtube-api-key
+      TWITTER_BEARER_TOKEN: sm-twitter-bearer-token
+      PLATFORM_SSO_SECRET: platform-sso-secret
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      OPEN_AI_MODEL: gpt-4.1
+      # Live value also contains http://localhost:5173,http://localhost:4173 — TODO verify
+      # whether localhost origins should stay in production CORS.
+      ALLOWED_ORIGINS: "https://social-media-ui-809677427844.asia-southeast1.run.app,https://police-smmt.adssoftek.com"
+
+  - app_dir: apps/social-media-ui
+    type: ui
+    framework: vite-react
+    dockerfile: Dockerfile.social-media-ui
+    cloud_run_service: social-media-ui
+    gcp_project: policing
+    region: default
+    port: 8080
+    custom_domain: police-smmt.adssoftek.com      # TODO verify domain mapping
+    nginx_proxy: false
+    nginx_config: nginx.conf
+    api_service: social-media-api
+    memory: 256Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 5
+    build_args:
+      VITE_API_BASE_URL: https://social-media-api-809677427844.asia-southeast1.run.app
+    secrets: {}
+    env_vars: {}
+
+  # ---------------- Platform (control plane + shell) ----------------
+  - app_dir: apps/platform-api
+    type: api
+    framework: node-http
+    dockerfile: Dockerfile.platform-api
+    cloud_run_service: platform-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health                       # also /api/v1/platform/health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2         # only v2 is annotated on this service
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 3
+    migrations: on-startup                     # migrate-runner.js then server.js
+    login_endpoint: /api/v1/platform/auth/login   # username + password (+ TOTP unless demo mode)
+    secrets:
+      DATABASE_URL: platform-database-url
+      PLATFORM_SESSION_SECRET: platform-session-secret
+      PLATFORM_ADMIN_BOOTSTRAP_PASSWORD: platform-admin-bootstrap-password
+      PLATFORM_ADMIN_TOTP_SECRET: platform-admin-totp-secret
+      PLATFORM_DEMO_ADMIN_PASSWORD: platform-demo-admin-password   # moved to Secret Manager 2026-12-01
+      PLATFORM_SSO_SECRET: platform-sso-secret
+    env_vars: {}
+    # Set out-of-band on the live service (names only). Image-only redeploys preserve them;
+    # `--set-env-vars` would wipe them.
+    env_vars_managed_out_of_band:
+      - PLATFORM_DEMO_ALLOW_PASSWORD_ONLY
+      - PLATFORM_PROJECTION_TTL_SECONDS
+    # Optional (code defaults to *.adssoftek.com targets): PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES
+
+  - app_dir: apps/platform-web
+    type: ui
+    framework: vite-react
+    dockerfile: Dockerfile.platform-web
+    cloud_run_service: platform-web
+    gcp_project: policing
+    region: default
+    port: 8080
+    custom_domain: police-case-history.adssoftek.com
+    nginx_proxy: true                          # /api/v1/platform/ and /domains/ -> platform-api
+    nginx_config: nginx.platform.conf
+    api_service: platform-api
+    memory: 256Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 3
+    build_args:
+      VITE_PLATFORM_API_BASE_URL: ""           # empty: same-origin via nginx
+    secrets: {}
+    env_vars:
+      PLATFORM_API_HOST: platform-api-809677427844.asia-southeast1.run.app   # runtime envsubst into nginx
+
+# Not deployed from this repo (registry/launch targets only):
+#   PUDA       -> apps/api, apps/citizen, apps/officer are deployed from the PUDA repo, never from here
+#   IQW        -> police-complaints service, repo police-complaints (domains/iqw-api is a local gate harness)
+#   Knowledge  -> puda-kbase.adssoftek.com (police-cases-kb); domains/knowledge/api is a local gate harness
+
+# ---------------------------------------------------------------------------
+# Local development (local-deployment)
+# ---------------------------------------------------------------------------
+local:
+  db_proxy_port: 15435                         # cloud-sql-proxy to policing-db-v2 (--gcloud-auth)
+  db_url_env_file: null                        # APIs read env vars directly; no committed .env (see .env.example files)
+  local_postgres:
+    native: "postgres://puda@localhost:5432/<db>"       # used by scripts/dev-up.ps1; dbs: platform, dopams, forensic, social_media
+    puda_compose: "localhost:5433"                       # docker-compose.yml (PUDA stack)
+    platform_compose: "postgres service inside deploy/docker-compose/policing-platform.yml (not published)"
+  api_port: null                               # per-app — see api_ports
+  api_ports:
+    apps/platform-api: 8080
+    apps/dopams-api: 3011
+    apps/forensic-api: 3012
+    apps/social-media-api: 3004
+    apps/api: 3001
+  frontend_ports:
+    apps/platform-web: 5176
+    apps/dopams-ui: 5175
+    apps/forensic-ui: 5178                     # vite.config default is 5176 — collides with platform-web; pass --port 5178 --strictPort
+    apps/social-media-ui: 5177
+    apps/citizen: 5173
+    apps/officer: 5174
+  frontend_to_api:
+    apps/platform-web: apps/platform-api
+    apps/dopams-ui: apps/dopams-api
+    apps/forensic-ui: apps/forensic-api
+    apps/social-media-ui: apps/social-media-api
+    apps/citizen: apps/api
+    apps/officer: apps/api
+  compose_stack:
+    file: deploy/docker-compose/policing-platform.yml
+    entry_port_env: POLICING_PLATFORM_PORT     # default 8088
+    smoke: scripts/smoke-platform-local.sh
+  # Passwords are NEVER stored here. password_ref says where the dev-only value lives.
+  test_credentials:
+    - app: apps/platform-web
+      username: admin-kerala
+      password_ref: "env PLATFORM_DEMO_ADMIN_PASSWORD (value in deploy/docker-compose/policing-platform.yml / header of scripts/dev-up.ps1)"
+      totp_ref: "env PLATFORM_DEMO_TOTP_CODE"
+      role: state admin (Kerala)
+    - app: apps/dopams-api
+      username: admin
+      password_ref: "seed literal in apps/dopams-api/scripts/seed.ts"
+      role: ADMINISTRATOR
+    - app: apps/forensic-api
+      username: admin
+      password_ref: "seed literal in apps/forensic-api/scripts/seed.ts"
+      role: admin
+    - app: apps/social-media-api
+      username: admin
+      password_ref: "seed literal in apps/social-media-api/scripts/seed.ts"
+      role: admin
+    - app: apps/api
+      username: officer1                       # login field is `login`, not `username`
+      password_ref: "seed literal in apps/api/scripts/seed.ts"
+      role: OFFICER
+      # TODO verify: generic local-deployment reads `password`; it must resolve password_ref instead.
+
+# ---------------------------------------------------------------------------
+# Pipeline-onboarding schema (new-project-setup)
+# ---------------------------------------------------------------------------
+commands:
+  install: npm ci
+  dev:
+    platform-stack: docker compose -f deploy/docker-compose/policing-platform.yml up
+    dopams-api: npm run dev:dopams
+    dopams-ui: npm run dev:dopams-ui
+    forensic-api: npm run dev:forensic
+    forensic-ui: npm --workspace apps/forensic-ui run dev -- --port 5178 --strictPort
+    social-media-api: npm run dev:social-media
+    social-media-ui: npm run dev:social-media-ui
+    platform-web: npm --workspace apps/platform-web run dev
+    puda-api: npm run dev:api
+    citizen: npm run dev:citizen
+    officer: npm run dev:officer
+  build:
+    all: npm run build:all && npm run build:platform
+    packages: npm run build:packages && npm --workspace packages/authz run build   # build:packages omits authz
+    per_app: "npm run build:<dopams|forensic|social-media|dopams-ui|forensic-ui|social-media-ui|api|citizen|officer>"
+  test:
+    dopams: npm run test:dopams
+    forensic: npm run test:forensic
+    social-media: npm run test:social-media
+    platform: npm --workspace apps/platform-api run test && npm --workspace apps/platform-web run test
+    puda-api: npm run test:api
+    citizen-unit: npm run test:citizen:unit
+    workflow-engine: npm run test:workflow-engine
+    e2e: npm run test:e2e
+  lint: null                                   # TODO verify — no lint script exists; CI runs `npm run lint --if-present` (no-op)
+  typecheck: npm run typecheck && npm run typecheck:platform
+  migrate:
+    dopams: npm --workspace apps/dopams-api run migrate
+    forensic: npm --workspace apps/forensic-api run migrate
+    social-media: npm --workspace apps/social-media-api run migrate
+    platform: npx tsx apps/platform-api/src/migrate-runner.ts
+    puda: npm --workspace apps/api run migrate
+  seed:
+    dopams: npm --workspace apps/dopams-api run seed
+    forensic: npm --workspace apps/forensic-api run seed
+    social-media: npm --workspace apps/social-media-api run seed
+    puda: npm --workspace apps/api run seed

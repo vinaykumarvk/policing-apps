@@ -1,43 +1,23 @@
 ---
 name: brd-coverage
-description: Full BRD audit — maps every line-item requirement (AC, BR, edge case, failure handling) to implemented code and test coverage. Produces a comprehensive gap list, traceability report, and compliance verdict. Works with any app.
-argument-hint: "<brd-file> <app-dir> [ui-dir] [phase]"
+description: Full BRD/requirements audit — maps every line-item requirement (AC, BR, edge case, failure handling) to implemented code and test coverage. Produces a comprehensive gap list, traceability report, and compliance verdict.
+argument-hint: "<brd-file> [phase]"
 ---
 
 # BRD Coverage Audit — Line-Item Granularity
 
-Perform a comprehensive BRD audit at the **individual line-item level**: every acceptance criterion, business rule, edge case, and failure handling item is separately verified against the codebase. Produce a full traceability report, a flat sortable gap list (big and small items alike), and a compliance verdict.
+Perform a comprehensive BRD/requirements audit at the **individual line-item level**: every acceptance criterion, business rule, edge case, and failure handling item is separately verified against the codebase. Produce a full traceability report, a flat sortable gap list, and a compliance verdict.
 
 ## Scoping
 
-Parse the user's arguments to determine scope. The skill is **generic** — it works with any app, not just predefined systems.
-
-### Argument Parsing
+Parse the user's arguments:
 
 ```
-/brd-coverage <brd-file> <app-dir> [ui-dir] [phase]
+/brd-coverage <brd-file> [phase]
 ```
 
-- **`<brd-file>`** (required): Path to the BRD markdown file (e.g. `docs/policing_apps_brd/DOPAMS_Refined_BRD_AI_Ready.md`)
-- **`<app-dir>`** (required): Path to the backend/API app directory (e.g. `apps/dopams-api/`)
-- **`[ui-dir]`** (optional): Path to the frontend/UI app directory (e.g. `apps/dopams-ui/`). If omitted, skip UI-layer verification.
-- **`[phase]`** (optional): Phase filter keyword (see below). Default: `full`.
-
-### Shorthand System Names (Convenience Aliases)
-
-For known systems in this repo, a single name can substitute for the full paths:
-
-| Alias (case-insensitive) | BRD File | API Dir | UI Dir | Report Slug |
-|--------------------------|----------|---------|--------|-------------|
-| `DOPAMS` | `docs/policing_apps_brd/DOPAMS_Refined_BRD_AI_Ready.md` | `apps/dopams-api/` | `apps/dopams-ui/` | `dopams` |
-| `Forensic` | `docs/policing_apps_brd/Refined_BRD_Forensic_AI_Platform.md` | `apps/forensic-api/` | `apps/forensic-ui/` | `forensic` |
-| `SocialMedia` | `docs/policing_apps_brd/TEF_AI_Social_Media_Refined_BRD_v2.md` | `apps/social-media-api/` | `apps/social-media-ui/` | `socialmedia` |
-| `Citizen` | `docs/policing_apps_brd/Citizen_App_BRD.md` (verify exists) | `apps/api/` | `apps/citizen/` | `citizen` |
-| `Officer` | `docs/policing_apps_brd/Officer_App_BRD.md` (verify exists) | `apps/api/` | `apps/officer/` | `officer` |
-
-**Note**: Citizen and Officer BRD paths are placeholders — verify the file exists during Phase 0 preflight. If the BRD file is not found, ask the user for the correct path before proceeding.
-
-When aliases don't apply, derive the report slug from the BRD filename (lowercase, hyphens).
+- **`<brd-file>`** (required): Path to the BRD/requirements markdown or .docx file.
+- **`[phase]`** (optional): Phase filter keyword. Default: `full`.
 
 ### Phase Keywords
 
@@ -48,400 +28,418 @@ When aliases don't apply, derive the report slug from the BRD filename (lowercas
 | `gaps-only` | Phases 0-2, 4 only (preflight + extraction + code traceability + gap list) |
 | `full` (default) | All phases 0-6 |
 
+### Prefer the Consolidated BRD (brd-generator Mode B)
+
+When requirements for the subject have been consolidated, audit **that** document, not the scattered
+originals. Superseded requirements in an original BRD would otherwise be counted as gaps, and newer
+requirements would be missed.
+
+```bash
+ls docs/requirements/consolidated/*/BRD-CONSOLIDATED.md 2>/dev/null
+node scripts/brd/consolidation-status.mjs <subject-slug>    # CURRENT | STALE | MISSING
+```
+
+- If a consolidated BRD exists for the subject, use it. If the user named a raw BRD instead, say
+  which consolidated BRD supersedes it, and ask which one to use.
+- `STALE`: state it in the report header, list what is new, and recommend
+  `/brd-generator consolidate <subject> --add …` before trusting the result.
+- Requirement status: `ACTIVE` is counted. `SUPERSEDED` / `WITHDRAWN` / `DROPPED-BY-REPLACEMENT`
+  are excluded from denominators, but **code or tests still matching a superseded value are a
+  finding**. `OPEN` / `OPEN-LEGAL` are excluded and reported as "blocked on decision".
+- Cite requirement IDs with their revision (`PRM-BR-004 rev 2`).
+- No consolidated BRD: proceed with the raw BRD, and state in the header that the audit ran against
+  unconsolidated requirements.
+
 ### No Arguments
 
-If invoked with no arguments, ask the user which BRD and app directory to audit. Do NOT default to "audit all systems" — that's too broad for line-item auditing.
+If invoked with no arguments, ask the user which BRD file to audit.
+
+## Project Context Discovery
+
+**This skill is project-agnostic.** At the start of every audit, auto-detect the project structure:
+
+### Step 1: Identify Tech Stack
+
+```bash
+# Detect project type from root files
+ls package.json pyproject.toml requirements.txt Cargo.toml go.mod pom.xml build.gradle 2>/dev/null
+
+# Detect frameworks
+rg -l "express|fastify|koa|hono|nest" package.json 2>/dev/null          # Node.js backend
+rg -l "react|vue|angular|svelte|next" package.json 2>/dev/null           # Frontend
+rg -l "fastapi|django|flask" pyproject.toml requirements.txt 2>/dev/null  # Python backend
+```
+
+### Step 2: Map Source Directories
+
+Discover the code layout dynamically — do NOT hardcode paths. Use these heuristics:
+
+| Layer | Common Paths |
+|-------|-------------|
+| **API routes** | `server/routes/`, `src/routes/`, `src/api/`, `app/api/`, `src/controllers/` |
+| **Business logic** | `server/services/`, `src/services/`, `src/domain/`, `src/lib/`, `src/core/` |
+| **Data access** | `server/storage/`, `src/repositories/`, `src/db/`, `src/models/`, `src/dao/` |
+| **Middleware** | `server/middleware/`, `src/middleware/`, `src/guards/`, `src/interceptors/` |
+| **UI pages** | `client/src/pages/`, `src/pages/`, `src/app/`, `app/`, `pages/` |
+| **UI components** | `client/src/components/`, `src/components/`, `components/` |
+| **Shared types** | `shared/`, `src/types/`, `src/schemas/`, `packages/shared/` |
+| **Tests** | `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test/`, `e2e/` |
+| **Python services** | `services/*/`, any directory with `pyproject.toml` or `requirements.txt` |
+
+```bash
+# Auto-discover source directories
+find . -maxdepth 3 -type d \( -name routes -o -name services -o -name pages -o -name components -o -name middleware -o -name storage -o -name models -o -name controllers -o -name repositories \) 2>/dev/null | grep -v node_modules | grep -v .git
+
+# Auto-discover test directories
+find . -maxdepth 3 -type d \( -name tests -o -name __tests__ -o -name test -o -name e2e -o -name spec \) 2>/dev/null | grep -v node_modules | grep -v .git
+```
+
+Record the discovered structure in the preflight report and use these paths for all subsequent searches.
+
+### Step 3: Monorepo Detection
+
+```bash
+# Check for workspace configuration
+cat package.json 2>/dev/null | python3 -c "
+import json, sys
+pkg = json.load(sys.stdin)
+ws = pkg.get('workspaces', [])
+if ws: print('Monorepo workspaces:', ws)
+else: print('Single-package project')
+" 2>/dev/null
+
+# Check for multiple services
+ls -d services/*/ apps/*/ packages/*/ 2>/dev/null
+```
+
+If monorepo, identify which workspace(s) the BRD covers and scope the audit accordingly.
 
 ## Operating Rules
 
 ### Evidence Standards
 
 - **Evidence-first**: cite exact `file_path:line_number` for every implementation claim.
-- **Confirmed vs Inferred**: mark evidence as `CONFIRMED` (exact code match) or `INFERRED` (reasonable deduction from nearby code). Never mark `CONFIRMED` without a file:line cite.
-- **Never assume implementation**: if you cannot find concrete code evidence, verdict is `NOT_FOUND` — even if "it probably exists somewhere."
-- **Ambiguous = PARTIAL**: if evidence exists but doesn't fully satisfy the line item's assertion, mark `PARTIAL` with explanation of what's missing.
+- **Confirmed vs Inferred**: mark evidence as `CONFIRMED` (exact code match) or `INFERRED` (reasonable deduction).
+- **Never assume implementation**: if you cannot find concrete code evidence, verdict is `NOT_FOUND`.
+- **Ambiguous = PARTIAL**: if evidence exists but doesn't fully satisfy, mark `PARTIAL` with explanation.
 
 ### Search Discipline
 
-- For each line item, use **at least 3 search strategies** before concluding `NOT_FOUND`:
-  1. Keyword search (terms from the requirement text)
-  2. Entity search (table names, column names, route paths, component names)
-  3. Semantic search (related concepts — e.g., for "retry with exponential backoff" search for `retry`, `backoff`, `setTimeout`, `delay`)
-- Search across ALL layers: routes, migrations, models, middleware, validators, services, utilities, UI components, shared packages, workflow configs, test files.
-- For UI requirements, search the UI directory for: component files, form fields, labels, validation messages, CSS classes, route definitions.
+For each line item, use **at least 3 search strategies** before concluding `NOT_FOUND`:
+1. Keyword search (terms from the requirement text)
+2. Entity search (table names, column names, route paths, component names)
+3. Semantic search (related concepts, synonyms, alternative implementations)
+
+Search across ALL discovered layers from the project context step.
+
+### Full-Stack Verification
+
+For projects with a frontend (React, Vue, Angular, Svelte, Next.js, etc.), apply this rule:
+
+**Any functional requirement (FR) that describes user-facing behavior must have evidence from BOTH layers:**
+
+| Layer | What counts as evidence |
+|-------|------------------------|
+| **Backend** | API route handler, service function, database schema, middleware |
+| **Frontend** | React/Vue/Angular component, form, page, modal, wizard step, or UI workflow that calls the backend endpoint |
+
+**Verdict impact:**
+- Backend + Frontend evidence → `DONE` (subject to Behavioral Completeness check below)
+- Backend only (route exists, no UI) → `PARTIAL` with note: "API implemented, no UI component"
+- Frontend only (UI exists, no backend) → `PARTIAL` with note: "UI exists, backend not implemented"
+- Neither → `NOT_FOUND`
+
+**Which requirements are "user-facing"?** Any FR that implies a user action: "create", "add", "edit", "delete", "select", "upload", "configure", "view", "submit", "approve". Requirements that are purely system-internal (cron jobs, background processing, security middleware, audit logging) are exempt.
+
+**Detecting frontend evidence:** Search for:
+1. Components/pages that render forms, inputs, or interactive elements for the requirement
+2. `fetch`/`axios`/API calls to the corresponding backend endpoint
+3. Route definitions that map to the feature's page
+4. State management (useState, useReducer, store) handling the feature's data
+
+If the project has no frontend (pure API/library), skip this rule entirely.
+
+### Behavioral Completeness (Anti-Skeleton Check)
+
+**Critical rule — catches "skeleton" components that exist as files but have no functional content.**
+
+A component file existing and importing the right hooks is NOT sufficient evidence of implementation. AI-assisted coding frequently produces skeleton components that have correct structure (imports, hooks, JSX shell) but zero interactive content (no form fields, no data display, no user inputs). These pass all pattern-based checks but are functionally empty.
+
+**For every user-facing FR marked `DONE`, apply this behavioral completeness check:**
+
+#### 1. Form Component Substance Check
+
+If the FR requires data entry (create, edit, configure, submit), the frontend component MUST contain:
+- **Form inputs** proportional to the data model — count `<input>`, `<select>`, `<textarea>`, `FormField`, `FormSelect`, `FormCheckbox`, `FormDateInput`, `FormCurrencyInput`, or framework equivalents (e.g., `<TextField>`, `<Select>`, `<Checkbox>`)
+- **Schema-field coverage** — compare the number of user-editable fields in the Zod/Yup/JSON schema against the number of form inputs rendered. If the schema has 8 fields but the form has 0-2 inputs, verdict is `SKELETON`
+- **Submit handler with API call** — the form's `onSubmit` must invoke a mutation/fetch to the backend. A `console.log` or empty handler is `SKELETON`
+
+```bash
+# Count form inputs in a component
+rg -c '<(input|select|textarea|FormField|FormSelect|FormCheckbox|FormDateInput|FormCurrencyInput|TextField|Input)\b' <component-file>
+
+# Verify submit handler calls API
+rg 'onSubmit|handleSubmit' <component-file> -A 10 | rg 'mutate|fetch|post|patch|put|api\.'
+```
+
+#### 2. Data Display Substance Check
+
+If the FR requires data display (view, list, report, dashboard), the frontend component MUST contain:
+- **Data rendering** — JSX that maps over or displays fetched data (`.map(`, `{data.fieldName}`, table rows, list items)
+- **Data source** — a query hook (`useQuery`, `useApiQuery`, `useFetch`, `useEffect` + `fetch`) that loads the data
+- If the component fetches data but only renders a static shell with no data binding, verdict is `SKELETON`
+
+```bash
+# Verify component renders fetched data
+rg '\.map\(|data\.\w+|item\.\w+|\{.*\.\w+\}' <component-file> | head -10
+```
+
+#### 3. Multi-Step Workflow Substance Check
+
+If the FR describes a wizard, workflow, or multi-step process, verify:
+- **Each step has content** — every step/tab in the workflow renders form fields or data, not just a title and "Next" button
+- **Step count matches spec** — if the BRD says "8-step intake workflow", all 8 steps must have substantive content
+- A wizard with navigation but empty step bodies is `SKELETON`
+
+#### 4. Data Round-Trip Verification
+
+For CRUD features, verify the full data path exists:
+- **Write path**: Form field → form state → API call payload includes the field → server route handler reads the field → ORM/DB write includes the field
+- **Read path**: DB query returns the field → API response includes the field → frontend receives and renders the field
+
+```bash
+# Trace a specific field from form to DB (example: "taxResidency")
+# 1. Frontend form has the field
+rg 'taxResidency|tax_residency' <component-file>
+# 2. API payload includes it
+rg 'taxResidency|tax_residency' <component-file> | rg 'handleChange|onChange|setValue'
+# 3. Server route processes it
+rg 'taxResidency|tax_residency' server/routes/ server/services/
+# 4. DB schema has the column
+rg 'taxResidency|tax_residency' prisma/schema.prisma shared/schemas.ts packages/shared/src/schema.ts
+# 5. Response includes it
+rg 'taxResidency|tax_residency' <workspace-or-response-builder>
+```
+
+When the round-trip is broken at any point (field exists in schema but not in form, or form sends it but server ignores it), the verdict is `PARTIAL` with note: "Data round-trip broken at [layer]".
+
+**Verdict adjustments:**
+- Component has correct imports and structure but < 25% of expected form fields → `SKELETON` (not `DONE`)
+- Component has form fields but submit handler doesn't call API → `SKELETON`
+- Component fetches data but JSX doesn't render any of it → `SKELETON`
+- Wizard has navigation but step bodies are empty → `SKELETON`
+- Data round-trip broken (field missing from any layer) → `PARTIAL`
+
+**SKELETON is treated as a distinct gap category:**
+
+In the gap list (Phase 4), add category:
+F) **Skeleton Components** — Frontend component file exists and passes pattern checks (correct imports, hooks, JSX structure) but has no functional content. These are the most dangerous gaps because they are invisible to static analysis and pass all other review checks. For each skeleton:
+   - Which FR it claims to implement
+   - What content is missing (form fields, data bindings, step bodies)
+   - Expected effort to complete (typically S-M)
+   - Priority: **P0** if the FR is a core user workflow, P1 otherwise
 
 ### Prioritization
 
-When auditing a large BRD, process requirements in this priority order:
 1. Must Have / P0 FRs first
 2. Should Have / P1 FRs next
 3. Could Have / P2 FRs last
 4. Within each FR: ACs first, then BRs, then edge cases, then failure handling
 
+### Parallelization
+
+Use the Agent tool to search multiple FRs in parallel when possible. Each agent should search for evidence of 3-5 related FRs and report back with file:line evidence.
+
 ## Phase 0 — Preflight
 
 Verify and report:
 
-1. **BRD file**: Confirm exists, is readable, note size and FR count from a quick scan.
-2. **API/backend directory**: Confirm exists. List key subdirectories (routes, migrations, models, services, tests, middleware).
-3. **UI directory** (if provided): Confirm exists. List key subdirectories (components, pages, hooks, locales).
-4. **Shared packages**: Check for `packages/shared/`, `packages/workflow-engine/`, `packages/api-core/`, etc.
-5. **Test infrastructure**: Locate unit tests, integration tests, E2E tests, and functional test case docs.
-6. **Git state**: Branch, commit hash, any uncommitted changes in relevant directories.
-7. **Scope summary**: Total FRs, estimated total line items (ACs + BRs + edge cases + failure handling), phase filter.
+1. **BRD file**: Confirm exists, note size and FR count. If `.docx`, extract text content first.
+2. **Project structure**: Auto-discovered directories (from Project Context Discovery above).
+3. **Tech stack**: Languages, frameworks, ORMs, test frameworks detected.
+4. **Test infrastructure**: Locate test files, test config (jest.config, vitest.config, pytest.ini, etc.).
+5. **Git state**: Branch, commit hash, uncommitted changes.
+6. **Scope summary**: Total FRs, estimated total line items, phase filter.
+7. **Frontend assessment**: If a frontend exists, count UI pages/components and note any gap between backend endpoint count and frontend form/page count. Flag if the ratio is heavily skewed (e.g., 30 API endpoints but only 2 interactive UI pages).
 
-Output a compact preflight block.
+## Phase 1 — Requirement Extraction
 
-## Phase 1 — Requirement Extraction (Line-Item Inventory)
-
-Read the **entire** BRD file. Extract every auditable line item into a flat inventory.
-
-### What to Extract
-
-For each FR in the BRD, extract ALL of these item types:
+Read the entire BRD file. Extract every auditable line item:
 
 | Item Type | ID Pattern | Description |
 |-----------|------------|-------------|
-| **Acceptance Criterion** | `AC-nn` (under FR-nn) | Testable functional assertion |
-| **Business Rule** | `BR-nn` (under FR-nn) | Validation constraint, data rule, or policy |
-| **Edge Case** | `EC-nn` or narrative bullet | Boundary/corner-case behavior (may not have formal IDs — assign `EC-FR-nn-nn` sequentially) |
-| **Failure Handling** | `FH-nn` or narrative bullet | Error recovery behavior (may not have formal IDs — assign `FH-FR-nn-nn` sequentially) |
-| **User Story** | `US-FR-nn-nn` | User-facing intent (audit for UI evidence if UI dir provided) |
-| **Scope Item** | `SCP-IS-nnn` | In-scope commitment (verify something addresses it) |
+| **Acceptance Criterion** | `AC-nn` | Testable functional assertion |
+| **Business Rule** | `BR-nn` | Validation constraint, data rule, or policy |
+| **Edge Case** | `EC-nn` or narrative bullet | Boundary/corner-case behavior |
+| **Failure Handling** | `FH-nn` or narrative bullet | Error recovery behavior |
 
-**Also extract but do NOT audit as gaps:**
-- Out-of-scope items (`SCP-OOS-nnn` or `SCP-OS-nnn` — both prefixes mean "out of scope"; BRDs use either convention) — note them to avoid false positives
-- Assumptions (`ASM-nnn`) — reference only
-- Constraints (`CNS-nnn`, `CON-nnn`) — audit as a separate category (infrastructure/compliance)
+If the BRD uses different labeling (e.g., numbered items, bullet points without IDs), assign sequential IDs during extraction (e.g., `FR-001.AC-01`, `FR-001.BR-01`).
 
-### Handling Ambiguous or Conflicting Requirements
+Produce inventory summary and maintain flat line-item registry.
 
-- **Ambiguous**: If a requirement's intent is unclear, mark the line item with `[AMBIGUOUS]` and audit against the most reasonable interpretation. Note the ambiguity in the Gap Detail column.
-- **Conflicting**: If two requirements contradict each other, mark both with `[CONFLICT]`, audit each independently, and flag the conflict in the gap list for BRD owner resolution.
-- **Unstructured prose**: Some BRDs have requirements in narrative form without AC/BR IDs. Extract testable assertions and assign synthetic IDs: `AC-FR-nn-S01`, `BR-FR-nn-S01` (S = synthetic).
+## Phase 2 — Code Traceability
 
-### Inventory Output
-
-Produce a summary table:
-
-| FR ID | FR Title | Priority | ACs | BRs | ECs | FHs | Total Items |
-|-------|----------|----------|-----|-----|-----|-----|-------------|
-
-And a total row:
-```
-Total: {n} FRs, {ac} ACs, {br} BRs, {ec} Edge Cases, {fh} Failure Handling = {total} auditable line items
-Constraints: {cns} (audited separately)
-Out-of-scope exclusions: {oos}
-```
-
-### Full Line-Item Registry
-
-Internally maintain a flat list of every line item with:
-- `item_id`: e.g. `FR-01/AC-03`, `FR-07/BR-02`, `FR-03/EC-01`, `FR-05/FH-02`
-- `parent_fr`: FR ID
-- `type`: AC | BR | EC | FH | US | SCP | CNS
-- `text`: The full requirement text
-- `priority`: Inherited from parent FR (Must Have / Should Have / Could Have)
-
-## Phase 2 — Code Traceability (Line-Item Level)
-
-For **every** line item in the registry, search the codebase for implementation evidence.
+For every line item, search the codebase for implementation evidence.
 
 ### Search Layers
 
-Search these locations (adapt paths based on actual directory structure found in preflight):
+Use the directories discovered in Phase 0. Common layers to search:
 
-**Backend/API:**
-1. `{app-dir}/src/routes/` — endpoint definitions, request handlers, validation
-2. `{app-dir}/migrations/` or `{app-dir}/src/migrations/` — schema, tables, columns, indexes, seeds
-3. `{app-dir}/src/` — services, business logic, utilities, middleware, validators, schedulers
-4. `{app-dir}/src/workflows/` or workflow config files — state machines, transitions, guards
-
-**Frontend/UI (if ui-dir provided):**
-5. `{ui-dir}/src/` — React/Vue/Angular components, pages, forms, hooks
-6. `{ui-dir}/src/locales/` — i18n translation files
-7. `{ui-dir}/src/styles/` or CSS files — responsive design, accessibility
-
-**Shared:**
-8. `packages/shared/` — shared types, schemas, utilities, components
-9. `packages/*/` — other shared packages (workflow-engine, api-core, etc.)
-
-### Search Depth Guidelines
-
-- **Per line item**: Spend no more than 2-3 minutes searching. If 3 search strategies yield no results, verdict is `NOT_FOUND`.
-- **Per FR batch**: Complete a batch of 3-5 FRs before writing results to the output file.
-- **Stop on first CONFIRMED match**: Once you find a clear `file:line` match, you can stop searching for that item.
-- **Ambiguous matches**: If a match is close but not exact, continue searching. If no better match found, mark as `PARTIAL`.
-
-### Common False Negatives
-
-Before marking `NOT_FOUND`, check these often-missed locations:
-- **Middleware**: Auth, validation, and audit logic may be in middleware (not route handlers)
-- **Shared packages**: `packages/api-core/`, `packages/shared/` — requirements may be implemented generically
-- **Workflow configs**: `service-packs/*/workflow.json` — state guards, transitions, SLA rules
-- **Database constraints**: CHECK constraints, UNIQUE constraints may enforce BRs at the DB level
-- **Config files**: `.env`, `config.ts` — feature flags, rate limits, thresholds
-
-### Search Strategy Per Line Item
-
-For each line item, execute this search sequence:
-
-1. **Extract keywords**: Pull 3-5 key terms from the requirement text.
-2. **Search by keywords**: Grep for those terms across all layers.
-3. **Search by entities**: If the requirement mentions a table, column, field, route, or component — search for that entity name.
-4. **Search by behavior**: For behavioral requirements (e.g., "retry 3 times"), search for implementation patterns (e.g., `retry`, `attempts`, `maxRetries`).
-5. **Search by negation**: For prohibition requirements (e.g., "shall NOT overwrite"), search for the positive action and verify the guard exists.
-6. **Cross-reference**: If a related line item was found in a specific file, check that file for evidence of this item too.
+1. **API/Route handlers** — endpoint definitions, request handlers
+2. **Business logic/Services** — core logic, processing, AI/ML integration
+3. **Data access** — ORM queries, repositories, database schemas
+4. **Middleware** — validation, auth, upload handling, error handling
+5. **UI pages** — page-level components, route definitions
+6. **UI components** — reusable components, forms, tables
+7. **Shared schemas** — type definitions, validation schemas
+8. **Python/other services** — microservice implementations
+9. **Configuration** — env vars, feature flags, constants
 
 ### Verdict Per Line Item
 
-| Verdict | Criteria | Evidence Required |
-|---------|----------|-------------------|
-| `DONE` | Clear, complete code evidence satisfying the full assertion | At least one `CONFIRMED` file:line cite |
-| `PARTIAL` | Some aspects implemented, others missing | File:line cite + explicit note of what's missing |
-| `STUB` | Code structure exists but implementation is placeholder/TODO/stub | File:line cite showing the stub |
-| `NOT_FOUND` | No code evidence found after exhaustive search | List of search terms tried |
-| `OUT_OF_SCOPE` | Explicitly excluded by SCP-OOS | Reference to the exclusion |
-| `DEFERRED` | BRD marks as Phase 2/3 or future release | Reference to the deferral |
+| Verdict | Criteria |
+|---------|----------|
+| `DONE` | Clear, complete code evidence. **For user-facing FRs in full-stack projects: requires both backend AND frontend evidence** (see Full-Stack Verification rule). |
+| `PARTIAL` | Some aspects implemented, others missing. **Includes: backend-only implementation of user-facing FRs** (API exists but no UI form/page/component). |
+| `STUB` | Placeholder/TODO code exists |
+| `NOT_FOUND` | No code evidence after exhaustive search |
+| `OUT_OF_SCOPE` | Explicitly excluded from current phase |
+| `DEFERRED` | Marked as future phase in BRD |
 
-### Output: Code Traceability Matrix
+### Per-layer classification (MANDATORY)
 
-Produce a **per-FR section** with a table for each FR:
+The single-bucket verdicts above hide cross-layer gaps. A feature can be EXISTS at the data layer (because an enum already accepts the new value) while the UI is MISSING and the parser is UNTESTED — a misclassification that has cost real projects multiple stages of rework.
+
+**For every FR, additionally classify per layer:**
+
+| Layer | Possible values |
+|---|---|
+| DATA | EXISTS / PARTIAL / MISSING / CONFLICT |
+| API | EXISTS / PARTIAL / MISSING / CONFLICT |
+| UI | EXISTS / PARTIAL / MISSING / CONFLICT |
+| PARSER / INTEGRATION | EXISTS / PARTIAL / MISSING / CONFLICT / **UNTESTED** |
+
+Rules:
+- **An FR is fully `DONE` only when every applicable layer is `EXISTS`.** If any layer is `MISSING` or `UNTESTED`, the FR's headline verdict drops to `PARTIAL` at best.
+- **`EXISTS` requires a citation** — a specific `file:line` for that layer's evidence. Bare "EXISTS — already supported" with no citation = automatic Gate B BLOCK on the gap-analysis artefact.
+- **`UNTESTED` applies to library/parser/integration code paths** that exist in the codebase but have never been exercised against a real input for this FR's use case. Example (from a past project): a workbook-import parser was DATA-layer EXISTS for a new file type (the enum accepted it) but PARSER-layer UNTESTED — it crashed the first time a real file of that type was uploaded.
+- **The PARSER / INTEGRATION layer is conditional** — only applies if the FR involves file parsing, payment integration, external API consumption, or report generation. Skip otherwise.
+
+**Required output format in the gap-analysis report** — illustrative example from a past project (substitute your project's FR IDs, tables, and file paths; the citations below are placeholders showing the required *shape*, not values to copy):
 
 ```markdown
-### FR-01 — Identity, access control, approvals, and audit
+### FR-XXX-001 — Provision letter rows from an approved import batch
 
-| Item | Type | Requirement Summary | Verdict | Evidence | Gap Detail |
-|------|------|---------------------|---------|----------|------------|
-| FR-01/AC-01 | AC | Enforce roles from Section 3 server-side | DONE | routes/auth.ts:45 | — |
-| FR-01/AC-02 | AC | Jurisdiction scope filtering | PARTIAL | middleware/jurisdiction.ts:12 | POLICE_STATION level not implemented |
-| FR-01/BR-03 | BR | Sensitive export requires justification code | NOT_FOUND | searched: export, justification, sensitive | No export justification mechanism found |
-| FR-01/EC-01 | EC | Suspended user forced re-auth | NOT_FOUND | searched: suspended, revoke, session | No session revocation on suspension |
-| FR-01/FH-01 | FH | Block approvals when audit log unavailable | STUB | middleware/audit.ts:78 | TODO comment, no actual check |
+| Layer | Verdict | Evidence / Reason |
+|---|---|---|
+| DATA | EXISTS | <migrations dir>/NNN_<name>.sql:<line> (import_batch.import_type allows the new type) |
+| API  | EXISTS | <api src>/routes/<domain>.routes.ts:<line> (approve handler) |
+| UI   | MISSING | analogous upload panel exists at <Component>.tsx:<line>; no sibling for the new type — NEW BUTTON required per BRD §0.5 |
+| PARSER | UNTESTED | workbook parser never run against a real file of the new type; old-type fixtures only |
+
+**Headline verdict: PARTIAL** (UI MISSING + PARSER UNTESTED)
 ```
 
-**Important**: Do NOT collapse multiple line items into a single row. Every AC, BR, EC, and FH gets its own row.
+Gate B (gap-analysis quality gate, post Stage 5.5) auto-BLOCKs if any FR has:
+- a layer classified `EXISTS` without a file:line citation, OR
+- a layer classified `UNTESTED` without an explicit acceptance-test entry in Stage 6a's fixture-coverage report.
 
-## Phase 3 — Test Coverage (Line-Item Level)
+## Phase 3 — Test Coverage
 
-For each line item, check for test coverage across available test layers.
-
-### Test Layers to Search
-
-1. **Functional Test Case docs**: `docs/test-cases/` — look for TC IDs that reference the FR or specific AC/BR.
-2. **Unit/Integration tests**: `{app-dir}/src/__tests__/`, `{app-dir}/tests/`, `{app-dir}/src/**/*.test.*`, `{app-dir}/src/**/*.spec.*`
-3. **E2E tests**: `{app-dir}/e2e/`, `e2e/`, `tests/e2e/`
-4. **UI tests**: `{ui-dir}/src/**/*.test.*`, `{ui-dir}/src/**/*.spec.*`, `{ui-dir}/e2e/`
-
-### Test Verdict Per Line Item
+For each line item, check for test coverage across test files.
 
 | Verdict | Criteria |
 |---------|----------|
-| `TESTED` | At least one test (any layer) directly exercises this requirement |
-| `INDIRECT` | A test exercises the parent feature but doesn't isolate this specific assertion |
-| `TC_ONLY` | Functional test case doc exists but no automated test code |
+| `TESTED` | At least one test exercises this requirement |
+| `INDIRECT` | A test exercises the parent feature |
+| `TC_ONLY` | Test case doc exists but no automated test |
 | `UNTESTED` | No test evidence found |
-
-### Output: Test Coverage Column
-
-Add test verdict as an additional column to the traceability matrix (or produce a companion table).
 
 ## Phase 4 — Comprehensive Gap List
 
-This is the **primary deliverable**. Produce a single, flat, sortable gap list containing **every line item that is not `DONE`+`TESTED`**.
-
-### Gap List Format
-
-```markdown
-## Comprehensive Gap List
-
-Total line items audited: {n}
-Fully implemented + tested: {done_tested} ({percentage}%)
-Gaps found: {gap_count}
-
-### Gap Register
-
-| # | Item ID | FR | Type | Priority | Code | Test | Requirement Summary | What's Missing | Size |
-|---|---------|-----|------|----------|------|------|---------------------|----------------|------|
-| 1 | FR-01/AC-02 | FR-01 | AC | Must Have | PARTIAL | UNTESTED | Jurisdiction scope filtering | POLICE_STATION level not implemented | M |
-| 2 | FR-01/BR-03 | FR-01 | BR | Must Have | NOT_FOUND | UNTESTED | Sensitive export requires justification | No export justification mechanism | S |
-| 3 | FR-01/EC-01 | FR-01 | EC | Must Have | NOT_FOUND | UNTESTED | Suspended user forced re-auth | No session revocation | S |
-| 4 | FR-03/AC-01 | FR-03 | AC | Must Have | STUB | TC_ONLY | Telugu/English OCR | OCR engine is a stub/placeholder | L |
-...
-```
+Produce a flat, sortable gap list of every line item that is not `DONE`+`TESTED`.
 
 ### Gap Sizing
 
 | Size | Definition |
 |------|------------|
-| `XS` | Config change, flag toggle, or single-line fix |
-| `S` | < 2 hours — validation, guard clause, error message, simple UI element |
-| `M` | 2 hours – 2 days — new route, component, migration, or service method |
-| `L` | 2-5 days — significant feature, multi-file change, new workflow |
-| `XL` | > 5 days — major subsystem, integration, or architectural change |
+| `XS` | Config change or single-line fix |
+| `S` | < 2 hours |
+| `M` | 2 hours - 2 days |
+| `L` | 2-5 days |
+| `XL` | > 5 days |
 
 ### Gap Categories
 
-After the flat list, group gaps into categories for navigation:
+A) Unimplemented (NOT_FOUND)
+B) Stubbed (STUB)
+C) Partially Implemented (PARTIAL)
+D) Implemented but Untested (DONE + UNTESTED)
+E) **UI-Only Gaps** — Backend API exists but no frontend component exposes it to users. These are common in AI-assisted codebases where backend services are generated before UI forms. For each gap, note:
+   - Which API endpoint(s) exist
+   - What UI component is needed (form, page, wizard step, modal)
+   - Priority: P1 if the FR is a core user workflow (create, intake, manage), P2 if secondary
+F) **Skeleton Components** — Frontend component file exists and passes pattern checks (correct imports, hooks, JSX structure) but has no or minimal functional content (see Behavioral Completeness rule). These are the most dangerous gaps because they are invisible to static analysis and cause all other review skills to report false-positive compliance. For each skeleton:
+   - Which FR it claims to implement
+   - What content is missing (form fields, data bindings, step bodies, API payloads)
+   - What the schema/BRD expects vs what the component actually renders
+   - Expected effort to complete (typically S-M)
+   - Priority: **P0** — skeletons are always blockers because they represent features that appear complete but do not function
 
-**A) Unimplemented (NOT_FOUND)** — no code evidence at all
-**B) Stubbed (STUB)** — placeholder code exists but not functional
-**C) Partially Implemented (PARTIAL)** — code exists but doesn't fully satisfy the requirement
-**D) Implemented but Untested (DONE + UNTESTED)** — code works but no test coverage
-**E) Constraint Gaps** — CNS items not satisfied by infrastructure/config
-**F) UI-Only Gaps** — requirements satisfied in backend but missing in frontend (or vice versa)
-
-Each category gets a count and a sub-table filtered from the master gap register.
-
-### Include Small Items
-
-**Do NOT skip "trivial" gaps.** The gap list must include:
-- Missing validation messages
-- Missing error codes
-- Missing audit log fields
-- Missing config seeds/defaults
-- Missing i18n keys
-- Missing aria labels
-- Missing edge case handling
-- Missing retry logic
-- Incomplete status enums
-- Default values not matching BRD specs
-- Field names diverging from BRD terminology
-
-These small items are often the difference between "demo-ready" and "production-ready."
+**Do NOT skip "trivial" gaps.** Include: missing validations, error codes, config defaults, edge case handling, etc.
 
 ## Phase 5 — Constraint & NFR Audit
 
-Separately audit constraints and non-functional requirements that appear in the BRD.
+Separately audit constraints and non-functional requirements from the BRD:
 
-### Constraint Verification
-
-For each constraint (CNS/CON), check:
-
-| Constraint | Type | Assertion | Verdict | Evidence |
-|------------|------|-----------|---------|----------|
-| CNS-SEC-001 | Security | TLS 1.2+ on all APIs | DONE | Dockerfile:12, nginx.conf:8 |
-| CNS-PER-001 | Performance | Core flows meet Section 8 baselines | NOT_VERIFIED | No load test evidence |
-
-Verdicts: `DONE`, `PARTIAL`, `NOT_VERIFIED`, `NOT_APPLICABLE`
-
-### NFR Summary
-
-If BRD contains NFRs, list them with a brief verdict. Do not deep-audit NFRs (that's a separate review) but flag any obviously unmet ones.
+- **Performance requirements**: Response time targets, concurrency limits
+- **Security requirements**: Auth, encryption, OWASP compliance
+- **Scalability**: Horizontal/vertical scaling support
+- **Accessibility**: WCAG compliance, ARIA labels, keyboard navigation
+- **Internationalization**: i18n support, locale handling
+- **Data requirements**: Backup, retention, migration
+- **Infrastructure**: Deployment config, monitoring, logging
 
 ## Phase 6 — Scorecard and Verdict
 
 ### Coverage Metrics
 
-Calculate at **line-item level** (not FR level):
+Calculate at line-item level:
 
 ```
 LINE-ITEM COVERAGE
 ==================
 Total auditable items:        {total}
-  Acceptance Criteria (AC):   {ac_total}   → {ac_done} DONE, {ac_partial} PARTIAL, {ac_notfound} NOT_FOUND
-  Business Rules (BR):        {br_total}   → {br_done} DONE, {br_partial} PARTIAL, {br_notfound} NOT_FOUND
-  Edge Cases (EC):            {ec_total}   → {ec_done} DONE, {ec_partial} PARTIAL, {ec_notfound} NOT_FOUND
-  Failure Handling (FH):      {fh_total}   → {fh_done} DONE, {fh_partial} PARTIAL, {fh_notfound} NOT_FOUND
+  Acceptance Criteria (AC):   {ac_total}
+  Business Rules (BR):        {br_total}
+  Edge Cases (EC):            {ec_total}
+  Failure Handling (FH):      {fh_total}
 
 Implementation Rate:          {done + partial} / {total} = {pct}%
-  Fully Implemented (DONE):   {done} / {total} = {pct}%
-  Partially Implemented:      {partial} / {total} = {pct}%
-  Not Found:                  {notfound} / {total} = {pct}%
-  Stubbed:                    {stub} / {total} = {pct}%
-
-TEST COVERAGE
-=============
-Tested (any layer):           {tested} / {total} = {pct}%
-Untested:                     {untested} / {total} = {pct}%
-
-GAP SUMMARY
-===========
-Total gaps:                   {gap_count}
-  By size:  XS={xs}  S={s}  M={m}  L={l}  XL={xl}
-  By type:  AC={ac_gaps}  BR={br_gaps}  EC={ec_gaps}  FH={fh_gaps}
-  By priority: Must Have={must}  Should Have={should}  Could Have={could}
+Test Coverage:                {tested} / {total} = {pct}%
+Total Gaps:                   {gap_count}
 ```
-
-### Gap Severity Distribution
-
-| Severity | Count | Criteria |
-|----------|-------|----------|
-| P0 — Critical | {n} | Must Have AC/BR that is NOT_FOUND or STUB |
-| P1 — High | {n} | Must Have AC/BR that is PARTIAL, or Must Have EC/FH that is NOT_FOUND |
-| P2 — Medium | {n} | Should Have gaps, or Must Have items that are DONE but UNTESTED |
-| P3 — Low | {n} | Could Have gaps, edge cases partially handled, minor test gaps |
 
 ### Compliance Verdict
 
 | Verdict | Criteria |
 |---------|----------|
-| `COMPLIANT` | ≥ 90% ACs DONE AND ≥ 80% BRs DONE AND zero P0 gaps AND ≥ 70% items tested |
-| `GAPS-FOUND` | ≥ 70% ACs DONE AND ≤ 3 P0 gaps |
+| `COMPLIANT` | >= 90% ACs DONE AND >= 80% BRs DONE AND zero P0 gaps AND >= 70% tested |
+| `GAPS-FOUND` | >= 70% ACs DONE AND <= 3 P0 gaps |
 | `AT-RISK` | < 70% ACs DONE OR > 3 P0 gaps |
-
-### Verdict Block
-
-```
-┌─────────────────────────────────────────────────┐
-│ BRD COVERAGE AUDIT — {system name}              │
-├─────────────────────────────────────────────────┤
-│ BRD:                {brd filename}              │
-│ Audit Date:         {YYYY-MM-DD}                │
-│ Total FRs:          {count}                     │
-│ Total Line Items:   {count}                     │
-│ Implementation:     {pct}% ({done} DONE, {partial} PARTIAL, {notfound} NOT_FOUND) │
-│ Test Coverage:      {pct}% ({tested}/{total})   │
-│ Gaps:               {count} (P0={p0} P1={p1} P2={p2} P3={p3}) │
-│ Verdict:            {COMPLIANT | GAPS-FOUND | AT-RISK} │
-└─────────────────────────────────────────────────┘
-```
-
-### Remediation Patterns
-
-For common gap types, use these fix approaches:
-
-| Gap Type | Fix Pattern |
-|----------|-------------|
-| Missing validation (BR) | Add Zod schema or guard clause at the route handler level |
-| Missing error handling (FH) | Wrap operation in try/catch, return structured error response |
-| Missing audit logging (AC) | Add `auditLog.write({ actor, action, entity, entityId })` call |
-| Missing state guard (BR) | Add transition guard in workflow config or route handler |
-| Missing i18n key | Add key to all locale files (en, hi, te/pa) |
-| Missing DB column | Create migration: `ALTER TABLE ... ADD COLUMN ...` |
-| Missing endpoint | Create route handler with schema validation, auth middleware, and tests |
-| Missing test coverage | Create test case document in `docs/test-cases/` and/or integration test |
 
 ### Top 10 Priority Actions
 
-List the 10 most impactful actions to close gaps, ordered by severity then effort:
-
-| # | Action | Item(s) | Severity | Size | Why It Matters |
-|---|--------|---------|----------|------|----------------|
-| 1 | ... | FR-01/AC-02 | P0 | M | ... |
+List the 10 most impactful actions to close gaps, ordered by:
+1. P0 gaps first (blockers)
+2. Largest coverage improvement per effort
+3. Cross-cutting gaps that affect multiple FRs
 
 ## Output
 
-### Report Sections (in order)
-
-1. Verdict Block (at the top for quick reference)
-2. Preflight Summary
-3. Requirements Inventory (summary table + totals)
-4. Code Traceability Matrix (per-FR sections with line-item rows)
-5. **Comprehensive Gap List** (flat, sortable, every non-DONE item)
-6. Gap Categories (grouped views of the same gaps)
-7. Constraint & NFR Audit
-8. Coverage Scorecard (detailed metrics)
-9. Top 10 Priority Actions
-10. Quality Checklist Verification
-
-### Output File
-
 Write to: `docs/reviews/brd-coverage-{slug}-{YYYY-MM-DD}.md`
 
-Derive `{slug}` from:
-- Known alias → use the alias slug (e.g., `dopams`, `forensic`)
-- Custom path → derive from BRD filename, lowercase, hyphens (e.g., `inventory-system`)
+Derive `{slug}` from BRD filename (lowercase, hyphens, strip extension).
 
 If `docs/reviews/` does not exist, create it.
 
@@ -450,34 +448,20 @@ If `docs/reviews/` does not exist, create it.
 Before finalizing, verify:
 
 ```
-□ Every FR in the BRD has a section in the traceability matrix
-□ Every AC, BR under every FR has its own row — none are skipped or merged
-□ Edge cases and failure handling items are extracted and audited (even unnumbered ones)
-□ Every verdict has supporting evidence (file:line) or explicit "searched: [terms]" for NOT_FOUND
-□ PARTIAL verdicts explain exactly what's implemented and what's missing
-□ The comprehensive gap list includes ALL non-DONE items — no filtering by "importance"
-□ Gap sizes (XS/S/M/L/XL) are assigned to every gap
-□ Out-of-scope items (SCP-OOS/SCP-OS) are excluded from gap counts
-□ Scorecard arithmetic is correct (cross-check totals)
-□ Verdict follows the defined criteria (not subjective)
-□ Top 10 actions reference specific item IDs
-□ Constraint items are audited separately from FRs
-□ Report is saved to the correct output path
-□ Small items (missing validations, config defaults, error codes) are NOT omitted
+[ ] Every FR in the BRD has a section in the traceability matrix
+[ ] Every AC, BR under every FR has its own row
+[ ] Every verdict has supporting evidence or "searched: [terms]"
+[ ] PARTIAL verdicts explain what's implemented and what's missing
+[ ] Gap list includes ALL non-DONE items
+[ ] Gap sizes assigned to every gap
+[ ] Scorecard arithmetic is correct
+[ ] Verdict follows defined criteria
+[ ] Small items NOT omitted
+[ ] Project structure auto-detected (no hardcoded paths from other projects)
+[ ] For full-stack projects: user-facing FRs have BOTH backend and frontend evidence (not just API routes)
+[ ] Behavioral Completeness applied: every DONE user-facing FR has been checked for skeleton components
+[ ] Form components have form fields proportional to their schema (not just imports and a button)
+[ ] Multi-step workflows have substantive content in every step (not just navigation)
+[ ] Data round-trip verified for CRUD features: form → API payload → DB write → DB read → API response → UI render
+[ ] SKELETON gaps cataloged separately in the gap list (Category F) with P0 priority
 ```
-
-## Execution Strategy for Large BRDs
-
-For BRDs with > 15 FRs (100+ line items), use this approach to manage context:
-
-1. **Phase 0-1**: Read entire BRD, build complete line-item registry (Preflight + Extraction).
-2. **Phase 2**: Process FRs in batches of 3-5. For each batch:
-   - Search codebase for all items in the batch
-   - Record verdicts immediately
-   - Write partial results to the output file incrementally
-3. **Phase 3**: Check test coverage for all line items (can overlap with Phase 2 batches).
-4. **Phase 4**: After all FRs processed, compile the comprehensive gap list from all recorded verdicts.
-5. **Phase 5**: Audit constraints and NFRs separately.
-6. **Phase 6**: Calculate scorecard from the complete data set.
-
-This prevents context overflow and ensures no line items are silently dropped.

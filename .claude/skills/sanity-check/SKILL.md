@@ -1,6 +1,6 @@
 ---
 name: sanity-check
-description: Post-fix sanity check after parallel review remediation. Validates builds, tests, cross-cutting regressions, and re-verifies critical findings from all four review domains (UI, quality, security, infra). Produces a consolidated pass/fail verdict.
+description: Post-fix sanity check after parallel review remediation. Validates builds, tests, cross-cutting regressions, and re-verifies critical findings from all four review domains (UI, quality, security, infra). Produces a consolidated pass/fail verdict. If a repository-scoped project skill (for example a `<project>-*` skill committed in that repo's .claude/skills/) covers this area, its commands, ports, thresholds, and policies override the generic guidance here.
 argument-hint: "[scope]"
 ---
 
@@ -10,7 +10,7 @@ Run this skill **after** parallel fixes from `/ui-review`, `/quality-review`, `/
 
 ## Scoping
 
-If the user specifies a scope (e.g., `/sanity-check apps/dopams-ui`), limit file-level checks to that target. Otherwise check the entire monorepo.
+If the user specifies a scope (e.g., `/sanity-check apps/web`), limit file-level checks to that target. Otherwise check the entire monorepo.
 
 ## Operating Rules
 
@@ -21,7 +21,7 @@ If the user specifies a scope (e.g., `/sanity-check apps/dopams-ui`), limit file
 
 ### Customization
 
-This playbook references project-specific app names, package names, and build scripts. When adapting for a different monorepo, update: (a) the package list in Phase 1 build commands, (b) app-specific paths in Phase 3 and Phase 4, (c) design system file references.
+This playbook is generic. Discover the project's actual build/test commands from `project.config.yaml` (`commands:` section) if present, otherwise from the root `package.json` `scripts` block (and workspace `package.json` files). Never assume a build target exists — enumerate the scripts first, then run the ones that apply.
 
 ### Severity for Sanity-Check Discoveries
 
@@ -70,28 +70,14 @@ Produce a summary table:
 
 Run all build commands. Every app and package must compile cleanly.
 
-```bash
-npm run build:all
-```
-
-If `build:all` is not available or fails, run individually in order:
+Read the build commands from `project.config.yaml` (`commands:` section) or the root `package.json` `scripts` block — do not guess target names:
 
 ```bash
-npm run build:shared
-npm run build:workflow-engine
-npm run build:api-core
-npm run build:api-integrations
-# Also build packages/nl-assistant if present
-npm run build:citizen
-npm run build:officer
-npm run build:dopams-ui
-npm run build:forensic-ui
-npm run build:social-media-ui
-npm run build:api
-npm run build:dopams
-npm run build:forensic
-npm run build:social-media
+# Discover build scripts
+cat package.json | python3 -c "import json,sys; scripts=json.load(sys.stdin).get('scripts',{}); [print(f'  {k}: {v}') for k,v in scripts.items() if 'build' in k.lower()]"
 ```
+
+If an aggregate script (e.g. `build:all`) exists, run it. Otherwise run each discovered build script individually, in dependency order (shared packages first, then apps that consume them).
 
 For each:
 - Record: `PASS`, `FAIL`, or `SKIPPED`
@@ -100,23 +86,18 @@ For each:
 | Target | Status | Error Summary |
 |--------|--------|---------------|
 
-**Troubleshooting:** If `build:citizen` fails with `import.meta.env` errors, this is expected — use `vite build` instead (see CLAUDE.md). If a shared package build fails, check for circular deps with `npx madge --circular`.
+**Troubleshooting:** A bundler build (`vite build`, esbuild, etc.) is NOT a typecheck — esbuild strips types without checking them. The typecheck authority is the project's real `tsc --noEmit` script (usually `npm run typecheck`); never substitute a bundler build for it. If `tsc` fails on `import.meta.env` or path aliases, fix the tsconfig/`vite-env.d.ts` setup — do not fall back to the bundler. If a shared package build fails, check for circular deps with `npx madge --circular`.
 
 **Gate: All builds must pass. Any build failure = FAIL verdict.**
 
-**Next Step on Failure:** If a package build fails: check the build error, fix the source in the failing package, rebuild that package, then continue with downstream builds. Packages must be rebuilt in dependency order (shared -> workflow-engine -> api-core -> api-integrations -> apps).
+**Next Step on Failure:** If a package build fails: check the build error, fix the source in the failing package, rebuild that package, then continue with downstream builds. Packages must be rebuilt in dependency order (shared packages first, then the apps that consume them).
 
 ## Phase 2: Test Verification
 
-Run all available test suites:
+Run all available test suites. Discover them the same way as build scripts — from `project.config.yaml` `commands:` or `package.json` `scripts` (keys containing `test`):
 
 ```bash
-npm run test:workflow-engine
-npm run test:api
-npm run test:dopams
-npm run test:forensic
-npm run test:social-media
-npm run test:citizen:unit
+cat package.json | python3 -c "import json,sys; scripts=json.load(sys.stdin).get('scripts',{}); [print(f'  {k}: {v}') for k,v in scripts.items() if 'test' in k.lower()]"
 ```
 
 For each:
@@ -146,15 +127,11 @@ These detect problems caused by parallel fixes stepping on each other.
 ### 3a. TypeScript / Import Health
 
 ```bash
-# Check for broken imports across all UI apps
-npx tsc --noEmit --project apps/citizen/tsconfig.json 2>&1 | tail -20
-npx tsc --noEmit --project apps/officer/tsconfig.json 2>&1 | tail -20
-npx tsc --noEmit --project apps/dopams-ui/tsconfig.json 2>&1 | tail -20
-npx tsc --noEmit --project apps/forensic-ui/tsconfig.json 2>&1 | tail -20
-npx tsc --noEmit --project apps/social-media-ui/tsconfig.json 2>&1 | tail -20
+# Check for broken imports across all UI apps — run tsc against each app's tsconfig
+for cfg in apps/*/tsconfig.json; do echo "== $cfg =="; npx tsc --noEmit --project "$cfg" 2>&1 | tail -20; done
 ```
 
-Note: Citizen app may have expected `import.meta.env` errors — use `vite build` as the authority, not raw `tsc`.
+Note: `tsc --noEmit` is the typecheck authority. Never treat a passing `vite build` (or any esbuild-based bundler build) as evidence of type safety — it strips types without checking them. If an app has `import.meta.env` or path-alias errors under `tsc`, fix its `vite-env.d.ts`/tsconfig instead of substituting the bundler build.
 
 ### 3b. CSS Integrity
 
@@ -171,8 +148,8 @@ md5 apps/*/src/design-system.css 2>/dev/null
 
 ### 3c. Shared Package Contract
 
-Verify that changes to `packages/shared/src/ui.tsx` or `packages/shared/src/form-renderer.tsx` didn't break consumers:
-- Check all apps that import from `@puda/shared` still build
+If the monorepo has shared packages (e.g. `packages/shared/`), verify that changes to their exported modules didn't break consumers:
+- Check all apps that import from the shared package still build
 - Check that exported component signatures haven't changed in breaking ways
 
 ### 3d. Migration Consistency
@@ -200,8 +177,9 @@ For each review domain, re-run the specific verification commands that correspon
 ### 4a. UI Review Re-Checks
 
 ```bash
-# Bilingual anti-pattern (citizen app)
-rg -n 'label=\{t\(' apps/citizen/src --glob '*.tsx'
+# i18n anti-pattern: string-only t() passed where the project's bilingual/stacked
+# label component is required (only if the project has such a rule)
+rg -n 'label=\{t\(' apps/*/src --glob '*.tsx'
 
 # 100vh usage (should be zero)
 rg -n '\b100vh\b' apps/*/src --glob '*.css'
@@ -225,7 +203,7 @@ rg -n 'skip-link|skip.*main' apps/*/src --glob '*.tsx'
 ```
 
 **Remediation if checks fail:**
-- `label={t(` matches: Replace `label={t("key")}` with `label={<Bilingual tKey="key" />}`
+- `label={t(` matches: Replace with the project's bilingual/stacked label component (e.g. `label={<Bilingual tKey="key" />}` in projects that define one)
 - `100vh` matches: Replace `100vh` with `100dvh`
 - Hardcoded px breakpoints: Replace with design token rem values (`48rem`, `80rem`, `22.5rem`)
 - Hardcoded colors: Replace with `var(--color-*)` design token

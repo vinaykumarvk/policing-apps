@@ -1,6 +1,6 @@
 ---
 name: infra-review
-description: End-to-end architecture and infrastructure review covering system boundaries, performance, reliability, observability, Dockerfiles, CI/CD pipelines, environment configuration, and deployment readiness. Produces a prioritized improvement plan with a readiness verdict.
+description: End-to-end architecture and infrastructure review covering system boundaries, performance, reliability, observability, Dockerfiles, CI/CD pipelines, environment configuration, and deployment readiness. Produces a prioritized improvement plan with a readiness verdict. If a repository-scoped project skill (for example a `<project>-*` skill committed in that repo's .claude/skills/) covers this area, its commands, ports, thresholds, and policies override the generic guidance here.
 argument-hint: "[target] [phase]"
 ---
 
@@ -344,6 +344,26 @@ Flag:
 - CORS configured for all frontend-to-API communications.
 - Internal service communication uses correct hostnames/service discovery.
 - TLS termination configured appropriately (load balancer or service level).
+
+### B2) CORS Origin Cross-Reference (P0 if missing)
+
+When an API serves multiple frontend apps, verify the full origin chain is configured:
+
+1. **Enumerate all frontend consumers**: List every app/service that calls this API (Cloud Run URLs, custom domains, localhost for dev).
+2. **Cross-reference against CORS config**: Verify every consumer origin appears in the `ALLOWED_ORIGINS` env var (or equivalent).
+3. **Verify deployment configs include all origins**: Check that Cloud Run service env vars, docker-compose, and `.env.example` all list every consumer.
+4. **Check for startup validation**: API must fail fast if `ALLOWED_ORIGINS` is unset in production — silent CORS failures are extremely hard to debug (browser shows opaque "Failed to fetch" with no server-side log).
+
+```bash
+# Step 1: Find all services that call this API
+rg -rn "VITE_API_BASE_URL|API_URL|apiBaseUrl|baseURL" --glob '*.{ts,tsx,env*}' apps/ client/ | grep -v node_modules
+# Step 2: Check what the API accepts
+rg -n "ALLOWED_ORIGINS|corsOrigins|origin:" --glob '*.{ts,js}' server/
+# Step 3: Check deployed config
+gcloud run services describe <api-service> --format 'yaml(spec.template.spec.containers[0].env)' 2>/dev/null | grep -i origin
+```
+
+**Common failure mode**: A new frontend app is added (e.g., Ops Console) but `ALLOWED_ORIGINS` on the API is not updated. Login appears to work in server logs but the browser blocks the response due to missing `Access-Control-Allow-Origin` header.
 
 ### C) Database Migration Safety
 

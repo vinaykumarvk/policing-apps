@@ -1,368 +1,278 @@
 ---
 name: test-case-generator
-description: Generate functional test cases from BRD requirements documents. Reads BRDs from docs/policing_apps_brd/, extracts FRs/ACs/BRs, and produces test case specifications in the established format.
-argument-hint: "[system] [fr-range]"
+description: "Generate comprehensive functional, data integrity, and UI/E2E test cases from a Business Requirements Document (BRD). Use this skill whenever a user uploads a BRD, PRD, requirements document, functional specification, or software spec and asks to create test cases, test plan, test scenarios, QA test suite, acceptance tests, Playwright tests, UI tests, end-to-end tests, or says things like 'generate tests from this BRD', 'create test cases for these requirements', 'write QA tests', 'build a test plan from this spec', 'what tests should I run for this app', 'create functional tests from this document', or 'generate Playwright tests from these requirements'. Also trigger when someone shares a requirements document and asks about testing, validation, quality assurance, or data integrity verification. The output is a professionally formatted .docx file containing traceable, executable test cases covering every functional requirement, its acceptance criteria, boundary conditions, edge cases, data integrity invariants, and UI flows runnable by Playwright (or equivalent — Cypress, WebdriverIO, Selenium)."
 ---
 
-# Functional Test Case Generator
+# Test Case Generator Skill
 
-Generate comprehensive functional test cases from BRD requirements documents. Produces test case specifications in the established TC ID format with full traceability to functional requirements.
+## Purpose
 
-## Scoping
+Transform a Business Requirements Document (BRD) into a comprehensive set of test cases delivered as a professionally formatted .docx file. The skill produces three complementary pillars of coverage:
 
-Parse the user's arguments to determine scope:
+1. **Business logic tests** — Happy paths, negative paths, boundary conditions, workflow state transitions, permission rules, and cross-feature integration that verify the system behaves per the BRD's acceptance criteria.
+2. **Data integrity tests** — Referential integrity, uniqueness constraints, transactional atomicity, concurrent-update safety, audit trail completeness, numeric precision, and migration safety that verify the database always remains in a lawful, consistent state.
+3. **UI / End-to-end tests** — Browser-executable test cases (Playwright by default; compatible with Cypress, WebdriverIO, Selenium) that verify rendered behavior, form interactions, responsive layouts, accessibility, error/empty/loading states, and complete user journeys.
 
-- **Single system**: `/test-case-generator DOPAMS` — generate for one system only.
-- **FR range**: `/test-case-generator Forensic FR-01 FR-05` — generate for a specific FR range within a system.
-- **No arguments**: generate for all systems.
+Every test case must be traceable to a specific requirement in the BRD, and the complete set must cover all happy paths, error paths, boundary conditions, edge cases, data invariants, and UI flows — so that a QA team (or an AI tester) could execute them without referring back to the BRD.
 
-System name mapping:
+> **Note (2026-07-08):** This skill fully covers the retired `testcase-generator-brd` skill, which produced only the functional pillar (pillar 1). If an older doc or prompt references `testcase-generator-brd`, use this skill instead — the functional-only variant is a strict subset of pillar 1 here.
 
-| Argument (case-insensitive) | BRD File | TC Output File | TC ID Prefix |
-|-----------------------------|----------|----------------|--------------|
-| `DOPAMS` | `docs/policing_apps_brd/DOPAMS_Refined_BRD_AI_Ready.md` | `docs/test-cases/DOPAMS_Functional_Test_Cases.md` | `TC-DOPAMS` |
-| `Forensic` | `docs/policing_apps_brd/Refined_BRD_Forensic_AI_Platform.md` | `docs/test-cases/Forensic_Functional_Test_Cases.md` | `TC-FORENSIC` |
-| `SocialMedia` | `docs/policing_apps_brd/TEF_AI_Social_Media_Refined_BRD_v2.md` | `docs/test-cases/SocialMedia_Functional_Test_Cases.md` | `TC-SMM` |
-| `PUDA` | `docs/policing_apps_brd/Citizen_App_BRD.md` + service-packs | `docs/test-cases/PUDA_Functional_Test_Cases.md` | `TC-PUDA` |
+## Why Traceability and Completeness Matter
 
-## Operating Rules
+A test suite is only useful if it covers every requirement and every test can be traced back to why it exists. If a test fails, the team needs to know which requirement is affected. If a requirement has no tests, it's effectively unverified. This skill ensures zero-gap coverage: every FR in the BRD gets at least one happy-path test, one error/negative test, and boundary tests where applicable.
 
-- Evidence-first: every test case must trace back to a specific FR, AC, BR, or constraint in the BRD.
-- Use the exact table format and TC ID convention from existing test case documents.
-- Priority distribution target: ~30% P1 (critical path), ~35% P2 (important), ~20% P3 (edge/failure), ~15% P4 (low/cosmetic).
+## Process
 
-### Priority Definitions
+### Step 0: Prefer the Consolidated BRD (brd-generator Mode B)
 
-| Priority | Label | Definition | Example |
-|---|---|---|---|
-| P1 | Critical | Core functionality, critical path, data integrity, access control | Login, data creation, permission checks |
-| P2 | Important | Important features, operational rules, graceful degradation | Search filters, validation rules, error messages |
-| P3 | Standard | Edge cases, boundary conditions, concurrent operations | Empty inputs, max-length fields, timeout behavior |
-| P4 | Low | Rare scenarios, cosmetic issues, non-critical config | UI label text, tooltip content, default sort order |
+When requirements for the subject have been consolidated, generate tests from **that** document, not the scattered
+originals. Superseded requirements in an original BRD would otherwise get tests that
+assert old behaviour, and newer requirements would get none.
 
-### Priority Decision Tree (Borderline Cases)
-
-When a test case does not clearly fit a single priority level, use this decision tree:
-
-```
-1. Is it a core user workflow (login, create, submit, approve)?            --> P1
-2. Is it a data integrity rule (unique constraint, state guard, FK)?       --> P1
-3. Is it access control or security enforcement?                           --> P1
-4. Is it a supporting feature (search, filter, sort, export, pagination)?  --> P2
-5. Is it error handling for expected failures (validation, 404, 409)?      --> P2
-6. Is it graceful degradation (offline, timeout, retry)?                   --> P2
-7. Is it behavior at boundaries (max length, empty input, concurrency)?    --> P3
-8. Is it a rare failure mode (DB down, disk full, malformed JWT)?          --> P3
-9. Is it cosmetic or rarely triggered (tooltip, default sort, label)?      --> P4
-10. Is it configuration or environment-specific behavior?                  --> P4
+```bash
+ls docs/requirements/consolidated/*/BRD-CONSOLIDATED.md 2>/dev/null
+node scripts/brd/consolidation-status.mjs <subject-slug>    # CURRENT | STALE | MISSING
 ```
 
-Walk the tree top-to-bottom. The **first matching rule** determines the priority.
-
-- Generate 4-6 test cases per FR: happy path (AC coverage), business rule validation (BR), edge cases, failure/error scenarios, security/access control where applicable.
-- Pre-conditions must be specific and testable (concrete user IDs, roles, data states).
-- Test steps must be numbered and include both UI and API verification where relevant.
-- Expected results must be precise and verifiable (HTTP status codes, field values, state transitions).
-- Never invent requirements — only generate test cases for what the BRD explicitly states.
-- If the BRD is ambiguous on a requirement, note it in the test description with `[BRD-AMBIGUOUS]`.
-- If two requirements within the same FR contradict each other, tag with `[BRD-CONFLICT]` and generate test cases for both interpretations.
-- If a BRD section lacks structured AC/BR IDs, extract testable statements and assign synthetic IDs.
-
-### Common Issues
-
-| Issue | Symptom | Resolution |
-|-------|---------|------------|
-| BRD has no structured AC/BR IDs | No `AC-` or `BR-` patterns found during Phase 1 extraction | Extract testable statements from prose, assign synthetic IDs with `[SYNTHETIC]` prefix (e.g., `[SYNTHETIC] AC-01`). Note in preflight report. |
-| BRD FR count does not match table of contents | Phase 0.5 count differs from TOC/summary | Note the discrepancy in the preflight report. Use the actual heading count as the source of truth. List missing/extra FRs. |
-| Existing TC file has gaps in TC ID numbering | TC IDs skip numbers (e.g., 001, 002, 004) | Preserve existing IDs exactly as they are. Append new TCs starting from the next available number after the highest existing ID in that FR section. Never renumber. |
-| BRD references external documents not available | FR text mentions "see [Document X]" or "as defined in [Standard Y]" | Mark affected test cases with `[EXTERNAL-DEP]` tag in the description. Add a pre-condition noting the external dependency. Generate test cases based on available context only. |
-| BRD has duplicate FR IDs | Two sections share the same FR-nn heading | Flag in preflight report. Append a suffix to distinguish them (e.g., `FR-05a`, `FR-05b`) and note the duplication. |
-| AC/BR references are inconsistent across FRs | Some FRs use `AC-01` while others use `AC-FR-01-01` | Detect the dominant convention per BRD during Phase 1. Use the BRD's own convention in TC references. Note mixed conventions in preflight. |
-
-## Phase 0 — Preflight
-
-Before generating test cases:
-
-1. **Locate BRD**: Read the BRD file for the target system(s). If not found, report error and stop.
-2. **Check existing test cases**: Read existing test case file in `docs/test-cases/` if it exists.
-3. **Determine delta scope**: If existing test cases exist, identify which FRs already have coverage and which are new/changed.
-4. **Report preflight summary**: System name, BRD location, FR count, existing TC count (if any), delta scope.
-
-Output a preflight block so the user understands the generation scope.
-
-## Phase 0.5 — Validation
-
-After preflight, run diagnostic checks before proceeding to analysis. Report all findings to the user.
-
-### BRD File Validation
-
-1. **Verify BRD is valid structured markdown** — check heading structure:
-   ```bash
-   rg '^## FR-|^### ' <brd-file> | head -20
-   ```
-   Confirm FR headings exist and follow a consistent pattern (`## FR-01`, `## FR-02`, etc.).
-
-2. **Count FRs in BRD and compare to metadata** — count all FR headings and verify the count matches any table of contents or summary section in the BRD. If they differ, note the discrepancy in the preflight report.
-
-3. **Check for BRD structural issues**:
-   - Missing AC sections (FR has no `AC-` references) — flag as `[NO-AC]`.
-   - Missing BR sections (FR has no `BR-` references) — flag as `[NO-BR]` (acceptable for simple FRs).
-   - Malformed IDs (e.g., `AC01` without hyphen, `BR -01` with space) — normalize during extraction.
-   - FRs with only a title and no body content — flag as `[STUB-FR]`.
-
-### Existing TC File Validation (if applicable)
-
-4. **Verify TC output file format integrity**:
-   ```bash
-   rg '^\| TC-' <tc-file> | head -10
-   ```
-   Confirm table rows follow the expected `| TC-{SYSTEM}-FR{nn}-{nnn} |` pattern.
-
-5. **Check for TC ID gaps** — identify any missing sequential IDs within each FR section (e.g., FR01 has 001, 002, 004 but no 003). Note gaps but do not renumber existing IDs.
-
-6. **Verify column count consistency** — ensure all table rows have the same number of pipe-delimited columns (7 columns per the table format).
-
-## Phase 1 — BRD Analysis
-
-Before extracting requirements, identify the BRD's naming conventions:
-- Search for `AC-` pattern to determine if it uses `AC-nn` or `AC-FR-nn-nn` format
-- Search for `BR-` pattern similarly
-- If no structured IDs found, extract testable statements and assign synthetic IDs with `[SYNTHETIC]` prefix
-
-For each FR in scope, extract:
-
-- **FR ID and title** (e.g., FR-01: Identity, Access Control, Approvals, and Audit).
-- **Acceptance Criteria** (AC-01, AC-02, ...) — each AC becomes at least one happy-path test case.
-- **Business Rules** (BR-01, BR-02, ...) — each BR becomes at least one validation test case.
-
-**Note**: AC/BR naming conventions vary by BRD:
-- DOPAMS: `AC-01`, `BR-01` (simple sequential)
-- Forensic/SocialMedia: `AC-FR-01-01`, `BR-FR-01-01` (prefixed with FR number)
-Detect the convention during Phase 1 extraction and use it consistently in TC references.
-
-- **Constraints** (CNS-*) — boundary conditions, limits, thresholds.
-- **Scope items** (SCP-IS-*, SCP-OS-*) — in-scope items need coverage, out-of-scope items are excluded.
-- **Edge cases and failure modes** — infer from AC/BR descriptions (e.g., "must not exceed", "if unavailable", "when duplicate").
-- **Security/access control requirements** — role-based access, jurisdiction scoping, audit logging.
-- **Integration points** — external systems, connectors, APIs referenced in the FR.
-
-Produce a structured FR inventory table before generating test cases.
-
-## Phase 2 — Test Design
-
-For each FR, generate test cases covering these categories:
-
-**Note on intent**: These test cases are designed for **manual QA execution**. For automated test implementation, each TC maps to one or more integration test functions.
-
-### Pre-condition Templates
-
-Use these templates as starting points for common pre-condition patterns. Adapt specifics (user IDs, table names, states) to the system under test.
-
-- **Login pre-condition**: "1. User 'test-officer-1' exists with role CLERK. 2. User is authenticated via POST /api/v1/auth/login."
-- **Data pre-condition**: "1. At least 3 records exist in {entity} table. 2. Record R1 has state_id='OPEN'."
-- **Permission pre-condition**: "1. User has system_role_id 'SDO'. 2. User is posted to authority_id 'AUTH-001'."
-- **Workflow pre-condition**: "1. Application APP-001 exists with status 'SUBMITTED'. 2. Current workflow step is 'FIELD_INSPECTION'."
-- **Integration pre-condition**: "1. External connector {connector_name} is configured and reachable. 2. API key for {service} is valid."
-- **Negative pre-condition**: "1. User 'test-viewer-1' exists with role VIEWER (read-only). 2. No write permissions are assigned."
-
-### Category 1: Happy Path (AC Coverage)
-- One test case per AC demonstrating the expected behavior. Related ACs within the same FR may be combined into a single test case when they represent a single user workflow. Reference all covered ACs in the FR Ref column (e.g., "FR-01 AC-01, AC-02, AC-05").
-- Priority: P1 for core functionality, P2 for supporting features.
-
-### Category 2: Business Rule Validation (BR)
-- One test case per BR verifying the rule is enforced.
-- Include both valid (rule satisfied) and invalid (rule violated) scenarios.
-- Priority: P1 for data integrity rules, P2 for operational rules.
-
-### Category 3: Edge Cases
-- Boundary conditions (min/max values, empty inputs, large payloads).
-- Concurrent operations (two users editing the same record).
-- State transition edge cases (action on already-completed item).
-- Priority: P2 or P3.
-
-### Category 4: Failure Scenarios
-- External dependency failures (DB down, service unavailable).
-- Invalid input handling (malformed data, missing required fields).
-- Timeout and retry behavior.
-- Priority: P2 for graceful degradation, P3 for rare failure modes.
-
-### Category 5: Security & Access Control
-- Role-based access verification (authorized vs unauthorized).
-- Jurisdiction scoping enforcement.
-- Audit trail generation verification.
-- Priority: P1 for access control, P2 for audit logging.
-
-### TC ID Format
-
-`TC-{SYSTEM}-FR{nn}-{nnn}`
-
-- `{SYSTEM}`: `DOPAMS`, `FORENSIC`, `SMM`, or `PUDA`
-- `{nn}`: FR number, zero-padded to 2 digits (e.g., `FR01`, `FR12`)
-- `{nnn}`: Sequential test case number within the FR, zero-padded to 3 digits (e.g., `001`, `012`)
-
-### Table Format
-
-Each FR section uses this table:
-
-```markdown
-| TC ID | FR Ref | Test Description | Pre-conditions | Test Steps | Expected Result | Priority |
-|-------|--------|------------------|----------------|------------|-----------------|----------|
-```
-
-- **TC ID**: `TC-{SYSTEM}-FR{nn}-{nnn}`
-- **FR Ref**: FR ID with specific AC/BR references (e.g., `FR-01 AC-01, AC-02`)
-- **Test Description**: Concise description starting with "Verify..." (include category tag for edge/failure cases)
-- **Pre-conditions**: Numbered list of specific, testable preconditions
-- **Test Steps**: Numbered steps including both UI and API actions
-- **Expected Result**: Precise, verifiable outcomes with HTTP codes, field values, state changes
-- **Priority**: P1, P2, P3, or P4
-
-## Phase 3 — Output
-
-Generate the complete test case document with these sections:
-
-### Document Header
-
-```markdown
-# {System} Functional Test Cases
-
-| Field | Value |
-|-------|-------|
-| **Project** | {Full system name} |
-| **Document Type** | Functional Test Case Specification |
-| **Version** | {version — 1.0 for new, increment for updates} |
-| **Date** | {YYYY-MM-DD} |
-| **Author** | QA Engineering Team |
-| **BRD Reference** | {BRD filename} |
-| **Technology Stack** | React (Frontend), Node.js / Fastify (API), PostgreSQL (DB) |
-| **Total FRs Covered** | FR-01 through FR-{nn} ({count} Functional Requirements) |
-| **Total Test Cases** | {total count} |
-```
-
-### Table of Contents
-
-After the document header, include a table of contents:
-
-```markdown
-## Table of Contents
-1. [Test Case Summary](#1-test-case-summary)
-2. [Test Cases by Functional Requirement](#2-test-cases-by-functional-requirement)
-3. [Traceability Matrix](#3-traceability-matrix)
-4. [Clarification Register](#4-clarification-register) *(only if [BRD-AMBIGUOUS], [BRD-CONFLICT], or [BLOCKED] tags were used)*
-```
-
-### Section 1: Test Case Summary
-
-Summary table showing per-FR test case counts and priority spread.
-
-### Section 2: Test Cases by Functional Requirement
-
-All test cases organized by FR, each FR as a subsection with its own table.
-
-### Section 3: Traceability Matrix
-
-| FR ID | FR Title | AC Count | BR Count | TC Count | Coverage |
-|-------|----------|----------|----------|----------|----------|
-
-Coverage: `Full` (all ACs and BRs have at least one TC), `Partial` (some gaps), `Minimal` (only happy path).
-
-### Output File
-
-Write to: `docs/test-cases/{System}_Functional_Test_Cases.md`
-
-If `docs/test-cases/` does not exist, create it.
-
-## Phase 4 — Delta Report
-
-If existing test cases were found in Phase 0:
-
-1. **New FRs**: List FRs that are in the BRD but had no existing test cases.
-2. **Updated FRs**: List FRs where the BRD has changed (new ACs/BRs) requiring additional test cases.
-3. **Unchanged FRs**: List FRs with existing adequate coverage.
-4. **Removed FRs**: List FRs in existing test cases but no longer in the BRD.
-
-Present delta as a summary table:
-
-| FR ID | Status | Action | Details |
-|-------|--------|--------|---------|
-| FR-01 | Unchanged | None | 6 existing TCs cover all ACs |
-| FR-27 | New | Generate | 3 ACs, 2 BRs — needs 5-6 TCs |
-
-When updating an existing file, merge new test cases into the appropriate FR sections rather than overwriting the entire file. Preserve existing TC IDs — only append new ones.
-
-## Phase 5 — Remediation & Feedback
-
-After generating test cases, review the output for issues that require attention and document them.
-
-### Blocked & Ambiguous Test Cases
-
-1. **[BRD-AMBIGUOUS] test cases**: For each test case tagged `[BRD-AMBIGUOUS]`, add an entry to the **Clarification Register** appendix (Section 4 in the output). Include:
-   - TC ID
-   - FR/AC/BR reference
-   - The ambiguous statement from the BRD
-   - The interpretation used for the test case
-   - Suggested clarification question for the BRD author
-
-2. **[BRD-CONFLICT] test cases**: For each `[BRD-CONFLICT]` tag, add an entry to the Clarification Register noting both conflicting requirements and the two test case interpretations generated.
-
-3. **[BLOCKED] test cases**: If a test case cannot be fully written due to missing context (e.g., external system API not documented, referenced document unavailable), mark the test case with `[BLOCKED]` in the description and include:
-   - The reason for the block
-   - What information is needed to unblock
-   - A partial test case covering what is known
-
-4. **[EXTERNAL-DEP] test cases**: For test cases dependent on external documents or systems, note the dependency and generate the test case based on available context only.
-
-### Priority Distribution Review
-
-After all test cases are generated, compute the actual priority distribution and compare to the target (30/35/20/15):
-
-```
-Actual: P1={n} ({pct}%) | P2={n} ({pct}%) | P3={n} ({pct}%) | P4={n} ({pct}%)
-Target: P1=30%           | P2=35%           | P3=20%           | P4=15%
-```
-
-If the distribution deviates by more than 10 percentage points in any category, note the deviation and explain the reason (e.g., "System is heavily access-control focused, driving P1 higher than typical").
-
-### Under-coverage Justification
-
-If any FR has fewer than 4 test cases, document the reason:
-
-| FR ID | TC Count | Reason |
-|-------|----------|--------|
-| FR-08 | 2 | FR has only 1 AC and no BRs; scope is a single read-only display |
-| FR-15 | 3 | FR references external system with `[EXTERNAL-DEP]`; 1 TC blocked |
-
-### Clarification Register (Output Appendix)
-
-Add a **Section 4: Clarification Register** to the output document when any `[BRD-AMBIGUOUS]`, `[BRD-CONFLICT]`, or `[BLOCKED]` tags were used:
-
-```markdown
-## 4. Clarification Register
-
-| # | TC ID | FR Ref | Tag | BRD Statement | Interpretation Used | Clarification Needed |
-|---|-------|--------|-----|---------------|--------------------|--------------------|
-| 1 | TC-DOPAMS-FR03-005 | FR-03 AC-04 | [BRD-AMBIGUOUS] | "Approvals may require multiple levels" | Tested with 2-level approval chain | How many approval levels are supported? What determines the chain? |
-```
-
-If no tags were used, omit Section 4 and note "No clarifications needed" in the Phase 5 summary.
+- If a consolidated BRD exists for the subject, use it. If the user named a raw BRD instead, say
+  which consolidated BRD supersedes it, and ask which one to use.
+- `STALE`: state it in the report header and list what is new, and recommend
+  `/brd-generator consolidate <subject> --add …` before trusting the result.
+- Requirement status: `ACTIVE` gets tests. `SUPERSEDED` / `WITHDRAWN` / `DROPPED-BY-REPLACEMENT`
+  get no tests, except one regression test per supersession asserting that the **old** value is
+  gone (source: §C.5 Supersession register). `OPEN` / `OPEN-LEGAL` get no tests. List them as "blocked on decision"; never pick a side.
+- Cite requirement IDs with their revision (`PRM-BR-004 rev 2`).
+- No consolidated BRD: use the raw BRD, and state in the header that the tests were generated from
+  unconsolidated requirements.
+
+### Step 1: Extract the BRD Content
+
+Read the uploaded BRD file. If it's a .docx file, extract its text content using pandoc or python-docx. Parse the document to identify:
+
+- **Functional Requirements (FRs)**: Every numbered requirement (FR-001, FR-002, etc.)
+- **Acceptance Criteria**: The testable conditions listed under each FR
+- **Business Rules**: Specific logic rules (thresholds, calculations, conditions)
+- **Workflow State Transitions**: Every state change and its triggers from state diagrams
+- **Data Validation Rules**: Field types, formats, min/max values, required fields from the data model
+- **Permissions/Authorization Rules**: What each role can and cannot do from the permissions matrix
+- **Notification Triggers**: Every event that should fire a notification
+- **Error Messages**: Specific error text mentioned in the BRD
+
+Build a mental inventory: count the FRs, count the acceptance criteria, count the state transitions, count the permission rules. This inventory is your coverage target.
+
+### Step 2: Generate Test Cases
+
+For each FR in the BRD, generate test cases in the following categories:
+
+#### Category 1: Happy Path Tests
+For each FR, create at least one test that verifies the primary success scenario — the user does the right thing and gets the expected result. Base these directly on the acceptance criteria.
+
+**Minimum coverage rule**: Every FR must have at least 2 test cases — one happy path and one negative, boundary, or edge case. No exceptions, including read-only features like dashboards, reports, and list views. Read-only features have their own edge cases: empty state (no data), filter returns zero results, large dataset pagination, drill-down on a metric shows correct detail.
+
+#### Category 2: Negative / Error Tests
+For each FR that involves user input, form submission, or state change, create tests that verify the system handles invalid input correctly:
+- Required fields left blank
+- Values exceeding maximum limits
+- Values below minimum limits
+- Invalid formats (wrong email format, wrong date format)
+- Unauthorized actions (wrong role attempting an action)
+- Actions in wrong states (trying to edit a submitted claim, trying to delete a non-draft item)
+
+For read-only / dashboard FRs, negative tests include:
+- Dashboard with zero data (new system, no records yet)
+- Filter that matches no records (verify "no results" state, not a crash)
+- Drill-down on an aggregated metric to verify the detail matches the summary
+- Large dataset behavior (does pagination work correctly with 500+ records?)
+
+#### Category 3: Boundary Tests
+For every numeric threshold, limit, or range in the BRD, create tests at:
+- Exactly at the boundary value
+- One unit below the boundary
+- One unit above the boundary
+
+For example, if the BRD says "claims above 5000 INR require L2 approval", generate tests for 4999, 5000, and 5001.
+
+#### Category 4: Workflow State Tests
+For every state transition in the BRD's workflow/state diagrams, create a test that:
+- Starts in the "from" state
+- Performs the triggering action
+- Verifies the entity moves to the correct "to" state
+- Verifies all side effects fire (notifications sent, related records updated, etc.)
+
+Also create tests for invalid transitions — actions that should NOT be possible in a given state.
+
+#### Category 5: Permission / Authorization Tests
+For each row in the permissions matrix, create:
+- A positive test (authorized role performs the action successfully)
+- A negative test (unauthorized role is blocked from the action)
+
+#### Category 6: Cross-Feature Integration Tests
+Create tests that span multiple FRs — verifying that features work together end-to-end. These typically follow a user journey: create → submit → approve → process → complete.
+
+#### Category 7: UI / End-to-End Tests (Playwright)
+
+For every user-facing screen, form, modal, and critical user journey in the BRD, create UI test cases executable by Playwright (or equivalent: Cypress, WebdriverIO, Selenium). These complement the functional categories above by verifying actual rendered behavior in a real browser.
+
+A UI test is mandatory whenever the BRD specifies:
+- A page, screen, view, or route
+- A form with client-side validation
+- A modal, dialog, drawer, bottom sheet, or toast
+- A navigation flow (login → dashboard → entity create)
+- A list/table with filtering, sorting, or pagination
+- A responsive layout requirement (mobile-first, breakpoints, safe-area insets)
+- An accessibility requirement (WCAG, keyboard navigation, screen reader)
+- An i18n/localization requirement (multi-language switching)
+
+UI test cases MUST specify these additional fields beyond the base structure:
+
+| UI Field | Description | Example |
+|----------|-------------|---------|
+| **Tool** | The intended runner | Playwright (Chromium + WebKit) |
+| **Route / URL** | The path under test | `/citizen/applications/new` |
+| **Selector Strategy** | Preferred selectors in order | `data-testid` → `getByRole(name)` → text. Avoid CSS classes and XPath. |
+| **Locators** | The actual locators each step uses | `page.getByTestId('claim-amount')`, `page.getByRole('button', { name: 'Submit' })` |
+| **Browser Matrix** | Browsers to run on | Critical paths: Chromium + Firefox + WebKit. Standard: Chromium. |
+| **Viewport** | Screen dimensions | Desktop `1280x800`, tablet `768x1024`, mobile `375x667`. Mobile required for any responsive FR. |
+| **Auth State** | How the test authenticates | `storageState: 'auth/citizen.json'`, programmatic login via `/api/v1/auth/login`, or none |
+| **Network Expectations** | API responses the test waits for to avoid flakiness | `await page.waitForResponse(r => r.url().includes('/api/v1/applications') && r.status() === 201)` |
+| **Visual Assertions** | Specific assertions on rendered elements | `await expect(page.getByRole('alert')).toContainText('Application submitted')` |
+| **A11y Check** | Required for any page with a WCAG requirement | Run `@axe-core/playwright` scan; assert zero serious/critical violations |
+| **Trace / Video** | Capture policy for debugging | `trace: 'retain-on-failure'`, `video: 'retain-on-failure'` |
+
+UI tests cover these flow types — at least one test per type for each in-scope screen:
+- **Page load** — Page renders without console errors, key elements present, no layout shift, document title correct
+- **Form interaction** — Real keyboard input, dropdown selection, file upload; validation messages on blur and on submit; submit button enabled/disabled state matches validity
+- **Error states** — Server returns 4xx/5xx → user-facing error visible, retry available where applicable, no silent failures
+- **Loading states** — Skeleton/spinner shown during fetch, replaced by content when resolved, no flicker
+- **Empty states** — List/dashboard with no data shows the right CTA and explanatory copy
+- **Responsive** — Mobile viewport renders without horizontal scroll, touch targets ≥ 44px, drawer/hamburger works on mobile, safe-area insets respected on fixed/sticky elements
+- **i18n** (where applicable) — Switching language updates all visible text on the screen
+- **Keyboard navigation** — Tab order matches visual order, focus visible, Escape closes modals, Enter submits forms
+- **Network resilience** — Offline banner shown when offline, retry on 5xx, idempotency under double-click (no duplicate submissions)
+- **Full user journey** — Login → core action → confirmation, end-to-end with real API and DB writes (or mocked at well-defined seam)
+
+#### Category 8: Data Integrity Tests
+
+For every database write, state mutation, cross-record relationship, and persisted invariant in the BRD, create data integrity test cases that verify the database remains in a consistent, lawful state under normal and adversarial conditions.
+
+Data integrity tests cover:
+- **Referential integrity** — Foreign-key relationships hold. Deleting or updating a parent enforces the configured behavior (CASCADE, RESTRICT, SET NULL). Orphaned children must not exist after any operation.
+- **Uniqueness constraints** — Business identifiers (ARN, application number, mobile + service combination) cannot be duplicated. Race condition: two concurrent inserts of the same key — exactly one must fail with a unique-violation error.
+- **Transactional atomicity** — Multi-step writes either fully commit or fully roll back. Inject a failure between writes and verify no partial state persists (e.g., payment row inserted but application status not updated → both roll back).
+- **Optimistic locking / concurrent updates** — Two users updating the same record — the version check (or `updated_at` comparison) prevents lost updates; the second writer is rejected or merged per the BRD.
+- **Audit trail completeness** — Every mutation writes an audit row with actor, action, timestamp, and before/after snapshot. Test: perform an action, then assert the audit row exists with correct fields.
+- **Soft-delete behavior** — Soft-deleted records are excluded from default queries, recoverable on demand, and FKs from active records to soft-deleted parents are blocked.
+- **Numeric precision** — Money fields use `DECIMAL`/`NUMERIC`, not `FLOAT`. Test: sum many small amounts and assert no drift; verify rounding policy matches BRD (banker's rounding vs round-half-up).
+- **Date / timezone integrity** — Timestamps stored in UTC, rendered in user TZ. Test: write a record at a TZ boundary (e.g., 23:59 IST) and verify rendered date is correct in both source and target TZ.
+- **Migration safety** (when the BRD includes a schema change) — Forward migration on prod-like seed data with no data loss, no constraint violations; backward compatibility for the rolling-deploy window where required.
+- **Default values & nullability** — New columns get the correct default for existing rows; NOT NULL constraints enforced on new writes; nullable columns accept NULL where intended.
+- **Workflow state consistency** — An entity's state column matches the latest workflow_history row; no entity can be in an undefined state; state transitions are append-only in history.
+- **Idempotency keys** — Repeated requests with the same idempotency key produce the same result without duplicate side effects (relevant for payments, notifications, document issuance).
+
+Each data integrity test specifies these additional fields beyond the base structure:
+
+| Data Integrity Field | Description | Example |
+|----------------------|-------------|---------|
+| **Setup SQL / Fixture** | Rows required before the test runs | `INSERT INTO application (id, citizen_id, status) VALUES (...)` |
+| **Action** | API call, SQL command, or scripted scenario that exercises the invariant | `POST /api/v1/applications/{id}/submit` ×2 concurrently |
+| **Invariant Query** | SQL that proves the invariant holds (must return 0 rows for violations) | `SELECT COUNT(*) FROM application WHERE status NOT IN ('draft','submitted','approved','rejected')` → expect `0` |
+| **Cleanup** | How to restore the database after the test | `DELETE FROM application WHERE id = 'TEST-...'` or transactional rollback |
+
+### Step 3: Structure Each Test Case
+
+Every test case MUST contain ALL of the following fields. Do not skip any field.
+
+| Field | Description | Example |
+|-------|-------------|---------|
+| **Test ID** | Unique identifier: TC-[FR]-[Seq] | TC-FR001-01 |
+| **Test Name** | Short descriptive name | Verify employee can create expense claim with valid data |
+| **Category** | One of: Happy Path, Negative, Boundary, Workflow, Permission, Integration | Happy Path |
+| **Linked FR** | The FR number(s) this test verifies | FR-001 |
+| **Priority** | Critical, High, Medium, Low | Critical |
+| **Preconditions** | What must be true before the test starts | Employee is logged in. No draft claims exist. |
+| **Test Steps** | Numbered step-by-step actions to perform | 1. Navigate to "New Claim" page. 2. Enter title "Mumbai trip". 3. Select date range... |
+| **Test Data** | Specific input values to use | Title: "Mumbai client visit", Amount: 8500.00, Category: Travel |
+| **Expected Result** | What should happen — specific and verifiable | Claim is created with status "draft". Claim number format is EXP-YYYYMM-NNNNN. Total amount shows 8500.00. |
+| **Postconditions** | System state after the test | One draft claim exists in the employee's "My Claims" list. |
+
+**Test step quality matters**: Steps must be specific enough that someone unfamiliar with the system can follow them. "Fill in the form" is bad. "Enter 'Mumbai client visit' in the Title field. Select 'Travel' from the Category dropdown. Enter 8500.00 in the Amount field." is good.
+
+**Expected results must be verifiable**: "System works correctly" is bad. "Claim status changes to 'pending_l1'. Manager receives in-app notification with text containing the claim number and amount." is good.
+
+### Step 4: Organize and Number
+
+Organize test cases grouped by FR (or feature module). Within each group, order by: Happy Path first, then Negative, then Boundary, then Workflow, then Permission, then Integration, then UI/E2E, then Data Integrity.
+
+Number test cases as: TC-FR[NNN]-[SEQ]. Example: TC-FR004-03 is the 3rd test case for FR-004. For UI tests use the `UI` infix (e.g. `TC-FR004-UI-01`); for data integrity tests use the `DI` infix (e.g. `TC-FR004-DI-01`). This makes runner-specific subsets trivially filterable.
+
+### Step 5: Generate Summary Metrics
+
+At the top of the document, include a Test Coverage Summary table:
+
+| Metric | Value |
+|--------|-------|
+| Total Test Cases | [count] |
+| FRs Covered | [count] / [total FRs in BRD] |
+| Happy Path Tests | [count] |
+| Negative/Error Tests | [count] |
+| Boundary Tests | [count] |
+| Workflow State Tests | [count] |
+| Permission Tests | [count] |
+| Integration Tests | [count] |
+| UI / E2E Tests (Playwright) | [count] |
+| Data Integrity Tests | [count] |
+| Critical Priority | [count] |
+| High Priority | [count] |
+| Medium Priority | [count] |
+| Low Priority | [count] |
+
+Also include a **Traceability Matrix**: a table mapping every FR to its test case IDs (split into Functional / UI / Data Integrity columns), confirming zero-gap coverage across all three pillars.
+
+### Step 6: Create the .docx File
+
+Read the docx skill at `/mnt/skills/public/docx/SKILL.md` and follow its instructions to create a professionally formatted Word document with:
+
+- Title page with document name, project name, version, and date
+- Table of contents
+- Test Coverage Summary section
+- Traceability Matrix section  
+- Test cases organized by feature module with proper heading hierarchy
+- Each test case as a formatted table (one table per test case is clearest)
+- Consistent formatting: Arial font, professional color scheme, shaded table headers
+- Page numbers in footer, document title in header
 
 ## Quality Checklist
 
-Before finalizing output, verify:
+Before finalizing, verify against these criteria:
 
-```
-□ Phase 0.5 validation passed — BRD structure is sound, no unresolved issues
-□ Every AC in the BRD has at least one test case
-□ Every BR in the BRD has at least one test case
-□ Priority distribution is approximately 30/35/20/15 (P1/P2/P3/P4) — deviations documented
-□ TC IDs are sequential within each FR with no gaps (existing gaps preserved)
-□ All pre-conditions are specific and testable (use pre-condition templates)
-□ All expected results include verifiable assertions
-□ Table format matches existing test case documents exactly
-□ Traceability matrix accounts for all FRs
-□ No requirements were invented beyond what the BRD states
-□ All [BRD-AMBIGUOUS] and [BRD-CONFLICT] tags have entries in the Clarification Register
-□ All [BLOCKED] test cases document what is needed to unblock
-□ FRs with fewer than 4 test cases have documented justification
-□ Priority decision tree was applied consistently for borderline cases
-```
+1. **Zero-gap coverage**: Does every FR in the BRD have at least one test case? Check the traceability matrix — no FR should have zero tests.
+2. **Minimum 2 tests per FR**: Every FR must have at least 2 test cases. If any FR has only 1, add a negative, boundary, or edge case test. For dashboard/list FRs, add an empty-state or zero-results test.
+3. **Acceptance criteria coverage**: For each FR, does every acceptance criterion have at least one test that directly verifies it?
+3. **Boundary tests exist**: For every numeric threshold in the BRD (approval limits, file sizes, character limits, date ranges), are there boundary tests at the exact boundary, one below, and one above?
+4. **Negative tests exist**: For every form/input in the BRD, are there tests for blank required fields, invalid formats, and values exceeding limits?
+5. **Permission tests exist**: For each critical action in the permissions matrix, is there at least one positive and one negative permission test?
+6. **Workflow coverage**: For every state transition in the BRD's state diagrams, is there a test verifying the transition and its side effects?
+7. **Invalid state transitions**: Are there tests attempting actions that should be blocked in certain states?
+8. **Test data is specific**: Does every test case have concrete test data values (not "enter valid data" but "enter 'Rahul Verma' in the Name field")?
+9. **Expected results are verifiable**: Does every expected result describe something concrete that can be checked (status value, message text, UI element state)?
+10. **Integration tests span the full journey**: Is there at least one end-to-end test that follows the complete workflow from creation to final state?
+11. **UI coverage per screen**: Does every user-facing screen, form, and modal in the BRD have at least one Playwright (or equivalent) test covering page load, form interaction, error state, empty state, and responsive layout? For pages with a WCAG requirement, is there an axe-core a11y check?
+12. **UI selectors are stable**: Do UI tests prefer `data-testid` or `getByRole(name)` selectors? CSS class and XPath selectors are flaky and must be flagged if used.
+13. **Data integrity invariants are covered**: For every database write in the BRD, is there at least one data integrity test? Are referential integrity, uniqueness constraints, transactional atomicity, audit trail, and concurrent-update safety each represented by at least one test where the BRD's data model implies them?
+14. **Invariant queries are concrete**: Does every data integrity test specify a SQL invariant query that can be run independently to assert zero violations?
+
+## Common Pitfalls to Avoid
+
+- **Generic test data**: Never write "enter valid email" — write "enter rahul.verma@company.com". Specific test data catches format assumptions that vague data misses.
+- **Vague expected results**: Never write "system handles the error" — write "error message appears: 'File size must be under 5MB.' Claim is not submitted. Status remains 'draft.'"
+- **Missing negative tests**: For every form field with validation rules, there must be a test that enters invalid data and verifies the correct error message.
+- **Forgetting side effects**: Approval tests must verify not just the status change but also: notifications sent, related records updated, timestamps set, and any blocking/unblocking behavior.
+- **Skipping edge cases at boundaries**: If the limit is 5000, testing only 100 and 10000 misses the boundary. Always test at 4999, 5000, and 5001.
+- **No unauthorized access tests**: Every action restricted by role should have a test where the wrong role attempts it and is denied.
+- **Brittle UI selectors**: Don't use `.css-1a2b3c4d` or `#root > div > div:nth-child(2)`. Prefer `getByTestId('submit-claim')` or `getByRole('button', { name: 'Submit' })`. If the codebase doesn't expose `data-testid` yet, write the test against `getByRole(name)` and flag the missing testid as a follow-up.
+- **UI tests without network waits**: Never assert immediately after `click()` on a button that triggers an API call. Always `await page.waitForResponse(...)` (or `await expect(...).toBeVisible({ timeout: ... })` on a server-driven element) before asserting — otherwise the test is flaky.
+- **UI tests with hardcoded sleeps**: Never write `await page.waitForTimeout(2000)`. Wait for network responses, element visibility, or URL changes instead.
+- **Skipping mobile viewport**: For any responsive FR, run the UI test at mobile viewport (375x667) too. Bugs hiding behind the desktop breakpoint must be caught.
+- **Data integrity tests without an invariant query**: A data integrity test that only checks the API response is a functional test in disguise. The defining trait of a data integrity test is a SQL query (or equivalent) that asserts the database state directly.
+- **Missing concurrency tests**: For any endpoint that mutates state with a uniqueness constraint or that two users could call simultaneously (submit application, claim payment, request OTP), there must be a concurrency test that fires N parallel requests and asserts exactly the right number succeed.
+- **Forgetting audit rows**: For every mutation tracked in an audit table per the BRD, the data integrity test must assert the audit row was written with the correct actor, action, timestamp, and snapshot. Missing audit rows are silent compliance failures.

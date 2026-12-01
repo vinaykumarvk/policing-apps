@@ -32,10 +32,10 @@ Key naming convention: `section.descriptor` (e.g. `complaints.subject`, `nav.pro
 Before committing changes to any citizen app component, run:
 
 ```bash
-grep -n 'label={t(' apps/citizen/src/*.tsx
+rg -U -n '<Field\b[^>]*?\slabel=\{t\(' apps/citizen/src -g '*.tsx'
 ```
 
-Zero matches = compliant. Any match is a `<Field label={t("...")}>` anti-pattern that must be converted to `<Bilingual>`.
+Zero matches = compliant. Any match is a `<Field label={t("...")}>` anti-pattern that must be converted to `<Bilingual>`. The pattern spans multi-line `<Field>` tags and ignores `aria-label={t(...)}` and string `label` props on other components (e.g. `DropZone`, `AssistantFab`), which correctly use `t()`.
 
 ## i18n General Rule
 

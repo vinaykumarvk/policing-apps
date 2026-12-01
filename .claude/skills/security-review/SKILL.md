@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: End-to-end security and compliance review covering authentication, authorization, injection prevention, data privacy, secrets management, audit trails, dependency vulnerabilities, and OWASP compliance. Produces a prioritized remediation plan with a security-readiness verdict.
+description: End-to-end security and compliance review covering authentication, authorization, injection prevention, data privacy, secrets management, audit trails, dependency vulnerabilities, and OWASP compliance. Produces a prioritized remediation plan with a security-readiness verdict. If a repository-scoped project skill (for example a `<project>-*` skill committed in that repo's .claude/skills/) covers this area, its commands, ports, thresholds, and policies override the generic guidance here.
 argument-hint: "[target] [phase]"
 ---
 
@@ -346,6 +346,20 @@ pip-audit || safety check
 - Credentials mode is restrictive.
 - Preflight caching is configured.
 - CORS is applied to all endpoints (not just some).
+- **ALLOWED_ORIGINS env var validation** (P0):
+  - CORS middleware MUST read allowed origins from an environment variable (e.g., `ALLOWED_ORIGINS`), not hardcoded values.
+  - Verify the env var is listed in `.env.example` and deployment configs (Cloud Run, docker-compose, Kubernetes).
+  - If the app has multiple frontend consumers (e.g., RM, Ops, Portal), verify ALL consumer origins are included.
+  - Check for startup validation: the app should fail fast with a clear error if `ALLOWED_ORIGINS` is empty/unset in production (`NODE_ENV=production`).
+  ```bash
+  # Verify CORS reads from env var
+  rg -n "ALLOWED_ORIGINS|allowedOrigins|corsOrigins" --glob '*.{ts,js}' server/ src/
+  # Verify startup validation exists
+  rg -n "ALLOWED_ORIGINS.*must|ALLOWED_ORIGINS.*required|throw.*ALLOWED_ORIGINS" --glob '*.{ts,js}' server/ src/
+  # Check all frontend URLs are documented for deployment
+  rg -n "ALLOWED_ORIGINS" .env.example docker-compose*.yml cloudbuild*.yaml 2>/dev/null
+  ```
+- **Cross-origin cookie attributes**: If auth uses cookies across origins, verify `SameSite`, `Secure`, and `Domain` attributes are correct. Prefer same-origin via reverse proxy over `SameSite=None`.
 
 ### C) API Security Headers
 

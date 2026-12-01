@@ -1,0 +1,110 @@
+---
+name: policing-deploy
+description: "Repo-scoped override for the generic deploy-app skill in policing-apps. Use it whenever deploying, redeploying, rolling back or cloud-verifying any policing app in this repo (DOPAMS, Forensic, Social Media, Platform api/web), or when the user says deploy/ship/push to cloud/release for any of them. Load it together with deploy-app; its commands, projects, regions, deploy order and policies override the generic guidance."
+---
+
+# policing-deploy — project deltas for deploy-app
+
+Run the generic `deploy-app` pipeline. Read service values from `project.config.yaml`.
+This skill adds only what the generic skill and the config cannot express. Where the two disagree, this skill wins.
+
+## 1. Targets and name expansion
+
+- A bare app name means its API and its UI: `dopams`, `forensic`, `social-media`, `platform`. These are the `app_groups` in the config. `policing-all` means all eight policing-apps services.
+- Deploy order inside a group: **API first → read its URL → build the UI → deploy the UI → check CORS.**
+- Not deployed from this repo: **PUDA** (`apps/api`, `apps/citizen`, `apps/officer` — deployed from the PUDA repo; refuse a PUDA deploy request here and say so), IQW (`police-complaints`, own repo), Knowledge (`police-cases-kb`, reached at puda-kbase.adssoftek.com). `domains/iqw-api` and `domains/knowledge/api` are only local gate harnesses.
+
+## 2. Projects and regions
+
+| Apps | GCP project | Region | Registry |
+|---|---|---|---|
+| dopams, forensic, social-media, platform | `policing-apps` | `asia-southeast1` | `gcr.io/policing-apps/<service>` |
+
+
+## 3. Canonical deploy path (known decoys)
+
+The canonical path is the generic two-step: Cloud Build pushes the image, then you run `gcloud run deploy` yourself. You can use the repo's image-only configs:
+
+```bash
+# API
+gcloud builds submit --config cloudbuild-api-generic.yaml --project policing-apps \
+  --gcs-source-staging-dir=gs://policing-apps_cloudbuild/source \
+  --substitutions=_SERVICE_NAME=dopams-api,_DOCKERFILE=Dockerfile.dopams-api .
+# UI (bakes the API URL at build time)
+gcloud builds submit --config cloudbuild-frontend.yaml --project policing-apps \
+  --gcs-source-staging-dir=gs://policing-apps_cloudbuild/source \
+  --substitutions=_SERVICE_NAME=dopams-ui,_APP_NAME=dopams-ui,_VITE_API_BASE_URL=$API_URL .
+```
+
+Decoys. **Never run these** to deploy:
+- `deploy-cloudrun.sh`: defaults to europe-west1, uses `--tag` together with `--dockerfile` (unsupported), and targets a free-trial Cloud SQL instance.
+- `scripts/setup-cloudrun.sh` and `scripts/setup-all-cloudrun.sh`: one-time bootstrap that creates or rotates secrets. `scripts/migrate-region.sh` was a one-time migration.
+- `.github/workflows/deploy-cloudrun.yml` and `scripts/deploy-cloudrun-canary.sh`: the region defaults to asia-south1. Use them only with an explicit `asia-southeast1`.
+- `cloudbuild-api.yaml`, `cloudbuild-citizen.yaml`, `cloudbuild-officer.yaml`: their in-config deploy step fails (T11) and they need COMMIT_SHA (T10).
+
+## 4. Redeploy policy: image-only
+
+Live services carry env vars that were set out of band. Example: `PLATFORM_DEMO_*` on platform-api.
+- **Redeploy an existing service with only `--image`** (plus `--region` and `--project`). That keeps env vars, secrets and the Cloud SQL wiring. This is how the redeploys in `docs/reviews/deploy-readiness-platform-2026-07-02.md` were done.
+- To change config, use `--update-env-vars`, `--update-secrets` or `--remove-env-vars`. **Never use `--set-env-vars` or `--set-secrets` on an existing service.** They replace the whole set and would silently drop the out-of-band variables.
+- Use the full `secrets` / `env_vars` / `--add-cloudsql-instances` from the config only on a first deploy.
+- `ALLOWED_ORIGINS` holds several comma-separated values, so use the `^##^` delimiter: `--update-env-vars "^##^ALLOWED_ORIGINS=https://a,https://b"`.
+
+## 5. Two UI wiring patterns
+
+**Direct API (dopams-ui, forensic-ui, social-media-ui).** These use plain `nginx.conf` with no proxy. Build them with `VITE_API_BASE_URL=<api run.app URL>`; the last-used values are in `build_args`. The API's `ALLOWED_ORIGINS` must list the run.app URL (both the `-809677427844.asia-southeast1` form and the `-ik2uvb7epq-as` form) **and** the custom domain (`police-dopams`, `police-forensic` or `police-smmt` .adssoftek.com).
+- These three UIs still use `VITE_API_BASE_URL || "http://localhost:30xx"` (`apps/*-ui/src/types.ts`). That is fine while the URL is non-empty. If you ever switch one to the nginx-proxy pattern, change `||` to `??` first (T8).
+
+**Same-origin nginx proxy (platform-web).**
+- platform-web: `nginx.platform.conf` proxies `/api/v1/platform/` and `/domains/` to `https://${PLATFORM_API_HOST}`. The runtime env `PLATFORM_API_HOST` is substituted by envsubst in the Dockerfile CMD. Build with `VITE_PLATFORM_API_BASE_URL=""`. Custom domain: `police-case-history.adssoftek.com`.
+
+## 6. Platform SSO launch chain (cloud)
+
+platform-web `/domains/<slug>` → platform-api launch gateway (`apps/platform-api/src/auth/launch-routes.ts`). The gateway checks the session and entitlement, records the decision evidence, and returns a 302 to the target with a 60-second HMAC `?sso=` token. The target API exchanges the token at `POST /api/v1/auth/platform-sso`.
+- `platform-sso-secret` must be mounted as `PLATFORM_SSO_SECRET` on platform-api **and** on every SSO-enabled API (dopams, forensic, social-media). After you redeploy any of them, run one launch → exchange round-trip for each app.
+- Targets come from `PLATFORM_LAUNCH_TARGETS`. The code defaults to police-dopams / police-complaints / police-forensic / police-smmt / puda-kbase .adssoftek.com.
+- Token subject `u` is the platform username. The exchange maps it to a local `user_account` by exact username (the `PLATFORM_SSO_FALLBACK_USER` fallback was removed on 2026-12-01). If the domain DB has no such user, the exchange returns 403 (T-P5): seed or insert a matching local user with the right role.
+- Launch tokens carry a single-use nonce `n`; each consuming API records it in `sso_launch_nonce` (migration `*_sso_launch_nonce.sql`) and rejects a replay with 401 `PLATFORM_SSO_TOKEN_REPLAYED`. SPA apps receive the token as `#sso=` (fragment), IQW as `/sso?token=`. **Deploy order for this change:** the three domain APIs and their UIs first (UIs accept both `#sso=` and `?sso=`), then platform-api. Until platform-api is redeployed its tokens have no nonce and are rejected, so do both in one window.
+
+## 6b. DOPAMS field-level PII encryption (added 2026-12-01)
+
+- Aadhaar, PAN and bank account numbers are encrypted in the app (`apps/dopams-api/src/services/pii-field.ts`) with `PII_ENCRYPTION_KEY` (secret `dopams-pii-encryption-key`). Lookups and de-duplication use a keyed blind index, so the key must never change: rotating it needs a dedicated re-encryption run.
+- First deploy that mounts the key, in this order:
+  1. Deploy dopams-api with `--update-secrets PII_ENCRYPTION_KEY=dopams-pii-encryption-key:latest` (migration `065_pii_field_encryption.sql` runs at start).
+  2. Immediately run the backfill against the prod DB through the Cloud SQL proxy: `npx tsx scripts/encrypt-pii-backfill.ts --dry-run`, then without `--dry-run` (idempotent).
+  3. Check its output: `bank_account.CONFLICT_left_plaintext` must be 0; otherwise merge those accounts by hand.
+- Without the key the API keeps storing plaintext (and logs an error in production), so deploying code before the secret is safe but leaves data unencrypted.
+
+## 7. Build and startup facts
+
+- Build order for packages: `shared → workflow-engine → api-core → api-integrations → authz → <app>`. `npm run build:packages` and `npm run build:<app>` **do not build `packages/authz`**, so run `npm --workspace packages/authz run build` too.
+- The policing API images and platform-api run their migration runner in the container CMD before the server starts. The deploy evidence must still report migration status from the startup logs.
+- `packages/api-core/src/db.ts` reads `${PREFIX}_DATABASE_URL`, falling back to `DATABASE_URL`. That is why dopams mounts `DATABASE_URL` while forensic and social-media mount `FORENSIC_DATABASE_URL` and `SM_DATABASE_URL`.
+- Every API on Cloud SQL needs `DATABASE_SSL=false`. api-core defaults to verified SSL, and Unix sockets reject SSL.
+- `--add-cloudsql-instances` on a first deploy: policing APIs `policing-apps:asia-southeast1:policing-db-v2`; platform-api only v2. The live services also list `…:policing-db`, which does not exist in policing-apps (TODO in config).
+- Docker Desktop is often down on this machine. If `docker ps` fails, go `cloud-only` and verify locally with `npm run build:<app>`.
+- Cloud SQL proxy for DB checks: `cloud-sql-proxy "policing-apps:asia-southeast1:policing-db-v2" --port 15435 --gcloud-auth`. Always pass `--gcloud-auth`; a stale `GOOGLE_APPLICATION_CREDENTIALS` breaks ADC. The DB password lives only in the `*-database-url` secrets. Read it at run time; never write it down.
+
+## 8. Cloud sanity (project-specific probes)
+
+- Health: `/health` on every API; `/api/v1/platform/health` through platform-web as well.
+- Deny-by-default (G-SEC-001): a request with `x-platform-launch: true` and no claims must get 403 `PLATFORM_AUTH_DENIED` on the policing APIs. Calling `/api/v1/platform/apps` without a session must return 401.
+- Login: policing APIs use `POST /api/v1/auth/login {username,password}`. Send both `Authorization: Bearer $TOKEN` and `Cookie: token=$TOKEN` on follow-up calls. The test user is `admin`; the password is the seed literal in `apps/<app>/scripts/seed.ts`. Platform login is `/api/v1/platform/auth/login`.
+- Hit each custom domain and expect HTTP 200: police-dopams, police-forensic, police-smmt, police-case-history .adssoftek.com.
+- Append the result to `docs/reviews/deploy-readiness-platform-2026-07-02.md` as a new addendum when the deploy belongs to the platform/SSO line of work. Otherwise follow the generic report path.
+
+## 9. Incidents learned in this repo
+
+Generic T1–T12 are in deploy-app `references/troubleshooting.md`. The project-specific entries below record what happened here.
+
+- **T-P1: Dockerfile missing a new workspace package.** Adding `@policing-platform/authz` gave `TS2307` in Cloud Build. Fix commit `fcb091b`: add the package to all three stages (deps `npm ci --workspace=…`, build, production `dist` copy) in each `Dockerfile.*-api`.
+- **T-P3: SSL check vs secret name.** Production logs said `DATABASE_SSL=false is not allowed in production`. The Unix-socket check looked only at `${PREFIX}_DATABASE_URL`, but Cloud Run mapped the secret to `DATABASE_URL`. db.ts now checks both. If this recurs, check which variable name the secret is mounted under.
+- **T-P4: Launch tiles bounced back to the dashboard.** The cloud web tier had no `/domains` route, so the SPA fallback caught it. Fix: platform-api launch gateway plus the `/domains/` proxy in `nginx.platform.conf`.
+- **T-P5: SSO exchange 403 or wrong user.** First cause: tokens carried an opaque `user-<uuid>` instead of the username (fixed in `26c8db9`). Second cause: the target DB had no matching user. Scoped users (`dopams.operator`, `forensic.analyst`, `intel.analyst`) were inserted into the prod domain DBs.
+- **T-P6: Wrong project.** The policing apps live in `policing-apps`; other ADS projects (e.g. `puda-489215`) are not deployed from here. Pass `--project` on every gcloud command; never rely on `gcloud config`.
+- **T-P7: Empty data after login.** Seed files use `ON CONFLICT DO NOTHING` and some resolve subjects by `ILIKE` name, so mismatches skip silently with a NOTICE. Re-run `psql -f apps/dopams-api/scripts/seed-*.sql` through the proxy. Check `subject_profile` counts and `offender_status` distribution.
+
+## 10. Open security notes (report, don't fix silently)
+
+- platform-api has `PLATFORM_DEMO_ADMIN_PASSWORD` as a plain env var, not a secret ref. Demo mode (`PLATFORM_DEMO_ALLOW_PASSWORD_ONLY`) is on in the cloud. To turn it off: `gcloud run services update platform-api --remove-env-vars PLATFORM_DEMO_ALLOW_PASSWORD_ONLY,PLATFORM_DEMO_ADMIN_PASSWORD --region asia-southeast1 --project policing-apps`.
+- The live `ALLOWED_ORIGINS` on social-media-api includes `http://localhost:*`.

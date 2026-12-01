@@ -1,6 +1,6 @@
 ---
 name: quality-review
-description: End-to-end code quality and functional completeness review covering requirements mapping, API contracts, database schema and migrations, error handling, test coverage, code maintainability, and i18n. Produces a prioritized improvement plan with a quality verdict.
+description: End-to-end code quality and functional completeness review covering requirements mapping, API contracts, database schema and migrations, error handling, test coverage, code maintainability, and i18n. Produces a prioritized improvement plan with a quality verdict. If a repository-scoped project skill (for example a `<project>-*` skill committed in that repo's .claude/skills/) covers this area, its commands, ports, thresholds, and policies override the generic guidance here.
 argument-hint: "[target] [phase]"
 ---
 
@@ -28,6 +28,18 @@ If target includes `/`, generate a safe output slug: replace `/` with `-`, remov
 - Recommend one default path when options exist; give short rationale.
 - Prioritize: Data correctness -> Functional gaps -> Error handling -> API contracts -> Test coverage -> Maintainability.
 - Save final report to `docs/reviews/quality-review-{targetSlug}-{YYYY-MM-DD}.md`.
+
+## Insufficient Evidence (Never Accept as Proof)
+
+None of the following counts as evidence that anything works (see the `claims-discipline` skill):
+
+- "It compiles" — compiling proves nothing about behavior.
+- "The bundler build passed" — most bundlers strip types unchecked and execute nothing.
+- "Tests are green" without the executed-count line (`N passed | M skipped`) — see the silent-skip trap in Phase 6E.
+- Any performance, size, or coverage number that was not measured in this session with the command that produced it.
+- Any schema claim ("table X has column Y") without a live schema read (`\d <table>` or equivalent) in this session.
+
+If a claim rests only on items from this list, mark it `Unverified` and state what command would verify it.
 
 ## Troubleshooting
 
@@ -96,8 +108,8 @@ Recommended discovery commands:
 # Module inventory
 ls -d apps/*/  packages/*/  2>/dev/null
 
-# Dependency graph between workspace packages
-rg '"@puda/' apps/*/package.json packages/*/package.json
+# Dependency graph between workspace packages (substitute the project's package scope)
+rg '"@<project-scope>/' apps/*/package.json packages/*/package.json
 
 # Entry points
 rg -l "listen\(|createServer\|createApp" apps/*/src --glob '*.ts' | head -10
@@ -144,6 +156,138 @@ If no requirements docs, infer feature coverage from code:
 - API response shapes match frontend expectations (types, field names, pagination).
 - Error responses from API are handled in frontend (not just happy path).
 - Cross-service communication: all expected integrations are wired.
+
+### E) Skeleton & Stub Component Detection (P0 Gate)
+
+**Critical check — catches the #1 failure mode in AI-assisted codebases: components that exist as files but have no functional content.**
+
+AI coding assistants frequently generate components with correct imports, hooks, and JSX shells but zero interactive content (no form fields, no data rendering, no API payloads). These "skeleton" components pass every pattern-based review (coding standards, accessibility, i18n) because empty code has no violations. They only fail when a user tries to actually use the feature.
+
+**Detection procedure:**
+
+#### Step 1: Inventory all interactive components
+
+```bash
+# Find all components that import form/mutation hooks (these SHOULD have form fields)
+rg -l 'useApiMutation|useMutation|useFormState|useForm\b' <component-dirs> --glob '*.tsx'
+
+# Find all components that import query hooks (these SHOULD render data)
+rg -l 'useApiQuery|useQuery|useSWR|useFetch' <component-dirs> --glob '*.tsx'
+```
+
+#### Step 2: Check form components for substance
+
+For each component that imports a mutation hook, verify it has form inputs:
+
+```bash
+# For each mutation-importing component, count form elements
+for file in $(rg -l 'useApiMutation|useMutation' <component-dirs> --glob '*.tsx'); do
+  INPUTS=$(rg -c '<(input|select|textarea|FormField|FormSelect|FormCheckbox|FormDateInput|FormCurrencyInput|TextField|Input|Slider|Switch|RadioGroup)\b' "$file" 2>/dev/null || echo 0)
+  FORM=$(rg -c '<form\b|onSubmit' "$file" 2>/dev/null || echo 0)
+  LINES=$(wc -l < "$file" | tr -d ' ')
+  echo "$file: ${INPUTS} inputs, ${FORM} form/submit, ${LINES} lines"
+done
+```
+
+**Skeleton indicators** (flag as P0):
+- Component imports mutation hook but has 0 form input elements
+- Component has `<form onSubmit>` but the JSX body contains only a button (no fields)
+- Component has fewer than 30 lines of JSX but is mapped to a multi-field CRUD operation
+- Wizard/stepper component where individual steps render only a title or "Mark Complete" button
+
+#### Step 3: Check data display components for substance
+
+For each component that imports a query hook, verify it renders the fetched data:
+
+```bash
+# For each query-importing component, check for data rendering
+for file in $(rg -l 'useApiQuery|useQuery|useSWR' <component-dirs> --glob '*.tsx'); do
+  MAPS=$(rg -c '\.map\(' "$file" 2>/dev/null || echo 0)
+  DATA_REFS=$(rg -c 'data\.\w+|item\.\w+|record\.\w+' "$file" 2>/dev/null || echo 0)
+  echo "$file: ${MAPS} .map() calls, ${DATA_REFS} data field references"
+done
+```
+
+**Skeleton indicators** (flag as P0):
+- Component fetches data via query hook but never references any field from the response in JSX
+- Component has `.map()` but the mapped JSX is a placeholder (`<li key={item.id}>{item.id}</li>` with no other fields)
+
+#### Step 4: Check API payload completeness
+
+For form components, verify the mutation payload includes all fields that the form collects:
+
+```bash
+# Find form field names and mutation call in same component
+rg 'name=["'\''](\w+)["'\'']' <component-file> -o  # form field names
+rg 'mutate\(|mutation\(' <component-file> -A 10      # payload sent to API
+```
+
+**Skeleton indicators** (flag as P1):
+- Form has 6 inputs but mutation payload sends only 2 fields
+- Mutation sends hardcoded/dummy values instead of form state
+- Form state is managed (`useState`, `useFormState`) but never passed to the mutation
+
+#### Step 5: Cross-reference schemas vs form fields
+
+```bash
+# Extract field names from Zod/validation schema
+rg '(z\.\w+|schema)\.' shared/schemas.ts -A 1 | rg '(\w+):' -o | sort -u
+
+# Compare with form field names in the corresponding component
+rg 'name=["'\''](\w+)["'\'']|handleChange\(["'\''](\w+)["'\'']' <component-file> -o | sort -u
+```
+
+If the schema defines 10 fields but the form renders 3, that is a **P0 finding** — the form is incomplete.
+
+**Finding format:**
+
+| File | Type | Schema Fields | Form Fields | Gap | Severity |
+|------|------|---------------|-------------|-----|----------|
+| IntakeWizard.tsx | Form (8-step wizard) | 20+ (across steps) | 1 (Mark Complete button) | SKELETON: 0 step content | P0 |
+| ConsentForm.tsx | Toggle | 2 (privacy, disclaimer) | 2 checkboxes (orphaned state) | SKELETON: checkboxes not connected to API | P0 |
+
+**This check is a BLOCKING GATE.** Any P0 skeleton findings cause the Functional Completeness gate to FAIL.
+
+### F) Data Round-Trip Verification
+
+For every CRUD feature, verify the full write-read cycle works at the code level:
+
+**Write path** (form → API → DB):
+1. Form collects field value via input/select
+2. Form state includes the field
+3. Mutation payload sends the field to the API
+4. Server route handler reads the field from `request.body`
+5. Service/ORM writes the field to the database
+
+**Read path** (DB → API → UI):
+1. DB query/ORM select returns the field
+2. API response JSON includes the field
+3. Frontend query hook receives the field
+4. Component JSX renders or uses the field
+
+```bash
+# Trace a field through the stack (example: "taxResidency")
+FIELD="taxResidency"
+echo "=== FORM ==="
+rg "$FIELD" client/src/components/ --glob '*.tsx' | head -5
+echo "=== API ROUTE ==="
+rg "$FIELD" server/routes/ --glob '*.ts' | head -5
+echo "=== SERVICE ==="
+rg "$FIELD" server/services/ --glob '*.ts' | head -5
+echo "=== SCHEMA ==="
+rg "$FIELD" shared/ prisma/ --glob '*.ts' --glob '*.prisma' | head -5
+echo "=== RESPONSE ==="
+rg "$FIELD" server/routes/ server/services/ --glob '*.ts' | rg 'response|json|return' | head -5
+```
+
+**Common broken round-trip patterns** (flag as P1):
+- Form sends field but server route doesn't destructure it from body → data silently lost
+- Server writes field but workspace/GET response doesn't include it → UI shows stale data
+- Schema has field but form doesn't collect it → field always null/default
+- Form collects field but sends wrong field name (camelCase vs snake_case mismatch)
+- Form sends field to wrong endpoint (POST to a route that ignores that field)
+
+Sample at least 3 critical entity types (e.g., Person, Asset, Matter) and trace 3-5 fields each through the full stack. Report any breaks.
 
 ## Phase 3: API Contract Quality
 
@@ -221,7 +365,85 @@ psql "$DATABASE_URL" -c "SELECT tc.table_name, kcu.column_name FROM information_
 psql "$DATABASE_URL" -c "SELECT t.table_name FROM information_schema.tables t LEFT JOIN information_schema.table_constraints tc ON t.table_name = tc.table_name AND tc.constraint_type = 'PRIMARY KEY' WHERE t.table_schema = 'public' AND tc.constraint_name IS NULL"
 ```
 
-### D) Data Integrity
+### D) Schema-to-Database Consistency
+
+**Critical check — catches "table does not exist" 500 errors in production.**
+
+**Conditional on the project's data layer — detect it first via `package.json` (look for `drizzle-orm`, `@prisma/client`, `sequelize`, `typeorm`, etc.) or the language equivalent:**
+
+- **If the project uses an ORM**, run the ORM checks below.
+- **If the project uses raw SQL migrations (no ORM)**, skip the ORM greps and instead verify migrations ↔ code column references: extract table/column names referenced in query strings in server code (`rg -o 'FROM\s+\w+|INSERT INTO\s+\w+|UPDATE\s+\w+'` plus column lists in SELECT/INSERT statements) and confirm each exists in the migration files and the live database (`psql "$DATABASE_URL" -c "\d <table>"`). A column referenced in code but created by no migration is the same class of P0 as ORM drift.
+
+The application ORM schema (e.g., Drizzle `pgTable()`, Prisma `model`, SQLAlchemy `Base`) defines tables the code expects to exist. These MUST match the actual database. Drift causes silent 500 errors that only surface when a user hits the affected endpoint.
+
+**Automated check procedure:**
+
+1. Extract all table names from the ORM schema:
+```bash
+# Drizzle (TypeScript)
+grep 'pgTable("' packages/shared/src/schema.ts | sed 's/.*pgTable("//' | sed 's/".*//' | sort -u > /tmp/orm_tables.txt
+
+# Prisma
+grep 'model ' prisma/schema.prisma | awk '{print $2}' | sort -u > /tmp/orm_tables.txt
+```
+
+2. Extract all table names from the database:
+```bash
+psql "$DATABASE_URL" -t -A -c "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;" > /tmp/db_tables.txt
+```
+
+3. Diff the two lists:
+```bash
+echo "=== ORM TABLES MISSING FROM DB ==="
+comm -23 /tmp/orm_tables.txt /tmp/db_tables.txt
+```
+
+4. For each missing table, check if it's actively used in server routes:
+```bash
+# For Drizzle — find the variable name for each missing table
+# then search server/ for imports and usage
+rg "from.*schema" server/ --glob '*.ts' | grep "<variableName>"
+```
+
+**Findings classification:**
+- **P0 (deploy-blocker):** Table is missing AND actively queried in production routes → will 500.
+- **P1 (high):** Table is missing AND imported in server code but may not be hit yet → latent 500.
+- **P3 (low):** Table is in ORM schema but not referenced in any server code → harmless drift.
+
+**Also check for MISSING COLUMNS (most common regression):**
+
+This is the #1 cause of "shows 0 rows" bugs: a column is added to the ORM schema but the SQL migration is missing. Drizzle's `db.select().from(table)` expands to `SELECT col1, col2, ..., missing_col FROM table` → PostgreSQL throws "column does not exist" → catch block returns 500 → UI shows empty/zero.
+
+```bash
+# For each table defined in the ORM schema, compare column lists:
+# 1. Extract ORM columns for a table (e.g., products)
+grep -A200 'pgTable("products"' packages/shared/src/schema.ts | \
+  grep -oP '(?<=\(")[a-z_]+(?="\))' | sort -u > /tmp/orm_cols.txt
+
+# 2. Extract DB columns for the same table
+psql "$DATABASE_URL" -t -A -c \
+  "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='products' ORDER BY column_name;" > /tmp/db_cols.txt
+
+# 3. Find columns in ORM but missing from DB
+echo "=== ORM COLUMNS MISSING FROM DB (will cause 500) ==="
+comm -23 /tmp/orm_cols.txt /tmp/db_cols.txt
+```
+
+**Run this for every table that was modified in the current branch** (check `git diff` for schema.ts changes).
+
+**Findings classification:**
+- **P0 (deploy-blocker):** Column is in ORM schema AND the table is queried via `select().from()` (CRUD factory, snapshots) → guaranteed 500 on that endpoint.
+- **P1 (high):** Column is in ORM schema AND the table is queried with explicit column list that includes the missing column.
+- **P3 (low):** Column is in ORM schema but only used in `insert` operations with `.default()` — DB will use column default or NULL.
+
+**Also check for column type mismatches** between ORM and DB:
+- ORM says `integer` but DB column is `varchar` (breaks FK constraints and inserts).
+- ORM says `serial` but DB column is `text` (type coercion issues).
+- ORM references a FK to a table whose PK type doesn't match.
+
+**Resolution:** Create `ALTER TABLE ADD COLUMN IF NOT EXISTS` migration for missing columns, matching the ORM schema exactly. Both the migration SQL file AND the schema.ts change must land in the same commit.
+
+### E) Data Integrity
 
 - Business invariants enforced at the database level (not just application code).
 - Unique constraints for naturally unique fields (email, reference numbers).
@@ -293,6 +515,32 @@ psql "$DATABASE_URL" -c "SELECT t.table_name FROM information_schema.tables t LE
 - Formatter configured and enforced (Prettier, Black, etc.).
 - No lint/type suppressions (`// @ts-ignore`, `// eslint-disable`) without explanatory comment.
 - Type safety: minimal use of `any`, `unknown` is preferred over `any` where types are unclear.
+
+### E) Executed vs. Skipped: The Silent-Skip Trap (green ≠ ran)
+
+Test suites that probe a dependency (database, external service) in `beforeAll` and skip each test when it is unreachable still **exit 0**. A green run can mean zero tests actually executed.
+
+- Never report "tests green". Report EXECUTED counts by quoting the runner's summary line verbatim (e.g. `Tests  312 passed | 41 skipped (353)`).
+- For dependency-backed suites, `skipped > 0` usually means "dependency not reached", not "intentionally skipped" — every skip must be explained.
+- Recommend a fail-hard flag (e.g. a `RUN_DB_TESTS=true` style env var) so integration suites fail loudly on an unreachable dependency instead of silently skipping. Flag its absence as a finding.
+
+```bash
+# Evidence = the printed counts, with skips explained — not the exit code
+npm test 2>&1 | grep -E "Tests|Test Files"
+```
+
+See the `verification-doctrine` skill for the general principle: a check only counts as run if the output proves it ran.
+
+### F) Forbidden in Tests
+
+Flag any of the following as findings regardless of whether the suite passes:
+
+- Real network calls (SMTP, external APIs, live third-party endpoints) in unit/integration suites.
+- Real wall-clock time (`Date.now()` or equivalent) for expiry/timeout logic — fake timers required for determinism.
+- A failing test deleted to make CI green.
+- A flaky test skipped without a tracked issue reference in a comment.
+
+The last two are process violations, not just quality gaps — check `git log` on skipped/deleted test files for this pattern (the `failure-archaeology` skill covers recording such incidents).
 
 ## Phase 7: Code Maintainability
 
@@ -393,12 +641,14 @@ Assess each gate as `PASS`, `PARTIAL`, `FAIL`.
 Blocking gates:
 
 1. **Functional completeness** — Core features implemented and wired end-to-end.
-2. **Data integrity** — Transactions, constraints, and validation protect data correctness.
-3. **API contracts** — Consistent schemas, error envelopes, and status codes.
-4. **Error handling** — No silent failures; errors surfaced and handled at every layer.
-5. **Type safety** — Strict types; minimal `any`; no untyped API boundaries.
-6. **Critical-path tests** — Core business logic and key user journeys have test coverage.
-7. **Build health** — Build succeeds cleanly; no warnings treated as acceptable.
+2. **Component substance** — No skeleton/stub components: every form has fields proportional to its schema, every data view renders fetched data, every wizard step has content. (See Phase 2E.)
+3. **Data round-trip integrity** — CRUD fields flow from form → API → DB → API → UI without data loss at any layer. (See Phase 2F.)
+4. **Data integrity** — Transactions, constraints, and validation protect data correctness.
+5. **API contracts** — Consistent schemas, error envelopes, and status codes.
+6. **Error handling** — No silent failures; errors surfaced and handled at every layer.
+7. **Type safety** — Strict types; minimal `any`; no untyped API boundaries.
+8. **Critical-path tests** — Core business logic and key user journeys have test coverage.
+9. **Build health** — Build succeeds cleanly; no warnings treated as acceptable.
 
 Non-blocking gates:
 
@@ -423,10 +673,12 @@ Verdict block:
 
 ```text
 Functional Status:     [PASS | PARTIAL | FAIL]
+Component Substance:   [PASS | PARTIAL | FAIL]  (skeleton/stub detection)
+Data Round-Trip:       [PASS | PARTIAL | FAIL]  (form → API → DB → UI)
 Data Integrity:        [PASS | PARTIAL | FAIL]
 API Contracts:         [PASS | PARTIAL | FAIL]
 Error Handling:        [PASS | PARTIAL | FAIL]
-Blocking Gates:        X/7 PASS, Y/7 PARTIAL, Z/7 FAIL
+Blocking Gates:        X/9 PASS, Y/9 PARTIAL, Z/9 FAIL
 Non-Blocking Gates:    X/4 PASS, Y/4 PARTIAL, Z/4 FAIL
 Quality Verdict:       [SOLID | NEEDS-WORK | AT-RISK]
 ```
