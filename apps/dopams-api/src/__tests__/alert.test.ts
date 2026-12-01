@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Alert Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts returns alerts array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts returns alerts array with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/alerts" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Alert Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts supports pagination via limit and offset", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts supports pagination via limit and offset", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/alerts?limit=5&offset=0",
@@ -51,7 +52,7 @@ describe("Alert Routes", () => {
     expect(body.alerts.length).toBeLessThanOrEqual(5);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts/facets returns facet counts", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/facets returns facet counts", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/alerts/facets" });
 
     expect(res.statusCode).toBe(200);
@@ -65,7 +66,7 @@ describe("Alert Routes", () => {
     expect(Array.isArray(body.facets.alert_type)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -77,7 +78,7 @@ describe("Alert Routes", () => {
     expect(body.error).toBe("ALERT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts/:id/transitions returns 404 for missing alert", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/:id/transitions returns 404 for missing alert", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -87,7 +88,7 @@ describe("Alert Routes", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/alerts/:id/transition returns 404 for missing alert", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/alerts/:id/transition returns 404 for missing alert", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -109,7 +110,7 @@ describe("Alert Suppression Rules", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alert-suppression-rules returns rules array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alert-suppression-rules returns rules array", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/alert-suppression-rules",
@@ -121,7 +122,7 @@ describe("Alert Suppression Rules", () => {
     expect(Array.isArray(body.rules)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/alerts/check-suppression returns suppression status", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/alerts/check-suppression returns suppression status", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/alerts/check-suppression",
@@ -134,7 +135,7 @@ describe("Alert Suppression Rules", () => {
     expect(typeof body.suppressed).toBe("boolean");
   });
 
-  it.skipIf(!dbReady)("DELETE /api/v1/alert-suppression-rules/:ruleId returns 404 for missing rule", async () => {
+  it.skipIf(!DB_READY)("DELETE /api/v1/alert-suppression-rules/:ruleId returns 404 for missing rule", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "DELETE",

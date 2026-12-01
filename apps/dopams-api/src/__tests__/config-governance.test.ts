@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Config Governance Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/versions returns config versions list", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/versions returns config versions list", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/config/versions" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Config Governance Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/config/versions creates a draft config version", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/config/versions creates a draft config version", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/config/versions",
@@ -58,7 +59,7 @@ describe("Config Governance Routes", () => {
     expect(body.version.version_number).toBe(1);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/config/versions rejects missing required fields", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/config/versions rejects missing required fields", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/config/versions",
@@ -71,7 +72,7 @@ describe("Config Governance Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/versions/:id returns 404 for non-existent version", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/versions/:id returns 404 for non-existent version", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

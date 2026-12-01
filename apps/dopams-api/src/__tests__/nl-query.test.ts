@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ describe("NL Query Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/query with valid question returns a result", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/query with valid question returns a result", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/query",
@@ -42,7 +43,7 @@ describe("NL Query Routes", () => {
     expect(body).toBeDefined();
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/query rejects empty question", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/query rejects empty question", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/query",
@@ -53,7 +54,7 @@ describe("NL Query Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/query/history returns history array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/query/history returns history array", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/query/history",
@@ -65,7 +66,7 @@ describe("NL Query Routes", () => {
     expect(Array.isArray(body.history)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/query/history respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/query/history respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/query/history?limit=5",

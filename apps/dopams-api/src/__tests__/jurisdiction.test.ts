@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Jurisdiction Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/units returns units array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/units returns units array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/units" });
 
     expect(res.statusCode).toBe(200);
@@ -37,7 +38,7 @@ describe("Jurisdiction Routes", () => {
     expect(Array.isArray(body.units)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/units creates a unit", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/units creates a unit", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/units",
@@ -50,7 +51,7 @@ describe("Jurisdiction Routes", () => {
     expect(body.unit.unit_name).toBe("Test Unit");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/units/refresh-cache triggers refresh", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/units/refresh-cache triggers refresh", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/units/refresh-cache",

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -30,7 +31,7 @@ describe("Dedup Unmerge — FR-25", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/:id/unmerge without reason returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/:id/unmerge without reason returns 400", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -42,7 +43,7 @@ describe("Dedup Unmerge — FR-25", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/:id/unmerge with empty reason string returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/:id/unmerge with empty reason string returns 400", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -54,7 +55,7 @@ describe("Dedup Unmerge — FR-25", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/:id/unmerge with valid reason returns 404 for non-existent merge", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/:id/unmerge with valid reason returns 404 for non-existent merge", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -70,7 +71,7 @@ describe("Dedup Unmerge — FR-25", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/:id/unmerge response shape includes survivorId and restoredId on success", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/:id/unmerge response shape includes survivorId and restoredId on success", async () => {
     // This test verifies the response shape by attempting an unmerge.
     // Since we cannot guarantee a valid merge_history_id in the test DB,
     // we verify the error path and document the expected success shape.
@@ -95,7 +96,7 @@ describe("Dedup Unmerge — FR-25", () => {
     // { success: true, survivorId: "uuid", restoredId: "uuid" }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/merge without auth returns 401", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/merge without auth returns 401", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/dedup/merge",
@@ -108,7 +109,7 @@ describe("Dedup Unmerge — FR-25", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/dedup/merge rejects same survivorId and mergedId", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dedup/merge rejects same survivorId and mergedId", async () => {
     const sameId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {
       method: "POST",

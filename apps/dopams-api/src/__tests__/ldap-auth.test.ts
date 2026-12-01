@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -33,7 +34,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with valid fields returns 501 LDAP_NOT_CONFIGURED", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with valid fields returns 501 LDAP_NOT_CONFIGURED", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",
@@ -50,7 +51,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(body.message).toBe("LDAP integration requires infrastructure setup");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with missing username returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with missing username returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",
@@ -64,7 +65,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with missing password returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with missing password returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",
@@ -77,7 +78,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with missing domain returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with missing domain returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",
@@ -90,7 +91,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with empty body returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with empty body returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",
@@ -100,7 +101,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap with all valid credentials still returns 501", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap with all valid credentials still returns 501", async () => {
     // Even with perfectly valid credentials, LDAP is not implemented
     const res = await authInject(app, token, {
       method: "POST",
@@ -117,7 +118,7 @@ describe("LDAP Auth Stub — FR-01", () => {
     expect(body.error).toBe("LDAP_NOT_CONFIGURED");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/auth/ldap rejects additional properties", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/ldap rejects additional properties", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/auth/ldap",

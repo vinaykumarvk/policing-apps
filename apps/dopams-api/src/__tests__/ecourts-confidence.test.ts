@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -33,7 +34,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("court case with confidenceScore < 0.6 gets review_status=AMBIGUOUS", async () => {
+  it.skipIf(!DB_READY)("court case with confidenceScore < 0.6 gets review_status=AMBIGUOUS", async () => {
     const cnr = `CNR-LOW-${Date.now()}`;
     const res = await authInject(app, token, {
       method: "POST",
@@ -53,7 +54,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(body.courtCase.confidence_score).toBe(0.35);
   });
 
-  it.skipIf(!dbReady)("court case with confidenceScore = 0.59 gets AMBIGUOUS", async () => {
+  it.skipIf(!DB_READY)("court case with confidenceScore = 0.59 gets AMBIGUOUS", async () => {
     const cnr = `CNR-EDGE-${Date.now()}`;
     const res = await authInject(app, token, {
       method: "POST",
@@ -71,7 +72,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(body.courtCase.review_status).toBe("AMBIGUOUS");
   });
 
-  it.skipIf(!dbReady)("court case with confidenceScore >= 0.6 gets AUTO_MATCHED", async () => {
+  it.skipIf(!DB_READY)("court case with confidenceScore >= 0.6 gets AUTO_MATCHED", async () => {
     const cnr = `CNR-HIGH-${Date.now()}`;
     const res = await authInject(app, token, {
       method: "POST",
@@ -91,7 +92,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(body.courtCase.confidence_score).toBe(0.85);
   });
 
-  it.skipIf(!dbReady)("court case with confidenceScore = 0.6 gets AUTO_MATCHED (boundary)", async () => {
+  it.skipIf(!DB_READY)("court case with confidenceScore = 0.6 gets AUTO_MATCHED (boundary)", async () => {
     const cnr = `CNR-BOUNDARY-${Date.now()}`;
     const res = await authInject(app, token, {
       method: "POST",
@@ -109,7 +110,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(body.courtCase.review_status).toBe("AUTO_MATCHED");
   });
 
-  it.skipIf(!dbReady)("court case without confidenceScore defaults to AUTO_MATCHED", async () => {
+  it.skipIf(!DB_READY)("court case without confidenceScore defaults to AUTO_MATCHED", async () => {
     const cnr = `CNR-NOCONF-${Date.now()}`;
     const res = await authInject(app, token, {
       method: "POST",
@@ -126,7 +127,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     expect(body.courtCase.review_status).toBe("AUTO_MATCHED");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/court-cases filters by review_status", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/court-cases filters by review_status", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/court-cases?review_status=AMBIGUOUS",
@@ -142,7 +143,7 @@ describe("eCourts Confidence Scoring — FR-06", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/court-cases filters by review_status=AUTO_MATCHED", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/court-cases filters by review_status=AUTO_MATCHED", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/court-cases?review_status=AUTO_MATCHED",

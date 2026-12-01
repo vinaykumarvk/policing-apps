@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Subject Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects returns subjects array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects returns subjects array with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/subjects" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Subject Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects supports pagination via limit and offset", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects supports pagination via limit and offset", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/subjects?limit=3&offset=0",
@@ -51,7 +52,7 @@ describe("Subject Routes", () => {
     expect(body.subjects.length).toBeLessThanOrEqual(3);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/facets returns facet counts", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/facets returns facet counts", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/subjects/facets" });
 
     expect(res.statusCode).toBe(200);
@@ -63,7 +64,7 @@ describe("Subject Routes", () => {
     expect(Array.isArray(body.facets.gender)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/subjects creates a new subject", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/subjects creates a new subject", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/subjects",
@@ -82,7 +83,7 @@ describe("Subject Routes", () => {
     expect(body.subject).toHaveProperty("state_id");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -94,7 +95,7 @@ describe("Subject Routes", () => {
     expect(body.error).toBe("SUBJECT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id returns completeness_score for existing subject", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id returns completeness_score for existing subject", async () => {
     // First create a subject
     const createRes = await authInject(app, token, {
       method: "POST",
@@ -124,7 +125,7 @@ describe("Subject Routes", () => {
     expect(body.subject.completeness_score).toBeLessThanOrEqual(100);
   });
 
-  it.skipIf(!dbReady)("PUT /api/v1/subjects/:id returns 404 for missing subject", async () => {
+  it.skipIf(!DB_READY)("PUT /api/v1/subjects/:id returns 404 for missing subject", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "PUT",
@@ -137,7 +138,7 @@ describe("Subject Routes", () => {
     expect(body.error).toBe("SUBJECT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id/transitions returns 404 for missing subject", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id/transitions returns 404 for missing subject", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -147,7 +148,7 @@ describe("Subject Routes", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/subjects/:id/transition returns 404 for missing subject", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/subjects/:id/transition returns 404 for missing subject", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Geofence Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/geofences returns geofences array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/geofences returns geofences array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/geofences" });
 
     expect(res.statusCode).toBe(200);
@@ -37,7 +38,7 @@ describe("Geofence Routes", () => {
     expect(Array.isArray(body.geofences)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/geofences/:geofenceId returns 404 for missing geofence", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/geofences/:geofenceId returns 404 for missing geofence", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -49,7 +50,7 @@ describe("Geofence Routes", () => {
     expect(body.error).toBe("NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/geofences/check returns trigger result", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/geofences/check returns trigger result", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/geofences/check",
@@ -75,7 +76,7 @@ describe("Tower Dump Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/tower-dumps returns dumps array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/tower-dumps returns dumps array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/tower-dumps" });
 
     expect(res.statusCode).toBe(200);
@@ -84,7 +85,7 @@ describe("Tower Dump Routes", () => {
     expect(Array.isArray(body.dumps)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/tower-dumps/:dumpId returns 404 for missing dump", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/tower-dumps/:dumpId returns 404 for missing dump", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

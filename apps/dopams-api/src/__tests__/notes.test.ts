@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ afterAll(async () => {
 });
 
 describe("Notes – POST /api/v1/:entityType/:entityId/notes", () => {
-  it.skipIf(!dbReady)("creates a note on a lead", async () => {
+  it.skipIf(!DB_READY)("creates a note on a lead", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/leads/${testLeadId}/notes`,
@@ -44,7 +45,7 @@ describe("Notes – POST /api/v1/:entityType/:entityId/notes", () => {
     expect(body.note.entity_id).toBe(testLeadId);
   });
 
-  it.skipIf(!dbReady)("creates a second note on the same lead", async () => {
+  it.skipIf(!DB_READY)("creates a second note on the same lead", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/leads/${testLeadId}/notes`,
@@ -58,7 +59,7 @@ describe("Notes – POST /api/v1/:entityType/:entityId/notes", () => {
 });
 
 describe("Notes – GET /api/v1/:entityType/:entityId/notes", () => {
-  it.skipIf(!dbReady)("lists notes for a lead", async () => {
+  it.skipIf(!DB_READY)("lists notes for a lead", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: `/api/v1/leads/${testLeadId}/notes`,
@@ -71,7 +72,7 @@ describe("Notes – GET /api/v1/:entityType/:entityId/notes", () => {
     expect(body.notes.length).toBeGreaterThanOrEqual(2);
   });
 
-  it.skipIf(!dbReady)("returns empty array for entity with no notes", async () => {
+  it.skipIf(!DB_READY)("returns empty array for entity with no notes", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -85,7 +86,7 @@ describe("Notes – GET /api/v1/:entityType/:entityId/notes", () => {
 });
 
 describe("Activity – GET /api/v1/:entityType/:entityId/activity", () => {
-  it.skipIf(!dbReady)("returns activity timeline (may be empty for a new lead)", async () => {
+  it.skipIf(!DB_READY)("returns activity timeline (may be empty for a new lead)", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: `/api/v1/leads/${testLeadId}/activity`,
@@ -97,7 +98,7 @@ describe("Activity – GET /api/v1/:entityType/:entityId/activity", () => {
     expect(Array.isArray(body.activity)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("returns empty activity for non-existent entity", async () => {
+  it.skipIf(!DB_READY)("returns empty activity for non-existent entity", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

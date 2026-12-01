@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady, SEED_USERS } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 describe("Social Media API — Config", () => {
   let app: FastifyInstance;
@@ -28,7 +29,7 @@ describe("Social Media API — Config", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/workflows returns workflow list", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/workflows returns workflow list", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/config/workflows");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -42,14 +43,14 @@ describe("Social Media API — Config", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/workflows/:entityType with unknown type returns 404", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/workflows/:entityType with unknown type returns 404", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/config/workflows/nonexistent");
     expect(res.statusCode).toBe(404);
     const body = JSON.parse(res.payload);
     expect(body.error).toBe("WORKFLOW_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/roles returns roles array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/roles returns roles array", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/config/roles");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -57,7 +58,7 @@ describe("Social Media API — Config", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/config/sla returns SLA configuration", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/sla returns SLA configuration", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/config/sla");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);

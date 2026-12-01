@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Legal Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/legal/sections returns statutes array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/legal/sections returns statutes array", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/legal/sections",
@@ -40,7 +41,7 @@ describe("Legal Routes", () => {
     expect(Array.isArray(body.statutes)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/legal/sections supports search query", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/legal/sections supports search query", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/legal/sections?q=ndps",
@@ -52,7 +53,7 @@ describe("Legal Routes", () => {
     expect(Array.isArray(body.statutes)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/legal/suggest returns suggestions", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/legal/suggest returns suggestions", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/legal/suggest",
@@ -65,7 +66,7 @@ describe("Legal Routes", () => {
     expect(Array.isArray(body.suggestions)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/legal/suggest with empty text returns empty suggestions", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/legal/suggest with empty text returns empty suggestions", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/legal/suggest",
@@ -78,7 +79,7 @@ describe("Legal Routes", () => {
     expect(body.suggestions).toEqual([]);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/legal/map with unknown entity type returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/legal/map with unknown entity type returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/legal/map",
@@ -93,7 +94,7 @@ describe("Legal Routes", () => {
     expect(body).toHaveProperty("error", "UNKNOWN_ENTITY_TYPE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/legal/map with non-existent entity returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/legal/map with non-existent entity returns 404", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/legal/map",
@@ -108,7 +109,7 @@ describe("Legal Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/legal/mappings/:entityType/:entityId returns mappings", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/legal/mappings/:entityType/:entityId returns mappings", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/legal/mappings/dopams_alert/00000000-0000-0000-0000-000000000001",
@@ -120,7 +121,7 @@ describe("Legal Routes", () => {
     expect(Array.isArray(body.mappings)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/legal/mappings/:mappingId/confirm returns 404 for non-existent mapping", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/legal/mappings/:mappingId/confirm returns 404 for non-existent mapping", async () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/legal/mappings/00000000-0000-0000-0000-000000000099/confirm",
@@ -131,7 +132,7 @@ describe("Legal Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/legal/mappings rejects missing required fields", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/legal/mappings rejects missing required fields", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/legal/mappings",

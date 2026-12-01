@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("Pagination – Alerts", () => {
-  it.skipIf(!dbReady)("respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/alerts?limit=2",
@@ -30,7 +31,7 @@ describe("Pagination – Alerts", () => {
     expect(body.alerts.length).toBeLessThanOrEqual(2);
   });
 
-  it.skipIf(!dbReady)("respects offset parameter", async () => {
+  it.skipIf(!DB_READY)("respects offset parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/alerts?limit=1&offset=0",
@@ -54,7 +55,7 @@ describe("Pagination – Alerts", () => {
 });
 
 describe("Pagination – Leads", () => {
-  it.skipIf(!dbReady)("respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/leads?limit=3",
@@ -65,7 +66,7 @@ describe("Pagination – Leads", () => {
     expect(body.leads.length).toBeLessThanOrEqual(3);
   });
 
-  it.skipIf(!dbReady)("returns total count alongside paginated results", async () => {
+  it.skipIf(!DB_READY)("returns total count alongside paginated results", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/leads?limit=1",
@@ -79,7 +80,7 @@ describe("Pagination – Leads", () => {
 });
 
 describe("Pagination – Cases", () => {
-  it.skipIf(!dbReady)("respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/cases?limit=2",
@@ -92,7 +93,7 @@ describe("Pagination – Cases", () => {
 });
 
 describe("Pagination – Subjects", () => {
-  it.skipIf(!dbReady)("respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/subjects?limit=2",
@@ -103,7 +104,7 @@ describe("Pagination – Subjects", () => {
     expect(body.subjects.length).toBeLessThanOrEqual(2);
   });
 
-  it.skipIf(!dbReady)("respects offset parameter on subjects", async () => {
+  it.skipIf(!DB_READY)("respects offset parameter on subjects", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/subjects?limit=1&offset=0",

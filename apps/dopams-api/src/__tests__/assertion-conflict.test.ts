@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -30,7 +31,7 @@ describe("Assertion Conflict Routes (FR-04 AC-05)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id/conflicts returns conflicts array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id/conflicts returns conflicts array", async () => {
     const subjectId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {
       method: "GET",
@@ -45,7 +46,7 @@ describe("Assertion Conflict Routes (FR-04 AC-05)", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id/conflicts supports resolved filter", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id/conflicts supports resolved filter", async () => {
     const subjectId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {
       method: "GET",
@@ -54,7 +55,7 @@ describe("Assertion Conflict Routes (FR-04 AC-05)", () => {
     expect([200, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/subjects/conflicts/:conflictId/resolve with invalid id returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/subjects/conflicts/:conflictId/resolve with invalid id returns 404", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/subjects/conflicts/00000000-0000-0000-0000-000000000000/resolve",

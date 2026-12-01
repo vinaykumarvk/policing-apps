@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("Notifications – GET /api/v1/notifications/count", () => {
-  it.skipIf(!dbReady)("returns an unread count", async () => {
+  it.skipIf(!DB_READY)("returns an unread count", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/notifications/count",
@@ -34,7 +35,7 @@ describe("Notifications – GET /api/v1/notifications/count", () => {
 });
 
 describe("Notifications – GET /api/v1/notifications", () => {
-  it.skipIf(!dbReady)("returns a list of notifications with total", async () => {
+  it.skipIf(!DB_READY)("returns a list of notifications with total", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/notifications",
@@ -48,7 +49,7 @@ describe("Notifications – GET /api/v1/notifications", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("supports limit and offset query params", async () => {
+  it.skipIf(!DB_READY)("supports limit and offset query params", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/notifications?limit=5&offset=0",
@@ -59,7 +60,7 @@ describe("Notifications – GET /api/v1/notifications", () => {
     expect(body.notifications.length).toBeLessThanOrEqual(5);
   });
 
-  it.skipIf(!dbReady)("supports unread filter", async () => {
+  it.skipIf(!DB_READY)("supports unread filter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/notifications?unread=true",
@@ -72,7 +73,7 @@ describe("Notifications – GET /api/v1/notifications", () => {
 });
 
 describe("Notifications – PATCH /api/v1/notifications/:id/read", () => {
-  it.skipIf(!dbReady)("returns 404 for non-existent notification", async () => {
+  it.skipIf(!DB_READY)("returns 404 for non-existent notification", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "PATCH",

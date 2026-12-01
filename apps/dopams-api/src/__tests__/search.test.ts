@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("Search – GET /api/v1/search", () => {
-  it.skipIf(!dbReady)("returns 400 when q parameter is missing", async () => {
+  it.skipIf(!DB_READY)("returns 400 when q parameter is missing", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/search",
@@ -30,7 +31,7 @@ describe("Search – GET /api/v1/search", () => {
     expect(body.error).toBe("VALIDATION_ERROR");
   });
 
-  it.skipIf(!dbReady)("returns 400 when q parameter is empty", async () => {
+  it.skipIf(!DB_READY)("returns 400 when q parameter is empty", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/search?q=",
@@ -39,7 +40,7 @@ describe("Search – GET /api/v1/search", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("returns results array and total for a valid query", async () => {
+  it.skipIf(!DB_READY)("returns results array and total for a valid query", async () => {
     // First, seed some data by creating a lead
     await authInject(app, token, {
       method: "POST",
@@ -60,7 +61,7 @@ describe("Search – GET /api/v1/search", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("returns empty results for a non-matching query", async () => {
+  it.skipIf(!DB_READY)("returns empty results for a non-matching query", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/search?q=zzzznonexistent999xyz",
@@ -72,7 +73,7 @@ describe("Search – GET /api/v1/search", () => {
     expect(body.total).toBe(0);
   });
 
-  it.skipIf(!dbReady)("respects limit parameter", async () => {
+  it.skipIf(!DB_READY)("respects limit parameter", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/search?q=test&limit=1",
@@ -83,7 +84,7 @@ describe("Search – GET /api/v1/search", () => {
     expect(body.results.length).toBeLessThanOrEqual(1);
   });
 
-  it.skipIf(!dbReady)("search results include entityType and entityId", async () => {
+  it.skipIf(!DB_READY)("search results include entityType and entityId", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/search?q=test",

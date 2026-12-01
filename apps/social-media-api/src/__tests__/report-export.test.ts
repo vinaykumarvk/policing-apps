@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 const FAKE_UUID = "00000000-0000-0000-0000-000000000000";
 
@@ -40,14 +41,14 @@ describe("Social Media API — Report Export", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/reports/:id/export with non-existent ID returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/reports/:id/export with non-existent ID returns 404", async () => {
     const res = await authInject(app, token, "POST", `/api/v1/reports/${FAKE_UUID}/export`);
     expect(res.statusCode).toBe(404);
     const body = JSON.parse(res.payload);
     expect(body.error).toBe("REPORT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/reports/:id/pdf with non-existent ID returns 404", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/reports/:id/pdf with non-existent ID returns 404", async () => {
     const res = await authInject(app, token, "GET", `/api/v1/reports/${FAKE_UUID}/pdf`);
     expect(res.statusCode).toBe(404);
     const body = JSON.parse(res.payload);

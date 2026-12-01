@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -33,7 +34,7 @@ describe("Translate Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/translate returns 400 for unknown entity type", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/translate returns 400 for unknown entity type", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -50,7 +51,7 @@ describe("Translate Routes", () => {
     expect(body.error).toBe("UNKNOWN_ENTITY_TYPE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/translate returns 404 for missing entity", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/translate returns 404 for missing entity", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",
@@ -67,7 +68,7 @@ describe("Translate Routes", () => {
     expect(body.error).toBe("NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/translations/:entityType/:entityId returns translations array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/translations/:entityType/:entityId returns translations array", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

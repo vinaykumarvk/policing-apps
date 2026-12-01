@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Lead Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads returns leads array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads returns leads array with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/leads" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Lead Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads supports pagination via limit and offset", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads supports pagination via limit and offset", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/leads?limit=3&offset=0",
@@ -51,7 +52,7 @@ describe("Lead Routes", () => {
     expect(body.leads.length).toBeLessThanOrEqual(3);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads/facets returns facet counts", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads/facets returns facet counts", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/leads/facets" });
 
     expect(res.statusCode).toBe(200);
@@ -65,7 +66,7 @@ describe("Lead Routes", () => {
     expect(Array.isArray(body.facets.source_type)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/leads creates a new lead", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/leads creates a new lead", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/leads",
@@ -80,7 +81,7 @@ describe("Lead Routes", () => {
     expect(body.lead).toHaveProperty("state_id");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/leads with HIGH urgency auto-generates a memo", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/leads with HIGH urgency auto-generates a memo", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/leads",
@@ -97,7 +98,7 @@ describe("Lead Routes", () => {
     expect(body.lead.lead_ref).toMatch(/^DOP-LEAD-/);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -109,7 +110,7 @@ describe("Lead Routes", () => {
     expect(body.error).toBe("LEAD_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads/:id/transitions returns 404 for missing lead", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads/:id/transitions returns 404 for missing lead", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -119,7 +120,7 @@ describe("Lead Routes", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/leads/:id/transition returns 404 for missing lead", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/leads/:id/transition returns 404 for missing lead", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",

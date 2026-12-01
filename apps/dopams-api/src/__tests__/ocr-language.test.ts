@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -31,7 +32,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit with language=te is accepted", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit with language=te is accepted", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -50,7 +51,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit with language=en (default) is accepted", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit with language=en (default) is accepted", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -64,7 +65,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect([201, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit with language=hi is accepted", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit with language=hi is accepted", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -78,7 +79,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect([201, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit with invalid language is rejected by schema", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit with invalid language is rejected by schema", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -92,7 +93,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit without evidenceId returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit without evidenceId returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -102,7 +103,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit accepts custom confidenceThreshold", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit accepts custom confidenceThreshold", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -117,7 +118,7 @@ describe("OCR Language & Threshold Routing — FR-03", () => {
     expect([201, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit rejects confidenceThreshold > 1", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit rejects confidenceThreshold > 1", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Taxonomy Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/taxonomy returns categories array (tree mode)", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/taxonomy returns categories array (tree mode)", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/taxonomy" });
 
     expect(res.statusCode).toBe(200);
@@ -37,7 +38,7 @@ describe("Taxonomy Routes", () => {
     expect(Array.isArray(body.categories)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/taxonomy?flat=true returns flat list", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/taxonomy?flat=true returns flat list", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/taxonomy?flat=true",
@@ -49,7 +50,7 @@ describe("Taxonomy Routes", () => {
     expect(Array.isArray(body.categories)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/taxonomy creates a new category", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/taxonomy creates a new category", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/taxonomy",
@@ -79,7 +80,7 @@ describe("Classification Threshold Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/classification-thresholds returns thresholds array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/classification-thresholds returns thresholds array", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/classification-thresholds",
@@ -91,7 +92,7 @@ describe("Classification Threshold Routes", () => {
     expect(Array.isArray(body.thresholds)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/classification-thresholds creates a threshold", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/classification-thresholds creates a threshold", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/classification-thresholds",
@@ -111,7 +112,7 @@ describe("Classification Threshold Routes", () => {
     expect(body.threshold.action).toBe("NEEDS_REVIEW");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/classification-thresholds rejects invalid range", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/classification-thresholds rejects invalid range", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/classification-thresholds",

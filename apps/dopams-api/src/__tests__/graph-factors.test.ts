@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -22,7 +23,7 @@ afterAll(async () => {
 });
 
 describe("Graph Factor Params (FR-11 AC-04/05)", () => {
-  it.skipIf(!dbReady)("POST /api/v1/graph/analyze accepts factors object", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/graph/analyze accepts factors object", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/graph/analyze",
@@ -41,7 +42,7 @@ describe("Graph Factor Params (FR-11 AC-04/05)", () => {
     expect(body).toBeDefined();
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/graph/analyze accepts dateFrom/dateTo", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/graph/analyze accepts dateFrom/dateTo", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/graph/analyze",
@@ -54,7 +55,7 @@ describe("Graph Factor Params (FR-11 AC-04/05)", () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/graph/node/:entityId accepts dateFrom/dateTo query", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/graph/node/:entityId accepts dateFrom/dateTo query", async () => {
     const entityId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {
       method: "GET",

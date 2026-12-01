@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let officerToken: string;
@@ -23,7 +24,7 @@ afterAll(async () => {
 // ── Alert workflow transitions ──────────────────────────────────────────────
 
 describe("Alert transitions", () => {
-  it.skipIf(!dbReady)("GET /api/v1/alerts/:id/transitions returns transitions for a valid alert", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/:id/transitions returns transitions for a valid alert", async () => {
     // List alerts to find one
     const listRes = await authInject(app, officerToken, { method: "GET", url: "/api/v1/alerts" });
     const alerts = JSON.parse(listRes.body).alerts;
@@ -41,7 +42,7 @@ describe("Alert transitions", () => {
     expect(Array.isArray(body.transitions)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/alerts/:id/transition returns 409 for invalid transition", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/alerts/:id/transition returns 409 for invalid transition", async () => {
     const listRes = await authInject(app, officerToken, { method: "GET", url: "/api/v1/alerts" });
     const alerts = JSON.parse(listRes.body).alerts;
     if (alerts.length === 0) return;
@@ -60,7 +61,7 @@ describe("Alert transitions", () => {
 // ── Lead workflow transitions ───────────────────────────────────────────────
 
 describe("Lead transitions", () => {
-  it.skipIf(!dbReady)("GET /api/v1/leads/:id/transitions returns transitions for a lead", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads/:id/transitions returns transitions for a lead", async () => {
     // Create a lead first so we always have one
     const createRes = await authInject(app, officerToken, {
       method: "POST",
@@ -83,7 +84,7 @@ describe("Lead transitions", () => {
     expect(ids).toContain("VALIDATE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/leads/:id/transition returns 409 for invalid transition", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/leads/:id/transition returns 409 for invalid transition", async () => {
     const createRes = await authInject(app, officerToken, {
       method: "POST",
       url: "/api/v1/leads",
@@ -104,7 +105,7 @@ describe("Lead transitions", () => {
 // ── Case workflow transitions ───────────────────────────────────────────────
 
 describe("Case transitions", () => {
-  it.skipIf(!dbReady)("GET /api/v1/cases/:id/transitions returns transitions for an OPEN case", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases/:id/transitions returns transitions for an OPEN case", async () => {
     const createRes = await authInject(app, officerToken, {
       method: "POST",
       url: "/api/v1/cases",
@@ -125,7 +126,7 @@ describe("Case transitions", () => {
     expect(ids).toContain("START_INVESTIGATION");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/cases/:id/transition returns 409 for invalid transition on OPEN case", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/cases/:id/transition returns 409 for invalid transition on OPEN case", async () => {
     const createRes = await authInject(app, officerToken, {
       method: "POST",
       url: "/api/v1/cases",
@@ -142,7 +143,7 @@ describe("Case transitions", () => {
     expect(res.statusCode).toBe(409);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/cases/:id/transition succeeds for START_INVESTIGATION with supervisor role", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/cases/:id/transition succeeds for START_INVESTIGATION with supervisor role", async () => {
     const createRes = await authInject(app, officerToken, {
       method: "POST",
       url: "/api/v1/cases",

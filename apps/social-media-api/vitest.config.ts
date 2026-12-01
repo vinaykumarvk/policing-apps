@@ -4,6 +4,7 @@ import path from "path";
 export default defineConfig({
   test: {
     environment: "node",
+    globalSetup: ["./src/test-global-setup.ts"],
     globals: true,
     include: ["src/**/*.test.ts"],
     testTimeout: 15000,

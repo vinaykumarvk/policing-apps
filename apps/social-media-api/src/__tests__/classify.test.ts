@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady, SEED_USERS, NON_EXISTENT_UUID } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 describe("Social Media API — Classify", () => {
   let app: FastifyInstance;
@@ -31,7 +32,7 @@ describe("Social Media API — Classify", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/classify/sm_alert/:id with non-existent entity returns 404 or empty", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/classify/sm_alert/:id with non-existent entity returns 404 or empty", async () => {
     const res = await authInject(app, token, "GET", `/api/v1/classify/sm_alert/${NON_EXISTENT_UUID}`);
     // No classification exists for a non-existent entity
     expect([404, 200]).toContain(res.statusCode);
@@ -41,13 +42,13 @@ describe("Social Media API — Classify", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/classify with invalid entityType is rejected by schema", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/classify with invalid entityType is rejected by schema", async () => {
     const res = await authInject(app, token, "POST", `/api/v1/classify/invalid_type/${NON_EXISTENT_UUID}`);
     // Schema enum validation rejects entity types other than sm_alert, sm_case, sm_evidence
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/classify/:classificationId/override with non-existent ID returns 404", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/classify/:classificationId/override with non-existent ID returns 404", async () => {
     const res = await authInject(app, token, "PATCH", `/api/v1/classify/${NON_EXISTENT_UUID}/override`, {
       category: "EXTREMISM",
       riskScore: 0.9,

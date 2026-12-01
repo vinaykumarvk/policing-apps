@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Interrogation Report Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/interrogation-reports returns reports array and total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/interrogation-reports returns reports array and total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/interrogation-reports" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Interrogation Report Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/interrogation-reports creates a report", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/interrogation-reports creates a report", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/interrogation-reports",
@@ -63,7 +64,7 @@ describe("Interrogation Report Routes", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/interrogation-reports rejects missing required fields", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/interrogation-reports rejects missing required fields", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/interrogation-reports",
@@ -76,7 +77,7 @@ describe("Interrogation Report Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/interrogation-reports/:id returns 404 for non-existent report", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/interrogation-reports/:id returns 404 for non-existent report", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -88,7 +89,7 @@ describe("Interrogation Report Routes", () => {
     expect(body.error).toBe("REPORT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/interrogation-reports/:id/pdf returns 404 for non-existent report", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/interrogation-reports/:id/pdf returns 404 for non-existent report", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

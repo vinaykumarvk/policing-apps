@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -21,7 +22,7 @@ afterAll(async () => {
 describe("Content Monitoring — FR-19", () => {
   let createdContentId: string;
 
-  it.skipIf(!dbReady)("POST /api/v1/content/ingest ingests batch content items", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/content/ingest ingests batch content items", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/content/ingest",
@@ -54,7 +55,7 @@ describe("Content Monitoring — FR-19", () => {
     createdContentId = body.items[0].content_id;
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content lists content with filters", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content lists content with filters", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/content?limit=10",
@@ -66,7 +67,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content filters by platform", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content filters by platform", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/content?source_platform=TWITTER",
@@ -79,7 +80,7 @@ describe("Content Monitoring — FR-19", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content/:id returns content item", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content/:id returns content item", async () => {
     if (!createdContentId) return;
     const res = await authInject(app, token, {
       method: "GET",
@@ -91,7 +92,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(body.content.content_id).toBe(createdContentId);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/content/:id/transition transitions NEW → REVIEWING", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition transitions NEW → REVIEWING", async () => {
     if (!createdContentId) return;
     const res = await authInject(app, token, {
       method: "POST",
@@ -105,7 +106,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(body.newState).toBe("REVIEWING");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/content/:id/transition transitions REVIEWING → ESCALATED", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition transitions REVIEWING → ESCALATED", async () => {
     if (!createdContentId) return;
     const res = await authInject(app, token, {
       method: "POST",
@@ -119,7 +120,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(body.newState).toBe("ESCALATED");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/content/:id/transition rejects invalid transition", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition rejects invalid transition", async () => {
     if (!createdContentId) return;
     // ESCALATED → NEW is not allowed
     const res = await authInject(app, token, {
@@ -133,7 +134,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(body.error).toBe("INVALID_TRANSITION");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content/dashboard returns stats", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content/dashboard returns stats", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/content/dashboard",
@@ -147,7 +148,7 @@ describe("Content Monitoring — FR-19", () => {
     expect(body.byCategory).toBeInstanceOf(Array);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content/:id returns 404 for non-existent ID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content/:id returns 404 for non-existent ID", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/content/00000000-0000-0000-0000-000000000000",
@@ -159,7 +160,7 @@ describe("Content Monitoring — FR-19", () => {
 describe("Monitoring Rules — FR-19", () => {
   let createdRuleId: string;
 
-  it.skipIf(!dbReady)("POST /api/v1/content/rules creates monitoring rule", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/content/rules creates monitoring rule", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/content/rules",
@@ -177,7 +178,7 @@ describe("Monitoring Rules — FR-19", () => {
     createdRuleId = body.rule.rule_id;
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/content/rules lists active rules", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/content/rules lists active rules", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/content/rules",
@@ -188,7 +189,7 @@ describe("Monitoring Rules — FR-19", () => {
     expect(body.rules).toBeInstanceOf(Array);
   });
 
-  it.skipIf(!dbReady)("DELETE /api/v1/content/rules/:id deactivates rule", async () => {
+  it.skipIf(!DB_READY)("DELETE /api/v1/content/rules/:id deactivates rule", async () => {
     if (!createdRuleId) return;
     const res = await authInject(app, token, {
       method: "DELETE",

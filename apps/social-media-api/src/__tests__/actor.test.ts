@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 describe("Social Media API — Actors", () => {
   let app: FastifyInstance;
@@ -28,7 +29,7 @@ describe("Social Media API — Actors", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/actors returns array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/actors returns array with total", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/actors");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -36,7 +37,7 @@ describe("Social Media API — Actors", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/actors/:id/posts returns array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/actors/:id/posts returns array with total", async () => {
     // List actors to find one with data, or use a non-existent UUID
     const listRes = await authInject(app, token, "GET", "/api/v1/actors?limit=1");
     const actors = JSON.parse(listRes.payload).actors;

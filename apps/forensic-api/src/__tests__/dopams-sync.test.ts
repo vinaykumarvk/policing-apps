@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -21,7 +22,7 @@ afterAll(async () => {
 });
 
 describe("DOPAMS Sync — GET /api/v1/dopams-sync", () => {
-  it.skipIf(!dbReady)("returns an array of sync events", async () => {
+  it.skipIf(!DB_READY)("returns an array of sync events", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/dopams-sync");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ describe("Ingestion Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/ingestion/jobs returns jobs array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/ingestion/jobs returns jobs array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/ingestion/jobs" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Ingestion Routes", () => {
     expect(body).toHaveProperty("total");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/ingestion/dead-letter returns dead-letter entries", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/ingestion/dead-letter returns dead-letter entries", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/ingestion/dead-letter" });
 
     expect(res.statusCode).toBe(200);
@@ -48,7 +49,7 @@ describe("Ingestion Routes", () => {
     expect(Array.isArray(body.entries)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/ingestion/connectors returns connectors array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/ingestion/connectors returns connectors array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/ingestion/connectors" });
 
     expect(res.statusCode).toBe(200);

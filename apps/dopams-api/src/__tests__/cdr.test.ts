@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("CDR Routes", () => {
-  it.skipIf(!dbReady)("GET /api/v1/cdr/towers returns towers array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cdr/towers returns towers array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/cdr/towers" });
 
     expect(res.statusCode).toBe(200);
@@ -38,7 +39,7 @@ describe("CDR Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/analysis-jobs creates a job", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/analysis-jobs creates a job", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/analysis-jobs",
@@ -51,7 +52,7 @@ describe("CDR Routes", () => {
     expect(body.job).toHaveProperty("job_id");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/analysis-jobs lists jobs", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/analysis-jobs lists jobs", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/analysis-jobs" });
 
     expect(res.statusCode).toBe(200);

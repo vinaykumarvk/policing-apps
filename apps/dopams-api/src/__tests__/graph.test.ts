@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ describe("Graph Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/graph/analyze with default depth returns 200", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/graph/analyze with default depth returns 200", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/graph/analyze",
@@ -41,7 +42,7 @@ describe("Graph Routes", () => {
     expect(body).toBeDefined();
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/graph/analyze with deep depth returns 202 (async job)", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/graph/analyze with deep depth returns 202 (async job)", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/graph/analyze",
@@ -55,7 +56,7 @@ describe("Graph Routes", () => {
     expect(body).toHaveProperty("job");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/graph/node/:entityId returns 404 for non-existent entity", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/graph/node/:entityId returns 404 for non-existent entity", async () => {
     const entityId = "00000000-0000-0000-0000-000000000099";
     const res = await authInject(app, token, {
       method: "GET",
@@ -67,7 +68,7 @@ describe("Graph Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/graph/kingpins returns kingpins array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/graph/kingpins returns kingpins array", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/graph/kingpins",

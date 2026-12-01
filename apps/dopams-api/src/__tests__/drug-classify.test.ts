@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Drug Classify Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/drug-classify with unknown entity type returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/drug-classify with unknown entity type returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/drug-classify/unknown_type/00000000-0000-0000-0000-000000000001",
@@ -39,7 +40,7 @@ describe("Drug Classify Routes", () => {
     expect(body).toHaveProperty("error", "UNKNOWN_ENTITY_TYPE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/drug-classify with non-existent entity returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/drug-classify with non-existent entity returns 404", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/drug-classify/dopams_alert/00000000-0000-0000-0000-000000000099",
@@ -50,7 +51,7 @@ describe("Drug Classify Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/drug-classify/:entityType/:entityId returns classifications", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/drug-classify/:entityType/:entityId returns classifications", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/drug-classify/dopams_alert/00000000-0000-0000-0000-000000000001",
@@ -62,7 +63,7 @@ describe("Drug Classify Routes", () => {
     expect(Array.isArray(body.classifications)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/drug-classify/:classificationId/review rejects invalid status", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/drug-classify/:classificationId/review rejects invalid status", async () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/drug-classify/00000000-0000-0000-0000-000000000001/review",
@@ -72,7 +73,7 @@ describe("Drug Classify Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/drug-classify/:classificationId/review returns 404 for non-existent classification", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/drug-classify/:classificationId/review returns 404 for non-existent classification", async () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/drug-classify/00000000-0000-0000-0000-000000000099/review",
@@ -84,7 +85,7 @@ describe("Drug Classify Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/drug-classify/distribution returns distribution data", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/drug-classify/distribution returns distribution data", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/drug-classify/distribution",
@@ -95,7 +96,7 @@ describe("Drug Classify Routes", () => {
     expect(body).toHaveProperty("distribution");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/drug-classify/recidivists returns recidivists data", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/drug-classify/recidivists returns recidivists data", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/drug-classify/recidivists",

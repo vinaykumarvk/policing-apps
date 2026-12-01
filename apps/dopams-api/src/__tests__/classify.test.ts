@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Classify Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/classify with valid entity type returns result", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/classify with valid entity type returns result", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/classify/dopams_alert/00000000-0000-0000-0000-000000000001",
@@ -38,7 +39,7 @@ describe("Classify Routes", () => {
     expect([200, 404, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/classify/:entityType/:entityId returns 404 for non-existent classification", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/classify/:entityType/:entityId returns 404 for non-existent classification", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/classify/dopams_alert/00000000-0000-0000-0000-000000000099",
@@ -49,7 +50,7 @@ describe("Classify Routes", () => {
     expect(body).toHaveProperty("error", "NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/classify/:classificationId/override rejects missing fields", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/classify/:classificationId/override rejects missing fields", async () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/classify/00000000-0000-0000-0000-000000000001/override",
@@ -60,7 +61,7 @@ describe("Classify Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("PATCH /api/v1/classify/:classificationId/override returns 404 for non-existent classification", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/classify/:classificationId/override returns 404 for non-existent classification", async () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/classify/00000000-0000-0000-0000-000000000099/override",

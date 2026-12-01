@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Memo Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/memos returns memos array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/memos returns memos array with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/memos" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Memo Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/memos supports pagination", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/memos supports pagination", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/memos?limit=5&offset=0",
@@ -51,7 +52,7 @@ describe("Memo Routes", () => {
     expect(body.memos.length).toBeLessThanOrEqual(5);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/memos creates a new memo", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/memos creates a new memo", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/memos",
@@ -70,7 +71,7 @@ describe("Memo Routes", () => {
     expect(body.memo).toHaveProperty("created_by");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/memos/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/memos/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -82,7 +83,7 @@ describe("Memo Routes", () => {
     expect(body.error).toBe("MEMO_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/memos/:id/transitions returns 404 for missing memo", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/memos/:id/transitions returns 404 for missing memo", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -92,7 +93,7 @@ describe("Memo Routes", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/memos/:id/transition returns error for missing memo", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/memos/:id/transition returns error for missing memo", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",

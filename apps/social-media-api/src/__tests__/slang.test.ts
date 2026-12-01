@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 describe("Social Media API — Slang Dictionary", () => {
   let app: FastifyInstance;
@@ -28,7 +29,7 @@ describe("Social Media API — Slang Dictionary", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/slang returns entries with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/slang returns entries with total", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/slang");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -36,7 +37,7 @@ describe("Social Media API — Slang Dictionary", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/slang/submit creates entry with PENDING status", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/slang/submit creates entry with PENDING status", async () => {
     const res = await authInject(app, token, "POST", "/api/v1/slang/submit", {
       term: "testslang_" + Date.now(),
       normalizedForm: "test slang term",
@@ -49,7 +50,7 @@ describe("Social Media API — Slang Dictionary", () => {
     expect(body.entry.slang_id).toBeDefined();
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/slang/bulk imports entries", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/slang/bulk imports entries", async () => {
     const uniqueSuffix = Date.now();
     const res = await authInject(app, token, "POST", "/api/v1/slang/bulk", {
       entries: [

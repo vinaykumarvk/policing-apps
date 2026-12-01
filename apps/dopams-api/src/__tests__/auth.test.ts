@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let dbReady = false;
@@ -15,7 +16,7 @@ afterAll(async () => {
 });
 
 describe("Auth – POST /api/v1/auth/login", () => {
-  it.skipIf(!dbReady)("returns user and token for valid credentials (admin)", async () => {
+  it.skipIf(!DB_READY)("returns user and token for valid credentials (admin)", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
@@ -30,7 +31,7 @@ describe("Auth – POST /api/v1/auth/login", () => {
     expect(body.user.user_type).toBe("ADMINISTRATOR");
   });
 
-  it.skipIf(!dbReady)("returns user and token for officer1", async () => {
+  it.skipIf(!DB_READY)("returns user and token for officer1", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
@@ -43,7 +44,7 @@ describe("Auth – POST /api/v1/auth/login", () => {
     expect(body.user.username).toBe("officer1");
   });
 
-  it.skipIf(!dbReady)("returns 401 for wrong password", async () => {
+  it.skipIf(!DB_READY)("returns 401 for wrong password", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
@@ -55,7 +56,7 @@ describe("Auth – POST /api/v1/auth/login", () => {
     expect(body.error).toBe("INVALID_CREDENTIALS");
   });
 
-  it.skipIf(!dbReady)("returns 401 for non-existent user", async () => {
+  it.skipIf(!DB_READY)("returns 401 for non-existent user", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
@@ -67,7 +68,7 @@ describe("Auth – POST /api/v1/auth/login", () => {
 });
 
 describe("Auth – GET /api/v1/auth/me", () => {
-  it.skipIf(!dbReady)("returns current user when authenticated", async () => {
+  it.skipIf(!DB_READY)("returns current user when authenticated", async () => {
     const token = await getAuthToken(app, "admin", "password");
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/auth/me" });
 

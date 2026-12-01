@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -35,7 +36,7 @@ describe("Entity Ops — POST /api/v1/entities/merge", () => {
 });
 
 describe("Entity Ops — GET /api/v1/entities/:id/timeline", () => {
-  it.skipIf(!dbReady)("returns an array for a non-existent entity (404)", async () => {
+  it.skipIf(!DB_READY)("returns an array for a non-existent entity (404)", async () => {
     const res = await authInject(
       app,
       token,

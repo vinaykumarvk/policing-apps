@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Case Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases returns cases array with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases returns cases array with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/cases" });
 
     expect(res.statusCode).toBe(200);
@@ -39,7 +40,7 @@ describe("Case Routes", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases supports pagination via limit and offset", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases supports pagination via limit and offset", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/cases?limit=2&offset=0",
@@ -51,7 +52,7 @@ describe("Case Routes", () => {
     expect(body.cases.length).toBeLessThanOrEqual(2);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases/facets returns facet counts", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases/facets returns facet counts", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/cases/facets" });
 
     expect(res.statusCode).toBe(200);
@@ -63,7 +64,7 @@ describe("Case Routes", () => {
     expect(Array.isArray(body.facets.priority)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/cases creates a new case", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/cases creates a new case", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/cases",
@@ -78,7 +79,7 @@ describe("Case Routes", () => {
     expect(body.case).toHaveProperty("state_id");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -90,7 +91,7 @@ describe("Case Routes", () => {
     expect(body.error).toBe("CASE_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases/:id/transitions returns 404 for missing case", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases/:id/transitions returns 404 for missing case", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -100,7 +101,7 @@ describe("Case Routes", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/cases/:id/transition returns 404 for missing case", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/cases/:id/transition returns 404 for missing case", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "POST",

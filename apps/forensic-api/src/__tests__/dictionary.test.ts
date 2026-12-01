@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("Dictionary — GET /api/v1/dictionaries", () => {
-  it.skipIf(!dbReady)("returns an array of keyword dictionaries", async () => {
+  it.skipIf(!DB_READY)("returns an array of keyword dictionaries", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/dictionaries");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -37,7 +38,7 @@ describe("Dictionary — GET /api/v1/dictionaries", () => {
 });
 
 describe("Dictionary — POST /api/v1/dictionaries", () => {
-  it.skipIf(!dbReady)("creates a keyword dictionary entry", async () => {
+  it.skipIf(!DB_READY)("creates a keyword dictionary entry", async () => {
     const res = await authInject(app, token, "POST", "/api/v1/dictionaries", {
       dictionaryName: "Test Drug Terms",
       category: "DRUGS",

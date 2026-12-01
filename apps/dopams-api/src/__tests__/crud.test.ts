@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -21,7 +22,7 @@ afterAll(async () => {
 // ── Alerts ──────────────────────────────────────────────────────────────────
 
 describe("Alerts CRUD", () => {
-  it.skipIf(!dbReady)("GET /api/v1/alerts returns a list with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts returns a list with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/alerts" });
 
     expect(res.statusCode).toBe(200);
@@ -31,7 +32,7 @@ describe("Alerts CRUD", () => {
     expect(Array.isArray(body.alerts)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -43,7 +44,7 @@ describe("Alerts CRUD", () => {
     expect(body.error).toBe("ALERT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/alerts/:id/transitions returns 404 for missing alert", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/alerts/:id/transitions returns 404 for missing alert", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -57,7 +58,7 @@ describe("Alerts CRUD", () => {
 // ── Leads ───────────────────────────────────────────────────────────────────
 
 describe("Leads CRUD", () => {
-  it.skipIf(!dbReady)("GET /api/v1/leads returns a list with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads returns a list with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/leads" });
 
     expect(res.statusCode).toBe(200);
@@ -67,7 +68,7 @@ describe("Leads CRUD", () => {
     expect(Array.isArray(body.leads)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/leads creates a new lead", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/leads creates a new lead", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/leads",
@@ -81,7 +82,7 @@ describe("Leads CRUD", () => {
     expect(body.lead.summary).toBe("Test lead from integration test");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/leads/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/leads/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -97,7 +98,7 @@ describe("Leads CRUD", () => {
 // ── Cases ───────────────────────────────────────────────────────────────────
 
 describe("Cases CRUD", () => {
-  it.skipIf(!dbReady)("GET /api/v1/cases returns a list with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases returns a list with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/cases" });
 
     expect(res.statusCode).toBe(200);
@@ -107,7 +108,7 @@ describe("Cases CRUD", () => {
     expect(Array.isArray(body.cases)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/cases creates a new case", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/cases creates a new case", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/cases",
@@ -121,7 +122,7 @@ describe("Cases CRUD", () => {
     expect(body.case.title).toBe("Integration test case");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/cases/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/cases/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -137,7 +138,7 @@ describe("Cases CRUD", () => {
 // ── Subjects ────────────────────────────────────────────────────────────────
 
 describe("Subjects CRUD", () => {
-  it.skipIf(!dbReady)("GET /api/v1/subjects returns a list with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects returns a list with total", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/subjects" });
 
     expect(res.statusCode).toBe(200);
@@ -147,7 +148,7 @@ describe("Subjects CRUD", () => {
     expect(Array.isArray(body.subjects)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/subjects creates a new subject", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/subjects creates a new subject", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/subjects",
@@ -161,7 +162,7 @@ describe("Subjects CRUD", () => {
     expect(body.subject.full_name).toBe("Test Subject");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/subjects/:id returns 404 for missing UUID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/subjects/:id returns 404 for missing UUID", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

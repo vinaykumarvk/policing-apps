@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -21,7 +22,7 @@ afterAll(async () => {
 describe("Evidence Chain of Custody — FR-22", () => {
   let createdEvidenceId: string;
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence creates evidence with SHA-256 hash", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence creates evidence with SHA-256 hash", async () => {
     const fileContent = Buffer.from("test evidence file content").toString("base64");
     const res = await authInject(app, token, {
       method: "POST",
@@ -43,7 +44,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     createdEvidenceId = body.evidence.evidence_id;
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/evidence lists evidence items", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/evidence lists evidence items", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/evidence?limit=5",
@@ -55,7 +56,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/evidence/:id returns evidence and logs VIEWED event", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/evidence/:id returns evidence and logs VIEWED event", async () => {
     if (!createdEvidenceId) return;
     const res = await authInject(app, token, {
       method: "GET",
@@ -67,7 +68,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.evidence.evidence_id).toBe(createdEvidenceId);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence/:id/verify verifies hash integrity", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence/:id/verify verifies hash integrity", async () => {
     if (!createdEvidenceId) return;
     const fileContent = Buffer.from("test evidence file content").toString("base64");
     const res = await authInject(app, token, {
@@ -82,7 +83,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.integrityStatus).toBe("VERIFIED");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence/:id/verify detects tampering", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence/:id/verify detects tampering", async () => {
     if (!createdEvidenceId) return;
     const tamperedContent = Buffer.from("tampered content").toString("base64");
     const res = await authInject(app, token, {
@@ -97,7 +98,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.integrityStatus).toBe("TAMPERED");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/evidence/:id/custody-chain returns custody events", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/evidence/:id/custody-chain returns custody events", async () => {
     if (!createdEvidenceId) return;
     const res = await authInject(app, token, {
       method: "GET",
@@ -112,7 +113,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.events.some((e: any) => e.action === "CREATED")).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence/:id/legal-hold toggles legal hold", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence/:id/legal-hold toggles legal hold", async () => {
     if (!createdEvidenceId) return;
 
     // Apply legal hold
@@ -136,7 +137,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(releaseBody.evidence.legal_hold).toBe(false);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/evidence/:id returns 404 for non-existent ID", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/evidence/:id returns 404 for non-existent ID", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/evidence/00000000-0000-0000-0000-000000000000",

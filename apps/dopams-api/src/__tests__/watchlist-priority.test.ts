@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -22,7 +23,7 @@ afterAll(async () => {
 });
 
 describe("Watchlist Priority & Alert Suppression (FR-13)", () => {
-  it.skipIf(!dbReady)("POST /api/v1/watchlists accepts priorityTier and alertSuppressionHours", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/watchlists accepts priorityTier and alertSuppressionHours", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/watchlists",
@@ -38,7 +39,7 @@ describe("Watchlist Priority & Alert Suppression (FR-13)", () => {
     expect(body).toHaveProperty("watchlist");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/watchlists/:id/check-alert without auth returns 401", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/watchlists/:id/check-alert without auth returns 401", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/watchlists/00000000-0000-0000-0000-000000000001/check-alert",
@@ -46,7 +47,7 @@ describe("Watchlist Priority & Alert Suppression (FR-13)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/watchlists/:id/check-alert with nonexistent id returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/watchlists/:id/check-alert with nonexistent id returns 404", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/watchlists/00000000-0000-0000-0000-000000000000/check-alert",

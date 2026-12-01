@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -31,7 +32,7 @@ describe("OCR Threshold Tiers (FR-03 AC-03/05)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/ocr/submit accepts lowThreshold parameter", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/ocr/submit accepts lowThreshold parameter", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/ocr/submit",
@@ -45,7 +46,7 @@ describe("OCR Threshold Tiers (FR-03 AC-03/05)", () => {
     expect([201, 404, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/ocr/assertions/:evidenceId returns assertions array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/ocr/assertions/:evidenceId returns assertions array", async () => {
     const evidenceId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {
       method: "GET",

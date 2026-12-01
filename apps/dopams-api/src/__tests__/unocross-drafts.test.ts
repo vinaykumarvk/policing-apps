@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -22,7 +23,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
   let templateId: string;
   let draftId: string;
 
-  it.skipIf(!dbReady)("creates a template for draft generation", async () => {
+  it.skipIf(!DB_READY)("creates a template for draft generation", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/unocross/templates",
@@ -39,7 +40,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     templateId = body.template.template_id;
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/unocross/drafts creates draft from template", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/unocross/drafts creates draft from template", async () => {
     if (!templateId) return;
 
     // Use a dummy subject ID — the endpoint handles missing subjects gracefully
@@ -60,7 +61,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     draftId = body.draft.draft_id;
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/unocross/drafts lists drafts", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/unocross/drafts lists drafts", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/unocross/drafts?limit=5",
@@ -72,7 +73,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/unocross/drafts/:id/submit transitions to PENDING_APPROVAL", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/unocross/drafts/:id/submit transitions to PENDING_APPROVAL", async () => {
     if (!draftId) return;
     const res = await authInject(app, token, {
       method: "POST",
@@ -85,7 +86,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(body.newState).toBe("PENDING_APPROVAL");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/unocross/drafts/:id/submit rejects non-DRAFT", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/unocross/drafts/:id/submit rejects non-DRAFT", async () => {
     if (!draftId) return;
     // Already in PENDING_APPROVAL, cannot submit again
     const res = await authInject(app, token, {
@@ -98,7 +99,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(body.error).toBe("INVALID_STATE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/unocross/drafts/:id/approve blocks self-approval", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/unocross/drafts/:id/approve blocks self-approval", async () => {
     if (!draftId) return;
     // officer1 created the draft, so they can't approve their own
     const res = await authInject(app, token, {
@@ -112,7 +113,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(body.error).toBe("SELF_APPROVAL_DENIED");
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/unocross/drafts/:id/pdf generates PDF", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/unocross/drafts/:id/pdf generates PDF", async () => {
     if (!draftId) return;
     const res = await authInject(app, token, {
       method: "GET",
@@ -124,7 +125,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(res.headers["content-disposition"]).toContain("unocross-draft");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/unocross/drafts returns 404 for invalid template", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/unocross/drafts returns 404 for invalid template", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/unocross/drafts",
@@ -137,7 +138,7 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/unocross/drafts filters by state", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/unocross/drafts filters by state", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: "/api/v1/unocross/drafts?state_id=PENDING_APPROVAL",

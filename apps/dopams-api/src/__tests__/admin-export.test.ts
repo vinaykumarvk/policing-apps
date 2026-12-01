@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -32,7 +33,7 @@ describe("Admin Export Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/admin/export with justification succeeds", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/admin/export with justification succeeds", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/admin/export",
@@ -51,7 +52,7 @@ describe("Admin Export Routes", () => {
     expect(body).toHaveProperty("message");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/admin/export without justification returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/admin/export without justification returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/admin/export",
@@ -64,7 +65,7 @@ describe("Admin Export Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/admin/export with short justification returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/admin/export with short justification returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/admin/export",
@@ -78,7 +79,7 @@ describe("Admin Export Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/admin/export with filters succeeds", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/admin/export with filters succeeds", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/admin/export",

@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 describe("Social Media API — Glossary / Translate", () => {
   let app: FastifyInstance;
@@ -28,7 +29,7 @@ describe("Social Media API — Glossary / Translate", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/glossary returns entries with total", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/glossary returns entries with total", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/glossary");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -36,7 +37,7 @@ describe("Social Media API — Glossary / Translate", () => {
     expect(typeof body.total).toBe("number");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/glossary creates a glossary entry", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/glossary creates a glossary entry", async () => {
     const res = await authInject(app, token, "POST", "/api/v1/glossary", {
       sourceLang: "en",
       targetLang: "hi",

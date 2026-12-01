@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ describe("Dossier PDF with Watermark — FR-09", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/dossiers/:id/pdf returns 404 for non-existent dossier", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/dossiers/:id/pdf returns 404 for non-existent dossier", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",
@@ -44,7 +45,7 @@ describe("Dossier PDF with Watermark — FR-09", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/dossiers/:id/pdf returns PDF content type for assembled dossier", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/dossiers/:id/pdf returns PDF content type for assembled dossier", async () => {
     // Create a dossier first
     const createRes = await authInject(app, token, {
       method: "POST",
@@ -99,7 +100,7 @@ describe("Dossier PDF with Watermark — FR-09", () => {
     }
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/dossiers/:id/export also returns PDF for default format", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/dossiers/:id/export also returns PDF for default format", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

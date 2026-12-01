@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -28,7 +29,7 @@ describe("Model Governance Routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/models returns models array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/models returns models array", async () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/models" });
 
     expect(res.statusCode).toBe(200);
@@ -37,7 +38,7 @@ describe("Model Governance Routes", () => {
     expect(Array.isArray(body.models)).toBe(true);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/models registers a new model", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/models registers a new model", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/models",
@@ -55,7 +56,7 @@ describe("Model Governance Routes", () => {
     expect(body.model_type).toBe("CLASSIFICATION");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/models rejects missing required fields", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/models rejects missing required fields", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/models",
@@ -68,7 +69,7 @@ describe("Model Governance Routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/models/:modelId returns 404 for non-existent model", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/models/:modelId returns 404 for non-existent model", async () => {
     const fakeId = "00000000-0000-0000-0000-000000000000";
     const res = await authInject(app, token, {
       method: "GET",

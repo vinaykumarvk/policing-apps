@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -19,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("Imports — GET /api/v1/imports", () => {
-  it.skipIf(!dbReady)("returns an array of import jobs", async () => {
+  it.skipIf(!DB_READY)("returns an array of import jobs", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/imports");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
@@ -38,7 +39,7 @@ describe("Imports — POST /api/v1/imports", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("creates an import job", async () => {
+  it.skipIf(!DB_READY)("creates an import job", async () => {
     // First create a case to attach the import to
     const caseRes = await authInject(app, token, "POST", "/api/v1/cases", {
       title: "Import Test Case",

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -22,7 +23,7 @@ afterAll(async () => {
 });
 
 describe("Report publish validation — FR-11 AC-04", () => {
-  it.skipIf(!dbReady)("POST /api/v1/reports/:id/transition returns 404 for non-existent report", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/reports/:id/transition returns 404 for non-existent report", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/reports/${FAKE_UUID}/transition`,
@@ -33,7 +34,7 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(body.error).toBe("REPORT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/reports/:id/transition returns 400 when transitionId is missing", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/reports/:id/transition returns 400 when transitionId is missing", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/reports/${FAKE_UUID}/transition`,
@@ -42,7 +43,7 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("GET /api/v1/reports/:id/transitions returns 404 for non-existent report", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/reports/:id/transitions returns 404 for non-existent report", async () => {
     const res = await authInject(app, token, {
       method: "GET",
       url: `/api/v1/reports/${FAKE_UUID}/transitions`,
@@ -52,7 +53,7 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(body.error).toBe("REPORT_NOT_FOUND");
   });
 
-  it.skipIf(!dbReady)("rejects invalid transition from DRAFT state", async () => {
+  it.skipIf(!DB_READY)("rejects invalid transition from DRAFT state", async () => {
     // Create case + report
     const caseRes = await authInject(app, token, {
       method: "POST",
@@ -81,7 +82,7 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(body.error).toBe("INVALID_TRANSITION");
   });
 
-  it.skipIf(!dbReady)("rejects request with extra properties in body", async () => {
+  it.skipIf(!DB_READY)("rejects request with extra properties in body", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/reports/${FAKE_UUID}/transition`,
@@ -90,7 +91,7 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady)("rejects request with invalid UUID in params", async () => {
+  it.skipIf(!DB_READY)("rejects request with invalid UUID in params", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/reports/not-a-uuid/transition",

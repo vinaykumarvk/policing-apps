@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -29,7 +30,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence with invalid MIME type returns 400", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence with invalid MIME type returns 400", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/evidence",
@@ -45,7 +46,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     expect(body.message).toContain("application/x-msdownload");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence with valid MIME type succeeds", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence with valid MIME type succeeds", async () => {
     const fileContent = Buffer.from(`valid-evidence-${Date.now()}`).toString("base64");
     const res = await authInject(app, token, {
       method: "POST",
@@ -68,7 +69,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence rejects text/plain as invalid type", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence rejects text/plain as invalid type", async () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/evidence",
@@ -83,7 +84,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     expect(body.error).toBe("INVALID_FILE_TYPE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence with duplicate SHA-256 hash returns 409", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence with duplicate SHA-256 hash returns 409", async () => {
     const fileContent = Buffer.from("duplicate-evidence-content-fr02").toString("base64");
 
     // First upload — should succeed
@@ -119,7 +120,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     expect(body.error).toBe("DUPLICATE_EVIDENCE");
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence allows image/jpeg MIME type", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence allows image/jpeg MIME type", async () => {
     const fileContent = Buffer.from(`jpeg-content-${Date.now()}`).toString("base64");
     const res = await authInject(app, token, {
       method: "POST",
@@ -138,7 +139,7 @@ describe("Evidence Format Validation & Dedup — FR-02", () => {
     }
   });
 
-  it.skipIf(!dbReady)("POST /api/v1/evidence allows video/mp4 MIME type", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/evidence allows video/mp4 MIME type", async () => {
     const fileContent = Buffer.from(`mp4-content-${Date.now()}`).toString("base64");
     const res = await authInject(app, token, {
       method: "POST",

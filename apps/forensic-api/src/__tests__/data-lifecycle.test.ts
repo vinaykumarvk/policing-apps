@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { FastifyInstance } from "fastify";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
@@ -42,7 +43,7 @@ describe("Data Lifecycle — POST /api/v1/cases/:id/archive", () => {
 });
 
 describe("Data Lifecycle — GET /api/v1/cases/purge-pending", () => {
-  it.skipIf(!dbReady)("returns an array of cases pending purge", async () => {
+  it.skipIf(!DB_READY)("returns an array of cases pending purge", async () => {
     const res = await authInject(app, token, "GET", "/api/v1/cases/purge-pending");
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
