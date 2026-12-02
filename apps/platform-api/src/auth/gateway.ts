@@ -17,6 +17,7 @@ import { handleHierarchyRoute, isHierarchyRoute } from "./hierarchy-routes";
 import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
 import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
+import { ROLE_TEMPLATES } from "./role-templates";
 import type { JWK } from "jose";
 import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/authz/src";
 
@@ -48,6 +49,17 @@ export interface AuthGatewayOptions {
    * postings at todayIst(now) (§7.1), and the hierarchy, posting and me/scope routes are served.
    */
   postingStore?: PostingStore;
+  /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS; FR-008 §6.2). */
+  delegationLaunchTtlSeconds?: number;
+}
+
+/**
+ * Delegation roles (FR-008 §6.2): the user's role-template id plus each active posting's role_template. The template
+ * id is resolved from the persona (platform_admin → platform_administrator; AP personas are their own template ids).
+ */
+export function delegationRolesFor(persona: string, postingRoles: readonly string[]): string[] {
+  const template = ROLE_TEMPLATES.find((t) => t.persona === persona)?.id ?? persona;
+  return [...new Set([template, ...postingRoles])];
 }
 
 export interface AuthGateway {
@@ -73,6 +85,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     evidenceSink: options.evidenceSink,
     signingKey: options.signingKey,
     demoAllowAllLaunches: options.demoAllowAllLaunches,
+    ...(options.delegationLaunchTtlSeconds !== undefined ? { delegationLaunchTtlSeconds: options.delegationLaunchTtlSeconds } : {}),
     now,
   });
 
@@ -354,7 +367,15 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
-    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs);
+    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs, {
+      delegationRoles: async () => {
+        if (!found) return [];
+        const postings = options.postingStore
+          ? await options.postingStore.activePostings(found.user.userId, todayIst(now()))
+          : [];
+        return delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate));
+      },
+    });
     // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
     // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.
     const location = response?.headers.get("location") ?? "";

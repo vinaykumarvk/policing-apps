@@ -273,6 +273,39 @@ const DEFAULT_PLATFORM_APPS: readonly PlatformAppDefinition[] = [
       requireMfa: true,
     },
   },
+  // LLD FR-008 §6.1 (AC-008-5, FR-008 §16 step 6 — lands with the kavach-api SSO exchange, AP KAVACH P09). No
+  // DEFAULT_LAUNCH_TARGETS entry: the destination comes only from PLATFORM_LAUNCH_TARGETS ({"kavach": <kavach-ui origin>});
+  // unset → the existing 503 page and no token is minted.
+  {
+    id: "kavach",
+    module: "kavach",
+    domain: "kavach",
+    label: "AP KAVACH",
+    state: "pilot",
+    description: "Crime analytics, CCTNS query console and AI sign-off for AP Police.",
+    launch_url: "/domains/kavach",
+    status_reason_code: "PILOT_DOMAIN_GATE_PASSED",
+    platform_claim_gate: {
+      domain: "kavach",
+      status: "passed",
+      server_side_enforced: true,
+      evidence_ref: "P15-kavach-platform-sso",
+      checked_at: "2026-12-02T00:00:00Z",
+      reason_code: "SERVER_SIDE_PLATFORM_CLAIMS_ENFORCED",
+    },
+    entitlement_request: {
+      module: "kavach",
+      domain: "kavach",
+      permission: "kavach:use",
+      org_id: "ap-police",
+      unit_id: "ap-police",
+      jurisdiction: { country: "IN", state: "AP" },
+      requiredClearance: "confidential",
+      assignment: { queue_id: "kavach-home" },
+      purpose: "crime_analytics",
+      requireMfa: true,
+    },
+  },
 ];
 
 function stateEntitlementRequest(
@@ -328,8 +361,8 @@ function stateEntitlementRequest(
   }
 }
 
-/** Apps an AP officer launches by module (LLD FR-008 §5.3); kavach joins in P09 (§16 step 6). */
-const AP_TENANT_APPS = new Set(["dopams", "forensic", "social-media", "iqw"]);
+/** Apps an AP officer launches by module (LLD FR-008 §5.3); kavach joined in P09 (§16 step 6). */
+const AP_TENANT_APPS = new Set(["dopams", "forensic", "social-media", "iqw", "kavach"]);
 
 /**
  * AP tenant launch request (LLD FR-008 §5.3, D-11): the app's own module/domain/permission/clearance/purpose/MFA, but
