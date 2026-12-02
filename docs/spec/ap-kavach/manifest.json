@@ -991,6 +991,69 @@
         },
         "containers": "p03-* removed"
       }
+    },
+    "P06": {
+      "name": "Forensic report-publish step-up (FR-015 WP-5); discharges PC-001 / FR-001 R-5",
+      "branch": "ap-kavach-p06",
+      "base": "78e53c8",
+      "commits": [
+        "50e3a2b",
+        "1a6fe9d",
+        "424069c",
+        "48534d5",
+        "aeffe3c",
+        "a7c0274",
+        "fbc752f"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p06.sh",
+        "exit": 0,
+        "criteria": {
+          "P06-X1": "ok (platform-api reverify/launch 18/18; forensic stepup/report-publish 20/20)",
+          "P06-X2": "ok (forensic 426/426)",
+          "P06-X3": "ok (playwright step-up 5/5)",
+          "P06-X4": "ok (20 locale files 0 errors; 17 files 0 findings)",
+          "P06-X5": "ok (6 >= 1)",
+          "P06-V": "ok (dopams 411/411, forensic 426/426, social-media 569/569; DB_READY x3)"
+        }
+      },
+      "evidence": "docs/reviews/ap-kavach-P06-evidence.md",
+      "security_review": {
+        "report": "docs/reviews/security-review-ap-kavach-p06-2026-12-02.md",
+        "fixed": [
+          "F-1 (P1)",
+          "F-2 (P2)",
+          "F-3",
+          "F-6"
+        ],
+        "partial": [
+          "F-4",
+          "F-5"
+        ]
+      },
+      "escalated": false,
+      "executor_verdict": "implementation complete; checks/p06.sh GREEN locally (2026-12-03 00:10, fresh kv-env DBs on 56661/56662); C-2 release hold NOT lifted by the executor - human gate",
+      "operator_inputs": {
+        "release": {
+          "confirm per-user 15-min step-up row (FR-015 O-7)": "pending",
+          "lift C-2 release hold on forensic-api": "pending (human gate)"
+        }
+      },
+      "remaining_risks": [
+        "F-5 no forensic audit_event row for step-up create/consume",
+        "R-4 pre-existing api-core idempotency onResponse race (crud TC-044 flaked once)"
+      ],
+      "verification_gaps": [
+        "platform 302 mocked as location.replace in browser test (302 asserted in unit test)",
+        "no real-device iOS safe-area run",
+        "hi/pa stepup.* drafts"
+      ],
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "note": "API usage not exposed to the executor"
+      }
     }
   },
   "requirements": {
