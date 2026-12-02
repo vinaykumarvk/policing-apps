@@ -190,3 +190,31 @@ Decision needed: limit the AM-002-1 guard to leaves whose reference count is ≥
 N ≥ 100 000 (where it was designed), or apply it with a sampling tolerance, e.g. planted ≤ 0.9 × ref + 3√ref.
 Also: `contracts/api.openapi.yaml` v2 now documents `400` for cctnsGetFir. openapi.yaml was regenerated and the
 contract suite has the matching driver.
+
+## Round 3 (AM-002-8; merged 2026-12-02) — RE-OPENED on TC-026
+
+Implemented: the run-time guard is now planted per leaf ≤ 0.90 × ref + 3 × √ref, at every N
+(`src/generator/background.ts`). careers_per_fir stays 0.26. Every dataset generates (seed 42: 1 k/2 k/5 k/6 k/60 k/
+100 k train; seed 43: 1 k train and 20 k holdout). The golden fixture was regenerated (manifest sha256 `e0e25eb4…`),
+and so was `GENERATOR_CARD.md` (head mix PASS).
+
+**TC-026, holdout evaluated once (train seed 42 / 60 000, holdout seed 43 / 20 000): precision 0.940, recall 0.613.**
+Train had 24 359 units and the holdout 8 154. The threshold chosen on train per FR-010 §6.4 was 0.80. Precision passes
+(≥ 0.80) but recall does not (needs ≥ 0.75). Per the instruction, no parameter was changed afterwards.
+
+Check `p03-20261202-163033` (fresh containers, dev DB rebuilt from scratch):
+
+| Criterion | Result |
+|---|---|
+| P03-X1 | ok |
+| P03-X2 | **RED**: 114/115 pass; only TC-026 fails |
+| P03-X3 | ok (15/15) |
+| P03-X4 | ok (27/27, incl. the new cctnsGetFir 400 driver) |
+| P03-X5 | ok (17 s) |
+| P03-X6 | ok (verify.sh 233/0, validate.py PASS) |
+| P03-G | ok |
+
+Open for the spec owner: the planted repeat-offender signal is now too weak for THR-MODEL-RISK. Precision is high, but
+the train-side precision ≥ 0.85 threshold rule (0.80) leaves recall at 0.61. The options are FR-002 §5.9 /
+FR-010 §6.4 / THR-MODEL-RISK decisions; the holdout was already evaluated once, so any re-assessment needs a new
+holdout seed or an explicit waiver.

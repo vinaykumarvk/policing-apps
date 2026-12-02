@@ -30,13 +30,14 @@ export function plantBackground(ctx: Ctx): BackgroundSummary {
   if (nBg < 0.2 * ctx.N) throw new PlanTooDenseError("ERROR: --firs too small for planted structure");
   const plantedLeaf = ctx.leafShares.map(() => 0);
   for (const f of ctx.firs) plantedLeaf[f.leaf]++;
-  // AM-002-1 (LLD FR-002 §12): before residual calibration, planted FIRs per leaf must be <= 0.90 × reference
+  // AM-002-1 + AM-002-8 (LLD FR-002 §12): before residual calibration, planted FIRs per leaf must be
+  // <= 0.90 × reference + 3 × sqrt(reference) (reference = expected count for this N; Poisson noise margin)
   const over = ctx.m.leaves
     .map((l, i) => ({ leaf: l.crime_head_cd, planted: plantedLeaf[i], ref: ctx.leafShares[i] * ctx.N }))
-    .filter((x) => x.planted > 0.9 * x.ref);
+    .filter((x) => x.planted > 0.9 * x.ref + 3 * Math.sqrt(x.ref));
   if (over.length) {
     throw new PlantedExceedsReferenceError(
-      `ERROR: PLANTED_EXCEEDS_REFERENCE: planted FIRs exceed 0.90 x reference for ${over.map((x) => `${x.leaf} (planted ${x.planted}, reference ${x.ref.toFixed(1)})`).join(", ")}`,
+      `ERROR: PLANTED_EXCEEDS_REFERENCE: planted FIRs exceed 0.90 x reference + 3 x sqrt(reference) for ${over.map((x) => `${x.leaf} (planted ${x.planted}, reference ${x.ref.toFixed(1)})`).join(", ")}`,
       over.map((x) => x.leaf),
     );
   }

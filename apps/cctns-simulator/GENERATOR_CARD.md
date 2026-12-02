@@ -11,7 +11,7 @@ Synthetic stand-in for the Andhra Pradesh CCTNS (NCRB IIF-1 … IIF-7) used to b
 - District populations: 2011 Census aggregated to the 2022 districts (approximate, relative weights only); HQ coordinates approximate public values.
 - District × head tilt: none (all 1.0, no published district mix transcribed).
 - Planted-volume scale: hotspot intensity and anomaly rate × min(1, N / 100000) = 1 for this run (interpretation recorded in docs/reviews/P03-escalation.md E-2).
-- careers_per_fir = 0.26: AM-002-7 design-time search (scripts/choose-careers.ts) — largest value in 0.20..0.35 with train seed 42 / 100 000 planting ≤ 0.65 N and every leaf ≤ 0.90 × reference; fixed for all profiles and sizes.
+- careers_per_fir = 0.26: AM-002-7 design-time search (scripts/choose-careers.ts) — largest value in 0.20..0.35 with train seed 42 / 100 000 planting ≤ 0.65 N and every leaf ≤ 0.90 × reference (strict AM-002-7 rule); fixed for all profiles and sizes. Run-time guard (AM-002-8): planted per leaf ≤ 0.90 × reference + 3 × √reference.
 - Index-head PRP odds (AM-002-1): train R 0.40 / N 0.04; holdout R = N + 0.9 × (R − N) = 0.364 (the §5.9 holdout signal rule). Co-accused of R careers are class R with p 0.5 (AM-002-2). Anomaly cells per head ∝ calibrated head mix (AM-002-6).
 
 ## Parameters
