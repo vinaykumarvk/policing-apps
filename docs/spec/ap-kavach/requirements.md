@@ -82,7 +82,7 @@ Conventions: FR = functional requirement, AC = acceptance criterion (each testab
 | CAV-002 | Exact KPI set per role dashboard (UX handoff is an input) | Stage 6 (LLD FR-011) |
 | CAV-003 | Grid size and N for patrol recommendations; allocation rule and station-strength source for resource recommendations | Stage 6 (LLD FR-014) |
 | CAV-004 | FR-005 document retrieval: reuse the Knowledge/RAG service (Generic-RAG-app) over HTTP vs. embed retrieval in kavach-api | Stage 2 (data model: decides whether kavach-api stores documents) |
-| CAV-005 | Forecast accuracy threshold (the RFP sets none for forecasts): MASE target per crime head — **discharged 2026-12-02: MASE < 1.0 against the seasonal-naive baseline per crime head × district on the held-out period** | Stage 6 (LLD FR-010) |
+| CAV-005 | Forecast accuracy threshold (the RFP sets none for forecasts): MASE target per crime head — **discharged 2026-12-02: MASE against the seasonal-naive baseline per crime head × district on the held-out period; passes when the median series MASE < 1.0 and ≥ 95% of series have MASE < 1.0** | Stage 6 (LLD FR-010) |
 | CAV-007 | Routing rule for hybrid answers (SQL / document / both) and its decision inputs | Stage 6 (LLD FR-005) |
 | CAV-008 | How the API test suites authenticate once direct login is off by default (AC-015-5 vs AC-001-2) | Stage 6 (LLD FR-015) |
 | CAV-009 | How AES-256 at-rest disk encryption is verified for the demo bundle (AC-015-4) | Stage 7 (acceptance) |

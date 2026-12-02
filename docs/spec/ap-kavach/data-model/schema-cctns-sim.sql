@@ -158,12 +158,17 @@ CREATE TABLE IF NOT EXISTS cctns_outbox.fir_change (
   change_type     varchar(8)   NOT NULL CHECK (change_type IN ('INSERT','UPDATE')),
   changed_at      timestamptz  NOT NULL DEFAULT now()
 );
+-- FR-003 D-5 (migration 004, Gate B F-010): writer txid for the safe-watermark read, and a transaction-scoped
+-- advisory lock so outbox writers are serialised until commit (change_seq order = commit order).
+ALTER TABLE cctns_outbox.fir_change ADD COLUMN IF NOT EXISTS txid xid8 NOT NULL DEFAULT pg_current_xact_id();
+CREATE INDEX IF NOT EXISTS ix_fir_change_txid ON cctns_outbox.fir_change (txid);
 CREATE OR REPLACE FUNCTION cctns_outbox.record_fir_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     NEW.record_version := OLD.record_version + 1;
     NEW.updated_dt := now() AT TIME ZONE 'Asia/Kolkata';
   END IF;
+  PERFORM pg_advisory_xact_lock(7300201);          -- serialise outbox writers until commit (FR-003 D-5)
   INSERT INTO cctns_outbox.fir_change (fir_id, record_version, change_type)
   VALUES (NEW.fir_id, NEW.record_version, TG_OP);
   RETURN NEW;
@@ -327,3 +332,170 @@ BEGIN
     EXECUTE format('CREATE POLICY p_eval ON cctns.%I FOR SELECT TO kavach_eval USING (true)', t);
   END LOOP;
 END $$;
+
+-- ───────────── FR-002 D-9 (migration 002, Gate B F-011): child-table writes bump the parent FIR ─────────────
+-- Any INSERT/UPDATE/DELETE on a child table touches the FIR row, so record_fir_change() bumps record_version and
+-- writes one outbox row in the same transaction: one change path for every IIF table.
+-- The generator's bulk load sets cctns.bulk_load = 'on' (transaction-local) to skip the per-child bump.
+CREATE OR REPLACE FUNCTION cctns_outbox.bump_fir_from_child() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE v_fir bigint;
+BEGIN
+  IF current_setting('cctns.bulk_load', true) = 'on' THEN RETURN NULL; END IF;
+  IF TG_TABLE_NAME = 't_appeal' THEN
+    SELECT d.fir_id INTO v_fir FROM cctns.t_court_disposal d
+     WHERE d.disposal_id = CASE WHEN TG_OP = 'DELETE' THEN OLD.disposal_id ELSE NEW.disposal_id END;
+  ELSIF TG_OP = 'DELETE' THEN v_fir := OLD.fir_id;
+  ELSE v_fir := NEW.fir_id;
+  END IF;
+  IF v_fir IS NOT NULL THEN
+    UPDATE cctns.t_fir_registration SET updated_dt = updated_dt WHERE fir_id = v_fir;
+  END IF;
+  -- an UPDATE that moves a child to another FIR bumps both (nested IFs: t_appeal has no fir_id)
+  IF TG_OP = 'UPDATE' THEN
+    IF TG_TABLE_NAME <> 't_appeal' THEN
+      IF OLD.fir_id IS DISTINCT FROM NEW.fir_id THEN
+        UPDATE cctns.t_fir_registration SET updated_dt = updated_dt WHERE fir_id = OLD.fir_id;
+      END IF;
+    END IF;
+  END IF;
+  RETURN NULL;
+END $$;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['t_fir_act_section','t_crime_details','t_fir_person','t_arrest',
+                           't_property_seizure','t_final_report','t_court_disposal','t_appeal'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_bump_fir ON cctns.%I', t);
+    EXECUTE format('CREATE TRIGGER trg_bump_fir AFTER INSERT OR UPDATE OR DELETE ON cctns.%I
+                    FOR EACH ROW EXECUTE FUNCTION cctns_outbox.bump_fir_from_child()', t);
+  END LOOP;
+END $$;
+
+-- ───────────── FR-003 D-3 (migration 005): OAuth2 client-credentials store (CAV-B10) ─────────────
+CREATE SCHEMA IF NOT EXISTS cctns_api;
+CREATE TABLE IF NOT EXISTS cctns_api.oauth_client (
+  client_id          varchar(64)  PRIMARY KEY CHECK (client_id ~ '^[a-z0-9][a-z0-9_-]{2,63}$'),
+  client_secret_hash text         NOT NULL CHECK (client_secret_hash LIKE 'scrypt$%'),
+  scopes             text[]       NOT NULL CHECK (scopes <@ ARRAY['cctns.fir.read','cctns.person.read','cctns.changes.read']::text[]),
+  active             boolean      NOT NULL DEFAULT true,
+  updated_at         timestamptz  NOT NULL DEFAULT now()
+);
+GRANT USAGE ON SCHEMA cctns_api TO cctns_writer;
+GRANT SELECT, INSERT, UPDATE ON cctns_api.oauth_client TO cctns_writer;
+REVOKE ALL ON SCHEMA cctns_api FROM kavach_query, kavach_eval;
+REVOKE ALL ON ALL TABLES IN SCHEMA cctns_api FROM kavach_query, kavach_eval;
+
+-- ───────────── FR-002 §3.4 (migration 003, CAV-B10, AC-002-2): data dictionary as column comments ─────────────
+-- Read by FR-004's runtime dictionary and the generated docs/data-dictionary.md. Every table and column in schema
+-- cctns has a comment (verify.sh asserts none is missing); cctns_truth/_outbox/_scope/_api are never in the dictionary.
+COMMENT ON TABLE  cctns.m_state IS 'IIF master: states.';
+COMMENT ON COLUMN cctns.m_state.state_cd IS 'LGD state code.';
+COMMENT ON COLUMN cctns.m_state.state_name IS 'State name (English).';
+COMMENT ON TABLE  cctns.m_district IS 'IIF master: revenue/police districts.';
+COMMENT ON COLUMN cctns.m_district.dist_cd IS 'District code (state code + 2 digits).';
+COMMENT ON COLUMN cctns.m_district.state_cd IS 'Parent state code.';
+COMMENT ON COLUMN cctns.m_district.dist_name_en IS 'District name in English.';
+COMMENT ON COLUMN cctns.m_district.dist_name_te IS 'District name in Telugu.';
+COMMENT ON TABLE  cctns.m_police_station IS 'IIF master: police stations.';
+COMMENT ON COLUMN cctns.m_police_station.ps_cd IS 'Police station code (district code + 4 digits).';
+COMMENT ON COLUMN cctns.m_police_station.dist_cd IS 'District of the station.';
+COMMENT ON COLUMN cctns.m_police_station.ps_name_en IS 'Station name in English.';
+COMMENT ON COLUMN cctns.m_police_station.ps_name_te IS 'Station name in Telugu.';
+COMMENT ON COLUMN cctns.m_police_station.ps_lat IS 'Station latitude (WGS84).';
+COMMENT ON COLUMN cctns.m_police_station.ps_long IS 'Station longitude (WGS84).';
+COMMENT ON COLUMN cctns.m_police_station.active_flag IS 'Station active. Codes: Y=active, N=inactive.';
+COMMENT ON TABLE  cctns.m_act IS 'Master of Acts.';
+COMMENT ON COLUMN cctns.m_act.act_cd IS 'Act code.';
+COMMENT ON COLUMN cctns.m_act.act_name IS 'Full name of the Act with year.';
+COMMENT ON COLUMN cctns.m_act.act_short IS 'Short name (BNS, IPC, NDPS …).';
+COMMENT ON TABLE  cctns.m_section IS 'Sections of Acts.';
+COMMENT ON COLUMN cctns.m_section.act_cd IS 'Act code.';
+COMMENT ON COLUMN cctns.m_section.section_cd IS 'Section number as printed (e.g. 303(2)).';
+COMMENT ON COLUMN cctns.m_section.section_desc IS 'Section heading.';
+COMMENT ON TABLE  cctns.m_crime_head IS 'Crime-head classification (NCRB-aligned, two levels).';
+COMMENT ON COLUMN cctns.m_crime_head.crime_head_cd IS 'Crime head code; the part before ''_'' is the top-level head.';
+COMMENT ON COLUMN cctns.m_crime_head.crime_head_en IS 'Crime head in English.';
+COMMENT ON COLUMN cctns.m_crime_head.crime_head_te IS 'Crime head in Telugu.';
+COMMENT ON COLUMN cctns.m_crime_head.parent_cd IS 'Parent (top-level) head; NULL for a top-level head.';
+COMMENT ON TABLE  cctns.m_court IS 'Courts.';
+COMMENT ON COLUMN cctns.m_court.court_cd IS 'Court code.';
+COMMENT ON COLUMN cctns.m_court.dist_cd IS 'District of the court.';
+COMMENT ON COLUMN cctns.m_court.court_name IS 'Court name.';
+COMMENT ON TABLE  cctns.t_person IS 'Persons named in FIRs (complainant, accused, victim, witness).';
+COMMENT ON COLUMN cctns.t_person.person_id IS 'Person identifier.';
+COMMENT ON COLUMN cctns.t_person.name_en IS 'Full name in English (house name first).';
+COMMENT ON COLUMN cctns.t_person.name_te IS 'Full name in Telugu (house name first).';
+COMMENT ON COLUMN cctns.t_person.gender_cd IS 'Gender. Codes: M=male, F=female, T=transgender, U=unknown.';
+COMMENT ON COLUMN cctns.t_person.age_yrs IS 'Age in years at registration.';
+COMMENT ON COLUMN cctns.t_person.relative_name IS 'Father''s or husband''s name.';
+COMMENT ON COLUMN cctns.t_person.address_text IS 'Address.';
+COMMENT ON COLUMN cctns.t_person.dist_cd IS 'District of residence.';
+COMMENT ON COLUMN cctns.t_person.mobile_no IS 'Mobile number (synthetic).';
+COMMENT ON COLUMN cctns.t_person.uid_no IS 'Aadhaar-like number (synthetic, never valid).';
+COMMENT ON TABLE  cctns.t_fir_registration IS 'First Information Report registration (IIF-1).';
+COMMENT ON COLUMN cctns.t_fir_registration.fir_id IS 'FIR identifier.';
+COMMENT ON COLUMN cctns.t_fir_registration.fir_reg_num IS 'Registration number <ps_cd>/<year>/<serial>.';
+COMMENT ON COLUMN cctns.t_fir_registration.ps_cd IS 'Registering police station.';
+COMMENT ON COLUMN cctns.t_fir_registration.fir_reg_dt IS 'Registration date-time (IST).';
+COMMENT ON COLUMN cctns.t_fir_registration.info_receipt_dt IS 'Information received date-time (IST).';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_from_dt IS 'Occurrence window start (IST).';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_to_dt IS 'Occurrence window end (IST).';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_place_text IS 'Place of occurrence.';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_lat IS 'Occurrence latitude (WGS84).';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_long IS 'Occurrence longitude (WGS84).';
+COMMENT ON COLUMN cctns.t_fir_registration.occ_geo_prec_cd IS 'Location precision. Codes: O=occurrence point known, S=station only, N=none.';
+COMMENT ON COLUMN cctns.t_fir_registration.complainant_id IS 'Complainant person.';
+COMMENT ON COLUMN cctns.t_fir_registration.brief_facts IS 'Brief facts.';
+COMMENT ON COLUMN cctns.t_fir_registration.fir_status_cd IS 'FIR status. Codes: UI=under investigation, CS=charge-sheeted, FR=final report (closure), CL=closed after court disposal.';
+COMMENT ON COLUMN cctns.t_fir_registration.record_version IS 'Change counter.';
+COMMENT ON COLUMN cctns.t_fir_registration.updated_dt IS 'Last change (IST).';
+COMMENT ON TABLE  cctns.t_fir_act_section IS 'Acts and sections invoked in the FIR.';
+COMMENT ON COLUMN cctns.t_fir_act_section.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_fir_act_section.act_cd IS 'Act code.';
+COMMENT ON COLUMN cctns.t_fir_act_section.section_cd IS 'Section number.';
+COMMENT ON TABLE  cctns.t_crime_details IS 'Crime details (IIF-2).';
+COMMENT ON COLUMN cctns.t_crime_details.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_crime_details.crime_head_cd IS 'Crime head.';
+COMMENT ON COLUMN cctns.t_crime_details.modus_operandi IS 'Modus operandi.';
+COMMENT ON COLUMN cctns.t_crime_details.property_value IS 'Property involved in INR.';
+COMMENT ON COLUMN cctns.t_crime_details.weapon_used IS 'Weapon used.';
+COMMENT ON TABLE  cctns.t_fir_person IS 'Persons linked to an FIR.';
+COMMENT ON COLUMN cctns.t_fir_person.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_fir_person.person_id IS 'Person.';
+COMMENT ON COLUMN cctns.t_fir_person.role_cd IS 'Role in the FIR. Codes: ACC=accused, VIC=victim, COMP=complainant, WIT=witness.';
+COMMENT ON TABLE  cctns.t_arrest IS 'Arrests and surrenders (IIF-3).';
+COMMENT ON COLUMN cctns.t_arrest.arrest_id IS 'Arrest identifier.';
+COMMENT ON COLUMN cctns.t_arrest.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_arrest.person_id IS 'Person arrested.';
+COMMENT ON COLUMN cctns.t_arrest.arrest_type_cd IS 'Codes: ARR=arrested, SUR=surrendered.';
+COMMENT ON COLUMN cctns.t_arrest.arrest_dt IS 'Arrest date-time (IST).';
+COMMENT ON COLUMN cctns.t_arrest.ps_cd IS 'Arresting police station.';
+COMMENT ON TABLE  cctns.t_property_seizure IS 'Property seized (IIF-4).';
+COMMENT ON COLUMN cctns.t_property_seizure.seizure_id IS 'Seizure identifier.';
+COMMENT ON COLUMN cctns.t_property_seizure.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_property_seizure.property_type_cd IS 'Codes: VEH=vehicle, CASH=cash, GOLD=gold/jewellery, MOB=mobile phone, DRUG=narcotic drug, LIQ=liquor, ARMS=arms, OTH=other.';
+COMMENT ON COLUMN cctns.t_property_seizure.description IS 'Description of the property.';
+COMMENT ON COLUMN cctns.t_property_seizure.quantity IS 'Quantity.';
+COMMENT ON COLUMN cctns.t_property_seizure.unit_cd IS 'Unit of quantity. Codes: NOS, KG, G, L.';
+COMMENT ON COLUMN cctns.t_property_seizure.value_inr IS 'Value in INR.';
+COMMENT ON COLUMN cctns.t_property_seizure.seizure_dt IS 'Seizure date-time (IST).';
+COMMENT ON TABLE  cctns.t_final_report IS 'Final report under section 193 BNSS / 173 CrPC (IIF-5).';
+COMMENT ON COLUMN cctns.t_final_report.final_report_id IS 'Final report identifier.';
+COMMENT ON COLUMN cctns.t_final_report.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_final_report.report_type_cd IS 'Codes: CS=charge sheet, FR=final report (closure).';
+COMMENT ON COLUMN cctns.t_final_report.report_dt IS 'Report date-time (IST).';
+COMMENT ON COLUMN cctns.t_final_report.court_cd IS 'Court the report was filed in.';
+COMMENT ON COLUMN cctns.t_final_report.accused_count IS 'Number of accused charge-sheeted.';
+COMMENT ON TABLE  cctns.t_court_disposal IS 'Court disposal (IIF-6).';
+COMMENT ON COLUMN cctns.t_court_disposal.disposal_id IS 'Disposal identifier.';
+COMMENT ON COLUMN cctns.t_court_disposal.fir_id IS 'FIR.';
+COMMENT ON COLUMN cctns.t_court_disposal.court_cd IS 'Court.';
+COMMENT ON COLUMN cctns.t_court_disposal.disposal_dt IS 'Disposal date-time (IST).';
+COMMENT ON COLUMN cctns.t_court_disposal.result_cd IS 'Codes: CONV=convicted, ACQ=acquitted, DISC=discharged, COMP=compounded, PEND=pending.';
+COMMENT ON TABLE  cctns.t_appeal IS 'Appeals (IIF-7).';
+COMMENT ON COLUMN cctns.t_appeal.appeal_id IS 'Appeal identifier.';
+COMMENT ON COLUMN cctns.t_appeal.disposal_id IS 'Court disposal appealed against.';
+COMMENT ON COLUMN cctns.t_appeal.appeal_dt IS 'Appeal date-time (IST).';
+COMMENT ON COLUMN cctns.t_appeal.appellate_court IS 'Appellate court.';
+COMMENT ON COLUMN cctns.t_appeal.result_cd IS 'Codes: UPH=upheld, REV=reversed, MOD=modified, PEND=pending.';

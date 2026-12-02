@@ -73,3 +73,9 @@ BEGIN
     EXECUTE format('CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON kavach.%I FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn()', t);
   END LOOP;
 END $$;
+
+-- CAV-B09 / FR-010 §3.2: the only way serving code reads risk scores — usable (signed CONCUR/MODIFY) outputs only.
+CREATE OR REPLACE VIEW analytics.v_risk_score_usable AS
+SELECT r.* FROM analytics.risk_score r
+ WHERE r.output_id IS NOT NULL AND public.ai_output_is_usable(r.output_id);
+CREATE INDEX IF NOT EXISTS ix_risk_score_output ON analytics.risk_score (output_id);

@@ -114,8 +114,8 @@ The full table is in DATA_MODEL §11. The decisions behind it:
 | alert, sm_alert | enter `ESCALATED%`; or, while escalated, `unit_id` changes or `escalation_level` rises with `pending_approval` not true | S-3 moves the unit up and raises the level. S-2 raises the level with pending = TRUE, which is a request and is not gated. A reject (S-4) changes neither. Each escalation step consumes a fresh output. |
 | legal_mapping (3 DBs) | `confirmed` false→true, `reviewer_status`→APPROVED, forensic `state_id`→CONFIRMED or `approved_by` set; or `confirmed_by/at` (+ forensic `approved_by/at`) re-stamped on an approved row | Covers D-7, D-8, F-1, F-2, S-7 and S-8. `reviewed_by/at` are not stamps because a later REJECT review also writes them. |
 | unocross_draft | state APPROVED, or `approved_by/at` set or re-stamped | D-12 |
-| forensic.report | state APPROVED/PUBLISHED, or `approved_by/approved_at/published_at` set or re-stamped | F-7. The re-stamp rule also gates re-approval after NEW_VERSION_PUB (PUBLISHED→DRAFT keeps `approved_by`). |
-| report_instance | state APPROVED/EXPORTED, `approved_by` set or re-stamped, or first `exported_at` | S-13. `exported_at` is re-stamped on every export and is not an approval. An export of an unapproved AI report is still gated, because the first `exported_at` makes the row approved. |
+| forensic.report | first approval; entry into APPROVED/PUBLISHED from any other state; or `approved_by`/`approved_at` re-stamped. `published_at` is not a stamp. | F-7. PUBLISH of an approved version is not a new approval. NEW_VERSION_PUB (PUBLISHED→DRAFT, `forensic_report.json:17`) keeps the stamps, so the row stays "approved" and its old link stays frozen. Re-approval re-stamps `approved_at` and swaps the link to the new version's signed output in the same statement (§4.1, Gate C att. 3 F-002). Re-entering APPROVED/PUBLISHED without that fails `AI_GATE_OUTPUT_CONSUMED`. |
+| report_instance | first approval; entry into APPROVED/EXPORTED from any other state; or `approved_by` re-stamped | S-13. No un-approve path today (REJECT is IN_REVIEW→DRAFT, before approval); the state-entry rule covers any future one. `exported_at` is re-stamped on every export and is not an approval. An export of an unapproved AI report is still gated, because the first `exported_at` makes the row approved. |
 | ai_finding | NOT CONFIRMED/ESCALATED → CONFIRMED/ESCALATED | F-6. FALSE_POSITIVE/NEEDS_REVIEW are not gated. Gating them (attempt 2) made rejection impossible. |
 | sm classification | `review_status`→REVIEWED | No real writer (S-11). Kept so a future "rely on" path is gated. |
 | dopams classification | none | No approval or reliance state on any path (D-13). Only origin and link binding apply. |
@@ -165,7 +165,9 @@ Every caller is a thin wrapper that builds `args` and calls it:
 
 `signOff()` is internal and not exported. A lint/test asserts that no other `INSERT INTO ai_signoff` exists in any app.
 
-### 4.1 Raise and link at production time (A)
+### 4.1 Raise and link at production time (A); raise-only for re-approval
+
+Raise **and link** only while the legacy row is not approved. When the row is still "approved" by its retained stamps, the link is frozen (R5) and linking alone fails `AI_GATE_LINK_FROZEN`. This is the forensic report after NEW_VERSION_PUB, the only un-approve path among the gated tables (checked: unocross REJECTED is terminal, SM report REJECT precedes approval, legal mappings/findings/alerts have no path back, and alerts leave ESCALATED via RESOLVE). In that case the new version's output is raised **without linking** (`raiseOutput` with `subjectRef 'report:<pk>'`). The link is swapped by `apply()` in the approving statement (§4.2 step 7).
 
 ```
 BEGIN;                                   -- when the AI output is produced or an AI escalation is requested
@@ -189,16 +191,20 @@ BEGIN;
        subject_ref NULL or app = 'kavach'      → entry must be 'NO_LEGACY_STATE' (no legacy effect)
        entry is a LegacyStateHandler          → continue
        no entry                               → INTERNAL_ERROR, ROLLBACK, nothing written
-  3. legacy row unlinked (ai_output_id IS NULL) and the entry has lazyRaise
+  3. no signable output for the row (ai_output_id IS NULL, or the linked output is no longer PENDING_REVIEW and no
+     pending output with this subject_ref exists) and the entry has lazyRaise
        → outputId := handler.lazyRaise(client, pk)   -- raiseOutput(requested_by='system:<app>:legacy-backfill')
-                                                      -- + UPDATE <table> SET ai_output_id — SAME transaction
+                                                      -- + link only if the row is not approved — SAME transaction
   4. signer := signerFromClaims(principal, output.node_path)          -- SIGNER_POSTING_REQUIRED
   5. MODIFY with !handler.modifyAllowed → AI_SIGNOFF_MODIFY_NOT_ALLOWED;
      handler.contentHashCheck (DRAFTED_DOCUMENT) false → CONFLICT
   6. INSERT ai_signoff (...)                       -- DB validates; trigger sets ai_output.status
-  7. legacyState := handler.apply(client, pk, outcome, { decision, basis, modifiedPayload, signer, extra })
-                                                   -- UPDATE / executeTransition(client, …); trg_gate → ai_gate_enforce
-                                                   -- consumes the output on approval events
+  7. legacyState := handler.apply(client, pk, outcome, { outputId, decision, basis, modifiedPayload, signer, extra })
+                                                   -- approving outcomes: the FIRST statement sets ai_output_id = ctx.outputId
+                                                   -- together with the approval stamp / state entry (one UPDATE), so a
+                                                   -- re-approval swaps the link exactly where the DB allows it (R5);
+                                                   -- trg_gate → ai_gate_enforce checks the NEW output (signed, subject,
+                                                   -- unit, unconsumed) and consumes it
 COMMIT;   -- any error → ROLLBACK of everything; P0001 → SU-DB-ERROR-MAPPER → that code's taxonomy status (§8)
 ```
 
@@ -213,7 +219,15 @@ SELECT DISTINCT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
 
 It refuses equally if an entry is `'NO_LEGACY_STATE'` for any of those tables. `'NO_LEGACY_STATE'` is only for kavach outputs or a NULL `subject_ref`.
 
-**REJECT keeps the link.** `apply(…, 'REJECTED', …)` never clears `ai_output_id`, so the row records which AI output was rejected. The row is not approved, so R5 allows a later raise to swap the link to a new output (§3.1).
+**REJECT keeps the link.** `apply(…, 'REJECTED', …)` never clears or changes `ai_output_id`, so the row records which AI output was rejected. A raise-only output that was rejected (re-approval case) is still found through its `subject_ref`. If the row is not approved, R5 allows a later raise to swap the link (§3.1).
+
+**Re-approval (F-002), in database terms:**
+- The only statement that may change the link of an approved row also re-stamps `approved_at`/`approved_by`, or enters an approved state.
+- In that statement the new output must be signed (CONCUR/MODIFY), have `subject_ref` = this row, cover the row's unit, and not be consumed. The old output is consumed and can never approve again.
+- Clearing the link in that statement fails `AI_GATE_SIGNOFF_REQUIRED`. Swapping without a re-stamp fails `AI_GATE_LINK_FROZEN`.
+- `verify.sh` probes `f002(...)` cover publish → NEW_VERSION_PUB → edit → raise → sign → re-approve, and each refusal.
+
+**Contract amendment needed (SU-AI-SIGNOFF v4):** `LegacyStateHandler.apply` ctx gains `outputId: string` (the output just signed), and `lazyRaise` links only when the row is not approved.
 
 ### 4.3 `legacyStateRegistry`
 
@@ -228,13 +242,13 @@ The registry lives in `packages/ai-signoff/src/legacy-registry.ts`; each app reg
 | `classification_result` | dopams | **no approval effect** (returns `{}`): no approval or reliance state exists (DATA_MODEL §11); the sign-off is recorded only | no legacy change (returns `{}`) | RISK_FLAG | false / — |
 | `legal_mapping` | forensic | `state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at, rationale=basis`; MODIFY sets `statute_id` | `state_id='REJECTED', rejected_by/at, rejection_reason=basis` | LEGAL_SECTION_SUGGESTION | **true** / — |
 | `ai_finding` | forensic | `executeTransition(client, …, CONFIRM_* / ESCALATE_*)` | `executeTransition(client, …, REJECT_FP_*)` | SUSPECT_LINK / RISK_FLAG (§5 F-6) | false / — |
-| `report` | forensic | `approved_at/by` stamp + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
+| `report` | forensic | `UPDATE report SET ai_output_id = ctx.outputId, approved_at = now(), approved_by = signer` (one statement: the gated event that also swaps the link on re-approval) + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
 | `legal_mapping` | social-media | `reviewer_status='APPROVED', reviewed_by/at, confirmed=true, confirmed_by/at`; MODIFY sets `statute_id` | `reviewer_status='REJECTED', reviewed_by/at` | LEGAL_SECTION_SUGGESTION | **true** / — |
 | `classification_result` | social-media | `review_status='REVIEWED', reviewed_by/at` (no caller today) | no legacy change (returns `{}`) | RISK_FLAG | false / — |
-| `report_instance` | social-media | `approved_by` + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
+| `report_instance` | social-media | `UPDATE report_instance SET ai_output_id = ctx.outputId, approved_by = signer` (one statement) + `executeTransition(client, …, APPROVE)` | `executeTransition(client, …, REJECT)` | DRAFTED_DOCUMENT (only if `ai_assisted`) | false / hash of `content_jsonb` |
 | `sm_alert` | social-media | S-3 UPDATE (unit → parent, level+1, `state_id='ESCALATED'`) or `executeTransition(client, …)` for S-5/S-6 | S-4 UPDATE | ESCALATION (only if `escalation_source` is NULL/'AI') | false / — |
 
-These 12 entries cover every table with a `trg_gate` (dopams 5, forensic 3, social_media 4). `executeTransition` must accept the caller's `PoolClient` (workflow-bridge change in all three apps) so the transition commits with the sign-off.
+These 12 entries cover every table with a `trg_gate` (dopams 5, forensic 3, social_media 4). Every approving `apply` sets `ai_output_id = ctx.outputId` in the same UPDATE as its approval stamp or state change. That is a no-op when the row is already linked to this output, and the link swap when it is a re-approval. `executeTransition` must accept the caller's `PoolClient` (workflow-bridge change in all three apps) so the transition commits with the sign-off.
 
 ### 4.4 Rules
 
@@ -250,7 +264,9 @@ These 12 entries cover every table with a `trg_gate` (dopams 5, forensic 3, soci
 Every approve/confirm/escalate endpoint below follows these rules:
 
 - **Request body:** `{ decision: 'CONCUR'|'MODIFY'|'REJECT', basis: string (20..4000, VAL-013), modifiedPayload?: object }`. The body never carries rank, node or time.
-- **Validation:** missing or invalid basis → 400 `AI_SIGNOFF_BASIS_INVALID` (taxonomy).
+- **Validation (two layers, two codes):**
+  - Request-schema layer (`basis: {type: string, minLength: 20, maxLength: 4000}`, `decision` enum): a missing basis, fewer than 20 characters, more than 4000, or a missing/unknown decision → 400 `VALIDATION_ERROR` (Fastify schema; nothing reaches the DB).
+  - DB word rule (`ai_signoff_basis_check`: two whitespace-separated runs of ≥ 3 non-space/punct/digit characters; Telugu passes): a basis of ≥ 20 characters that fails it → 400 `AI_SIGNOFF_BASIS_INVALID` (mapped from the CHECK by SU-DB-ERROR-MAPPER).
 - **Implementation:** every endpoint below is a thin wrapper. It authenticates, maps legacy params to `{subjectRef: '<table>:<pk>' (or outputId), principal, decision, basis, modifiedPayload, extra}` and calls `signOffAndApply()` (§4), which lazily raises if the row is unlinked. The wrapper never writes the legacy row or `ai_signoff` itself.
 - **Offline:** the UI disables the action when `isOffline`.
 - **Who may act:** the existing role guards stay. Rank and jurisdiction come from the gate.
@@ -272,7 +288,7 @@ Every approve/confirm/escalate endpoint below follows these rules:
 | D-13 | No change required. If a future screen lets an officer "accept" a risk flag, it must add a registry entry and go through `signOffAndApply`. |
 | D-14 / S-14 | `/reports/generate` raises a DRAFTED_DOCUMENT output for the generated text and returns `outputId`. Saving that text into `report_instance`/`report` must send `outputId`. The API links it, which makes `ai_assisted=true`. |
 | F-6 | Finding transition CONFIRM_*/ESCALATE_*/REJECT_FP_* → wrapper over `signOffAndApply` (registry runs `executeTransition`) (SUSPECT_LINK when the finding links two persons/entities, else RISK_FLAG. No `finding_type` vocabulary exists in code or migrations today, so the importer must set `finding_type` from a closed list, and the list → type mapping is fixed in `packages/ai-signoff` config). FALSE_POSITIVE = REJECT decision. |
-| F-7 / S-13 | APPROVE/REJECT on an `ai_assisted` report → wrapper over `signOffAndApply` (registry does the stamp + transition). Non-AI reports keep the existing route, but its stamp + transition move into one transaction. |
+| F-7 / S-13 | APPROVE/REJECT on an `ai_assisted` report → wrapper over `signOffAndApply` (registry does the stamp + transition). Non-AI reports keep the existing route, but its stamp + transition move into one transaction. NEW_VERSION_PUB on a published AI-assisted report: the edit flow raises the new version's DRAFTED_DOCUMENT output **without linking** (§4.1); APPROVE then signs it, and the registry swaps the link while re-stamping `approved_at`. PUBLISH needs no new sign-off. |
 | S-1/S-2/S-5 | S-2 (SLA scheduler) sets `escalation_source='SLA'` with the request: not an AI output, no raise, approval not gated. S-1/S-5 officer requests set `escalation_source='OFFICER'` and `approval_requested_by`: not gated. AI-sourced requests (`escalation_source='AI'`, e.g. a classifier/rule recommending escalation) raise and link an ESCALATION output (A), node = parent unit path. The source is set in the request statement; it cannot be relabelled while the escalation is open. |
 | S-3 | For AI-sourced escalations → wrapper over `signOffAndApply` (registry `sm_alert`.approve = the existing UPDATE incl. the unit move). SLA/OFFICER-sourced approvals keep the existing route with a required basis recorded in `escalation_reason`. For the next step, raise a new output and swap the link in the approving UPDATE (allowed only there). |
 | S-11 | None now. Any future REVIEWED writer goes through `signOffAndApply`. |
@@ -329,7 +345,8 @@ This matches UX Q-009's proposal (MODIFY only for patrol and legal) and makes th
 | Link cleared or swapped after approval | `AI_GATE_LINK_FROZEN` | 409 |
 | Output already used for another approval | `AI_GATE_OUTPUT_CONSUMED` | 409 |
 | UPDATE/DELETE on `ai_output_use` | `AI_GATE_USE_APPEND_ONLY` | 409 |
-| Basis invalid | `AI_SIGNOFF_BASIS_INVALID` | 400 |
+| Basis missing, < 20 or > 4000 characters (request schema) | `VALIDATION_ERROR` | 400 |
+| Basis ≥ 20 characters failing the DB word rule | `AI_SIGNOFF_BASIS_INVALID` | 400 |
 | Self / out of scope / rank too low | `AI_SIGNOFF_SELF` / `AI_SIGNOFF_OUT_OF_SCOPE` / `AI_SIGNOFF_RANK` | 403 |
 | Expired / not pending | `AI_SIGNOFF_EXPIRED` / `AI_SIGNOFF_NOT_PENDING` | 409 |
 
@@ -354,7 +371,7 @@ SU-DB-ERROR-MAPPER extracts the code from the P0001 message prefix and answers w
 
 ## 10. Verification evidence and test specification
 
-**DB evidence:** `docs/spec/ap-kavach/data-model/verify.sh`, run from the repo root. It does a clean build from repo migrations plus the artefact DDL, loaded twice. Result 2026-12-02: **135 passed, 0 failed** on two consecutive clean runs; after CAV-C03: **152 passed, 0 failed** on two consecutive clean runs.
+**DB evidence:** `docs/spec/ap-kavach/data-model/verify.sh`, run from the repo root. It does a clean build from repo migrations plus the artefact DDL, loaded twice. Result 2026-12-02: **135 passed, 0 failed** on two consecutive clean runs; after CAV-C03: **152 passed, 0 failed** on two consecutive clean runs; after Gate C att. 3 (F-002 re-approval + data-plane DDL): **186 passed, 0 failed** on two consecutive clean runs.
 
 - The 61 `cavb08(...)` probes cover every Gate B attempt-3 vector and the happy paths.
 - One `signoff: Telugu basis accepted` probe covers the coordinator's basis CHECK change. The punctuation-only basis test is unchanged and still rejected.
@@ -374,6 +391,7 @@ SU-DB-ERROR-MAPPER extracts the code from the P0001 message prefix and answers w
 | Wrong type / unsigned / rejected | `output of wrong type`, `linked output still pending`, `linked output REJECTed` |
 | Not over-gated | `MANUAL mapping entered confirmed needs no output`, `finding: FALSE_POSITIVE not gated`, `sm alert: escalation request not gated`, `LLM->rules reclassify stays AI (allowed)` |
 | CAV-C03 | `cavc03(sm) escalation_source:` pending AI request relabelled SLA / OFFICER, escalated AI alert relabelled OFFICER, relabel in the approving statement, value outside set (all refused); `SLA escalation (request + approve) not gated`, `OFFICER escalation not gated`, `explicit AI escalation still gated`; `RULE_ENGINE` accepted by CHECK, gated (dopams, SM), `RULE_ENGINE->MANUAL relabel` refused, happy path with own output; dopams `escalation request (D-1 columns) not gated`, `escalation approve (D-2) without link` refused, `with own signed output (happy)`, `escalation reject (D-3) not gated` |
+| F-002 re-approval | `f002(forensic)`: approve + publish in separate transactions; NEW_VERSION_PUB + edit keep the old link; re-enter PUBLISHED without re-approval refused (CONSUMED); link a new output outside approval refused (FROZEN); swap without re-stamp refused; swap to unsigned / other-subject / other-unit output with re-stamp refused; re-stamp with the old output refused (CONSUMED); clearing the link while re-stamping refused; swap + re-stamp with the fresh signed output succeeds; v2 publish; swap back to the v1 output refused. `f002(sm)`: an SLA escalation step cannot swap in an unsigned output |
 | Happy paths | own signed output approves its own row: dopams legal / alert / alert-at-state-node / unocross; forensic legal / finding / two-statement report approve in one transaction; SM alert / next step with fresh output / report / legal; ledger row recorded; linking derives `ai_assisted` |
 
 **App tests the FR-012 build must add** (TS-FR012-INT, per app, against a DB with migration 002):
@@ -381,12 +399,13 @@ SU-DB-ERROR-MAPPER extracts the code from the P0001 message prefix and answers w
 | Test | Expected |
 |---|---|
 | Each §5 path's happy flow | Raise → sign (other officer, basis) → approve: 200. Legacy columns set, `ai_signoff` row, `ai_output_use` row, all in one transaction. |
-| Approve without basis | 400 `AI_SIGNOFF_BASIS_INVALID`; no row changed |
+| Approve without basis, or with a 19-character basis | 400 `VALIDATION_ERROR`; no row changed |
+| Approve with a 25-character punctuation/digit basis | 400 `AI_SIGNOFF_BASIS_INVALID`; no row changed |
 | Approve by the requester | 403 `AI_SIGNOFF_SELF` |
 | Approve out of jurisdiction or below rank | 403 `AI_SIGNOFF_OUT_OF_SCOPE` / `AI_SIGNOFF_RANK`; unit not covered → 403 `AI_GATE_UNIT_MISMATCH` |
 | Reject | `ai_signoff` REJECT plus the legacy reject state; the row is not approvable afterwards without a new output |
 | Forensic `/confirm` | Goes through the gate and sets `state_id='CONFIRMED'` |
-| Old one-click call (no decision/basis) | 400 `AI_SIGNOFF_BASIS_INVALID` (or `VALIDATION_ERROR` for a missing decision) |
+| Old one-click call (no decision/basis) | 400 `VALIDATION_ERROR` |
 | Same sign-off via generic, federated and legacy endpoint | All three produce the identical `ai_signoff` + legacy state (one code path) |
 | Sign an unlinked legacy row through the generic route (by `subjectRef`) | `lazyRaise` + sign + legacy effect commit together; on any failure none of them exist |
 | `subject_ref` table missing from the registry | INTERNAL_ERROR before any insert; no `ai_signoff`, no `ai_output` |

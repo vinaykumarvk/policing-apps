@@ -16,7 +16,9 @@
 --   R4 every column that represents approval is watched (state, flags and approver/approval stamps); an approval
 --      event = row becomes approved, or an approval stamp is re-set on an approved row.
 --   R5 while a row is approved its link cannot be cleared or swapped, except in the statement that is itself a
---      new, gated approval event (e.g. a further escalation step consuming a fresh output).
+--      new, gated approval event (a fresh approval stamp / further escalation step). A swap in that statement is
+--      always fully checked against the NEW output: signed (usable), subject-matching, unit-covering, unconsumed —
+--      even when the row is not AI-sourced (Gate C att. 3 F-002: re-approval after forensic NEW_VERSION_PUB).
 --   Rejections / false-positive marking are not gated (not adverse; a REJECT sign-off never makes an output usable).
 
 -- ═════════════ common (dopams, forensic, social_media) ═════════════
@@ -78,8 +80,10 @@ BEGIN
       RAISE EXCEPTION 'AI_GATE_SUBJECT_MISMATCH: output % is for %, not %', o.output_id, coalesce(o.subject_ref, '<none>'), p_subject_ref USING ERRCODE = 'P0001';
     END IF;
   END IF;
-  IF NOT (p_event AND p_new_ai) THEN RETURN; END IF;
-  -- approval event on an AI-originated row
+  IF NOT (p_event AND (p_new_ai OR (p_op = 'UPDATE' AND p_old_link IS DISTINCT FROM p_new_link AND p_old_approved))) THEN
+    RETURN;
+  END IF;
+  -- approval event on an AI-originated row, or a link swap carried by a re-approval (R5)
   IF p_new_link IS NULL THEN
     RAISE EXCEPTION 'AI_GATE_SIGNOFF_REQUIRED: no linked AI output for %', p_subject_ref USING ERRCODE = 'P0001';
   END IF;
@@ -211,6 +215,7 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     old_appr := OLD.state_id = 'APPROVED' OR OLD.approved_by IS NOT NULL OR OLD.approved_at IS NOT NULL;
     ev := new_appr AND (NOT old_appr
+            OR (NEW.state_id = 'APPROVED' AND OLD.state_id IS DISTINCT FROM 'APPROVED')      -- state entry (F-002)
             OR (NEW.approved_by IS NOT NULL AND NEW.approved_by IS DISTINCT FROM OLD.approved_by)
             OR (NEW.approved_at IS NOT NULL AND NEW.approved_at IS DISTINCT FROM OLD.approved_at));
   ELSE
@@ -307,6 +312,7 @@ BEGIN
     old_ai   := OLD.mapping_source IS DISTINCT FROM 'MANUAL' OR OLD.ai_output_id IS NOT NULL;
     old_appr := OLD.confirmed IS TRUE OR OLD.state_id = 'CONFIRMED' OR OLD.approved_by IS NOT NULL;
     ev := new_appr AND (NOT old_appr
+            OR (NEW.state_id = 'CONFIRMED' AND OLD.state_id IS DISTINCT FROM 'CONFIRMED')     -- state entry (F-002)
             OR (NEW.confirmed_by IS NOT NULL AND NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by)
             OR (NEW.confirmed_at IS NOT NULL AND NEW.confirmed_at IS DISTINCT FROM OLD.confirmed_at)
             OR (NEW.approved_by  IS NOT NULL AND NEW.approved_by  IS DISTINCT FROM OLD.approved_by)
@@ -336,8 +342,11 @@ BEGIN
 END $$;
 
 -- report (DRAFTED_DOCUMENT when ai_assisted). ai_assisted is derived from the link (a linked report is AI-assisted)
--- and one-way. Approved = state APPROVED/PUBLISHED or approved_by/approved_at/published_at set;
--- approval stamps approved_by, approved_at, published_at.
+-- and one-way. Approved = state APPROVED/PUBLISHED or approved_by/approved_at/published_at set.
+-- Approval event = first approval, entry into APPROVED/PUBLISHED from any other state, or an approved_by/approved_at
+-- re-stamp. NEW_VERSION_PUB (PUBLISHED -> DRAFT) keeps the stamps, so the old link stays frozen; the new version is
+-- re-approved by re-stamping approved_at and swapping ai_output_id to its fresh signed output in the SAME statement
+-- (Gate C att. 3 F-002). published_at is not a stamp: PUBLISH of an approved version is not a new approval.
 CREATE OR REPLACE FUNCTION gate_forensic_report_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE old_appr boolean := false; new_appr boolean; ev boolean;
 BEGIN
@@ -346,9 +355,9 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     old_appr := OLD.state_id IN ('APPROVED','PUBLISHED') OR OLD.approved_by IS NOT NULL OR OLD.approved_at IS NOT NULL OR OLD.published_at IS NOT NULL;
     ev := new_appr AND (NOT old_appr
+            OR (NEW.state_id IN ('APPROVED','PUBLISHED') AND OLD.state_id NOT IN ('APPROVED','PUBLISHED'))   -- state entry
             OR (NEW.approved_by  IS NOT NULL AND NEW.approved_by  IS DISTINCT FROM OLD.approved_by)
-            OR (NEW.approved_at  IS NOT NULL AND NEW.approved_at  IS DISTINCT FROM OLD.approved_at)
-            OR (NEW.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at));
+            OR (NEW.approved_at  IS NOT NULL AND NEW.approved_at  IS DISTINCT FROM OLD.approved_at));
   ELSE
     ev := new_appr;
   END IF;
@@ -452,7 +461,9 @@ BEGIN
   new_appr := NEW.state_id IN ('APPROVED','EXPORTED') OR NEW.approved_by IS NOT NULL OR NEW.exported_at IS NOT NULL;
   IF TG_OP = 'UPDATE' THEN
     old_appr := OLD.state_id IN ('APPROVED','EXPORTED') OR OLD.approved_by IS NOT NULL OR OLD.exported_at IS NOT NULL;
-    ev := new_appr AND (NOT old_appr OR (NEW.approved_by IS NOT NULL AND NEW.approved_by IS DISTINCT FROM OLD.approved_by));
+    ev := new_appr AND (NOT old_appr
+            OR (NEW.state_id IN ('APPROVED','EXPORTED') AND OLD.state_id NOT IN ('APPROVED','EXPORTED'))   -- state entry
+            OR (NEW.approved_by IS NOT NULL AND NEW.approved_by IS DISTINCT FROM OLD.approved_by));
   ELSE
     ev := new_appr;
   END IF;

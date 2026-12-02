@@ -1,8 +1,8 @@
 # Contracts — open issues (AP KAVACH Phase 0 + 1, Stage 5)
 
-v5 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yaml` (v1). v2 applies the coordinator's decisions of 2026-12-02. Architecture records them as ADR-K8 … ADR-K11 and the coordinator also updated the DDL (`kavach_eval`, `evaluation_run.status`). Changed contract entries carry a bumped `version` (2 in v2, 2 or 3 in v3). Requirements, data model, architecture and code were not edited by the contracts stage.
+v6 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yaml` (v1). v2 applies the coordinator's decisions of 2026-12-02. Architecture records them as ADR-K8 … ADR-K11 and the coordinator also updated the DDL (`kavach_eval`, `evaluation_run.status`). Changed contract entries carry a bumped `version` (2 in v2, 2 or 3 in v3). Requirements, data model, architecture and code were not edited by the contracts stage.
 
-**Status: all 25 RESOLVED, 0 OPEN.** v5 applies the Gate C attempt-2 findings (3 BLOCK, 9 CONDITIONAL, INFO) and requirements v1.8 §9 (AMB-05…AMB-29) on top of v4; changed entries carry a bumped version (contract files: api 5, auth-matrix 6, state-machines 5, error-taxonomy 5, integration-map 5, shared-utilities 5, testing 5, nfr-thresholds 5, dependency-register 4, env 7).
+**Status: all 25 RESOLVED, 0 OPEN.** v6 applies the Gate C attempt-3 findings (3 BLOCK, CONDITIONAL, INFO), the LLD FR-002/003/009/010/013 contract amendments and the operator's forecast-threshold decision; changed entries carry a bumped version (contract files: api 6, auth-matrix 7, state-machines 6, error-taxonomy 6, integration-map 6, shared-utilities 6, testing 6, nfr-thresholds 6, dependency-register 5, env 8).
 
 ## Resolved
 
@@ -34,6 +34,60 @@ v5 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yam
 | OI-20 | **Follow the data model (`bind_scope`).** ADR-K2 is now fixed in architecture.md. | already applied in v1 (`SR-SQL-RLS`, `SU-SCOPE-BINDER`, `INT-CCTNS-QUERY-DB`) |
 | OI-21 | **FIR-point and person-linked layers are served by kavach-api, scoped per user; Martin serves only non-crime layers** (ADR-K11); tightened by OI-21a. | `INT-TILES` v2, env `TILE_SERVER_URL`/`MARTIN_DATABASE_URL` v2 |
 | OI-22 | *No change needed.* The DDL seeds six protected types (adds ESCALATION) against AC-012-1's five. This is a superset; the rank table lists all six. | — |
+
+## Gate C attempt 3 findings (operator: fix all, targeted re-check)
+
+| Finding | Fix | Applied in |
+|---|---|---|
+| F-001 BLOCK | SM-ALERT now matches SR-ALERT-RECIPIENT / AMB-16. A caller may see, acknowledge and close an alert when the alert node is under one of their postings, or one of their postings is inside the rule area. T-AL-01..03 carry the recipient actor and guard plus `scope_rule: SR-ALERT-RECIPIENT`. The forbidden row is "not a recipient → 404". The alert API summaries say the same. Tests: an in-area SHO is allowed; an out-of-area SHO gets an empty list and 404. | `SM-ALERT` v4, `API-KAV-ALERT-005..007`, `TS-FR011-INT-01` |
+| F-002 BLOCK | T-LG-05 no longer covers reports (NEW_VERSION_PUB keeps the row approved). New **T-LG-10** handles report re-approval: the new output is raised unlinked, and the approving UPDATE swaps `ai_output_id` and re-stamps `approved_at` in one statement, which the gate checks against the new output. Swapping without re-approval is refused (`AI_GATE_LINK_FROZEN`). The report handlers' `apply()` sets `ai_output_id` to the signed output. Test case: publish → NEW_VERSION_PUB → edit → raise → sign → re-approve, plus swap-without-re-approval refused. *The DDL owner implements the matching trigger.* | `SM-LEGACY-GATE` v3, `SU-AI-SIGNOFF` v5, `TS-FR012-INT-03` |
+| F-003 BLOCK | Analytics AN-001..007 are now service-only operations in api.openapi.yaml (`x-internal`, `analyticsServiceToken`, server `http://analytics:8000`); AN-008 is the public `/health`. Auth rows: `svc_kavach_api` allowed, everyone else denied. New scope rule **SR-SERVICE-SCOPE**: paths come only from kavach-api's verified caller scope or the worker scheduler at state level, never from user input. AN-004 is marked sensitive and audited. `validate.py` now requires every integration-map endpoint to have an operation and an auth row. | api, auth-matrix, integration-map, `TS-AN-AUTH-01` |
+| F-005 | `createDelegationAuth(app, {jwks, routePrefix})`. The session principal and TS-FR012-INT-02 now say "j + postings[]". | shared-utilities, testing |
+| F-006 | TS-FR015-INT-01 no longer claims a startup failure for `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` (it has no effect, OI-17). | testing |
+| F-007 | NFR-4 install VM = AMB-10 (8 vCPU / 32 GB / 200 GB SSD / Ubuntu 24.04). New `TS-FR002-STATIC-01` covers AC-002-2 (naming lint, COMMENT ON data dictionary). AMB-21 startup guard is in env `AUTH_DIRECT_LOGIN` and TS-FR015-INT-01. AMB-26 CI triggers are on TS-FR010-EVAL-01 (PRs touching analytics or prompts, plus nightly; failures block merge). AMB-22 scoped unmask is in SU-PII-MASKER: a per-request server-side token→value map, unmasked only for values in the caller's scope. | nfr, testing, env, `SU-PII-MASKER` v2 |
+| F-008 | `allow_list_separate_process` adds GPL-2.0-only, GPL-3.0-only/-or-later and AGPL-3.0-only/-or-later. | dependency-register |
+| F-009 | The forbidden row now reads "AI/NULL → SLA/OFFICER while open (db)"; other directions sit under A-LG-04 (application). | `SM-LEGACY-GATE` |
+| F-010 | Residual risk recorded: a compromised kavach-api can act for officers who launched within the last 900 s. Domain apps record the delegation jti and kavach request id in the sign-off audit. | `INT-PLATFORM-DELEGATION`, `INT-SIGNOFF-FEDERATION`, `SU-AI-SIGNOFF`, `SU-DELEGATION-TOKEN` |
+| F-011 | 23502 added to the fallback. `organization_unit_unit_type_check` → VALIDATION_ERROR. A basis under 20 chars → VALIDATION_ERROR (schema); the word rule → AI_SIGNOFF_BASIS_INVALID. | error-taxonomy |
+| F-012 | `JWT_SECRET` must be unique per service (deploy readiness check). Session JWTs carry iss = aud = the app id, and verifiers check both. | env, `SU-DELEGATION-TOKEN` |
+| F-013 | API-triggered transitions carry `scope_rule`. `validate.py` resolves each trigger's method + path to its operation and requires the same scope rule as the auth row (mutation-tested). | state-machines, validate.py |
+| Forecast | Operator decision: the forecast passes when the median series MASE < 1.0 AND ≥ 95 % of series have MASE < 1.0. | `THR-MODEL-FORECAST` v4 |
+
+### Late amendment from the DDL/LLD owner (LLD FR-012)
+- **SU-AI-SIGNOFF v6:** `apply()` receives `ctx.outputId` (the signed output). Re-approvable tables set `ai_output_id` to it in the re-stamping UPDATE. `lazyRaise` links only when the row is NOT currently approved; otherwise it raises unlinked and the link is swapped at re-approval (T-LG-01, T-LG-10).
+- **SM-LEGACY-GATE v4:** entering an approved state always counts as an approval event (unocross APPROVED, report_instance APPROVED/EXPORTED, forensic legal_mapping CONFIRMED, forensic report APPROVED/PUBLISHED). `published_at` is no longer an approval stamp.
+- **Basis rule:** missing, < 20 or > 4000 chars → 400 `VALIDATION_ERROR` (schema); ≥ 20 chars failing the word rule → 400 `AI_SIGNOFF_BASIS_INVALID`. Applied to the taxonomy and TS-FR012-INT-03.
+
+### LLD contract amendments applied
+- **FR-002:** A-3 calibration small-share rule (< 1 % share → ≤ 0.1 pp absolute deviation); the monthly check reports `NOT_CALIBRATED`.
+- **FR-003:**
+  - A-2/A-8: `cctnsListChanges` documents the advisory lock.
+  - A-3: 429/500/503 are covered by TS-FR003-INT-01.
+  - A-4: contract-test dependency is active.
+  - A-5: `CctnsChange.ps_cd` (required) and `fir_reg_num`.
+  - A-6: `CCTNS_CONTRACT_*` env vars.
+- **FR-009:**
+  - A-3: ajv runtime registration.
+  - A-4: custom partitioner on fir_id.
+  - A-5: T-CC-06 triggers extended.
+  - A-6: `STANDBY` state with T-CC-11/12.
+  - A-7: dead-letter `external_id`.
+  - Kafka topic auto-create is off (env + TS-FR009-INT-01).
+- **FR-010:**
+  - A-1: offline training job may use `kavach_eval`.
+  - A-3: `ANALYTICS_ARTIFACT_DIR`.
+  - A-5: `ANALYTICS_UNAVAILABLE` reasons `UPSTREAM_DOWN` / `NO_APPROVED_MODEL`.
+  - A-7: AN-004 `threshold`.
+  - A-8: joblib.
+  - A-9: risk scoring moved to the kavach-api worker schedule.
+- **FR-013:**
+  - A-2: `ux_eval_run_running` → `EVALUATION_RUN_IN_PROGRESS`, also emitted by analytics.
+  - A-3: AN-006 errors; analytics creates the RUNNING row.
+  - A-4: T-ER-01 actor includes the LLM-route recorder; null-baseline rule.
+  - A-5: `svc_ci` may list model versions.
+  - A-6: yaml reuse noted.
+  - `EVAL_SET_HASH_MISMATCH` registered as a reason string.
+- **Not contract items (DDL/LLD owners):** FR-002 A-2; FR-003 A-1; FR-009 A-1, A-9; FR-010 A-2, A-4, A-6, A-10; FR-013 A-1; the SM report-swap trigger for F-002.
 
 ## Gate C attempt 2 findings (coordinator decisions, 2026-12-02)
 

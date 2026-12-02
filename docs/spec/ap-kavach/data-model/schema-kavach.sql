@@ -371,3 +371,109 @@ DO $$ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS ix_alert_rule_path ON kavach.alert_rule USING gist (node_path);
 CREATE INDEX IF NOT EXISTS ix_risk_score_path ON analytics.risk_score USING gist (node_path);
+
+-- ═════════════ Data-plane LLD amendments (Gate C att. 3) ═════════════
+-- FR-009 D-9.2 (migration 009): station → hierarchy path in the kavach DB (the consumer's enrichment source;
+-- also used for district derivation, F-018). Loaded from the hierarchy file by an idempotent script.
+CREATE TABLE IF NOT EXISTS kavach.station_scope (
+  ps_cd         varchar(12)  PRIMARY KEY,
+  node_path     ltree        NOT NULL,
+  district_path ltree        NOT NULL,
+  source        text         NOT NULL,
+  loaded_at     timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT station_scope_in_district CHECK (node_path <@ district_path)
+);
+CREATE INDEX IF NOT EXISTS ix_station_scope_node ON kavach.station_scope USING gist (node_path);
+CREATE INDEX IF NOT EXISTS ix_station_scope_district ON kavach.station_scope (district_path);
+
+-- FR-010 D-5 (migration 010): accused facts per FIR version, written by the FR-009 consumer in the same store
+-- transaction as fir_event. gender_cd is for fairness slicing only, never a model feature.
+CREATE TABLE IF NOT EXISTS analytics.fir_accused_event (
+  fir_id            bigint       NOT NULL,
+  record_version    integer      NOT NULL,
+  registered_at_utc timestamptz  NOT NULL,
+  person_ref        text         NOT NULL,                 -- CCTNS person_id as text
+  age_yrs           smallint,
+  gender_cd         char(1)      NOT NULL CHECK (gender_cd IN ('M','F','T','U')),
+  co_accused_count  smallint     NOT NULL CHECK (co_accused_count >= 0),
+  weapon_flag       boolean      NOT NULL,
+  night_flag        boolean      NOT NULL,
+  crime_head_cd     varchar(8)   NOT NULL,
+  ps_cd             varchar(12)  NOT NULL,
+  node_path         ltree        NOT NULL,
+  PRIMARY KEY (fir_id, record_version, person_ref, registered_at_utc)
+);
+SELECT create_hypertable('analytics.fir_accused_event', 'registered_at_utc', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS ix_fir_accused_person ON analytics.fir_accused_event (person_ref, registered_at_utc);
+CREATE INDEX IF NOT EXISTS ix_fir_accused_path   ON analytics.fir_accused_event USING gist (node_path);
+CREATE OR REPLACE VIEW analytics.fir_accused_current AS
+SELECT a.* FROM analytics.fir_accused_event a
+  JOIN (SELECT fir_id, max(record_version) AS v FROM analytics.fir_event GROUP BY fir_id) l
+    ON l.fir_id = a.fir_id AND l.v = a.record_version;
+
+-- FR-010 D-11: clustering parameters actually used, per result row
+ALTER TABLE analytics.hotspot_result ADD COLUMN IF NOT EXISTS params jsonb NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS ix_hotspot_lookup ON analytics.hotspot_result (area_path, method, crime_head_cd, computed_at DESC);
+
+-- FR-010 A-6: STL trend components for the state and district nodes (lower nodes: counts with NULL components)
+CREATE TABLE IF NOT EXISTS analytics.trend_component (
+  model_version_id uuid         NOT NULL REFERENCES kavach.model_version,
+  node_path        ltree        NOT NULL,                  -- 'ap' or a district path
+  crime_head_cd    varchar(8)   NOT NULL,                  -- top-level head
+  week_start       date         NOT NULL,
+  fir_count        integer      NOT NULL,
+  trend            numeric(10,3),
+  seasonal         numeric(10,3),
+  resid            numeric(10,3),
+  computed_at      timestamptz  NOT NULL DEFAULT now(),
+  PRIMARY KEY (model_version_id, node_path, crime_head_cd, week_start)
+);
+
+-- FR-013 D-2/D-3/D-4 (migration 013): report in the run row; one RUNNING run per (model, set); completion function
+ALTER TABLE kavach.evaluation_run ADD COLUMN IF NOT EXISTS uat_report jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_eval_run_running
+  ON kavach.evaluation_run (model_version_id, eval_set_id) WHERE status = 'RUNNING';
+CREATE INDEX IF NOT EXISTS ix_eval_run_started ON kavach.evaluation_run (started_at DESC, eval_run_id DESC);
+CREATE INDEX IF NOT EXISTS ix_eval_run_model ON kavach.evaluation_run (model_version_id, started_at DESC);
+
+-- T-ER-01 + T-MV-01..05 in one place (SM-EVALUATION-RUN, SM-MODEL-VERSION). The caller has inserted the
+-- evaluation_metric / fairness_metric rows in the same transaction. NOT_FOUND / CONFLICT are internal signals.
+CREATE OR REPLACE FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text)
+RETURNS TABLE (status_before text, status_after text, transitions text[])
+LANGUAGE plpgsql AS $$
+DECLARE r kavach.evaluation_run; mv kavach.model_version; t text[] := '{}'; prev uuid;
+BEGIN
+  SELECT * INTO r FROM kavach.evaluation_run WHERE eval_run_id = p_run FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  IF r.status <> 'RUNNING' THEN RAISE EXCEPTION 'CONFLICT' USING ERRCODE = 'P0001'; END IF;
+  IF p_passed IS NULL THEN RAISE EXCEPTION 'CONFLICT' USING ERRCODE = 'P0001'; END IF;
+  PERFORM 1 FROM kavach.model_version
+    WHERE model_name = (SELECT model_name FROM kavach.model_version WHERE model_version_id = r.model_version_id)
+    ORDER BY model_version_id FOR UPDATE;
+  SELECT * INTO mv FROM kavach.model_version WHERE model_version_id = r.model_version_id;
+  UPDATE kavach.evaluation_run
+     SET status = 'COMPLETED', passed = p_passed, finished_at = now(), uat_report = p_report, uat_report_uri = p_report_uri
+   WHERE eval_run_id = p_run;                                                               -- T-ER-01
+  IF p_passed AND mv.status = 'CANDIDATE' THEN
+    UPDATE kavach.model_version SET status = 'RETIRED'
+     WHERE model_name = mv.model_name AND status = 'APPROVED' AND model_version_id <> mv.model_version_id;
+    IF FOUND THEN t := t || 'T-MV-03'::text; END IF;
+    UPDATE kavach.model_version SET status = 'APPROVED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-01'::text;
+  ELSIF NOT p_passed AND mv.status = 'CANDIDATE' THEN
+    UPDATE kavach.model_version SET status = 'REJECTED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-02'::text;
+  ELSIF NOT p_passed AND mv.status = 'APPROVED' THEN
+    UPDATE kavach.model_version SET status = 'REJECTED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-04'::text;
+    SELECT model_version_id INTO prev FROM kavach.model_version
+     WHERE model_name = mv.model_name AND status = 'RETIRED' ORDER BY created_at DESC, model_version_id DESC LIMIT 1;
+    IF prev IS NOT NULL THEN
+      UPDATE kavach.model_version SET status = 'APPROVED' WHERE model_version_id = prev;
+      t := t || 'T-MV-05'::text;
+    END IF;
+  END IF;   -- passed on APPROVED: no change; RETIRED / REJECTED versions are never changed by an evaluation
+  RETURN QUERY SELECT mv.status::text,
+                      (SELECT m.status::text FROM kavach.model_version m WHERE m.model_version_id = mv.model_version_id), t;
+END $$;
+REVOKE ALL ON FUNCTION kavach.complete_evaluation_run(uuid, boolean, jsonb, text) FROM PUBLIC;

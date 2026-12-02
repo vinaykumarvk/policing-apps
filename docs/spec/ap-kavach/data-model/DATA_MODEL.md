@@ -6,13 +6,13 @@ DDL (source of truth for table/column names):
 
 | File | Database | Purpose |
 |---|---|---|
-| `schema-cctns-sim.sql` | `cctns_sim` (new) | CCTNS simulator: masters, IIF-1…7 transactions, outbox, planted truth, scope + RLS |
-| `schema-kavach.sql` | `kavach` (new) | Query service, documents, integration hub, analytics store, model registry/evaluation, alerts, recommendations |
+| `schema-cctns-sim.sql` | `cctns_sim` (new) | CCTNS simulator: masters, IIF-1…7 transactions, outbox (+ writer `txid`, serialising advisory lock), child-table version bump, data-dictionary comments, OAuth client store `cctns_api.oauth_client`, planted truth, scope + RLS |
+| `schema-kavach.sql` | `kavach` (new) | Query service, documents, integration hub, analytics store (+ `fir_accused_event`, `trend_component`, `hotspot_result.params`), `kavach.station_scope`, model registry/evaluation (+ `uat_report`, one RUNNING run per model×set, `complete_evaluation_run()`), alerts, recommendations |
 | `schema-ai-signoff.sql` | `kavach`, `dopams`, `forensic`, `social_media` | Universal AI sign-off gate (shipped by `packages/ai-signoff`, migration 001) |
 | `schema-ai-signoff-links.sql` | `dopams`, `forensic`, `social_media` | `ai_output_id` link columns, FKs, unique links, consumption ledger `ai_output_use` and gate triggers on the existing approval tables (`packages/ai-signoff` migration 002; common section + per-app section; §11) |
-| `schema-kavach-post-signoff.sql` | `kavach` | FKs/guards that depend on the gate (recommendation → output, issue → signed output) |
+| `schema-kavach-post-signoff.sql` | `kavach` | FKs/guards that depend on the gate (recommendation → output, issue → signed output), view `analytics.v_risk_score_usable` (CAV-B09) |
 | `schema-amendments.sql` | `policing_platform`, `dopams`, `forensic`, `social_media` | Hierarchy, postings, superset enum, `hierarchy_path` |
-| `verify.sh` | all | Reproducible verification: clean build from repo migrations + these files, twice-load, 152 rule tests |
+| `verify.sh` | all | Reproducible verification: clean build from repo migrations + these files, twice-load, 186 rule tests |
 
 **Apply order** — app DBs: repo migrations → `schema-amendments.sql` (section) → `schema-ai-signoff.sql` → `schema-ai-signoff-links.sql` (section). `kavach`: `packages/api-core/src/migrations/shared/*` (incl. `002_connector_dead_letter.sql`, home of the CCTNS connector's dead letters, AC-009-4) → `schema-kavach.sql` → `schema-ai-signoff.sql` → `schema-kavach-post-signoff.sql`. `cctns_sim`: `schema-cctns-sim.sql`. `policing_platform`: repo migrations → `schema-amendments.sql` (platform section).
 
@@ -40,7 +40,7 @@ DDL (source of truth for table/column names):
 - **Hierarchy (FR-008).** `platform.hierarchy_node.path` is an `ltree` (`ap.<range>.<district>.<subdivision>.<circle>.<station>`); commissionerates sit at range level with police districts below; state-wide units hang off the state. CP and SP postings attach to district-level nodes (Gate A attempt 2 F-008). Rank ladder for sign-off (`min_rank_level`/`signer_rank_level`): 1 SHO, 2 CI, 3 SDPO/ACP, 4 SP/CP, 5 Range IG/DIG, 6 Addl. DGP, 7 DGP.
 - **Postings (AC-008-4).** `user_posting` has effective dates and `is_additional_charge`; an exclusion constraint prevents two overlapping substantive postings. Scope = union of active postings' node paths; claims refresh ≤ 15 min (LLD).
 - **Scope enforcement for generated SQL (AC-004-6).** Scope is not a settable variable. Exact sequence per generated query (Gate B attempt 3 F-003): `BEGIN; SELECT cctns_scope.bind_scope($1); SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '10s'; SET LOCAL ROLE kavach_query;` → the generated SQL sent as ONE prepared statement via the extended query protocol (which rejects multiple commands, so `RESET ROLE`/`COMMIT` cannot be smuggled in) → `COMMIT`. (`bind_scope` writes, so it must run before `SET TRANSACTION READ ONLY`.) The query service's login (member of `kavach_scope_binder` and `kavach_query`) calls `cctns_scope.bind_scope(paths)` once per transaction; this SECURITY DEFINER function writes `cctns_scope.txn_scope` keyed by `pg_current_xact_id()` and refuses a second bind (`SCOPE_ALREADY_BOUND`). The service then `SET LOCAL ROLE kavach_query` and runs the generated SQL. RLS policies call `in_scope(ps_cd)`, which reads only the row for the current transaction. `kavach_query` cannot call `bind_scope`, cannot read or write the scope tables, has no `EXECUTE` on `set_config`, no `UPDATE` on `pg_settings`, no `TEMPORARY`, so generated SQL cannot widen scope or switch role. No binding → no rows.
-- **Change feed (AC-009-2, AC-009-5).** A BEFORE INSERT/UPDATE trigger bumps `record_version` and writes `cctns_outbox.fir_change` in the same transaction. `change_seq` is the changed-since cursor; the connector stores it in `kavach.connector_cursor` and publishes with key `<fir_id>:<record_version>`; consumers de-duplicate via `kavach.consumed_event`.
+- **Change feed (AC-009-2, AC-009-5).** A BEFORE INSERT/UPDATE trigger bumps `record_version` and writes `cctns_outbox.fir_change` in the same transaction. Writes to any child table (IIF-2…7) touch the parent FIR row, so they take the same path (F-011, FR-002 D-9). Each outbox row carries the writer's `txid`, and writers are serialised by `pg_advisory_xact_lock(7300201)` until commit, so `change_seq` order equals commit order and readers stay below the safe watermark (F-010, FR-003 D-5). `change_seq` is the changed-since cursor; the connector stores it in `kavach.connector_cursor` and publishes with key `<fir_id>:<record_version>`; consumers de-duplicate via `kavach.consumed_event`.
 - **Analytics.** `fir_event` keeps every version; `fir_current` picks the latest. Dashboard aggregates are a plain materialized view refreshed on a schedule (AIC-001). `geo_precision` ∈ OCCURRENCE / STATION / NONE (§0.6).
 - **Sign-off gate (FR-012).**
   - Output types: the six AC-012-1 types are `is_protected`; a BEFORE UPDATE/DELETE trigger rejects any change to their flags (incl. flipping `adverse_capable` and `informational` together) and their deletion (`AI_OUTPUT_TYPE_PROTECTED`). CHECKs forbid adverse+informational and protected-but-not-adverse. Changes are audited with the acting officer (`app.user_id` GUC) and DB role.
@@ -181,7 +181,7 @@ The KAVACH-owned model passed adversarial review. The operator chose to sign off
 | R2 bound to the row's unit | every unit path of the row (`organization_unit.hierarchy_path`) must be `<@ ai_output.node_path`; unknown/unmapped unit → output must be at the state node (`nlevel = 1`) | `AI_GATE_UNIT_MISMATCH` |
 | R3 origin one-way, NULL = AI | AI(OLD) ∧ ¬AI(NEW) rejected; a linked row is AI; `report.ai_assisted` / `report_instance.ai_assisted` forced true when linked | `AI_GATE_ORIGIN_ONE_WAY` |
 | R4 every approval column watched | approval event = row becomes approved (state, flag or stamp) or an approval stamp is re-set on an approved row | `AI_GATE_SIGNOFF_REQUIRED` |
-| R5 link frozen after approval | link change on an approved row rejected unless the same statement is a new gated approval event | `AI_GATE_LINK_FROZEN` |
+| R5 link frozen after approval | link change on an approved row rejected unless the same statement is a new gated approval event; a swap in that statement is always checked against the NEW output (signed, subject, unit, unconsumed), and clearing it fails | `AI_GATE_LINK_FROZEN`, `AI_GATE_SIGNOFF_REQUIRED` |
 
 | DB.table | Type(s) | AI-originated when | Approved when | Approval event also on (stamps) | Unit |
 |---|---|---|---|---|---|
@@ -192,10 +192,10 @@ The KAVACH-owned model passed adversarial review. The operator chose to sign off
 | dopams.classification_result | RISK_FLAG | `classified_by` NULL/`'SYSTEM'` or linked | never (no approval path; see below) | — | — |
 | forensic.legal_mapping | LEGAL_SECTION_SUGGESTION | `mapping_source` ≠ `'MANUAL'` or linked | `confirmed` ∨ `state_id = 'CONFIRMED'` ∨ `approved_by` set | `confirmed_by/at`, `approved_by/at` | case / finding's case |
 | forensic.ai_finding | SUSPECT_LINK, RISK_FLAG | always (`analysis_source` defaults to MANUAL, never written: not trusted) | `state_id IN ('CONFIRMED','ESCALATED')` | — | case |
-| forensic.report | DRAFTED_DOCUMENT | `ai_assisted` (derived from link, one-way) | `state_id IN ('APPROVED','PUBLISHED')` ∨ `approved_by/approved_at/published_at` set | `approved_by`, `approved_at`, `published_at` | case |
+| forensic.report | DRAFTED_DOCUMENT | `ai_assisted` (derived from link, one-way) | `state_id IN ('APPROVED','PUBLISHED')` ∨ `approved_by/approved_at/published_at` set | entry into APPROVED/PUBLISHED from another state; `approved_by`, `approved_at` (not `published_at`). Re-approval after NEW_VERSION_PUB swaps the link in the re-stamping statement (Gate C att. 3 F-002) | case |
 | social_media.legal_mapping | LEGAL_SECTION_SUGGESTION | `mapping_source` ≠ `'MANUAL'` (incl. RULE_ENGINE, CAV-C03b) or linked | `confirmed` ∨ `reviewer_status = 'APPROVED'` | `confirmed_by`, `confirmed_at` | sm_alert / case |
 | social_media.classification_result | RISK_FLAG | `classified_by_llm` not false ∨ `classified_by` NULL/`'SYSTEM'` ∨ linked | `review_status = 'REVIEWED'` | — | entity (content/actor → state) |
-| social_media.report_instance | DRAFTED_DOCUMENT | `ai_assisted` (derived, one-way) | `state_id IN ('APPROVED','EXPORTED')` ∨ `approved_by`/`exported_at` set | `approved_by` (not `exported_at`, re-stamped per export) | `unit_id`, else case |
+| social_media.report_instance | DRAFTED_DOCUMENT | `ai_assisted` (derived, one-way) | `state_id IN ('APPROVED','EXPORTED')` ∨ `approved_by`/`exported_at` set | entry into APPROVED/EXPORTED from another state; `approved_by` (not `exported_at`, re-stamped per export) | `unit_id`, else case |
 | social_media.sm_alert | ESCALATION | `escalation_source` NULL or `'AI'` (CAV-C03a; `'SLA'`/`'OFFICER'` escalations are not AI outputs and are not gated; while an escalation is open — pending or ESCALATED* — an AI source cannot be relabelled) | `state_id LIKE 'ESCALATED%'` | unit moved, or `escalation_level` raised with `pending_approval` false | `unit_id` |
 
 Not gated (non-adverse): rejections, false-positive marking, `NEEDS_REVIEW`, escalation *requests*. The attempt-2 trigger on `ai_finding` gated every non-UNREVIEWED state, which made FALSE_POSITIVE impossible (a REJECT sign-off is never usable); now only CONFIRMED/ESCALATED are gated.
@@ -203,3 +203,22 @@ Not gated (non-adverse): rejections, false-positive marking, `NEEDS_REVIEW`, esc
 **dopams.classification_result — no approval trigger, by evidence:** no DOPAMS code writes a review/approval state on it (`review_status` default PENDING, never written); its readers are triage only — severity/priority_queue recalculation (`apps/dopams-api/src/routes/alert.routes.ts:411-431`), queue routing (`queue-routing.routes.ts:165-192`) — and rule inputs to AI legal-mapping suggestions (`services/legal-rule-evaluator.ts:166-171`). The adverse actions it can feed (escalation, legal-section confirmation) are gated on `alert` and `legal_mapping`. It still gets origin one-way and link binding.
 
 Evidence: `verify.sh` 2026-12-02, 61 CAV-B08 probes (every attempt-3 vector + happy paths per app) — **135 passed, 0 failed** on two consecutive clean runs; after CAV-C03 (17 more probes: AI→SLA/OFFICER relabel refused, SLA/OFFICER escalations not gated, RULE_ENGINE gated, DOPAMS D-1/D-2/D-3 escalation path with the new columns) — **152 passed, 0 failed** on two consecutive clean runs. Existing tests unchanged except the link-FK counts (dopams 4→5, social_media 3→4: the new `alert` / `sm_alert` links). Residual items and app changes: LLD `FR-012-legacy-enforcement.md`.
+
+## 12. Gate C attempt 3 amendments (2026-12-02)
+
+| Item | Change | File |
+|---|---|---|
+| F-002 re-approval of an approved-stamped row | The approval event also fires on state *entry* into an approved state (forensic `report`, `report_instance`, `unocross_draft`, forensic `legal_mapping`). `published_at` is no longer a stamp, so PUBLISH after approval is not a new approval. A link swap carried by a re-approval is fully checked even on non-AI-sourced rows. Of the gated tables, only forensic `report` (NEW_VERSION_PUB) un-approves while keeping its stamps. | `schema-ai-signoff-links.sql` |
+| FR-002 D-9 / F-011 | `cctns_outbox.bump_fir_from_child()` + `trg_bump_fir` on the 8 child tables; `cctns.bulk_load = 'on'` skips it for the generator's bulk load | `schema-cctns-sim.sql` |
+| FR-002 §3.4 / AC-002-2 / CAV-B10 | `COMMENT ON` every table and column of schema `cctns` (data dictionary) | `schema-cctns-sim.sql` |
+| FR-003 D-5 / F-010 | `fir_change.txid xid8` + index; `record_fir_change()` takes `pg_advisory_xact_lock(7300201)` | `schema-cctns-sim.sql` |
+| FR-003 D-3 / CAV-B10 | `cctns_api.oauth_client` (scrypt hash, scope allow-list); `kavach_query`/`kavach_eval` have no access | `schema-cctns-sim.sql` |
+| FR-009 D-9.2 | `kavach.station_scope (ps_cd, node_path, district_path, source, loaded_at)`, CHECK node within district | `schema-kavach.sql` |
+| FR-010 D-5, D-11, A-6 | `analytics.fir_accused_event` (hypertable) + view `fir_accused_current`; `hotspot_result.params jsonb NOT NULL DEFAULT '{}'` + lookup index; `analytics.trend_component` | `schema-kavach.sql` |
+| FR-010 §3.2 / CAV-B09 | view `analytics.v_risk_score_usable` (needs `ai_output_is_usable`, hence post-signoff) + `ix_risk_score_output` | `schema-kavach-post-signoff.sql` |
+| FR-013 D-2/D-3/D-4 | `evaluation_run.uat_report jsonb`; `ux_eval_run_running` (one RUNNING run per model × set); `kavach.complete_evaluation_run()` (T-ER-01, T-MV-01…05) | `schema-kavach.sql` |
+
+**Migration mapping.** The data-model files are the source of truth. FR-002/003/009/010/013 name separate app migrations (`cctns-simulator` 002–005, `kavach-api` 009/010/013) with the same statements. All are idempotent, so applying both the file copy (`001`) and the numbered files is harmless. Because FR-002 requires `001` to be a byte-identical copy of `schema-cctns-sim.sql`, `001` now already contains 002–005; those numbered files become no-ops, or are dropped by the FR-002/FR-003 build.
+
+Evidence: `verify.sh` — 34 new probes (15 F-002 re-approval/SLA-swap, 9 simulator, 10 kavach), **186 passed, 0 failed** on two consecutive clean runs.
+

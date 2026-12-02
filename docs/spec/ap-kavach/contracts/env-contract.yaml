@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 7
+  version: 8
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -402,7 +402,7 @@ variables:
   depends_on: []
   status: active
   name: AUTH_DIRECT_LOGIN
-  services: &id005
+  services: &id006
   - dopams-api
   - forensic-api
   - social-media-api
@@ -502,9 +502,10 @@ variables:
   description: Existing.
   example: null
 - id: ENV-JWT_SECRET
-  version: 1
+  version: 2
   source_requirement:
   - NFR-5
+  - Gate C att. 3 F-012
   depends_on: []
   status: active
   name: JWT_SECRET
@@ -513,7 +514,9 @@ variables:
   required: required (production)
   default: null
   origin: existing code
-  description: HS256 secret for local session tokens (auth-middleware.ts:33); FATAL if unset in production.
+  description: HS256 key for this app's OWN session tokens (auth-middleware.ts:33); FATAL if unset in production. Must be unique per service (kavach-api,
+    dopams-api, forensic-api, social-media-api, cctns-simulator) — the deploy readiness check compares fingerprints and fails on reuse; session
+    JWTs carry iss = aud = the app id and verifiers check both (Gate C att. 3 F-012).
   example: null
 - id: ENV-JWT_EXPIRES_IN
   version: 2
@@ -925,7 +928,7 @@ variables:
   depends_on: []
   status: active
   name: CCTNS_TRUTH_DATABASE_URL
-  services:
+  services: &id005
   - services/analytics
   kind: secret
   required: required for evaluation
@@ -2308,6 +2311,85 @@ variables:
   origin: third-party container env (apache/kafka)
   description: Must be false so topics always exist with the contract partition counts (created by the bundle init step).
   example: 'false'
+- id: ENV-ANALYTICS_ARTIFACT_DIR
+  version: 1
+  source_requirement:
+  - AC-010-6
+  depends_on:
+  - INT-ANALYTICS
+  status: active
+  name: ANALYTICS_ARTIFACT_DIR
+  services: *id005
+  kind: config
+  required: required
+  default: /var/lib/kavach/artifacts
+  origin: LLD FR-010 A-3
+  description: Directory for trained model artifacts (artifact_uri in kavach.model_version points here); on the encrypted volume.
+  example: null
+- id: ENV-CCTNS_CONTRACT_CLIENT_ID
+  version: 1
+  source_requirement:
+  - AC-003-2
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_CONTRACT_CLIENT_ID
+  services:
+  - CI / contract tests (TS-FR003-CONTRACT-01)
+  kind: secret
+  required: required in CI
+  default: null
+  origin: LLD FR-003 A-6
+  description: OAuth2 client (all scopes) used by the contract suite; CI/test only, never a runtime service.
+  example: null
+- id: ENV-CCTNS_CONTRACT_CLIENT_SECRET
+  version: 1
+  source_requirement:
+  - AC-003-2
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_CONTRACT_CLIENT_SECRET
+  services:
+  - CI / contract tests (TS-FR003-CONTRACT-01)
+  kind: secret
+  required: required in CI
+  default: null
+  origin: LLD FR-003 A-6
+  description: Secret of CCTNS_CONTRACT_CLIENT_ID; CI/test only.
+  example: null
+- id: ENV-CCTNS_CONTRACT_LIMITED_CLIENT_ID
+  version: 1
+  source_requirement:
+  - AC-003-2
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_CONTRACT_LIMITED_CLIENT_ID
+  services:
+  - CI / contract tests (TS-FR003-CONTRACT-01)
+  kind: secret
+  required: required in CI
+  default: null
+  origin: LLD FR-003 A-6
+  description: OAuth2 client with a reduced scope set, used to assert CCTNS_SCOPE_INSUFFICIENT; CI/test only.
+  example: null
+- id: ENV-CCTNS_CONTRACT_LIMITED_CLIENT_SECRET
+  version: 1
+  source_requirement:
+  - AC-003-2
+  depends_on:
+  - INT-CCTNS-SIM-API
+  status: active
+  name: CCTNS_CONTRACT_LIMITED_CLIENT_SECRET
+  services:
+  - CI / contract tests (TS-FR003-CONTRACT-01)
+  kind: secret
+  required: required in CI
+  default: null
+  origin: LLD FR-003 A-6
+  description: Secret of CCTNS_CONTRACT_LIMITED_CLIENT_ID; CI/test only.
+  example: null
 - id: ENV-DELEGATION_TOKEN_TTL_SECONDS
   version: 1
   source_requirement:
@@ -2350,7 +2432,7 @@ variables:
   - API-DOM-AUTH-002
   status: active
   name: PLATFORM_LOGIN_URL
-  services: *id005
+  services: *id006
   kind: config
   required: required when AUTH_DIRECT_LOGIN=false
   default: null

@@ -4,7 +4,7 @@
 # license-checker (npm) and pip-licenses (Python) against `allow_list` below.
 contract:
   id: CONTRACT-DEPENDENCY-REGISTER
-  version: 4
+  version: 5
   source_requirement: [BR-G3, "policing-project-context rule 5", "architecture.md §2"]
   depends_on: []
   status: active
@@ -12,7 +12,7 @@ contract:
 
 licence_policy:
   id: DEP-POLICY
-  version: 3
+  version: 4
   source_requirement: [BR-G3]
   depends_on: []
   status: active
@@ -20,7 +20,7 @@ licence_policy:
   lgpl_rule: "LGPL is OSI-approved and allowed when used as an unmodified library (import / dynamic linking); a modified LGPL library must have its changes published. Decision 2026-12-02 (OI-18)." 
   allow_list_fonts: [OFL-1.1]
   fonts_rule: "SIL Open Font License 1.1 (OSI-approved) is allowed for font assets only (bundled or self-hosted font files), not for code (Gate C F-011)."
-  allow_list_separate_process: [GPL-2.0-or-later, GPL-3.0, AGPL-3.0]
+  allow_list_separate_process: [GPL-2.0-only, GPL-2.0-or-later, GPL-3.0, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0, AGPL-3.0-only, AGPL-3.0-or-later]
   deny: ["Timescale License (TSL)", "BSL-1.1 (e.g. Redpanda)", "SSPL", "Elastic License", "Commons Clause", "proprietary / unlicensed", "Oracle Database Free"]
   ci_check:
     npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;MPL-2.0;Python-2.0;OFL-1.1' --excludePrivatePackages (OFL-1.1 accepted only for @fontsource/* font packages; script asserts that)"
@@ -143,10 +143,10 @@ dependencies:
     purpose: "Licence allow-list gate (BR-G3)"
     br_g3: pass
   - id: DEP-NPM-OPENAPI-CONTRACT-TEST
-    version: 1
+    version: 2
     source_requirement: [AC-003-2]
     depends_on: []
-    status: proposed
+    status: active
     name: "@readme/openapi-parser + ajv (ajv-formats)"
     ecosystem: npm (devDependency)
     version_range: "@readme/openapi-parser ^2.6.0; ajv ^8.17.1; ajv-formats ^3.0.1"
@@ -184,6 +184,34 @@ dependencies:
     linkage: "linked (native addon; bundles the reference Argon2 C code, CC0-1.0 / Apache-2.0)"
     used_by: [platform-api]
     purpose: "argon2id verification of KAVACH_SERVICE_CLIENT_SECRET against KAVACH_SERVICE_CLIENT_SECRET_HASH"
+    br_g3: pass
+  - id: DEP-NPM-AJV-RUNTIME
+    version: 1
+    source_requirement: [AC-009-2, AC-009-4, "LLD FR-009 A-3"]
+    depends_on: []
+    status: active
+    name: ajv + ajv-formats
+    ecosystem: npm
+    version_range: "ajv ^8.17.1; ajv-formats ^3.0.1"
+    licence: MIT
+    osi_approved: true
+    linkage: linked (runtime)
+    used_by: [packages/api-integrations (cctns-connector), kavach-api (event consumer)]
+    purpose: "Runtime validation of cctns.fir.v1 and cctns.fir.v1.dlq messages against the integration-map JSON schemas (also used by contract tests, DEP-NPM-OPENAPI-CONTRACT-TEST)"
+    br_g3: pass
+  - id: DEP-NPM-YAML-REUSE
+    version: 1
+    source_requirement: ["LLD FR-013 A-6"]
+    depends_on: []
+    status: active
+    name: yaml (existing npm package, reused)
+    ecosystem: npm (dev tool)
+    version_range: "existing repo range"
+    licence: ISC
+    osi_approved: true
+    linkage: tool (not shipped)
+    used_by: [services/analytics/scripts/sync-thresholds.mjs]
+    purpose: "Read nfr-thresholds.yaml to sync model thresholds into the analytics evaluation config"
     br_g3: pass
   - id: DEP-NPM-I18NEXT
     version: 1
@@ -382,6 +410,21 @@ dependencies:
     linkage: tool (not shipped)
     used_by: [CI]
     purpose: "Python licence allow-list gate"
+    br_g3: pass
+
+  - id: DEP-PY-JOBLIB
+    version: 1
+    source_requirement: [AC-010-6, "LLD FR-010 A-8"]
+    depends_on: [DEP-PY-SCIKIT-LEARN]
+    status: active
+    name: joblib
+    ecosystem: pypi (transitive via scikit-learn; also used directly for model artifacts)
+    version_range: ">=1.4,<2"
+    licence: BSD-3-Clause
+    osi_approved: true
+    linkage: linked
+    used_by: [services/analytics]
+    purpose: "Model artifact serialisation under ANALYTICS_ARTIFACT_DIR"
     br_g3: pass
 
   # ═══════════ Separate processes / containers ═══════════

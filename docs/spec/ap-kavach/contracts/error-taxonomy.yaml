@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 5
+  version: 7
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -71,7 +71,7 @@ platform_envelope_mapping:
 
 reason_codes:
   id: REASON-CODES
-  version: 1
+  version: 2
   source_requirement: ["LLD FR-009 §error codes", "Gate C F-013"]
   depends_on: [ERR-EVENT_ENRICHMENT_FAILED, ERR-QUERY_REJECTED, ERR-IMAGE_REJECTED]
   status: active
@@ -82,6 +82,8 @@ reason_codes:
     GEO_INFO: [GEO_OCCURRENCE_FALLBACK]
     QUERY_REJECTED: [PARSE_ERROR, NOT_SELECT, MULTI_STATEMENT, DISALLOWED_SCHEMA, DISALLOWED_TABLE, DISALLOWED_FUNCTION, STATEMENT_TIMEOUT, PERMISSION_DENIED, OUT_OF_SCOPE]
     IMAGE_REJECTED: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH]
+    ANALYTICS_UNAVAILABLE: [UPSTREAM_DOWN, NO_APPROVED_MODEL]
+    EVALUATION_RUN_FAILED: [EVAL_SET_HASH_MISMATCH]   # log reason of SM-EVALUATION-RUN T-ER-02 (LLD FR-013 D-6); not an API code
 
 validation_policy:
   id: VAL-POLICY
@@ -95,7 +97,7 @@ validation_policy:
 
 db_exception_mapping:
   id: MAP-DB-EXCEPTIONS
-  version: 2
+  version: 3
   source_requirement: ["architecture.md §5 (AI_SIGNOFF_* mapped 1:1 from DB exceptions)", "Gate C att. 2 F-006"]
   depends_on: [CONTRACT-STATE-MACHINES]
   status: active
@@ -105,7 +107,7 @@ db_exception_mapping:
     23514 check, 23P01 exclusion, 23503 FK) are mapped by constraint name as listed per entry (db_constraint).
     Unmapped P0001 messages -> INTERNAL_ERROR and an error log line (never leak the raw message).
   fallback: >-
-    Any 23505 / 23514 / 23503 / 23P01 whose constraint name is NOT in constraint_map → HTTP 500 INTERNAL_ERROR plus
+    Any 23505 / 23514 / 23503 / 23P01 / 23502 (not-null) whose constraint name is NOT in constraint_map → HTTP 500 INTERNAL_ERROR plus
     an error log line with SQLSTATE and constraint name; the raw database message is never returned (Gate C att. 2 F-006).
     A test asserts constraint_map covers every constraint reachable from an API request body (TS-FR012-UNIT-01).
   constraint_map:
@@ -117,10 +119,12 @@ db_exception_mapping:
     - {constraint: ux_ai_finding_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
     - {constraint: ux_report_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
     - {constraint: ux_report_instance_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
+    - {constraint: ux_eval_run_running, sqlstate: "23505", code: EVALUATION_RUN_IN_PROGRESS}
     - {constraint: ux_sm_alert_ai_output, sqlstate: "23505", code: AI_GATE_OUTPUT_CONSUMED}
     - {constraint: "fk_<table>_ai_output (all 12 link FKs)", sqlstate: "23503", code: NOT_FOUND, note: "linked output id does not exist"}
     - {constraint: ai_signoff_output_id_key, sqlstate: "23505", code: AI_SIGNOFF_NOT_PENDING, note: "concurrent second sign-off"}
-    - {constraint: ai_signoff_basis_check, sqlstate: "23514", code: AI_SIGNOFF_BASIS_INVALID}
+    - {constraint: ai_signoff_basis_check, sqlstate: "23514", code: AI_SIGNOFF_BASIS_INVALID, note: "word rule only (≥ 20 chars that fail two words of ≥ 3 letters); missing / < 20 / > 4000 chars are rejected earlier by the request schema → 400 VALIDATION_ERROR"}
+    - {constraint: organization_unit_unit_type_check, sqlstate: "23514", code: VALIDATION_ERROR}
     - {constraint: ai_signoff_modify_needs_payload, sqlstate: "23514", code: AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED}
     - {constraint: "ai_output_type_no_adverse_exemption | ai_output_type_protected_is_adverse | ai_output_type_reserved_names | ai_output_type_min_rank_level_check", sqlstate: "23514", code: AI_OUTPUT_TYPE_FLAGS_INVALID}
     - {constraint: sm_alert_escalation_source_check, sqlstate: "23514", code: VALIDATION_ERROR}
@@ -651,7 +655,7 @@ errors:
     reasons: [UNSUPPORTED_TYPE, TOO_LARGE, EMPTY_FILE, CONTENT_MISMATCH]
     meaning: "Not JPEG/PNG/WebP by magic bytes, > 10 MB, or empty. Nothing is stored (no MinIO object, no image_upload row). The restricted policy uses IMAGE_POLICY_RESTRICTED (403, AMB-08)."
   - id: ERR-ANALYTICS_UNAVAILABLE
-    version: 1
+    version: 2
     source_requirement: ["§5 row 7"]
     depends_on: [INT-ANALYTICS]
     status: active
@@ -662,8 +666,9 @@ errors:
     user_visible: true
     triggers_alert: true
     origin: api
-    emitted_by: [kavach-api]
-    meaning: "services/analytics unreachable or 5xx for an on-demand compute/evaluation/recommendation call. Read endpoints for stored layers keep answering with computedAt."
+    emitted_by: [kavach-api, services/analytics]
+    reasons: [UPSTREAM_DOWN, NO_APPROVED_MODEL]
+    meaning: "reason UPSTREAM_DOWN: services/analytics unreachable or 5xx for an on-demand compute/evaluation/recommendation call. Read endpoints for stored layers keep answering with computedAt. reason NO_APPROVED_MODEL: no APPROVED model version exists for the requested computation (LLD FR-010 A-5)."
   - id: ERR-AI_SIGNOFF_WRITE_FAILED
     version: 1
     source_requirement: ["§5 row 9", AC-012-3]
@@ -1004,7 +1009,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Signer's token claims carry no rank_level or no jurisdiction path containing the output node (analyst, platform administrator, no posting); rank/node come only from server-verified token claims, never the request body."
   - id: ERR-EVALUATION_RUN_IN_PROGRESS
-    version: 1
+    version: 2
     source_requirement: [AC-013-2]
     depends_on: [SM-EVALUATION-RUN]
     status: active
@@ -1015,7 +1020,8 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: api
-    emitted_by: [kavach-api]
+    db_constraint: "kavach.evaluation_run ux_eval_run_running (23505)"
+    emitted_by: [kavach-api, services/analytics]
     meaning: "A RUNNING evaluation exists for the same model version + evaluation set."
   - id: ERR-ALERT_STATUS_INVALID
     version: 1
@@ -1301,7 +1307,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "UPDATE or DELETE on ai_signoff."
   - id: ERR-AI_SIGNOFF_BASIS_INVALID
-    version: 1
+    version: 3
     source_requirement: [AC-012-2]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1314,7 +1320,7 @@ errors:
     origin: db-constraint
     db_constraint: "ai_signoff basis CHECK (>= 20 chars, two words of >= 3 letters) (23514); API validates first"
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "Independent basis text missing or too thin."
+    meaning: "Basis of 20..4000 characters that fails the word rule (two words of ≥ 3 letters; Telugu letters accepted) → 400. A basis that is missing, shorter than 20 or longer than 4000 characters is rejected by the request schema → 400 VALIDATION_ERROR."
   - id: ERR-AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED
     version: 1
     source_requirement: [AC-012-2]

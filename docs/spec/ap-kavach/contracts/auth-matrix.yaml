@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 6
+  version: 7
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -197,7 +197,7 @@ roles:
   depends_on: []
   status: active
   kind: service
-  credential: none on the public API; analytics is called BY kavach-api (integration-map INT-ANALYTICS)
+  credential: 'none: services/analytics is a provider only; it is called BY svc_kavach_api (integration-map INT-ANALYTICS, operations analytics*)'
   runs_in: services/analytics
 - id: svc_ci
   version: 1
@@ -426,6 +426,19 @@ scope_rules:
   rule: 'The rule''s node = the node of the rule''s area. Recipients: officers with a posting whose path covers that node (node <@ posting path)
     AND officers posted at nodes inside the rule''s area (posting path <@ area path), so CI/SHO within the area receive it. Anomaly alerts: the
     alert node_path takes the place of the area.'
+- id: SR-SERVICE-SCOPE
+  version: 1
+  source_requirement:
+  - NFR-5
+  - Gate C att. 3 F-003
+  depends_on:
+  - SR-NODE-DESC
+  - INT-ANALYTICS
+  status: active
+  rule: Only svc_kavach_api (bearer ANALYTICS_SERVICE_TOKEN, network-internal) may call services/analytics. nodePath / areaPath / districtPath
+    and actor.scopePaths come ONLY from kavach-api's verified caller scope (the officer's session claims, after SR-NODE-DESC) or from the kavach-api
+    worker scheduler at state level ('system:kavach-worker'); kavach-api never forwards a path taken from end-user input without that check. Person-level
+    endpoints (AN-004) are audited.
 - id: SR-ADMIN
   version: 1
   source_requirement:
@@ -642,7 +655,7 @@ rows:
     svc_ci: deny
   notes: scope cctns.changes.read
 - id: AUTH-HEALTH-001
-  version: 1
+  version: 2
   source_requirement:
   - architecture.md §7
   depends_on:
@@ -655,6 +668,7 @@ rows:
   service:
   - cctns-simulator
   - kavach-api
+  - services/analytics
   auth: public
   scope_rule: SR-NONE
   audit_action: null
@@ -1707,6 +1721,252 @@ rows:
     svc_analytics: deny
     svc_ci: deny
   notes: Same as signOffAiOutput, keyed by subject_ref; lazily raises for unlinked AI rows (dopams/forensic/social-media only).
+- id: AUTH-AN-001
+  version: 1
+  source_requirement:
+  - AC-010-1
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-001
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsComputeHotspots
+  method: POST
+  path: /v1/hotspots/compute
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only; never reachable from browsers.
+- id: AUTH-AN-002
+  version: 1
+  source_requirement:
+  - AC-010-2
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-002
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsComputeTrends
+  method: POST
+  path: /v1/trends/compute
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only.
+- id: AUTH-AN-003
+  version: 1
+  source_requirement:
+  - AC-010-3
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-003
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsComputeAnomalies
+  method: POST
+  path: /v1/anomalies/compute
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only.
+- id: AUTH-AN-004
+  version: 1
+  source_requirement:
+  - AC-010-4
+  - BR-G7
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-004
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsScoreRisk
+  method: POST
+  path: /v1/risk/score
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: analytics.risk_score
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: SENSITIVE person-level risk scores; audited (analytics.risk_score) by kavach-api; service-only.
+- id: AUTH-AN-005
+  version: 1
+  source_requirement:
+  - AC-014-1
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-005
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsComputeRecommendations
+  method: POST
+  path: /v1/recommendations/compute
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only.
+- id: AUTH-AN-006
+  version: 1
+  source_requirement:
+  - AC-013-2
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-006
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsStartEvaluation
+  method: POST
+  path: /v1/evaluations
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only; kavach-api proxies the admin button and CI.
+- id: AUTH-AN-007
+  version: 1
+  source_requirement:
+  - AC-013-2
+  - Gate C att. 3 F-003
+  depends_on:
+  - API-AN-007
+  - SR-SERVICE-SCOPE
+  status: active
+  operationId: analyticsGetEvaluation
+  method: GET
+  path: /v1/evaluations/{evalRunId}
+  service: services/analytics
+  auth: service
+  scope_rule: SR-SERVICE-SCOPE
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: allow
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Service-only.
 - id: AUTH-KAV-CFG-001
   version: 1
   source_requirement:
@@ -2177,7 +2437,7 @@ rows:
     svc_ci: deny
   notes: Owner, or any configurer whose scope contains the rule node.
 - id: AUTH-KAV-ALERT-005
-  version: 2
+  version: 3
   source_requirement:
   - AC-011-2
   - requirements.md §9 AMB-16
@@ -2212,7 +2472,7 @@ rows:
     svc_ci: deny
   notes: 'Recipients per AMB-16: posting covers the alert node, or posted at a node inside the rule area.'
 - id: AUTH-KAV-ALERT-006
-  version: 2
+  version: 3
   source_requirement:
   - AC-011-2
   - OI-09 decision
@@ -2248,7 +2508,7 @@ rows:
     svc_ci: deny
   notes: Any recipient of the alert (AMB-16).
 - id: AUTH-KAV-ALERT-007
-  version: 2
+  version: 3
   source_requirement:
   - AC-011-2
   - OI-09 decision
@@ -2837,9 +3097,10 @@ rows:
   notes: Forwarded with a delegation token (aud = owning app). Rank ladder 1 SHO … 7 DGP vs ai_output_type.min_rank_level; SHO (1) cannot sign
     any seeded adverse type.
 - id: AUTH-KAV-EVAL-001
-  version: 1
+  version: 2
   source_requirement:
   - AC-013-2
+  - LLD FR-013 A-5
   depends_on:
   - API-KAV-EVAL-001
   - SR-NONE
@@ -2868,8 +3129,8 @@ rows:
     svc_cctns_connector: deny
     svc_kavach_api: deny
     svc_analytics: deny
-    svc_ci: deny
-  notes: Metrics only; synthetic labelled.
+    svc_ci: allow
+  notes: Metrics only; synthetic labelled. svc_ci reads the version list for the CI gate.
 - id: AUTH-KAV-EVAL-002
   version: 1
   source_requirement:

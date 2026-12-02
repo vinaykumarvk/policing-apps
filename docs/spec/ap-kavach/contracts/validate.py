@@ -180,6 +180,35 @@ for opid in rows:
     if opid not in ops:
         err(f"auth-matrix: row for unknown operation {opid}")
 
+# ── 4b. every integration-map endpoint has an operation and an auth row (Gate C att. 3 F-003) ──
+for integ in im["integrations"]:
+    for ep in integ.get("endpoints", []):
+        opid = ep.get("operationId")
+        if not opid:
+            err(f"integration-map {integ['id']} {ep['id']}: endpoint has no operationId")
+        elif opid not in ops:
+            err(f"integration-map {integ['id']} {ep['id']}: operation {opid} not in api.openapi.yaml")
+        elif opid not in rows:
+            err(f"integration-map {integ['id']} {ep['id']}: operation {opid} has no auth-matrix row")
+
+# ── 4c. state-machine transitions triggered by an API call use the same scope rule as its auth row (att. 3 F-013) ──
+def _norm(p_):
+    return re.sub(r"\{[^}]+\}", "{}", p_)
+path_index = {}
+for opid, (m, path, op) in ops.items():
+    full = op.get("x-full-path", path)
+    path_index.setdefault((m, _norm(full)), []).append(opid)
+for mach in sm["machines"]:
+    for t in mach.get("transitions", []):
+        trig = t.get("trigger", "") if isinstance(t.get("trigger"), str) else ""
+        for meth, pth in re.findall(r"\b(GET|POST|PATCH|PUT|DELETE)\s+(/api/v1/[A-Za-z0-9_./{}-]+)", trig):
+            for opid in path_index.get((meth, _norm(pth)), []):
+                want = rows[opid]["scope_rule"]
+                if t.get("scope_rule") != want:
+                    err(f"state-machines {mach['id']} {t['id']}: scope_rule {t.get('scope_rule')!r} != auth-matrix {opid} scope_rule {want!r}")
+            if not path_index.get((meth, _norm(pth))):
+                err(f"state-machines {mach['id']} {t['id']}: trigger names {meth} {pth}, which is not an operation")
+
 # ── 5. closure: error codes ──
 codes = {e["code"] for e in et["errors"]}
 code_refs = []
@@ -337,6 +366,9 @@ for md in sorted((SPEC / "lld").glob("*.md")) if (SPEC / "lld").exists() else []
             for n in re.findall(r"(?<![A-Za-z0-9_$])([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)=", frag or ""):
                 code_env.setdefault(n, set()).add(f"lld/{md.name}")
 for n, where in sorted(code_env.items()):
+    lld_only = all(w.startswith("lld/") for w in where)
+    if lld_only and any(e.endswith("_" + n) for e in env_names):
+        continue   # LLD shorthand for a prefixed variable (e.g. LATENCY_MS for CCTNS_SIM_LATENCY_MS)
     if n not in env_names and n not in ENV_IGNORE:
         err(f"env-contract: {n} is read/set in {sorted(where)[:3]} but not listed")
 

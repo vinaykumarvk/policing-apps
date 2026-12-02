@@ -78,7 +78,7 @@ Each test creates a scratch schema `fr001_rt_<random>` and a `pg.Pool` with `opt
 |---|---|---|---|---|
 | TC-050 | Suites authenticate in the test env | Static | FR-001 | each `vitest.config.ts` has `env: { AUTH_DIRECT_LOGIN: "true" }` |
 | TC-051 | Direct login off → 403 | Integration | FR-015, `apps/<api>/src/__tests__/direct-login.test.ts` | `vi.stubEnv("AUTH_DIRECT_LOGIN","false")`: `POST /api/v1/auth/login` → 403 `DIRECT_LOGIN_DISABLED`; LDAP login → 403 `DIRECT_LOGIN_DISABLED`; `GET /api/v1/auth/config` → `directLogin:false` (AC-015-5, TS-FR015-INT-01) |
-| TC-052 | SSO is the way in | Integration | FR-015, same file | stubbed `PLATFORM_SSO_SECRET`; launch token `{u:"admin",…,a:<slug>,e:now+60s,n:uuid}` → `POST /api/v1/auth/platform-sso` 200 with `token`; GET `/api/v1/auth/me` 200; replay of the same token → 401 `PLATFORM_SSO_TOKEN_REPLAYED` |
+| TC-052 | SSO is the way in | Integration | FR-015, same file | per-run Ed25519 key (jose); public JWK via `vi.stubEnv("PLATFORM_TOKEN_PUBLIC_KEYS", …)`; EdDSA-signed launch token `{u:"admin",…,a:<slug>,e:now+60s,n:uuid}` → `POST /api/v1/auth/platform-sso` 200 with `token`; GET `/api/v1/auth/me` 200; replay of the same token → 401 `PLATFORM_SSO_TOKEN_REPLAYED`; a token signed by a different Ed25519 key, or an HS256 token, → 401 `PLATFORM_SSO_TOKEN_INVALID` |
 | TC-053 | Flag cannot reach production | Unit | FR-015 | `NODE_ENV=production`, `AUTH_DIRECT_LOGIN=true` → startup throws `FATAL: AUTH_DIRECT_LOGIN=true is only allowed…`; `isDirectLoginEnabled()` false for NODE_ENV `production`/unset |
 
 ## 3. SQL invariants (run after the suites; each must return 0)

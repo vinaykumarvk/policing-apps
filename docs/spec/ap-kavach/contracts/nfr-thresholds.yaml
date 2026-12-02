@@ -3,7 +3,7 @@
 # Every metric computed on synthetic data is reported with the label `synthetic` (BR-G1).
 contract:
   id: CONTRACT-NFR-THRESHOLDS
-  version: 5
+  version: 6
   source_requirement: ["requirements.md §4", AC-010-5, AC-013-3, "RFP 4.14"]
   depends_on: [CONTRACT-TESTING]
   status: active
@@ -44,13 +44,14 @@ nfrs:
     suite: TS-NFR-PERF-02
     on_breach: "Gate fails; candidates: MV refresh cost, RLS/scope filter plans (DATA_MODEL §7 not yet verified)"
   - id: NFR-4
-    version: 1
+    version: 2
     source_requirement: [NFR-4, AC-007-1]
     depends_on: []
     status: active
     metric: "deployment topology of the demo bundle"
     thresholds: {hosts: 1, ha: false, install_time_max_h: 2}
-    measured_by: "runbook timed on a fresh 4-vCPU VM from clean OS to rehearsal-ready (AC-007-1), recorded in docs/reviews/"
+    install_vm: {source: "requirements.md §9 AMB-10", vcpu: 8, ram_gb: 32, disk: "200 GB SSD", os: "Ubuntu 24.04 LTS"}
+    measured_by: "runbook timed on a fresh AMB-10 VM (8 vCPU, 32 GB RAM, 200 GB SSD, Ubuntu 24.04) from clean OS to rehearsal-ready (AC-007-1), recorded in docs/reviews/"
     data: n/a
     suite: TS-FR007-E2E-01
     on_breach: "Gate fails"
@@ -101,12 +102,13 @@ accuracy_and_capacity:
     measured_by: "time npm --workspace apps/cctns-simulator run generate -- --seed 42 --firs 100000 --profile train"
     suite: TS-FR002-PERF-01
   - id: THR-FR002-CALIBRATION
-    version: 1
+    version: 2
     source_requirement: [AC-002-7]
     depends_on: []
     status: active
     metric: "crime-head mix and monthly seasonality vs published NCRB/AP shares"
-    threshold: {max_abs_relative_deviation: 0.10}
+    threshold: {max_abs_relative_deviation: 0.10, small_share_rule: "leaves with reference share < 1 %: absolute deviation ≤ 0.1 percentage point"}
+    monthly_check: "reported as NOT_CALIBRATED (not a failure) while no published monthly source exists (LLD FR-002 A-3, O-1)"
     measured_by: "calibration report comparing generated shares to the reference table in the generator card"
     suite: TS-FR002-UNIT-02
   - id: THR-FR002-DETERMINISM
@@ -228,24 +230,24 @@ model_thresholds:
       measured_by: "evaluate.py --model hotspot_dbscan|hotspot_kmeans"
       suite: TS-FR010-EVAL-01
     - id: THR-MODEL-FORECAST
-      version: 3
+      version: 4
       source_requirement: [AC-010-2, AC-010-5, CAV-005, "OI-19 decision"]
       depends_on: [AN-002, SM-MODEL-VERSION]
       status: active
       model: "SARIMA/ETS 4-week forecast per crime head × district"
-      metrics: {MASE: {max_exclusive: 1.0, unit: "per crime head × district on the held-out period", report: true}}
-      pass_rule: "one kavach.evaluation_metric row per series (metric MASE, series_key '<crime_head>|<district_code>') over the held-out, time-ordered period; PASS only if EVERY series row has value < 1.0 against the seasonal-naive baseline; the aggregate row (series_key 'ALL') stores the MAX series MASE, so ALL < 1.0 ⇔ pass (Gate C att. 2 F-007)" 
+      metrics: {MASE: {median_max_exclusive: 1.0, share_of_series_below_1_min: 0.95, unit: "per crime head × district series on the held-out period", report: true}}
+      pass_rule: "one kavach.evaluation_metric row per series (metric MASE, series_key '<crime_head>|<district_code>') over the held-out, time-ordered period, against the seasonal-naive baseline. PASS when the MEDIAN series MASE < 1.0 AND ≥ 95 % of series have MASE < 1.0 (operator decision after Gate C att. 3: the earlier 'every series' rule rejects a correct model ~96 % of the time over ~156 noisy series). The aggregate row (series_key 'ALL') stores the median MASE; the share of series below 1.0 is computed by evaluate.py from the per-series rows and reported in the UAT report (no extra metric row, DDL unchanged)" 
       baseline: "seasonal-naive (same week last year) — MASE denominator"
       measured_by: "evaluate.py --model forecast_sarima"
       suite: TS-FR010-EVAL-01
       note: "RFP sets no forecast threshold; MASE < 1.0 fixed by OI-19 decision (discharges CAV-005 for the gate; LLD FR-010 may tighten per crime head)"
     - id: THR-MODEL-LLM-ROUTES
-      version: 2
+      version: 3
       source_requirement: [AC-013-1, AC-004-4, AC-005-4]
       depends_on: [INT-LLM-GATEWAY]
       status: active
       model: "LLM routes as model_type LLM_ROUTE (NL_TO_SQL, HYBRID_ROUTER, DOCS_ANSWER, ANSWER_RATIONALE, VISION_ANALYSIS)"
       metrics: {EXECUTION_ACCURACY: {min: 0.90, route: NL_TO_SQL}, MIXED_BOTH_CITED: {min: 1.0, route: "HYBRID_ROUTER + DOCS_ANSWER", note: "stored as evaluation_metric.metric = MIXED_BOTH_CITED (DDL widened)"}}
-      baseline: "previous active prompt version"
+      baseline: "previous active prompt version; when no previous version exists the baseline is NULL and the UAT report says so explicitly (LLD FR-013 A-4; AC-013-5 satisfied by the stated absence)"
       measured_by: "kavach-api accuracy suites; result stored as an evaluation_run for the route's model_version"
       suite: [TS-FR004-ACC-01, TS-FR005-ACC-01]

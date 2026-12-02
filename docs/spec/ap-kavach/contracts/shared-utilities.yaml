@@ -2,7 +2,7 @@
 # Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
 contract:
   id: CONTRACT-SHARED-UTILITIES
-  version: 5
+  version: 7
   source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
   depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
   status: active
@@ -10,7 +10,7 @@ contract:
 
 utilities:
   - id: SU-AI-SIGNOFF
-    version: 4
+    version: 6
     source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9", CAV-B08, "Gate C F-002", "Gate C F-006"]
     depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SM-LEGACY-GATE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
     status: active
@@ -35,13 +35,24 @@ utilities:
       // ── single sign-off write path (Gate C F-002) ──
       interface LegacyStateHandler {               // one per subject_ref table, registered by the owning app
         table: string;                             // e.g. 'legal_mapping', 'alert', 'sm_alert', 'report', 'unocross_draft', 'ai_finding'
-        lazyRaise?(client: PoolClient, pk: string): Promise<string /* outputId */>;   // legacy rows unlinked at cutover
+        lazyRaise?(client: PoolClient, pk: string): Promise<string /* outputId */>;
+          // raises the output and LINKS it only when the row is NOT currently approved; on an approved row (re-approval,
+          // e.g. report after NEW_VERSION_PUB) it raises UNLINKED and the link is swapped by apply() in the re-stamping UPDATE
         apply(client: PoolClient, pk: string, outcome: 'SIGNED_CONCUR' | 'SIGNED_MODIFIED' | 'REJECTED',
-              ctx: { decision: Decision; basis: string; modifiedPayload?: object; signer: SignerPosting & ActingUser;
+              ctx: { outputId: string /* the signed output: re-approvable tables set ai_output_id = ctx.outputId in the re-stamping UPDATE */;
+                     decision: Decision; basis: string; modifiedPayload?: object; signer: SignerPosting & ActingUser;
                      extra?: Record<string, unknown> /* transitionId, action … from the legacy request */ }): Promise<object /* legacyState */>;
         modifyAllowed: boolean;                    // LLD §5.1: true only for legal_mapping (and kavach PATROL_RECOMMENDATION)
         contentHashCheck?: (client: PoolClient, pk: string, payload: object) => Promise<boolean>;   // DRAFTED_DOCUMENT → CONFLICT
       }
+      // forensic.report / social_media.report_instance handlers (Gate C att. 3 F-002): apply() for CONCUR sets
+      // ai_output_id = the signed output AND re-stamps approved_by/approved_at in the SAME approving UPDATE, so a
+      // re-approval after NEW_VERSION_PUB is checked by the gate against the NEW output (SM-LEGACY-GATE T-LG-10); the new
+      // output is raised unlinked (lazyRaise does not link rows that are already approved) and apply() sets
+      // ai_output_id = ctx.outputId in the same UPDATE that re-stamps approved_at (DDL/LLD owner amendment).
+      // Audit (Gate C att. 3 F-010): every sign-off audit entry records principal.source, the delegation jti (when the
+      // request came through a delegation token) and kavach-api's X-Request-Id, so a sign-off forwarded by kavach-api is
+      // traceable to the officer's kavach request.
       type LegacyStateRegistry = Record<string /* table */, LegacyStateHandler | 'NO_LEGACY_STATE'>;  // 'NO_LEGACY_STATE' only for kavach outputs / subject_ref NULL
       signOffAndApply(client: PoolClient, registry: LegacyStateRegistry, args: { outputId?: string; subjectRef?: string;
         principal: VerifiedPrincipal; decision: Decision; basis: string; modifiedPayload?: object; extra?: Record<string, unknown> })
@@ -110,7 +121,7 @@ utilities:
     tests: [TS-FR008-UNIT-01, TS-FR004-SCOPE-01]
 
   - id: SU-DELEGATION-TOKEN
-    version: 4
+    version: 5
     source_requirement: [AC-012-5, AC-012-6, AC-008-3, AC-008-4, ADR-K8]
     depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_TOKEN_PUBLIC_KEYS, API-PLAT-010, DEP-NPM-JOSE]
     status: active
@@ -135,13 +146,15 @@ utilities:
       verifyPlatformToken(token: string, opts: { kind: 'launch' | 'delegation'; expectedAud: Audience | string; jwks: JWKSResolver /* createRemoteJWKSet(PLATFORM_TOKEN_JWKS_URL) or local PLATFORM_TOKEN_PUBLIC_KEYS */; now: Date })
       verifyDelegationToken(token: string, expectedAud: Audience, jwks: JWKSResolver, now: Date):
         VerifiedPrincipal   // throws DELEGATION_TOKEN_INVALID | DELEGATION_TOKEN_EXPIRED (30 s skew) | DELEGATION_TOKEN_AUDIENCE
-      createDelegationAuth(app: AppId, opts: { secret: string; routePrefix: '/api/v1/ai-outputs' }): onRequestHook
+      createDelegationAuth(app: AppId, opts: { jwks: JWKSResolver; routePrefix: '/api/v1/ai-outputs' }): onRequestHook   // att. 3 F-005
         // runs before createAuthMiddleware on that prefix only; maps sub -> local user by exact username (no fallback: PLATFORM_SSO_NO_LOCAL_USER)
       // launch token (existing SsoTokenPayload) gains: j: string[]; postings: PostingClaim[]   (F-006; replaces r/rl/dg)
-      principalFromSession(authUser): VerifiedPrincipal   // session JWT carries the launch-token j/r/rl/dg claims; exp <= 15 min
+      principalFromSession(authUser): VerifiedPrincipal   // session JWT carries the launch-token j + postings[] claims; exp <= 15 min
     invariants:
       - "Asymmetric only (Gate C att. 2 F-001): platform-api signs launch AND delegation tokens with Ed25519 (alg EdDSA, kid required); jose jwtVerify with algorithms: ['EdDSA'] — HS256, alg=none, missing/unknown kid and any key outside the platform JWKS are rejected. No service other than platform-api holds signing material; app session JWTs (JWT_SECRET) are never accepted across apps."
       - "Key rotation: at most two kids in the JWKS; verifiers cache the JWKS (PLATFORM_TOKEN_JWKS_CACHE_SECONDS) and refetch once on an unknown kid."
+      - "App session JWTs (Gate C att. 3 F-012): signed with that app's own JWT_SECRET (unique per service, checked by deploy readiness), carry iss = aud = the app id (kavach, dopams, forensic, social-media), and every verifier checks iss and aud — a session from one app is never accepted by another."
+      - "Residual risk (Gate C att. 3 F-010, accepted): a compromised kavach-api holding stored aud=kavach tokens plus its service credential can act for officers who launched KAVACH within the last 900 s; bounded by TTL, audited via jti + request id."
       - "A delegation token is accepted as a credential only by dopams/forensic/social-media on /api/v1/ai-outputs*; kavach-api accepts it only at its SSO exchange (aud=kavach, sub check) and never as a request credential; platform-api accepts it only as subjectToken together with the service credential (F-005)."
       - "Tokens are not revoked on logout (no jti deny-list; F-016 decision) — TTLs bound the exposure."
       - "Exchange never widens: no claim of the minted token differs from the subject token except aud, iat, exp, jti; exp never exceeds the subject's."
@@ -168,8 +181,8 @@ utilities:
     tests: [TS-FR004-UNIT-02, TS-FR004-SCOPE-01]
 
   - id: SU-PII-MASKER
-    version: 1
-    source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1]
+    version: 2
+    source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1, "requirements.md §9 AMB-22"]
     depends_on: []
     status: active
     package: packages/api-core/src/llm/pii-masker.ts (new; port of IQW privacy.py pattern)
@@ -178,8 +191,16 @@ utilities:
       type PiiKind = 'AADHAAR' | 'PAN' | 'PHONE' | 'EMAIL' | 'BANK_ACCOUNT' | 'IFSC' | 'VEHICLE_REG' | 'PERSON_NAME' | 'ADDRESS';
       maskText(text: string, opts?: { kinds?: PiiKind[]; reversible?: false }): MaskResult
       maskRows(rows: Record<string, unknown>[], columnHints: Record<string, PiiKind>): Record<string, unknown>[]   // for ANSWER_RATIONALE input
+      // Scoped unmask (AMB-22, Gate C att. 3 F-007):
+      interface MaskContext { requestId: string; map: Map<string /* placeholder */, { value: string; kind: PiiKind; sourceNodePath?: string }> }
+      maskWithContext(text: string, ctx: MaskContext, hints?: { sourceNodePath?: string }): string   // placeholders recorded in ctx.map
+      unmaskForCaller(answer: string, ctx: MaskContext, callerScopePaths: string[]): string
+        // replaces a placeholder with its value ONLY when the value's sourceNodePath is <@ one of callerScopePaths (values from
+        // rows the caller may see); other placeholders stay masked. ctx.map lives only in server memory for the request:
+        // never sent to the LLM, never logged, never persisted (query_log stores the masked answer)
     rules:
       - "Applied inside the gateway to every text message for every use case — callers cannot opt out."
+      - "The token→value map is per request, server-side only, discarded when the response is sent (AMB-22)."
       - "Deterministic placeholders per call ([PERSON_1], [PHONE_2]) so the model can still refer to them."
       - "Telugu script names and addresses covered (column hints from the data dictionary: name_te, address_text)."
       - "Images are not masked under IMAGE_POLICY=testing (BR-G2 exception); restricted policy may add face/plate blurring later."

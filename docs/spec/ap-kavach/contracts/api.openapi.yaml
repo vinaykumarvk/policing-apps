@@ -28,11 +28,13 @@ info:
     v5 (2026-12-02): Gate C attempt 2 — EdDSA-signed launch and delegation tokens + JWKS (F-001), session-mode
     minting only for aud = kavach (F-010), legal-mapping read and subject sign-off routes (F-011), evaluation cancel
     (F-012), declared responses for every listed error code (F-005), per-series metrics (F-007).
+    v6 (2026-12-02): Gate C attempt 3 — alert recipients (F-001), analytics service API as service-only operations
+    (F-003), CctnsChange.ps_cd and change-feed lock wording (LLD FR-003/FR-009 amendments).
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 5
+    version: 6
     source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
@@ -65,6 +67,7 @@ tags:
   - {name: evaluation, description: FR-013}
   - {name: platform, description: FR-008}
   - {name: health}
+  - {name: analytics-internal, description: "services/analytics API, callable only by kavach-api (INT-ANALYTICS)"}
 
 paths:
   # ═══════════════════════ cctns-simulator (FR-003) ═══════════════════════
@@ -200,6 +203,9 @@ paths:
       operationId: cctnsListChanges
       summary: Changed-since feed over cctns_outbox.fir_change (AC-009-2)
       description: |
+        Outbox writers are serialised by a transaction-scoped advisory lock (pg_advisory_xact_lock(7300201) in
+        record_fir_change(), LLD FR-003 migration 004), so change_seq order equals commit order; the xmin watermark
+        alone could skip a lower change_seq held by a still-open transaction (LLD FR-003 A-2, FR-009 A-8).
         Returns outbox rows with change_seq > after, ascending, only below the safe watermark
         (rows whose writing transaction is older than pg_snapshot_xmin; DATA_MODEL §8 F-010), so a late commit
         with a lower change_seq is never skipped. Rolled-back FIRs never appear (same-transaction outbox).
@@ -208,7 +214,7 @@ paths:
       security: [{cctnsOAuth: [cctns.changes.read]}]
       x-service: cctns-simulator
       x-auth: service
-      x-contract: {id: API-CCTNS-005, version: 1, source_requirement: [AC-003-1, AC-009-2, AC-009-5], depends_on: [API-CCTNS-001], status: active}
+      x-contract: {id: API-CCTNS-005, version: 2, source_requirement: [AC-003-1, AC-009-2, AC-009-5], depends_on: [API-CCTNS-001], status: active}
       x-error-codes: [VALIDATION_ERROR, CCTNS_CURSOR_INVALID, CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
       parameters:
         - {name: after, in: query, required: true, description: "last change_seq processed (0 = from start)", schema: {type: integer, format: int64, minimum: 0}}
@@ -231,14 +237,16 @@ paths:
     servers:
       - {url: http://cctns-simulator:8090}
       - {url: http://kavach-api:8086}
+      - {url: http://analytics:8000, description: "services/analytics (AN-008)"}
     get:
       operationId: getHealth
       summary: Liveness
       tags: [health]
       security: []
-      x-service: [cctns-simulator, kavach-api]
+      x-service: [cctns-simulator, kavach-api, services/analytics]
+      x-integration-endpoint: AN-008
       x-auth: public
-      x-contract: {id: API-HEALTH-001, version: 1, source_requirement: ["architecture.md §7"], depends_on: [], status: active}
+      x-contract: {id: API-HEALTH-001, version: 2, source_requirement: ["architecture.md §7"], depends_on: [], status: active}
       x-error-codes: []
       responses:
         "200":
@@ -270,6 +278,309 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ReadyResponse"}
+
+  # ═══════════════════════ services/analytics internal API (INT-ANALYTICS, service-only; Gate C att. 3 F-003) ═══════════════════════
+  /v1/hotspots/compute:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsComputeHotspots
+      summary: Compute hotspots (DBSCAN / K-means / KDE) for an area + window
+      description: |
+        nodePath / areaPath / districtPath are taken ONLY from kavach-api's verified caller scope (or the worker scheduler at
+        state level), never from end-user input (SR-SERVICE-SCOPE); the acting user id and scope paths travel in actor.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-001
+      x-contract: {id: API-AN-001, version: 1, source_requirement: [AC-010-1], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, ANALYTICS_UNAVAILABLE, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [areaPath, windowFrom, windowTo, method, actor]
+              properties:
+                areaPath: {$ref: "#/components/schemas/NodePath"}
+                windowFrom: {type: string, format: date-time}
+                windowTo: {type: string, format: date-time}
+                method: {type: string, enum: [DBSCAN, KMEANS, KDE]}
+                crimeHead: {type: string, maxLength: 8}
+                params: {type: object}
+                actor: {type: object, required: [userId, scopePaths], properties: {userId: {type: string, description: "officer id or 'system:kavach-worker'"}, scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelVersionId, resultIds, computedAt]
+                properties: {modelVersionId: {type: string, format: uuid}, resultIds: {type: array, items: {type: string, format: uuid}}, computedAt: {type: string, format: date-time}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /v1/trends/compute:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsComputeTrends
+      summary: Recompute weekly counts, STL components and forecasts
+      description: |
+        nodePath / areaPath / districtPath are taken ONLY from kavach-api's verified caller scope (or the worker scheduler at
+        state level), never from end-user input (SR-SERVICE-SCOPE); the acting user id and scope paths travel in actor.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-002
+      x-contract: {id: API-AN-002, version: 1, source_requirement: [AC-010-2], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, ANALYTICS_UNAVAILABLE, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [actor]
+              properties:
+                districtPath: {$ref: "#/components/schemas/NodePath"}
+                crimeHead: {type: string, maxLength: 8}
+                actor: {type: object, required: [userId, scopePaths], properties: {userId: {type: string, description: "officer id or 'system:kavach-worker'"}, scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelVersionId, series, computedAt]
+                properties: {modelVersionId: {type: string, format: uuid}, series: {type: integer}, computedAt: {type: string, format: date-time}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /v1/anomalies/compute:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsComputeAnomalies
+      summary: Run isolation-forest anomaly detection for a week
+      description: |
+        nodePath / areaPath / districtPath are taken ONLY from kavach-api's verified caller scope (or the worker scheduler at
+        state level), never from end-user input (SR-SERVICE-SCOPE); the acting user id and scope paths travel in actor.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-003
+      x-contract: {id: API-AN-003, version: 1, source_requirement: [AC-010-3], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, ANALYTICS_UNAVAILABLE, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [actor]
+              properties:
+                weekStart: {type: string, format: date}
+                actor: {type: object, required: [userId, scopePaths], properties: {userId: {type: string, description: "officer id or 'system:kavach-worker'"}, scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelVersionId, flagged]
+                properties: {modelVersionId: {type: string, format: uuid}, flagged: {type: integer}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /v1/risk/score:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsScoreRisk
+      summary: SENSITIVE — person-level repeat-offender / risk scores with per-feature contributions
+      description: |
+        nodePath / areaPath / districtPath are taken ONLY from kavach-api's verified caller scope (or the worker scheduler at
+        state level), never from end-user input (SR-SERVICE-SCOPE); the acting user id and scope paths travel in actor.
+        Person-level and adverse-action-capable: every call is audited by kavach-api (analytics.risk_score: actor, nodePath,
+        modelVersionId, count) and analytics logs the request id; scores above `threshold` are raised by kavach-api as
+        RISK_FLAG ai_outputs (CAV-B09); responses never cached or logged with person data.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-004
+      x-sensitive: true
+      x-audit-action: analytics.risk_score
+      x-contract: {id: API-AN-004, version: 1, source_requirement: [AC-010-4, CAV-001, BR-G7, AC-012-1], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, ANALYTICS_UNAVAILABLE, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nodePath, actor]
+              properties:
+                nodePath: {$ref: "#/components/schemas/NodePath"}
+                actor: {type: object, required: [userId, scopePaths], properties: {userId: {type: string, description: "officer id or 'system:kavach-worker'"}, scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelVersionId, threshold, scores]
+                properties:
+                  modelVersionId: {type: string, format: uuid}
+                  threshold: {type: number, description: "decision threshold of the APPROVED model version (LLD FR-010 A-7)"}
+                  scores: {type: array, items: {type: object, required: [personRef, score, contributions], properties: {personRef: {type: string}, score: {type: number}, contributions: {type: object}}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /v1/recommendations/compute:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsComputeRecommendations
+      summary: Compute patrol priority areas and resource allocation for a district and shift
+      description: |
+        nodePath / areaPath / districtPath are taken ONLY from kavach-api's verified caller scope (or the worker scheduler at
+        state level), never from end-user input (SR-SERVICE-SCOPE); the acting user id and scope paths travel in actor.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-005
+      x-contract: {id: API-AN-005, version: 1, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, ANALYTICS_UNAVAILABLE, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [districtPath, shiftDate, shift, actor]
+              properties:
+                districtPath: {$ref: "#/components/schemas/NodePath"}
+                shiftDate: {type: string, format: date}
+                shift: {$ref: "#/components/schemas/Shift"}
+                topN: {type: integer, minimum: 1, maximum: 50}
+                actor: {type: object, required: [userId, scopePaths], properties: {userId: {type: string, description: "officer id or 'system:kavach-worker'"}, scopePaths: {type: array, items: {$ref: "#/components/schemas/NodePath"}}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [modelVersionId, areas]
+                properties: {modelVersionId: {type: string, format: uuid}, areas: {type: array, items: {$ref: "#/components/schemas/RecommendationArea"}}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
+  /v1/evaluations:
+    servers: [{url: http://analytics:8000}]
+    post:
+      operationId: analyticsStartEvaluation
+      summary: Start an evaluation run (analytics creates the RUNNING row with the caller-supplied evalRunId)
+      description: |
+        LLD FR-013 A-3: analytics inserts the evaluation_run row (status RUNNING) with the supplied evalRunId; a RUNNING run
+        for the same model version + set → 409 EVALUATION_RUN_IN_PROGRESS (ux_eval_run_running); unknown model/set → 404.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-006
+      x-contract: {id: API-AN-006, version: 1, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-013-5], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, FORBIDDEN, NOT_FOUND, EVALUATION_RUN_IN_PROGRESS, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [evalRunId, modelVersionId, evalSetId, triggeredBy]
+              properties:
+                evalRunId: {type: string, format: uuid}
+                modelVersionId: {type: string, format: uuid}
+                evalSetId: {type: string, format: uuid}
+                triggeredBy: {type: string}
+      responses:
+        "202":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [evalRunId]
+                properties: {evalRunId: {type: string, format: uuid}}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409"}
+        "500": {$ref: "#/components/responses/E500"}
+  /v1/evaluations/{evalRunId}:
+    servers: [{url: http://analytics:8000}]
+    get:
+      operationId: analyticsGetEvaluation
+      summary: Evaluation run status, metrics and fairness rows
+      description: |
+        Read-only; the run status follows SM-EVALUATION-RUN.
+      tags: [analytics-internal]
+      security: [{analyticsServiceToken: []}]
+      x-service: services/analytics
+      x-auth: service
+      x-internal: true
+      x-integration-endpoint: AN-007
+      x-contract: {id: API-AN-007, version: 1, source_requirement: [AC-013-2], depends_on: [INT-ANALYTICS, ENV-ANALYTICS_SERVICE_TOKEN], status: active}
+      x-error-codes: [AUTHENTICATION_REQUIRED, FORBIDDEN, NOT_FOUND, INTERNAL_ERROR]
+      parameters:
+        - {name: evalRunId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {$ref: "#/components/schemas/EvaluationRunStatus"}
+                  passed: {type: [boolean, "null"]}
+                  metrics: {type: array, items: {$ref: "#/components/schemas/Metric"}}
+                  fairness: {type: array, items: {type: object}}
+                  uatReportUri: {type: [string, "null"]}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "500": {$ref: "#/components/responses/E500"}
 
   # ═══════════════════════ kavach-api: auth ═══════════════════════
   /api/v1/auth/platform-sso:
@@ -783,12 +1094,12 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     get:
       operationId: kavachListAlerts
-      summary: In-app alerts whose node is at or below the caller's node (users at or above the rule's node see them)
+      summary: In-app alerts visible to the caller — alert recipients per AMB-16 / SR-ALERT-RECIPIENT — alert node <@ the caller's posting path, OR the caller's posting path <@ the rule-area path (so a CI/SHO posted inside the area is a recipient)
       tags: [alerts]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-ALERT-005, version: 1, source_requirement: [AC-011-2, AC-010-3], depends_on: [], status: active}
+      x-contract: {id: API-KAV-ALERT-005, version: 2, source_requirement: [AC-011-2, AC-010-3], depends_on: [], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED]
       parameters:
         - {name: status, in: query, schema: {$ref: "#/components/schemas/AlertStatus"}}
@@ -817,13 +1128,13 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     post:
       operationId: kavachAcknowledgeAlert
-      summary: Acknowledge an OPEN alert — any officer at or above the alert's node (node-level; one acknowledgement for the node, DATA_MODEL §8 F-015)
+      summary: Acknowledge an OPEN alert — any recipient (alert recipients per AMB-16 / SR-ALERT-RECIPIENT — alert node <@ the caller's posting path, OR the caller's posting path <@ the rule-area path (so a CI/SHO posted inside the area is a recipient)); node-level, one acknowledgement for the node (DATA_MODEL §8 F-015)
       tags: [alerts]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: alert.acknowledge
-      x-contract: {id: API-KAV-ALERT-006, version: 2, source_requirement: [AC-011-2], depends_on: [SM-ALERT], status: active}
+      x-contract: {id: API-KAV-ALERT-006, version: 3, source_requirement: [AC-011-2], depends_on: [SM-ALERT], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, ALERT_STATUS_INVALID, RATE_LIMITED]
       parameters:
         - {$ref: "#/components/parameters/AlertId"}
@@ -842,14 +1153,14 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     post:
       operationId: kavachCloseAlert
-      summary: Close an OPEN or ACKNOWLEDGED alert — any officer at or above the alert's node (OI-09 decision)
+      summary: Close an OPEN or ACKNOWLEDGED alert — any recipient (alert recipients per AMB-16 / SR-ALERT-RECIPIENT — alert node <@ the caller's posting path, OR the caller's posting path <@ the rule-area path (so a CI/SHO posted inside the area is a recipient)) (OI-09 decision)
       description: The worker also auto-closes alerts with no activity for ALERT_AUTO_CLOSE_DAYS (7) with actor 'system' (SM-ALERT T-AL-04/05).
       tags: [alerts]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: alert.close
-      x-contract: {id: API-KAV-ALERT-007, version: 2, source_requirement: [AC-011-2, "OI-09 decision"], depends_on: [SM-ALERT], status: active}
+      x-contract: {id: API-KAV-ALERT-007, version: 3, source_requirement: [AC-011-2, "OI-09 decision"], depends_on: [SM-ALERT], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, ALERT_STATUS_INVALID, RATE_LIMITED]
       parameters:
         - {$ref: "#/components/parameters/AlertId"}
@@ -3070,6 +3381,7 @@ components:
     cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "httpOnly cookie; each domain app uses its own existing cookie name"}
     platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
     delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token: JWS, alg pinned to EdDSA (Ed25519), kid required, signed only by platform-api, verified via the platform JWKS; HS256, alg=none and unknown/foreign keys are rejected. TTL: aud = kavach (launch or session mode) 900 s; app audiences only by exchange, min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
+    analyticsServiceToken: {type: http, scheme: bearer, description: "ANALYTICS_SERVICE_TOKEN shared bearer (kavach-api → services/analytics only; network-internal)"}
     kavachServiceClient: {type: http, scheme: basic, description: "kavach-api service credential (client_credentials: KAVACH_SERVICE_CLIENT_ID / KAVACH_SERVICE_CLIENT_SECRET); required, together with subjectToken, for the delegation exchange (Gate C F-005)"}
     cctnsOAuth:
       type: oauth2
@@ -3250,10 +3562,12 @@ components:
         court_disposals: {type: array, items: {type: object, properties: {result_cd: {type: string, enum: [CONV, ACQ, DISC, COMP, PEND]}, disposal_dt: {type: string}, appeals: {type: array, items: {type: object}}}}}
     CctnsChange:
       type: object
-      required: [change_seq, fir_id, record_version, change_type, changed_at]
+      required: [change_seq, fir_id, record_version, change_type, changed_at, ps_cd]
       properties:
         change_seq: {type: integer, format: int64}
         fir_id: {type: integer, format: int64}
+        ps_cd: {type: string, maxLength: 12, description: "joined from cctns.t_fir_registration (LLD FR-003 A-5 / FR-009 A-2); the cctns.fir.v1 event needs it without a per-change GET /firs/{id}"}
+        fir_reg_num: {type: [string, "null"], maxLength: 32}
         record_version: {type: integer}
         change_type: {type: string, enum: [INSERT, UPDATE]}
         changed_at: {type: string, format: date-time}

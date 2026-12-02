@@ -3,7 +3,7 @@
 # (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
 contract:
   id: CONTRACT-INTEGRATION-MAP
-  version: 5
+  version: 6
   source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
   depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -12,7 +12,7 @@ contract:
 integrations:
   # ═══════════════════ Event stream ═══════════════════
   - id: INT-KAFKA-FIR
-    version: 2
+    version: 3
     source_requirement: [AC-009-2, AC-009-3, AC-009-5, NFR-2, "§5 row 4", ADR-K3]
     depends_on: [ENV-KAFKA_BROKERS, INT-CCTNS-CONNECTOR]
     status: active
@@ -24,7 +24,8 @@ integrations:
     replication_factor: 1
     retention: {ms: 1209600000, note: "14 days; replay source for AC-009-5 tests"}
     cleanup_policy: delete
-    message_key: "<fir_id>:<record_version>  (e.g. '104233:2'); same key → same partition → per-FIR ordering"
+    message_key: "<fir_id>:<record_version>  (e.g. '104233:2'). Keys differ per version, so the producer uses a CUSTOM PARTITIONER on fir_id → all versions of a FIR go to the same partition → per-FIR ordering (LLD FR-009 A-4)"
+    topic_creation: "topics are created by the bundle init step with the contract partition counts; Kafka runs with KAFKA_AUTO_CREATE_TOPICS_ENABLE=false in demo and test (LLD FR-009)"
     idempotency_key: "event_key = message key; consumer de-duplicates via kavach.consumed_event PRIMARY KEY"
     producer:
       single_producer: "CCTNS connector (AC-009-2) — no other component publishes to this topic"
@@ -101,7 +102,7 @@ integrations:
 
   # ═══════════════════ CCTNS ═══════════════════
   - id: INT-CCTNS-CONNECTOR
-    version: 2
+    version: 3
     source_requirement: [AC-009-1, AC-009-2, AC-009-4, AC-009-5, BR-G4, "§5 row 6"]
     depends_on: [INT-CCTNS-SIM-API, INT-KAFKA-FIR, ENV-KAVACH_MODE, ENV-CONNECTOR_MODE_CCTNS, ENV-CCTNS_SIM_BASE_URL, ENV-CCTNS_SIM_CLIENT_ID, ENV-CCTNS_SIM_CLIENT_SECRET, ENV-CCTNS_POLL_INTERVAL_MS]
     status: active
@@ -115,7 +116,7 @@ integrations:
     auth: {type: oauth2-client-credentials, token_endpoint: "{CCTNS_SIM_BASE_URL}/oauth/token", scopes: [cctns.changes.read, cctns.fir.read], token_cache: "in memory until expires_in - 30 s", on_401: "refresh token once then retry"}
     paging: "GET /changes?after=<cursor>&limit=500 until has_more = false"
     retry: {library: packages/api-integrations/src/connectors/retry.ts, maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000, jitterFactor: 0.5}
-    dead_letter: {table: connector_dead_letter (packages/api-core/src/migrations/shared/002_connector_dead_letter.sql), code: dead-letter.ts createDeadLetterQueue, external_id: "change_seq or fir_id:version", note: "applied to the kavach DB first (DATA_MODEL apply order)"}
+    dead_letter: {table: connector_dead_letter (packages/api-core/src/migrations/shared/002_connector_dead_letter.sql), code: dead-letter.ts createDeadLetterQueue, external_id: "after+1 (poll failure, source cctns-changes) or the first change_seq of the page (publish failure, source cctns-publish); rows are auto-deleted when the durable cursor passes them (LLD FR-009 A-7)", note: "applied to the kavach DB first (DATA_MODEL apply order)"}
     health: "/ready check cctns_connector = degraded after a dead-letter or lag > 60 s"
     state_machine: SM-CONNECTOR-CURSOR
     test: "AC-009-5 kill-and-restart test (testing-contract TS-FR009-INT-02)"
@@ -188,37 +189,37 @@ integrations:
 
   # ═══════════════════ Analytics service ═══════════════════
   - id: INT-ANALYTICS
-    version: 2
+    version: 3
     source_requirement: [FR-010, FR-013, FR-014, "§5 row 7", "§5 row 8", ADR-K6]
     depends_on: [ENV-ANALYTICS_URL, ENV-ANALYTICS_SERVICE_TOKEN, ENV-KAVACH_DATABASE_URL]
     status: active
     kind: internal-http-api
     provider: services/analytics (Python 3.12, FastAPI)
     consumer: kavach-api (only caller; UI never calls analytics directly)
-    auth: "Authorization: Bearer <ANALYTICS_SERVICE_TOKEN> (shared secret, network-internal); acting user id + scope paths passed in body for audit"
+    auth: "Authorization: Bearer <ANALYTICS_SERVICE_TOKEN> (network-internal). Only svc_kavach_api may call (auth-matrix rows analytics*, scope rule SR-SERVICE-SCOPE: paths only from kavach-api's verified caller scope or the worker scheduler at state level). /health public."
     timeouts: {default_ms: 10000, evaluation_start_ms: 5000}
     failure: "connect error / 5xx / timeout → kavach-api returns ANALYTICS_UNAVAILABLE for compute calls; read endpoints serve stored results with stale = true"
-    data_access: "reads analytics.fir_current, writes result tables + kavach.model_version/evaluation_*; ONLY the evaluation job reads cctns_truth.* and cctns.* in cctns_sim through role kavach_eval (SELECT only; DDL added by the coordinator, OI-14 decision) via CCTNS_TRUTH_DATABASE_URL"
+    data_access: "serving endpoints and schedulers read analytics.fir_current / fir_accused_current and write result tables + kavach.model_version/evaluation_*. Role kavach_eval (CCTNS_TRUTH_DATABASE_URL) is used ONLY by the evaluation job and by the offline training job train.py (cctns.* for the training period and that run's cctns_truth.* labels, LLD FR-010 A-1); serving endpoints and schedulers never use it"
     error_envelope: ENV-API-CORE
     endpoints:
-      - {id: AN-001, version: 1, source_requirement: [AC-010-1], depends_on: [], status: active, method: POST, path: /v1/hotspots/compute, request: "{areaPath, windowFrom, windowTo, method: DBSCAN|KMEANS|KDE, crimeHead?, params?}", response: "{modelVersionId, resultIds[], computedAt}"}
-      - {id: AN-002, version: 1, source_requirement: [AC-010-2], depends_on: [], status: active, method: POST, path: /v1/trends/compute, request: "{districtPath?, crimeHead?}", response: "{modelVersionId, series: n, computedAt}"}
-      - {id: AN-003, version: 1, source_requirement: [AC-010-3], depends_on: [], status: active, method: POST, path: /v1/anomalies/compute, request: "{weekStart?}", response: "{modelVersionId, flagged: n}"}
-      - {id: AN-004, version: 1, source_requirement: [AC-010-4, CAV-001, BR-G7], depends_on: [], status: active, method: POST, path: /v1/risk/score, request: "{nodePath}", response: "{modelVersionId, scores: [{personRef, score, contributions}]}", note: "kavach-api raises each above-threshold score as a RISK_FLAG ai_output (CAV-B09)"}
-      - {id: AN-005, version: 1, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [], status: active, method: POST, path: /v1/recommendations/compute, request: "{districtPath, shiftDate, shift, topN}", response: "{modelVersionId, areas: [{rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons}]}"}
-      - {id: AN-006, version: 1, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-013-5], depends_on: [], status: active, method: POST, path: /v1/evaluations, request: "{evalRunId, modelVersionId, evalSetId, triggeredBy}", response: "202 {evalRunId}"}
-      - {id: AN-007, version: 2, source_requirement: [AC-013-2], depends_on: [], status: active, method: GET, path: "/v1/evaluations/{evalRunId}", response: "{status: RUNNING|COMPLETED|FAILED|ABORTED, passed: boolean|null, metrics[], fairness[], uatReportUri}"}
-      - {id: AN-008, version: 1, source_requirement: ["architecture.md §7"], depends_on: [], status: active, method: GET, path: /health, response: "{status}"}
+      - {id: AN-001, version: 2, operationId: analyticsComputeHotspots, source_requirement: [AC-010-1], depends_on: [], status: active, method: POST, path: /v1/hotspots/compute, request: "{areaPath, windowFrom, windowTo, method: DBSCAN|KMEANS|KDE, crimeHead?, params?}", response: "{modelVersionId, resultIds[], computedAt}"}
+      - {id: AN-002, version: 2, operationId: analyticsComputeTrends, source_requirement: [AC-010-2], depends_on: [], status: active, method: POST, path: /v1/trends/compute, request: "{districtPath?, crimeHead?}", response: "{modelVersionId, series: n, computedAt}"}
+      - {id: AN-003, version: 2, operationId: analyticsComputeAnomalies, source_requirement: [AC-010-3], depends_on: [], status: active, method: POST, path: /v1/anomalies/compute, request: "{weekStart?}", response: "{modelVersionId, flagged: n}"}
+      - {id: AN-004, version: 2, operationId: analyticsScoreRisk, source_requirement: [AC-010-4, CAV-001, BR-G7], depends_on: [], status: active, method: POST, path: /v1/risk/score, request: "{nodePath}", response: "{modelVersionId, threshold, scores: [{personRef, score, contributions}]}", sensitive: true, audited: analytics.risk_score, note: "kavach-api raises each above-threshold score as a RISK_FLAG ai_output (CAV-B09)"}
+      - {id: AN-005, version: 2, operationId: analyticsComputeRecommendations, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [], status: active, method: POST, path: /v1/recommendations/compute, request: "{districtPath, shiftDate, shift, topN}", response: "{modelVersionId, areas: [{rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons}]}"}
+      - {id: AN-006, version: 2, operationId: analyticsStartEvaluation, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-013-5], depends_on: [], status: active, method: POST, path: /v1/evaluations, request: "{evalRunId, modelVersionId, evalSetId, triggeredBy}", response: "202 {evalRunId}", errors: [400 VALIDATION_ERROR, 404 NOT_FOUND, 409 EVALUATION_RUN_IN_PROGRESS], note: "analytics creates the RUNNING evaluation_run row with the caller-supplied evalRunId (LLD FR-013 A-3)"}
+      - {id: AN-007, version: 3, operationId: analyticsGetEvaluation, source_requirement: [AC-013-2], depends_on: [], status: active, method: GET, path: "/v1/evaluations/{evalRunId}", response: "{status: RUNNING|COMPLETED|FAILED|ABORTED, passed: boolean|null, metrics[], fairness[], uatReportUri}"}
+      - {id: AN-008, version: 2, operationId: getHealth, source_requirement: ["architecture.md §7"], depends_on: [], status: active, method: GET, path: /health, response: "{status}"}
     schedules:
       - {job: refresh analytics.mv_weekly_counts, every: "15 min", note: "plain MV, REFRESH CONCURRENTLY"}
       - {job: anomalies + trends recompute, every: "daily 01:00 IST"}
-      - {job: risk scoring, every: "daily 02:00 IST"}
+      - {job: "risk scoring (kavach-api worker calls AN-004 at state level and raises RISK_FLAG outputs; LLD FR-010 A-9)", every: "daily 02:00 IST (kavach-api worker mode)"}
       - {job: ai_output_expire_due() sweep, every: "5 min (kavach-api worker mode; each domain app runs its own)"}
       - {job: "evaluation-run watchdog (RUNNING older than EVALUATION_RUN_TIMEOUT_S -> ABORTED)", every: "5 min (kavach-api worker mode)"}
 
   # ═══════════════════ Sign-off federation ═══════════════════
   - id: INT-SIGNOFF-FEDERATION
-    version: 3
+    version: 4
     source_requirement: [AC-012-6, ADR-K5, ADR-K8, "architecture.md §4 flow 8"]
     depends_on: [API-SIGN-001, API-SIGN-002, API-SIGN-003, INT-PLATFORM-DELEGATION, ENV-DOPAMS_API_URL, ENV-FORENSIC_API_URL, ENV-SOCIAL_MEDIA_API_URL]
     status: active
@@ -234,6 +235,7 @@ integrations:
   # ═══════════════════ Platform ═══════════════════
     write_path: "every forwarded sign-off lands in the owning app's signOffAndApply() (SU-AI-SIGNOFF), which inserts ai_signoff AND applies the legacy row state in one transaction (Gate C F-002); AI_GATE_* / AI_SIGNOFF_* errors are relayed unchanged"
     paging: "per-source keyset cursors; kavach-api returns a composite cursor (base64url JSON of each app's nextCursor); an unavailable source keeps its previous cursor so nothing is skipped (Gate C F-016)"
+    audit: "the owning app's sign-off audit records the delegation jti and kavach-api's X-Request-Id; kavach-api's audit_event records the same request id (Gate C att. 3 F-010)"
 
   - id: INT-PLATFORM-SSO
     version: 5
@@ -260,7 +262,7 @@ integrations:
     use: "display only (header, posting editor); never used by services for authorization or sign-off (OI-02 decision)"
 
   - id: INT-PLATFORM-DELEGATION
-    version: 4
+    version: 5
     source_requirement: [AC-012-5, AC-012-6, ADR-K8]
     depends_on: [API-PLAT-009, API-PLAT-010, SU-DELEGATION-TOKEN, ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_API_URL, ENV-KAVACH_SERVICE_CLIENT_ID, ENV-KAVACH_SERVICE_CLIENT_SECRET, ENV-KAVACH_SERVICE_CLIENT_SECRET_HASH]
     status: active
@@ -279,6 +281,7 @@ integrations:
     logout: "Gate C F-016 decision: no jti deny-list. On logout kavach-api discards the stored aud=kavach token and cached app tokens; tokens already minted stay valid until their TTL (≤ 300 s for app audiences, ≤ 900 s for aud=kavach, which is unusable without the kavach-api service credential). Recorded as accepted residual."
     key_rotation: "new key pair generated; new kid published in the JWKS alongside the old one (PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS) — at most two active kids; platform-api switches signing to the new kid after verifiers have refreshed (≥ PLATFORM_TOKEN_JWKS_CACHE_SECONDS); the old kid is removed after the longest TTL (900 s) has passed; verifiers refetch once on an unknown kid"
     session_mode: "a platform session may mint aud = kavach only; dopams / forensic / social-media tokens exist only via the exchange (service credential + aud=kavach subjectToken)"
+    residual_risk: "accepted (Gate C att. 3 F-010): a compromised kavach-api (stored aud=kavach tokens + service credential) can act for officers who launched KAVACH within the last 900 s; bounded by TTL; every use is traceable by jti + request id"
 
   - id: INT-TILES
     version: 3
