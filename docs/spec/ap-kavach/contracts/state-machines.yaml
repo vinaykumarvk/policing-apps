@@ -4,7 +4,7 @@
 # Any transition an LLD or implementation needs that is not listed here is a contract defect (amend + Gate C).
 contract:
   id: CONTRACT-STATE-MACHINES
-  version: 7
+  version: 8
   source_requirement: [FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, "requirements.md §5"]
   depends_on: [CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -267,7 +267,7 @@ machines:
 
   # ───────────────────────────── recommendation ─────────────────────────────
   - id: SM-RECOMMENDATION
-    version: 4
+    version: 5
     source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-5]
     depends_on: [SM-AI-OUTPUT]
     status: active
@@ -289,6 +289,7 @@ machines:
       - {name: ISSUED, initial: false, terminal: true}
     creation:
       trigger: "trg_recommendation_guard (BEFORE INSERT) after raiseOutput(PATROL_RECOMMENDATION) in the same transaction"
+      requesters: "the kavach-api worker scheduler (requested_by 'system') or a district analyst / DSP via POST /api/v1/recommendations; signer: the district SP / CP (rank level 4) within the shift (operator decision, UX Q-013)"
       rule: "output_type = PATROL_RECOMMENDATION; district_path <@ output.node_path; expires_at = output.expires_at; output PENDING_REVIEW; output_id UNIQUE; allocation rows inserted while PENDING_REVIEW"
       rejects:
         - {condition: "wrong output type", error: RECOMMENDATION_OUTPUT_TYPE}
@@ -308,7 +309,7 @@ machines:
       - {from: ISSUED, to: "*", condition: "UPDATE/DELETE recommendation_issue", error: RECOMMENDATION_ISSUE_IMMUTABLE, enforced_by: db}
       - {from: "*", to: "*", condition: "UPDATE/DELETE recommendation; UPDATE/DELETE recommendation_area; INSERT area after output left PENDING_REVIEW", error: RECOMMENDATION_IMMUTABLE, enforced_by: db}
       - {from: "*", to: "(truncated)", condition: "TRUNCATE recommendation tables", error: AI_GATE_NO_TRUNCATE, enforced_by: db}
-      - {from: SIGNED, to: ISSUED, condition: "now() > expires_at (end of shift)", error: RECOMMENDATION_NOT_SIGNED, enforced_by: application, note: "contract rule (OI-06 resolved); a DB guard may follow per DATA_MODEL §10 CAV-B10"}
+      - {from: SIGNED, to: ISSUED, condition: "now() > expires_at (end of shift)", error: RECOMMENDATION_NOT_SIGNED, enforced_by: db, note: "recommendation_issue_guard_fn expiry check (migration 014, CAV-B10; LLD FR-014 A-4)"}
 
   # ───────────────────────────── connector cursor (producer) ─────────────────────────────
   - id: SM-CONNECTOR-CURSOR
@@ -380,7 +381,7 @@ machines:
 
   # ───────────────────────────── user_posting ─────────────────────────────
   - id: SM-USER-POSTING
-    version: 3
+    version: 4
     source_requirement: [AC-008-2, AC-008-4]
     depends_on: []
     status: active
@@ -388,7 +389,7 @@ machines:
     table: platform.user_posting
     column: "derived from (effective_from, effective_to) vs current_date — no status column"
     ddl: data-model/schema-amendments.sql
-    derivation: {SCHEDULED: "effective_from > current_date", ACTIVE: "effective_from <= current_date AND (effective_to IS NULL OR effective_to >= current_date)", ENDED: "effective_to < current_date"}
+    derivation: {SCHEDULED: "effective_from > today", ACTIVE: "effective_from <= today AND (effective_to IS NULL OR effective_to >= today)", ENDED: "effective_to < today", today: "the platform-api's Asia/Kolkata calendar date, NOT the DB current_date (LLD FR-008 D-2)"}
     note: "DB constraints: posting_dates_ck, posting_no_overlap (substantive postings), role_template CHECK, FKs. History rule (OI-12 decision): once effective_from has passed the posting is immutable except closing it via effective_to; enforced by platform-api. Scope change reaches services within 15 min because sessions last <= 15 min and are renewed through the platform (ADR-K8)."
     rules:
       - "SCHEDULED (effective_from in the future): effective_to may be corrected, or the posting deleted (cancelled)."
@@ -400,12 +401,12 @@ machines:
       - {name: ACTIVE, initial: true, terminal: false}
       - {name: ENDED, initial: false, terminal: true}
     transitions:
-      - {id: T-UP-01, from: "(none)", to: [SCHEDULED, ACTIVE], trigger: "POST /api/v1/platform/admin/users/{userId}/postings", actor: platform_administrator, guard: "posting_dates_ck; posting_no_overlap for substantive postings; role_template level matches node level (API)", enforced_by: "db + application", side_effects: ["audit platform.admin.posting:create", "scope recomputed at next claims refresh (<= 15 min)"], scope_rule: SR-ADMIN}
+      - {id: T-UP-01, from: "(none)", to: [SCHEDULED, ACTIVE], trigger: "POST /api/v1/platform/admin/users/{userId}/postings", actor: platform_administrator, guard: "effective_from >= today (IST) on create, else POSTING_DATES_INVALID (LLD FR-008 D-4); posting_dates_ck; posting_no_overlap for substantive postings; role_template level matches node level (API)", enforced_by: "db + application", side_effects: ["audit platform.admin.posting:create", "scope recomputed at next claims refresh (<= 15 min)"], scope_rule: SR-ADMIN}
       - {id: T-UP-02, from: SCHEDULED, to: ACTIVE, trigger: "calendar (effective_from reached)", actor: time, guard: "-", enforced_by: derived}
       - {id: T-UP-03, from: ACTIVE, to: ENDED, trigger: "calendar (effective_to passed) or PATCH effectiveTo < today", actor: "time / platform_administrator", guard: "effectiveTo >= effective_from", enforced_by: "db + application", side_effects: ["audit platform.admin.posting:end"]}
       - {id: T-UP-04, from: SCHEDULED, to: SCHEDULED, trigger: "PATCH effectiveTo (correct a future posting)", actor: platform_administrator, guard: "posting_dates_ck; posting_no_overlap", enforced_by: "db + application"}
       - {id: T-UP-05, from: ACTIVE, to: ACTIVE, trigger: "PATCH effectiveTo set or moved earlier but still >= today", actor: platform_administrator, guard: "new effective_to <= old effective_to (or old NULL) and >= effective_from", enforced_by: application}
-      - {id: T-UP-06, from: SCHEDULED, to: "(deleted)", trigger: "cancel a posting that has not started", actor: platform_administrator, guard: "effective_from > current_date", enforced_by: application}
+      - {id: T-UP-06, from: SCHEDULED, to: "(deleted)", trigger: "DELETE /api/v1/platform/admin/users/{userId}/postings/{postingId} — cancel a posting that has not started (LLD FR-008 A-2)", actor: platform_administrator, guard: "effective_from > today (IST)", enforced_by: application, scope_rule: SR-ADMIN, side_effects: ["audit platform.admin.posting:cancel"]}
     forbidden:
       - {from: "*", to: "*", condition: "effective_to < effective_from", error: POSTING_DATES_INVALID, enforced_by: db}
       - {from: "*", to: [SCHEDULED, ACTIVE], condition: "overlapping substantive posting", error: POSTING_OVERLAP, enforced_by: db}

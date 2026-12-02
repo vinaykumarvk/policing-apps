@@ -2,7 +2,7 @@
 # Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
 contract:
   id: CONTRACT-SHARED-UTILITIES
-  version: 7
+  version: 8
   source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
   depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
   status: active
@@ -10,13 +10,14 @@ contract:
 
 utilities:
   - id: SU-AI-SIGNOFF
-    version: 6
+    version: 7
     source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9", CAV-B08, "Gate C F-002", "Gate C F-006"]
     depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SM-LEGACY-GATE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
     status: active
     package: packages/ai-signoff (new, name "@puda/ai-signoff")
     consumers: [kavach-api, dopams-api, forensic-api, social-media-api]
-    migrations: ["001 = data-model/schema-ai-signoff.sql", "002 = data-model/schema-ai-signoff-links.sql (dopams, forensic, social_media only)"]
+    migrations: ["001 = data-model/schema-ai-signoff.sql", "002 = data-model/schema-ai-signoff-links.sql (dopams, forensic, social_media only)", "003 = runtime grants (group role ai_signoff_runtime)"]
+    migrations_by_app: "aiSignoffMigrations(app): dopams/forensic/social-media → 001, 002, 003; kavach → 001, 003 (LLD FR-012 A-4, A-9)"
     migration_rule: "applied by each app's migration runner after the app's own migrations (and after api-core shared migrations; gap-analysis X-07)"
     api: |
       type AppId = 'kavach' | 'dopams' | 'forensic' | 'social-media';
@@ -27,7 +28,8 @@ utilities:
       signerFromClaims(claims: VerifiedPrincipal, outputNodePath: string): SignerPosting
         // Gate C F-006 / att. 2 F-015: consider only postings that HAVE a rank_level (null-rank postings are skipped) and
         // whose path covers outputNodePath (output <@ path); pick the LONGEST such path (never widens); ties → highest
-        // rank_level; none → throws SIGNER_POSTING_REQUIRED
+        // rank_level. NO posting with a rank_level at all → throws SIGNER_POSTING_REQUIRED (403); ranked postings exist but
+        // none covers the output node → throws AI_SIGNOFF_OUT_OF_SCOPE (403) — distinct codes (LLD FR-012 D-3)
       interface RaiseOutputInput { app: AppId; outputType: string; subjectRef?: string; nodePath: string;
         payload: object; explanation?: object; sources?: unknown[]; modelRef: string; requestedBy: string; expiresAt?: Date }
       raiseOutput(client: PoolClient, input: RaiseOutputInput): Promise<{ outputId: string; status: OutputStatus }>
@@ -55,7 +57,11 @@ utilities:
       // traceable to the officer's kavach request.
       type LegacyStateRegistry = Record<string /* table */, LegacyStateHandler | 'NO_LEGACY_STATE'>;  // 'NO_LEGACY_STATE' only for kavach outputs / subject_ref NULL
       signOffAndApply(client: PoolClient, registry: LegacyStateRegistry, args: { outputId?: string; subjectRef?: string;
-        principal: VerifiedPrincipal; decision: Decision; basis: string; modifiedPayload?: object; extra?: Record<string, unknown> })
+        principal: VerifiedPrincipal; decision: Decision; basis: string; modifiedPayload?: object; extra?: Record<string, unknown>;
+        requestId: string /* kavach-api X-Request-Id or own request id; audited */ },
+        options?: { modifyValidators?: Record<string /* outputType */, ModifyValidator> })
+        // MODIFY: legacy subjects → handler.modifyAllowed; kavach outputs ('NO_LEGACY_STATE') → allowed only where
+        // options.modifyValidators[outputType] exists (e.g. PATROL_RECOMMENDATION), else AI_SIGNOFF_MODIFY_NOT_ALLOWED (LLD FR-012 D-5)
         : Promise<{ outputId: string; signoffId: string; outputStatus: OutputStatus; signedAt: Date; legacyState: object | null }>
         // ONE transaction: SET LOCAL app.user_id; resolve output (lazyRaise if the legacy row is unlinked);
         // signer = signerFromClaims(principal, output.node_path); MODIFY / contentHash checks;
@@ -76,11 +82,17 @@ utilities:
       listTypes(client: PoolClient): Promise<AiOutputType[]>
       updateType(client: PoolClient, actor: ActingUser, outputType: string, patch: { informational?: boolean; adverseCapable?: boolean; minRankLevel?: number }): Promise<AiOutputType>
       expireDue(client: PoolClient): Promise<number>               // SELECT ai_output_expire_due(); scheduler every 5 min
+      usablePayload(output: AiOutput, signoff: Signoff | null): object | null   // AMB-18: CONCUR → payload, MODIFY → modified_payload only, else null
+      startExpirySweep(pool: Pool, intervalMs = 300_000): () => void              // ai_output_expire_due() every 5 min
+      isSignableBy(output: AiOutput, principal: VerifiedPrincipal): { ok: boolean; reason?: string }   // subpath @puda/ai-signoff/eligibility (UI hints only; the DB decides)
+      aiSignoffMigrations(app: AppId): string[]                                      // ordered migration files for the app's runner
       assertRegistryComplete(registry: LegacyStateRegistry, app: AppId): void
         // startup check (att. 2 F-004): every gated table of the app (SM-LEGACY-GATE predicates) has a handler; else the
         // service refuses to start
       registerAiSignoffRoutes(app: FastifyInstance, deps: { app: AppId; pool: Pool; legacyStateRegistry: LegacyStateRegistry;
-        delegation?: DelegationVerifier /* dopams/forensic/social-media only; kavach-api passes none (sessions only, F-005) */ }): void
+        delegation?: DelegationVerifier /* dopams/forensic/social-media only; kavach-api passes none (sessions only, F-005) */;
+        audit: (entry: AuditEntry) => Promise<void>; principalOf: (request) => VerifiedPrincipal | null;
+        options?: { modifyValidators?: Record<string, ModifyValidator> } }): void   // LLD FR-012 A-2/A-3
         // principal = local session (claims copied from launch token) OR, for the three domain apps, a delegation token (aud = app)
         // mounts GET /api/v1/ai-outputs, GET /api/v1/ai-outputs/:id, POST /api/v1/ai-outputs/:id/signoff,
         // GET /api/v1/ai-output-types, PATCH /api/v1/ai-output-types/:type (API-SIGN-001..005)
@@ -162,7 +174,7 @@ utilities:
     tests: [TS-FR012-INT-02, TS-FR008-UNIT-01]
 
   - id: SU-SQL-VALIDATOR
-    version: 1
+    version: 2
     source_requirement: [AC-004-2, AC-004-6, AC-004-7, "§5 row 2", "DATA_MODEL §8 F-012", CAV-B07]
     depends_on: [DEP-NPM-LIBPG-QUERY]
     status: active
@@ -172,8 +184,8 @@ utilities:
       type SqlRejectReason = 'PARSE_ERROR' | 'NOT_SELECT' | 'MULTI_STATEMENT' | 'DISALLOWED_SCHEMA' | 'DISALLOWED_TABLE' | 'DISALLOWED_FUNCTION';
       validateGeneratedSql(sql: string, policy: SqlValidationPolicy): { ok: true; normalizedSql: string; tables: string[] } | { ok: false; reason: SqlRejectReason; detail: string }
     policy_default:
-      allowedSchemas: [cctns]
-      allowedFunctions: "aggregates (count, sum, avg, min, max), date_trunc, extract, coalesce, nullif, lower, upper, trim, round, to_char, now — explicit allow-list; everything else rejected"
+      allowedSchemas: "the schemas discovered for kavach_query at dictionary build time (= [cctns] on cctns_sim; the alt schema of AC-007-2 without code change) — LLD FR-004 A-2"
+      allowedFunctions: "aggregates (count, sum, avg, min, max, string_agg, array_agg, stddev, percentile_cont), window functions (row_number, rank, dense_rank, lag, lead), date_trunc, date_part, extract, age, to_date, to_char, now, coalesce, nullif, lower, upper, btrim, ltrim, rtrim (trim parses to btrim), length, substring, concat, round, abs, ceil, floor — explicit allow-list (LLD FR-004 A-5); everything else rejected"
       always_rejected: [set_config, current_setting, pg_sleep, dblink, lo_import, pg_read_file, pg_ls_dir, "any function in pg_catalog not on the allow-list", "SELECT … INTO", "FOR UPDATE/SHARE", "data-modifying CTE", "comments hiding statements"]
     invariants:
       - "Parsed with a real PostgreSQL grammar (AST), not regex; exactly one statement; top-level SELECT or WITH … SELECT."
@@ -181,7 +193,7 @@ utilities:
     tests: [TS-FR004-UNIT-02, TS-FR004-SCOPE-01]
 
   - id: SU-PII-MASKER
-    version: 2
+    version: 3
     source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1, "requirements.md §9 AMB-22"]
     depends_on: []
     status: active
@@ -192,7 +204,10 @@ utilities:
       maskText(text: string, opts?: { kinds?: PiiKind[]; reversible?: false }): MaskResult
       maskRows(rows: Record<string, unknown>[], columnHints: Record<string, PiiKind>): Record<string, unknown>[]   // for ANSWER_RATIONALE input
       // Scoped unmask (AMB-22, Gate C att. 3 F-007):
-      interface MaskContext { requestId: string; map: Map<string /* placeholder */, { value: string; kind: PiiKind; sourceNodePath?: string }> }
+      interface MaskContext { requestId: string; map: Map<string /* placeholder */, { value: string; kind: PiiKind; sourceNodePath?: string; origin: 'template' | 'catalog' | 'user' | 'data' }>;
+        allowTerms?: Set<string> /* catalog terms never masked (crime heads, place names) */; knownValues?: Map<string, PiiKind> /* values known from returned rows */ }
+      // message content parts carry `source` (template | catalog | user | data); maskWithContext hint `heuristics` enables
+      // cue-word name detection for user/data parts (LLD FR-004 A-3, §5.3)
       maskWithContext(text: string, ctx: MaskContext, hints?: { sourceNodePath?: string }): string   // placeholders recorded in ctx.map
       unmaskForCaller(answer: string, ctx: MaskContext, callerScopePaths: string[]): string
         // replaces a placeholder with its value ONLY when the value's sourceNodePath is <@ one of callerScopePaths (values from
@@ -201,13 +216,14 @@ utilities:
     rules:
       - "Applied inside the gateway to every text message for every use case — callers cannot opt out."
       - "The token→value map is per request, server-side only, discarded when the response is sent (AMB-22)."
+      - "RESIDUAL RISK (accepted for the synthetic-data phase only — BLOCKER BEFORE ANY REAL DATA): Telugu (or English) person names that appear without a cue word and are not in knownValues can pass to the LLM unmasked (LLD FR-004 D-4.10, FR-005). Must be closed (e.g. NER / gazetteer masking) before real data is processed; tracked in OPEN-ISSUES."
       - "Deterministic placeholders per call ([PERSON_1], [PHONE_2]) so the model can still refer to them."
       - "Telugu script names and addresses covered (column hints from the data dictionary: name_te, address_text)."
       - "Images are not masked under IMAGE_POLICY=testing (BR-G2 exception); restricted policy may add face/plate blurring later."
     tests: [TS-GW-UNIT-01]
 
   - id: SU-GATEWAY-ROUTES
-    version: 1
+    version: 2
     source_requirement: [BR-G2, AC-004-5, AC-013-1]
     depends_on: [INT-LLM-GATEWAY, SU-PII-MASKER]
     status: active
@@ -219,19 +235,24 @@ utilities:
       interface LlmCompletionRequest { /* existing */ useCase: LlmUseCase /* now required for new callers */; promptVersion?: string }
       interface LlmCompletionResponse { /* existing */ promptVersion: string /* '<USE_CASE>@<n>' */; inputSha256: string }
       class LlmUnavailableError extends Error { code = 'LLM_UNAVAILABLE' }   // thrown instead of returning null for new use cases
+      interface LlmMessage { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string; source?: 'template' | 'catalog' | 'user' | 'data' } | { type: 'image'; bytes: Buffer; mimeType: string }> }
+      LlmProvider.llmRoute<T>(req: RouteCallRequest): Promise<{ data: T; promptVersion: string; model: string; inputSha256: string; latencyMs: number }>   // one call path for all KAVACH routes (LLD FR-004 A-6)
+      LlmProvider.getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null>
     invariants:
       - "Existing callers keep current behaviour (PUDA createNlQueryRoutes contract, gap-analysis X-01)."
       - "Every call logs use case, prompt version, model, input hash, output, latency (model_prediction_log; table clash gap-analysis X-06)."
 
   - id: SU-GATEWAY-VISION
-    version: 1
+    version: 2
     source_requirement: [AC-006-1, AC-006-2, AC-006-4, BR-G2]
     depends_on: [SU-GATEWAY-ROUTES]
     status: active
     package: packages/api-core/src/llm/llm-provider.ts (amend; gap-analysis C-04)
     api: |
       interface VisionRequest { image: { bytes: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; sha256: string };
-        question?: string; language?: 'en' | 'te'; useCase: 'VISION_ANALYSIS' }
+        question?: string; language?: 'en' | 'te'; useCase: 'VISION_ANALYSIS';
+        imagePolicy: 'testing' | 'restricted' /* restricted → refused before any provider call */; maskContext: MaskContext /* question text */ }
+      // Ollama (local) is not a vision provider in this phase (LLD FR-006 §4.3)
       interface VisionResult { description: string; answer?: string; objects: Array<{ category: 'PERSON'|'WEAPON'|'VEHICLE'|'DRUG_PACKET'|'OTHER'; label: string; confidence?: number; box?: [number, number, number, number] }>;
         text: string[]; plates: string[]; provider: string; model: string; promptVersion: string; latencyMs: number }
       LlmProvider.vision(req: VisionRequest): Promise<VisionResult>   // throws LlmUnavailableError
@@ -240,20 +261,22 @@ utilities:
       - "Provider-specific image message formats live only inside the gateway."
 
   - id: SU-GATEWAY-EMBED
-    version: 1
+    version: 2
     source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"]
     depends_on: [SU-GATEWAY-ROUTES]
     status: active
     package: packages/api-core/src/llm/llm-provider.ts (amend)
     api: |
       LlmProvider.embed(req: { texts: string[]; useCase: 'EMBEDDING' }): Promise<{ vectors: number[][]; model: string; dimensions: 1536; latencyMs: number }>
+      // provider selection (LLD FR-005 D-5.9): the configured embedding-capable provider (OpenAI or Gemini); Anthropic has no
+      // embedding API and is skipped; prompt-less calls log promptVersion "EMBEDDING@0"
     invariants:
       - "dimensions must equal 1536 (kavach.document_chunk.embedding); mismatch is a startup error."
       - "Texts are PII-masked (public documents, but masking is unconditional)."
       - "Batch ≤ 64 texts; retries per provider config."
 
   - id: SU-NL-QUERY-HOOKS
-    version: 1
+    version: 2
     source_requirement: [AC-004-1, AC-004-2, "§5 row 1", "§5 row 2"]
     depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-GATEWAY-ROUTES]
     status: active
@@ -267,7 +290,14 @@ utilities:
         rowCap?: number                    // 200 for KAVACH
         useCases?: { generate: LlmUseCase; rationale: LlmUseCase }   // KAVACH: NL_TO_SQL / ANSWER_RATIONALE; default NL_QUERY
         logQuery?: (entry: QueryLogEntry) => Promise<void>            // KAVACH writes kavach.query_log
+        // LLD FR-004 A-1 (v2):
+        getPrincipal?: (request) => VerifiedPrincipal | null;  authorize?: (principal) => void /* throws FORBIDDEN / SCOPE_NOT_RESOLVED */
+        dictionary?: () => Promise<DataDictionary>;  masking?: MaskContextFactory;  hybrid?: HybridDeps /* router + retrieval, FR-005 */
+        requestSchema?: 'legacy' | 'kavach';  historyRoutes?: 'legacy' | 'none';  rateLimit?: { max: number; timeWindow: string }
+        audit?: (entry: AuditEntry) => Promise<void>;  repairOnce?: boolean /* one SQL repair round-trip after a validator reject */
       }
+      runNlQuery(deps: NlQueryRouteDeps, input: { question: string; language?: 'en' | 'te'; route?: 'AUTO' | 'SQL' | 'DOCS' | 'BOTH'; principal: VerifiedPrincipal }): Promise<QueryResponse>
+        // one pipeline used by the route and by the accuracy / rehearsal runners (LLD FR-004 D-4.1, D-4.2)
     invariants:
       - "PUDA (only current consumer) keeps its {summary, data, citations} response with hooks off; a PUDA regression test lands first."
 

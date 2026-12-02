@@ -3,7 +3,7 @@
 # (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
 contract:
   id: CONTRACT-INTEGRATION-MAP
-  version: 6
+  version: 7
   source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
   depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -12,7 +12,7 @@ contract:
 integrations:
   # ═══════════════════ Event stream ═══════════════════
   - id: INT-KAFKA-FIR
-    version: 3
+    version: 4
     source_requirement: [AC-009-2, AC-009-3, AC-009-5, NFR-2, "§5 row 4", ADR-K3]
     depends_on: [ENV-KAFKA_BROKERS, INT-CCTNS-CONNECTOR]
     status: active
@@ -25,7 +25,7 @@ integrations:
     retention: {ms: 1209600000, note: "14 days; replay source for AC-009-5 tests"}
     cleanup_policy: delete
     message_key: "<fir_id>:<record_version>  (e.g. '104233:2'). Keys differ per version, so the producer uses a CUSTOM PARTITIONER on fir_id → all versions of a FIR go to the same partition → per-FIR ordering (LLD FR-009 A-4)"
-    topic_creation: "topics are created by the bundle init step with the contract partition counts; Kafka runs with KAFKA_AUTO_CREATE_TOPICS_ENABLE=false in demo and test (LLD FR-009)"
+    topic_creation: "topics are created by the kavach worker on start (ensureTopics, LLD FR-009) with the contract partition counts; Kafka runs with KAFKA_AUTO_CREATE_TOPICS_ENABLE=false in demo and test (LLD FR-007 A-6)"
     idempotency_key: "event_key = message key; consumer de-duplicates via kavach.consumed_event PRIMARY KEY"
     producer:
       single_producer: "CCTNS connector (AC-009-2) — no other component publishes to this topic"
@@ -150,7 +150,7 @@ integrations:
 
   # ═══════════════════ LLM gateway ═══════════════════
   - id: INT-LLM-GATEWAY
-    version: 1
+    version: 2
     source_requirement: [BR-G2, AC-004-5, AC-006-1, AC-013-1, "§5 row 1"]
     depends_on: [ENV-OPEN_AI_API_KEY, ENV-ANTHROPIC_API_KEY, ENV-GEMINI_API_KEY, SU-GATEWAY-ROUTES, SU-PII-MASKER]
     status: active
@@ -162,14 +162,14 @@ integrations:
       store: "llm_system_prompt (use_case, version, prompt_text, is_active) — highest active version per use case is served (existing getSystemPrompt)"
       version_id: "'<USE_CASE>@<version>' recorded on every call (query_log.prompt_version, image_upload.vision_route, model_prediction_log)"
       change_rule: "a new prompt version is a new row; the old row is deactivated, never edited; a route's evaluation set must pass (nfr-thresholds) before activation in CI"
-      cache: "5 min in-process cache (existing CACHE_TTL_MS); activation visible ≤ 5 min"
+      cache: "60 s in-process cache (existing CACHE_TTL_MS = 60_000); activation visible ≤ 60 s (LLD FR-004 A-9)"
     logging: "model_prediction_log per call: use_case, provider, model, prompt version, input hash (sha256 of masked input), output, latency, tokens, fallback flag; officer correction captured on sign-off (policing-project-context rule 3). Table-name clash with app model_prediction_log: gap-analysis X-06."
     masking: "SU-PII-MASKER applied to every text message (including returned SQL rows sent to ANSWER_RATIONALE) before the provider call; images exempt under IMAGE_POLICY=testing (BR-G2 image exception)"
     failure: "timeout/5xx/parse failure after max_retries → LLM_UNAVAILABLE; no fallback to regex for KAVACH routes (gap-analysis C-03)"
     routes:
       - {id: GW-NL_TO_SQL, version: 2, source_requirement: [AC-004-1, AC-004-3, AC-004-4], depends_on: [INT-LLM-GATEWAY], status: active, use_case: NL_TO_SQL, method: completeJson, input: "masked question + data dictionary (+ few-shot from TUNING set)", output_schema: "{sql: string, tables: string[], assumptions: string[]}", temperature: 0.0, max_tokens: 1024, timeout_ms: 8000, eval_set: "kavach.eval_question SEALED (50, EN+TE), threshold EXECUTION_ACCURACY >= 0.90", note: "new use case; existing NL_QUERY stays for PUDA (OI-04 resolved)"}
       - {id: GW-ANSWER_RATIONALE, version: 2, source_requirement: [AC-004-1], depends_on: [GW-NL_TO_SQL], status: active, use_case: ANSWER_RATIONALE, method: completeJson, input: "question + executed SQL + returned rows (≤ 200, masked) — strictly after execution", output_schema: "{answer: string, rationale: string, language: 'en'|'te'}", temperature: 0.2, max_tokens: 1024, timeout_ms: 8000, eval_set: "REHEARSAL justification score (rubric 1 point)"}
-      - {id: GW-HYBRID_ROUTER, version: 2, source_requirement: [AC-005-1, CAV-007], depends_on: [INT-LLM-GATEWAY], status: active, use_case: HYBRID_ROUTER, method: completeJson, input: "masked question + dictionary table list + document catalogue (titles/types)", output_schema: "{route: 'SQL'|'DOCS'|'BOTH', reason: string}", temperature: 0.0, max_tokens: 200, timeout_ms: 4000, eval_set: "MIXED set (10) must route BOTH; routing accuracy reported", note: "rule vs LLM decided in LLD FR-005 (CAV-007)"}
+      - {id: GW-HYBRID_ROUTER, version: 3, source_requirement: [AC-005-1, CAV-007], depends_on: [INT-LLM-GATEWAY], status: active, use_case: HYBRID_ROUTER, method: completeJson, input: "masked question + dictionary table list + document catalogue (titles/types)", output_schema: "{route: 'SQL'|'DOCS'|'BOTH', reason: string}", temperature: 0.0, max_tokens: 200, timeout_ms: 4000, eval_set: "MIXED set (10) must route BOTH; routing accuracy reported", note: "CAV-007 discharged (LLD FR-005 D-5.1): forced route if the request sets one → no documents ingested → DOCS impossible, route SQL → otherwise the LLM router decides"}
       - {id: GW-DOCS_ANSWER, version: 2, source_requirement: [AC-005-2, AC-005-4], depends_on: [GW-EMBEDDING], status: active, use_case: DOCS_ANSWER, method: completeJson, input: "masked question + retrieved chunks (id, title, page, excerpt) [+ SQL facts for BOTH]", output_schema: "{answer: string, citations: [{n, chunkId}]}", temperature: 0.2, max_tokens: 1024, timeout_ms: 10000, eval_set: "MIXED set: both sources cited in 10/10", note: "names the cited-answer step of architecture §4 flow 2 (OI-04 resolved)"}
       - {id: GW-VISION_ANALYSIS, version: 2, source_requirement: [AC-006-1, AC-006-3, AC-006-4], depends_on: [SU-GATEWAY-VISION], status: active, use_case: VISION_ANALYSIS, method: vision, input: "image bytes (unmasked, IMAGE_POLICY=testing) + masked question", output_schema: "{description: string, answer?: string, objects: [{category, label, confidence?, box?}], text: string[], plates: string[]}", temperature: 0.0, max_tokens: 1500, timeout_ms: 20000, eval_set: "10-image sample, human reviewer gate (AC-006-3)"}
       - {id: GW-EMBEDDING, version: 2, source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"], depends_on: [SU-GATEWAY-EMBED], status: active, use_case: EMBEDDING, method: embed, input: "masked text chunks (≤ 8k tokens each, batch ≤ 64)", output_schema: "number[1536] per input (must equal kavach.document_chunk.embedding dimension)", timeout_ms: 15000, eval_set: "retrieval recall@5 on MIXED set (reported)", note: "changing the embedding model requires re-embedding the corpus (embedding_model column)"}
@@ -189,7 +189,7 @@ integrations:
 
   # ═══════════════════ Analytics service ═══════════════════
   - id: INT-ANALYTICS
-    version: 3
+    version: 4
     source_requirement: [FR-010, FR-013, FR-014, "§5 row 7", "§5 row 8", ADR-K6]
     depends_on: [ENV-ANALYTICS_URL, ENV-ANALYTICS_SERVICE_TOKEN, ENV-KAVACH_DATABASE_URL]
     status: active
@@ -206,7 +206,7 @@ integrations:
       - {id: AN-002, version: 2, operationId: analyticsComputeTrends, source_requirement: [AC-010-2], depends_on: [], status: active, method: POST, path: /v1/trends/compute, request: "{districtPath?, crimeHead?}", response: "{modelVersionId, series: n, computedAt}"}
       - {id: AN-003, version: 2, operationId: analyticsComputeAnomalies, source_requirement: [AC-010-3], depends_on: [], status: active, method: POST, path: /v1/anomalies/compute, request: "{weekStart?}", response: "{modelVersionId, flagged: n}"}
       - {id: AN-004, version: 2, operationId: analyticsScoreRisk, source_requirement: [AC-010-4, CAV-001, BR-G7], depends_on: [], status: active, method: POST, path: /v1/risk/score, request: "{nodePath}", response: "{modelVersionId, threshold, scores: [{personRef, score, contributions}]}", sensitive: true, audited: analytics.risk_score, note: "kavach-api raises each above-threshold score as a RISK_FLAG ai_output (CAV-B09)"}
-      - {id: AN-005, version: 2, operationId: analyticsComputeRecommendations, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [], status: active, method: POST, path: /v1/recommendations/compute, request: "{districtPath, shiftDate, shift, topN}", response: "{modelVersionId, areas: [{rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons}]}"}
+      - {id: AN-005, version: 3, operationId: analyticsComputeRecommendations, source_requirement: [AC-014-1, AC-014-3, CAV-003], depends_on: [], status: active, method: POST, path: /v1/recommendations/compute, request: "{districtPath, shiftDate, shift, topN}", response: "{modelVersionId, areas: [{rankNo, psCd, cellGeom, predictedRisk, beatOfficers, vehicles, reasons}], stations: [{psCd, beatOfficers, vehicles, isSynthetic}] (strength snapshot, LLD FR-014 A-1)}"}
       - {id: AN-006, version: 2, operationId: analyticsStartEvaluation, source_requirement: [AC-013-1, AC-013-2, AC-013-3, AC-013-4, AC-013-5], depends_on: [], status: active, method: POST, path: /v1/evaluations, request: "{evalRunId, modelVersionId, evalSetId, triggeredBy}", response: "202 {evalRunId}", errors: [400 VALIDATION_ERROR, 404 NOT_FOUND, 409 EVALUATION_RUN_IN_PROGRESS], note: "analytics creates the RUNNING evaluation_run row with the caller-supplied evalRunId (LLD FR-013 A-3)"}
       - {id: AN-007, version: 3, operationId: analyticsGetEvaluation, source_requirement: [AC-013-2], depends_on: [], status: active, method: GET, path: "/v1/evaluations/{evalRunId}", response: "{status: RUNNING|COMPLETED|FAILED|ABORTED, passed: boolean|null, metrics[], fairness[], uatReportUri}"}
       - {id: AN-008, version: 2, operationId: getHealth, source_requirement: ["architecture.md §7"], depends_on: [], status: active, method: GET, path: /health, response: "{status}"}
@@ -216,6 +216,10 @@ integrations:
       - {job: "risk scoring (kavach-api worker calls AN-004 at state level and raises RISK_FLAG outputs; LLD FR-010 A-9)", every: "daily 02:00 IST (kavach-api worker mode)"}
       - {job: ai_output_expire_due() sweep, every: "5 min (kavach-api worker mode; each domain app runs its own)"}
       - {job: "evaluation-run watchdog (RUNNING older than EVALUATION_RUN_TIMEOUT_S -> ABORTED)", every: "5 min (kavach-api worker mode)"}
+      - {job: "kpi-views-refresh (analytics.refresh_kpi_views())", every: "5 min (kavach-api worker mode, LLD FR-011 A-11)"}
+      - {job: "alert-rule-sweep (5-minute rule evaluation)", every: "5 min (kavach-api worker mode)"}
+      - {job: "anomaly-alerts (raise ANOMALY alerts from new anomaly_result rows)", every: "15 min (kavach-api worker mode)"}
+      - {job: "alert-auto-close (ALERT_AUTO_CLOSE_DAYS)", every: "hourly (kavach-api worker mode)"}
 
   # ═══════════════════ Sign-off federation ═══════════════════
   - id: INT-SIGNOFF-FEDERATION
@@ -238,7 +242,7 @@ integrations:
     audit: "the owning app's sign-off audit records the delegation jti and kavach-api's X-Request-Id; kavach-api's audit_event records the same request id (Gate C att. 3 F-010)"
 
   - id: INT-PLATFORM-SSO
-    version: 5
+    version: 6
     source_requirement: [AC-008-4, AC-008-5, AC-015-2, AC-015-5, ADR-K8]
     depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_LAUNCH_TARGETS, API-PLAT-010]
     status: active
@@ -250,6 +254,8 @@ integrations:
     session_lifetime: "local sessions of kavach-api and the domain apps expire after <= 15 min (JWT exp and cookie maxAge 900 s) and are renewed only by re-launch through the platform (silent re-launch from the UI when the session expires); this is how a posting change reaches every service within 15 min (AC-008-4)"
     fragment_hygiene: "kavach-ui reads #sso=&dlg= and calls history.replaceState to remove the fragment in an inline script that runs before any other script (no analytics, no third-party code, CSP script-src self); tokens never enter Referer, logs or history (Gate C F-005)"
     verification: "every destination app (kavach-api, dopams-api, forensic-api, social-media-api, IQW adapter) verifies with the platform JWKS (GET /api/v1/platform/.well-known/jwks.json via PLATFORM_TOKEN_JWKS_URL, or static PLATFORM_TOKEN_PUBLIC_KEYS) using jose; rejects HS256, alg=none, missing kid, unknown kid (after one refetch), and any key not in the platform JWKS"
+    iqw: "IQW (separate repo, domains/iqw-api adapter here) gets the launch token as /sso#token= followed by a POST (fragment, never the query string — LLD FR-015 D-11) and verifies it with PyJWT + cryptography against the platform JWKS (PLATFORM_TOKEN_JWKS_URL / PLATFORM_TOKEN_PUBLIC_KEYS; IQW is out of this repo, recorded in env-contract services)"
+    stepup: "GET /domains/{app}?stepup=report_publish (forensic): a stale TOTP sends the browser to /?reverify=1&next=… first; the launch token then carries at (last TOTP epoch) and sa = report_publish (LLD FR-015 A-3/A-4)"
 
   - id: INT-PLATFORM-SCOPE
     version: 2

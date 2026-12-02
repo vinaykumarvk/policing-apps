@@ -1907,3 +1907,7 @@ Remaining risks: Telugu basis validation (Q-003, P0 for Telugu users until fixed
 
 - **SCR-015 / SCR-017 (sign-off from the cross-app queue):** concurring performs the legacy action immediately (e.g. escalates the alert, confirms the legal mapping) because every sign-off goes through `signOffAndApply()`. The decision sheet states the action before submit (copy key `signoff.applies_action`, en: "Signing will also {action} in {app}.", te: "ఆమోదించడం వలన {app}లో {action} కూడా జరుగుతుంది."). The queue and the in-app screens are equivalent; whichever is used first wins, and the other shows the decided state.
 - The old one-click approve buttons stop working; UI and API changes ship in the same release.
+
+## Amendment R-05 (requirements v1.9 §9.1, 2026-12-02)
+
+- **Recommendations (patrol plans):** the district crime analyst sees district + shift pickers and "Generate plan" (requests the plan; it is raised pending sign-off). The district SP sees the generated plan read-only with "Sign" (opens the sign-off sheet) and, after sign-off, "Issue to station". SP/CP and above have no "Generate plan" button. The worker scheduler also generates plans each shift; those show requester "System".

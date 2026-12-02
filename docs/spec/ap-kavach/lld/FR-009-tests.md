@@ -8,8 +8,8 @@ Every case below must pass before FR-009 merges. DB-backed suites follow TH-DB-R
 ```bash
 # 0. infra (from repo root)
 docker compose -f deploy/kavach-demo/docker-compose.test.yml up -d kafka kavach-db cctns-simulator
-export KAVACH_DATABASE_URL=postgres://kavach_app:test@localhost:55432/kavach
-export CCTNS_SIM_DATABASE_URL=postgres://cctns_sim_app:test@localhost:55432/cctns_sim
+export KAVACH_DATABASE_URL=postgres://kavach_worker:test@localhost:55432/kavach
+export CCTNS_SIM_DATABASE_URL=postgres://cctns_sim_api:test@localhost:55432/cctns_sim
 export KAFKA_BROKERS=localhost:9092 CONNECTOR_MODE_CCTNS=simulator
 export CCTNS_SIM_BASE_URL=http://localhost:8090/cctns/v1 CCTNS_SIM_CLIENT_ID=kavach-connector
 export CCTNS_SIM_CLIENT_SECRET=test-secret-0123456789abcdef0123456789 CCTNS_POLL_INTERVAL_MS=1000 DATABASE_SSL=false

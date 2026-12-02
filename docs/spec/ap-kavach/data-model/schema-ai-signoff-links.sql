@@ -61,6 +61,11 @@ CREATE OR REPLACE FUNCTION ai_gate_enforce(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE o ai_output; u ai_output_use; link_changed boolean;
 BEGIN
+  -- Only callable from a gate trigger: runtime roles hold EXECUTE (via ai_signoff_runtime) because trg_gate functions
+  -- PERFORM this function as the caller, but a direct call could pre-burn an output in ai_output_use.
+  IF pg_trigger_depth() = 0 THEN
+    RAISE EXCEPTION 'AI_GATE_USE_APPEND_ONLY: ai_gate_enforce runs only from gate triggers' USING ERRCODE = 'P0001';
+  END IF;
   link_changed := p_op = 'INSERT' OR p_old_link IS DISTINCT FROM p_new_link;
   -- R3 origin is one-way
   IF p_op = 'UPDATE' AND p_old_ai AND NOT p_new_ai THEN

@@ -22,6 +22,8 @@ BEGIN
   SELECT * INTO r FROM kavach.recommendation WHERE recommendation_id = NEW.recommendation_id;
   IF r.output_id IS DISTINCT FROM NEW.output_id THEN RAISE EXCEPTION 'RECOMMENDATION_OUTPUT_MISMATCH' USING ERRCODE = 'P0001'; END IF;
   IF NOT public.ai_output_is_usable(NEW.output_id) THEN RAISE EXCEPTION 'RECOMMENDATION_NOT_SIGNED' USING ERRCODE = 'P0001'; END IF;
+  -- CAV-B10 / FR-014 D-15: no issue after the end of the shift (expires_at = end of shift = output expiry)
+  IF r.expires_at <= now() THEN RAISE EXCEPTION 'RECOMMENDATION_NOT_SIGNED: shift ended' USING ERRCODE = 'P0001'; END IF;
   NEW.issued_at := now();
   RETURN NEW;
 END $$;

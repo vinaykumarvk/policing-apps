@@ -3,7 +3,7 @@
 
 ## Setup
 - DB tests use the TH-DB-READY harness (`apps/cctns-simulator/vitest.config.ts` globalSetup `src/test-global-setup.ts`): fresh `kavach-db:dev` container (`deploy/kavach-db`), database `cctns_sim`, `scripts/bootstrap-roles.sql` then `npm --workspace apps/cctns-simulator run migrate`. In CI `DB_READY=false` fails the job.
-- Env for DB tests: `CCTNS_SIM_MIGRATOR_DATABASE_URL`, `CCTNS_SIM_DATABASE_URL` (login `cctns_sim_app`), `CCTNS_QUERY_DATABASE_URL` (login `kavach_query_svc`), `CCTNS_TRUTH_DATABASE_URL` (login `kavach_eval_login`), `DATABASE_SSL=false`.
+- Env for DB tests: `CCTNS_SIM_MIGRATOR_DATABASE_URL`, `CCTNS_SIM_DATABASE_URL` (login `cctns_sim_api`), `CCTNS_QUERY_DATABASE_URL` (login `kavach_api`), `CCTNS_TRUTH_DATABASE_URL` (login `kavach_analytics`), `DATABASE_SSL=false`.
 - Small dataset for unit/DB tests: `--seed 42 --firs 1000 --profile train` (dry run or loaded into a per-file database created from a template).
 
 ## Test cases
@@ -20,7 +20,7 @@
 | TC-008 | All 26 districts, both languages | DB | after TC-007 | `SELECT count(DISTINCT dist_cd) FROM cctns.m_district` = 26; every `t_person.name_te` matches `[ఀ-౿]`; every `name_en` matches `^[A-Za-z .]+$`; each district has ≥ 1 FIR |
 | TC-009 | Schema copy cannot drift | Unit | sha256 of `migrations/001_cctns_schema.sql` vs `docs/spec/ap-kavach/data-model/schema-cctns-sim.sql` | equal |
 | TC-010 | Migrations idempotent | DB | run `migrate` a second time | prints `Applied 0 new migration(s)`; `_migrations` has 5 rows (001–005) |
-| TC-011 | Child insert bumps FIR (F-011) | DB (`child-bump.test.ts`) | as `cctns_sim_app`: insert FIR (v1), then `INSERT t_arrest` in a new txn | FIR `record_version` = 2; `cctns_outbox.fir_change` has rows (v1 INSERT, v2 UPDATE) |
+| TC-011 | Child insert bumps FIR (F-011) | DB (`child-bump.test.ts`) | as `cctns_sim_api`: insert FIR (v1), then `INSERT t_arrest` in a new txn | FIR `record_version` = 2; `cctns_outbox.fir_change` has rows (v1 INSERT, v2 UPDATE) |
 | TC-012 | Appeal bumps via disposal | DB | insert `t_appeal` for an existing disposal | FIR version +1, one new outbox row |
 | TC-013 | Bulk-load flag skips bump | DB | in one txn as owner: `SET LOCAL cctns.bulk_load='on'`, insert FIR + 3 children | `record_version` = 1, exactly 1 outbox row |
 | TC-014 | Rolled-back child leaves nothing | DB | `BEGIN; INSERT t_arrest …; ROLLBACK` | version and outbox unchanged |
@@ -37,7 +37,7 @@
 | TC-025 | Train vs holdout params differ; holdout after train | Unit | plans for both profiles | `params` differ in the keys listed in LLD §5.9; min holdout `fir_reg_dt` (excluding prior FIRs) ≥ 2025-01-01 > max train date |
 | TC-026 | Planted signal learnable (guard for THR-MODEL-RISK) | Unit (`planted-signal.test.ts`) | train seed 42 `--firs 60000`, holdout seed 43 `--firs 20000` dry runs; features per FR-010 §6.4 computed in TS; logistic regression (simple IRLS in test code) | holdout precision ≥ 0.80 and recall ≥ 0.75 at the threshold chosen on train for precision ≥ 0.85 |
 | TC-027 | No real identifiers (AC-002-5) | DB | query below | 0 mobile numbers not starting with `5`; 0 Verhoeff-valid `uid_no` |
-| TC-028 | Truth isolation (TS-FR002-DB-01) | DB (`truth-isolation.test.ts`) | `SELECT 1 FROM cctns_truth.repeat_offender LIMIT 1` as `cctns_sim_app`, as `kavach_query_svc` (after `SET ROLE kavach_query`) | both fail with SQLSTATE 42501; as `kavach_eval_login` succeeds |
+| TC-028 | Truth isolation (TS-FR002-DB-01) | DB (`truth-isolation.test.ts`) | `SELECT 1 FROM cctns_truth.repeat_offender LIMIT 1` as `cctns_sim_api`, as `kavach_api` (after `SET ROLE kavach_query`) | both fail with SQLSTATE 42501; as `kavach_analytics` succeeds |
 | TC-029 | Refuse duplicate run | DB | run the same seed/profile twice | second run exit 3, row counts unchanged |
 | TC-030 | Invalid CLI args | Unit | `--firs 10`, `--profile test`, `--seed -1` | exit 2 with `ERROR: --firs`, `ERROR: --profile`, `ERROR: --seed` |
 | TC-031 | Plan too dense | Unit | `--firs 1000` with planted count > 800 (forced by test param override) | exit 2 `ERROR: --firs too small for planted structure` |

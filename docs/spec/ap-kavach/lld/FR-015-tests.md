@@ -91,12 +91,12 @@
 | TC-070 | Bootstrap idempotent | DB (per DB, as superuser) | run `bootstrap.sql` twice | no error; every table/sequence/view/function in the listed schemas owned by `<app>_migrator` |
 | TC-071 | Runtime cannot disable triggers (CAV-B05) | DB as `<app>_app` | `ALTER TABLE ai_output DISABLE TRIGGER ALL`; `ALTER TABLE audit_event DISABLE TRIGGER ALL` | 42501 each |
 | TC-072 | Runtime cannot truncate / DDL | DB as `<app>_app` | `TRUNCATE audit_event`; `CREATE TABLE x(i int)`; `DROP TABLE audit_event` | 42501 each |
-| TC-073 | Audit append-only (AT-FR015-21) | DB as the runtime login in dopams, forensic, social_media, kavach (`kavach_api_login`, `kavach_worker_login`) | `UPDATE`/`DELETE` one audit row | 42501 (kavach also `AUDIT_APPEND_ONLY` for owner) |
+| TC-073 | Audit append-only (AT-FR015-21) | DB as the runtime login in dopams, forensic, social_media, kavach (`kavach_api`, `kavach_worker`) | `UPDATE`/`DELETE` one audit row | 42501 (kavach also `AUDIT_APPEND_ONLY` for owner) |
 | TC-074 | Gate ledger hidden | DB as `<app>_app` | `INSERT INTO ai_output_use …`; `SELECT … FROM ai_output_use` | 42501 |
 | TC-075 | DML still works | DB as `<app>_app` | the app's full vitest suite pointed at the runtime login after migrate as migrator | 0 failed |
 | TC-076 | New table gets grants | DB | migrator creates a table in a later migration | runtime can SELECT/INSERT it (default privileges); cannot TRUNCATE |
-| TC-078 | Gate tables only via group (FR-012 §3.2) | DB as `dopams_app` after grants.sql | `DELETE FROM ai_output`; `UPDATE ai_signoff SET basis='x'`; `INSERT INTO ai_output …` (valid) | 42501; 42501; succeeds (through `ai_signoff_runtime`) |
-| TC-079 | kavach logins split (FR-012 D-15) | DB | `SELECT … FROM analytics.risk_score` as `kavach_api_login`; as `kavach_worker_login` | 42501; succeeds |
+| TC-078 | Gate tables only via group (FR-012 §3.2) | DB as `dopams_api` after grants.sql | `DELETE FROM ai_output`; `UPDATE ai_signoff SET basis='x'`; `INSERT INTO ai_output …` (valid) | 42501; 42501; succeeds (through `ai_signoff_runtime`) |
+| TC-079 | kavach logins split (FR-012 D-15) | DB | `SELECT … FROM analytics.risk_score` as `kavach_api`; as `kavach_worker` | 42501; succeeds |
 | TC-077 | Startup DB guard | Integration (child process, `NODE_ENV=production`) | runtime URL = migrator login; = superuser | exit 1 each |
 
 ### TLS, Timescale, encryption (WP-7..WP-9)
@@ -116,7 +116,7 @@
 
 ## SQL invariant queries (must return 0)
 ```sql
--- no runtime login owns anything (run per DB; :app = dopams_app | forensic_app | sm_app | kavach_api_login | kavach_worker_login)
+-- no runtime login owns anything (run per DB; :app = dopams_api | forensic_api | sm_api | kavach_api | kavach_worker)
 SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE r.rolname = :'app' AND n.nspname NOT IN ('pg_catalog','information_schema');
 -- runtime has no TRUNCATE/TRIGGER/REFERENCES anywhere

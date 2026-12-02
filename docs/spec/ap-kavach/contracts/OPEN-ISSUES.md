@@ -1,8 +1,8 @@
 # Contracts — open issues (AP KAVACH Phase 0 + 1, Stage 5)
 
-v6 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yaml` (v1). v2 applies the coordinator's decisions of 2026-12-02. Architecture records them as ADR-K8 … ADR-K11 and the coordinator also updated the DDL (`kavach_eval`, `evaluation_run.status`). Changed contract entries carry a bumped `version` (2 in v2, 2 or 3 in v3). Requirements, data model, architecture and code were not edited by the contracts stage.
+v7 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yaml` (v1). v2 applies the coordinator's decisions of 2026-12-02. Architecture records them as ADR-K8 … ADR-K11 and the coordinator also updated the DDL (`kavach_eval`, `evaluation_run.status`). Changed contract entries carry a bumped `version` (2 in v2, 2 or 3 in v3). Requirements, data model, architecture and code were not edited by the contracts stage.
 
-**Status: all 25 RESOLVED, 0 OPEN.** v6 applies the Gate C attempt-3 findings (3 BLOCK, CONDITIONAL, INFO), the LLD FR-002/003/009/010/013 contract amendments and the operator's forecast-threshold decision; changed entries carry a bumped version (contract files: api 6, auth-matrix 7, state-machines 6, error-taxonomy 6, integration-map 6, shared-utilities 6, testing 6, nfr-thresholds 6, dependency-register 5, env 8).
+**Status: all 25 RESOLVED, 0 OPEN for the contracts.** v7 applies the contract-side amendments of all 16 LLDs (FR-001…FR-016) and the operator decisions of 2026-12-02 (per-service DB logins, patrol-plan requesters, distinct signer codes, masking residual risk); changed entries carry a bumped version (contract files: api 7, auth-matrix 8, state-machines 8, error-taxonomy 8, integration-map 7, shared-utilities 8, testing 8, dependency-register 6, env 9). Items for other owners are listed below.
 
 ## Resolved
 
@@ -34,6 +34,54 @@ v6 · 2026-12-02 · Raised while generating `docs/spec/ap-kavach/contracts/*.yam
 | OI-20 | **Follow the data model (`bind_scope`).** ADR-K2 is now fixed in architecture.md. | already applied in v1 (`SR-SQL-RLS`, `SU-SCOPE-BINDER`, `INT-CCTNS-QUERY-DB`) |
 | OI-21 | **FIR-point and person-linked layers are served by kavach-api, scoped per user; Martin serves only non-crime layers** (ADR-K11); tightened by OI-21a. | `INT-TILES` v2, env `TILE_SERVER_URL`/`MARTIN_DATABASE_URL` v2 |
 | OI-22 | *No change needed.* The DDL seeds six protected types (adds ESCALATION) against AC-012-1's five. This is a superset; the rank table lists all six. | — |
+
+## LLD contract amendments (all 16 LLDs) and operator decisions — v7
+
+**Applied (contract side):**
+
+| LLD | Applied |
+|---|---|
+| FR-002 | A-1, A-3 (earlier). |
+| FR-003 | A-2 … A-6 (earlier). |
+| FR-004 | A-1 SU-NL-QUERY-HOOKS v2 (hooks + `runNlQuery`). A-2/A-5 SQL validator schemas/functions. A-3 SU-PII-MASKER (origins, allowTerms, knownValues) + residual risk. A-4 `CCTNS_DB_UNAVAILABLE` on `kavachAskQuestion`. A-6 gateway `llmRoute`, `getSystemPromptVersioned`, content parts. A-9 prompt cache 60 s. |
+| FR-005 | A-3 hybrid-router rule. A-4 embedding provider rule / `EMBEDDING@0`. A-6 pdfjs-dist. A-7 ingest limits. |
+| FR-006 | A-2 SR-IMAGE-READ wording. A-3 `PII_ENCRYPTION_KEY` + kavach-api. A-5 image description. A-6 VisionRequest `imagePolicy` / `maskContext`. |
+| FR-007 | A-2 MinIO container vars + KAFKA_ exemption rule. A-3/A-4 analytics and migrator URLs. A-5 rehearsal bundle command. A-6 topic creation by the worker. A-8 container pins (kafka 3.8.1, minio, mc, martin 0.15.0, nginx 1.27). |
+| FR-008 | A-1 HIERARCHY_PATH_INVALID. A-2 `DELETE …/postings/{postingId}` (+ T-UP-06 operation). A-3 IST date / create rule. A-4 role-templates operation. A-5 `platformLaunchUrl` + env. A-6 `conflict` object. A-7 `j`/`postings` for every audience. |
+| FR-009 | All contract items (earlier). |
+| FR-010 | All contract items (earlier). |
+| FR-011 | A-1 `kavachListHierarchyNodes`. A-2 h3-js. A-3 basemap glyphs/sprites (OFL-1.1, CC0-1.0 for sprites). A-4 MVT z/x/y. A-5 `editable`. A-6 Alert fields + OUT_OF_SCOPE. A-8 `k_div`. A-11 worker jobs. |
+| FR-012 | A-1 signer code split (taxonomy, SU, SR-SIGNER). A-2/A-3 SU-AI-SIGNOFF options, audit, principalOf, exports, requestId. A-4 migration 003 / per-app list. A-5 OUT_OF_SCOPE codes. A-7 superseded by the operator's separate-URL decision (see below). |
+| FR-013 | All contract items (earlier). |
+| FR-014 | A-1 AN-005 stations. A-2 Recommendation `requestedBy` / `stations` / original allocation. A-4 expiry guard `enforced_by: db`. A-5 sdpo/acp/ci station view. |
+| FR-015 | A-1 LOGIN_* codes + mapping. A-2 reverify + login/config/session/logout operations. A-3 generic `GET /domains/{app}` with step-up. A-4 launch-token `at`/`sa`/registered claims; MFA_REQUIRED step-up. A-5 IQW builder/verifier (IQW recorded as out-of-repo in env services). A-6 jose ^6.0.11 + packages/authz. A-7 SSO secret removed after R1; AUTH_DIRECT_LOGIN + kavach-api; JWT_EXPIRES_IN > 900 s refusal. A-8 migrator URLs. A-9 PII key + kavach-api. |
+| FR-016 | A-1 second i18n check + fixture test. |
+| FR-001 | No amendment section (its codes and routes were registered earlier). |
+
+**Operator decisions applied:**
+- **DB logins per service.** The runtime logins are `<app>_api` and `<app>_worker` (DML-only), plus `<app>_migrator` as owner. Registered `KAVACH_WORKER_DATABASE_URL`, `ANALYTICS_DATABASE_URL`, `KAVACH_MIGRATOR_DATABASE_URL`, `DOPAMS_` / `FORENSIC_` / `SM_MIGRATOR_DATABASE_URL`, and the `db_logins` rule.
+  - This replaces LLD FR-012 A-7 ("same variable, different value").
+  - The role names FR-007 / FR-012 / FR-013 / FR-015 use (`kavach_app_rt` vs `kavach_api_runtime` …, LLD FR-012 A-11) must be aligned to the operator's scheme by the DDL/LLD owners.
+- **Patrol plans.** Created by the worker scheduler (`requested_by 'system'`) or by a district analyst / DSP through `POST /api/v1/recommendations`; the district SP/CP (rank 4) signs within the shift. Applied in api, auth-matrix (create: analyst, sdpo, acp, conditional) and SR-RECO-DISTRICT v2. **Resolves UX Q-013.**
+  - The role templates have no district-level DSP: `sdpo`/`acp` are sub-division templates. "DSP posted at the district node" is therefore only reachable once a district-level posting is allowed for those templates (role_level_rules). Flagged for the requirements/UX owner.
+- **Signer codes.** `SIGNER_POSTING_REQUIRED` and `AI_SIGNOFF_OUT_OF_SCOPE` are distinct.
+- **Masking gap** (Telugu names without cue words, FR-004/005). Recorded as an accepted residual risk in SU-PII-MASKER, marked **blocker before real data**.
+
+**For other owners (not contract files; not applied here):**
+- **Acceptance owner:**
+  - AT-FR015-11 still names `PLATFORM_SSO_SECRET`. With EdDSA the precondition is "neither `PLATFORM_TOKEN_JWKS_URL` nor `PLATFORM_TOKEN_PUBLIC_KEYS` set" (same expected 503).
+  - AT-FR015-07 "fixture's test secret" → "test JWKS" (LLD FR-015 A-10).
+  - AT-FR011-07 follows AMB-16: CI GNT1A and SHO PS1 are listed, SP Krishna is not (LLD FR-011 A-12).
+  - AT-FR007-01: the "retrieval service" is the embedded pgvector store in kavach-db, not a separate container (LLD FR-007 A-7).
+- **UX owner:**
+  - SCR-002/003 copy keys `query.notice.RETRIEVAL_UNAVAILABLE`, `trace.route_reason.*`, `errors.retrieval_unavailable` (LLD FR-005 A-5).
+  - SCR-004: drop the provenance-required rule and `image.reason.POLICY_RESTRICTED`; add `image.restricted_disabled`, `image.level.*`, `errors.image_policy_restricted` (LLD FR-006 A-4).
+  - Q-013 resolved as above.
+- **DDL owner:** FR-002 A-2; FR-003 A-1; FR-004 A-7, A-8; FR-005 A-1, A-2; FR-006 A-1; FR-007 A-1; FR-009 A-1, A-9; FR-010 A-2, A-4, A-6, A-10; FR-011 A-7; FR-012 A-6; FR-013 A-1; FR-014 A-3; the per-service role names.
+- **LLD owners:** FR-010 §9 / FR-011 A-9 (`refresh_weekly_counts()`); FR-009 A-10; FR-012 A-8 … A-11; FR-014 A-6.
+- **Requirements owner:** AC-007-1 wording (LLD FR-007 A-7).
+- **Not applied, optional:** LLD FR-016 A-2 (a `lng` launch-token claim for carrying the platform language, UX Q-005) — not required by AC-016-1; left for a later decision.
+- **Fixed in passing:** env-contract had a duplicated `AUTH_DIRECT_LOGIN` override, so the published entry had lost the AMB-21 startup-guard text since attempt 3. Fixed, and the generator now applies a second override layer instead of duplicate keys.
 
 ## Gate C attempt 3 findings (operator: fix all, targeted re-check)
 

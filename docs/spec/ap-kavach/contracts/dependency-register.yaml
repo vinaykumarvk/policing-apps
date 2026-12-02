@@ -4,7 +4,7 @@
 # license-checker (npm) and pip-licenses (Python) against `allow_list` below.
 contract:
   id: CONTRACT-DEPENDENCY-REGISTER
-  version: 5
+  version: 6
   source_requirement: [BR-G3, "policing-project-context rule 5", "architecture.md §2"]
   depends_on: []
   status: active
@@ -12,14 +12,14 @@ contract:
 
 licence_policy:
   id: DEP-POLICY
-  version: 4
+  version: 5
   source_requirement: [BR-G3]
   depends_on: []
   status: active
   allow_list_linked: [MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, PostgreSQL, 0BSD, Python-2.0, MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
   lgpl_rule: "LGPL is OSI-approved and allowed when used as an unmodified library (import / dynamic linking); a modified LGPL library must have its changes published. Decision 2026-12-02 (OI-18)." 
-  allow_list_fonts: [OFL-1.1]
-  fonts_rule: "SIL Open Font License 1.1 (OSI-approved) is allowed for font assets only (bundled or self-hosted font files), not for code (Gate C F-011)."
+  allow_list_fonts: [OFL-1.1, CC0-1.0]
+  fonts_rule: "SIL Open Font License 1.1 (OSI-approved) is allowed for font assets only (bundled or self-hosted font files), not for code (Gate C F-011); CC0-1.0 is allowed for map sprite assets only (LLD FR-011 A-3)."
   allow_list_separate_process: [GPL-2.0-only, GPL-2.0-or-later, GPL-3.0, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0, AGPL-3.0-only, AGPL-3.0-or-later]
   deny: ["Timescale License (TSL)", "BSL-1.1 (e.g. Redpanda)", "SSPL", "Elastic License", "Commons Clause", "proprietary / unlicensed", "Oracle Database Free"]
   ci_check:
@@ -158,17 +158,17 @@ dependencies:
     br_g3: pass
 
   - id: DEP-NPM-JOSE
-    version: 1
+    version: 2
     source_requirement: [ADR-K8, ADR-K9, "Gate C att. 2 F-001", "Gate C att. 2 F-009"]
     depends_on: []
     status: active
     name: jose
     ecosystem: npm
-    version_range: "^5.9.6"
+    version_range: "^6.0.11 (the version already in packages/api-core)"
     licence: MIT
     osi_approved: true
     linkage: linked
-    used_by: [platform-api (sign launch + delegation tokens, serve JWKS), kavach-api, dopams-api, forensic-api, social-media-api (verify via createRemoteJWKSet)]
+    used_by: [platform-api (sign launch + delegation tokens, serve JWKS), packages/authz (verify helpers), kavach-api, dopams-api, forensic-api, social-media-api (verify via createRemoteJWKSet)]
     purpose: "EdDSA (Ed25519) JWS signing/verification with alg pinning and JWKS key resolution"
     br_g3: pass
   - id: DEP-NPM-ARGON2
@@ -213,6 +213,48 @@ dependencies:
     used_by: [services/analytics/scripts/sync-thresholds.mjs]
     purpose: "Read nfr-thresholds.yaml to sync model thresholds into the analytics evaluation config"
     br_g3: pass
+  - id: DEP-NPM-PDFJS
+    version: 1
+    source_requirement: [AC-005-2, "LLD FR-005 A-6"]
+    depends_on: []
+    status: active
+    name: pdfjs-dist
+    ecosystem: npm
+    version_range: "^4.10.38"
+    licence: Apache-2.0
+    osi_approved: true
+    linkage: linked
+    used_by: [kavach-api (document ingestion)]
+    purpose: "PDF text extraction per page for chunking and citations"
+    br_g3: pass
+  - id: DEP-NPM-H3
+    version: 1
+    source_requirement: [AC-011-1, "LLD FR-011 A-2"]
+    depends_on: []
+    status: active
+    name: h3-js
+    ecosystem: npm
+    version_range: "^4.1.0"
+    licence: Apache-2.0
+    osi_approved: true
+    linkage: linked
+    used_by: [kavach-api (event consumer h3_r7/h3_r8, grid counts)]
+    purpose: "H3 cell indexing (hotspot metric unit, AMB-15; grid-count layers)"
+    br_g3: pass
+  - id: DEP-ASSET-PROTOMAPS-BASEMAPS
+    version: 1
+    source_requirement: [AC-011-5, "LLD FR-011 A-3"]
+    depends_on: [DEP-NPM-PMTILES]
+    status: active
+    name: Protomaps basemaps-assets (glyphs + sprites)
+    ecosystem: static assets bundled in kavach-ui
+    version_range: "pinned by commit in kavach-ui/public/basemap (sha256 recorded)"
+    licence: "fonts OFL-1.1 (incl. Noto Sans Telugu); sprites CC0-1.0"
+    osi_approved: "OFL-1.1 yes; CC0-1.0 (public-domain dedication)"
+    linkage: "assets (fonts / images), not code"
+    used_by: [kavach-ui]
+    purpose: "Offline map labels and icons for the PMTiles basemap"
+    br_g3: "pass (allow_list_fonts)"
   - id: DEP-NPM-I18NEXT
     version: 1
     source_requirement: [BR-G5, AC-016-1, "Gate C F-011"]
@@ -429,13 +471,13 @@ dependencies:
 
   # ═══════════ Separate processes / containers ═══════════
   - id: DEP-SVC-KAFKA
-    version: 1
+    version: 2
     source_requirement: [FR-009, ADR-K3]
     depends_on: []
     status: active
     name: Apache Kafka (KRaft)
     ecosystem: container (apache/kafka)
-    version_range: "3.8.x (3.x per architecture)"
+    version_range: "apache/kafka:3.8.1 (pinned, LLD FR-007 A-8)"
     licence: Apache-2.0
     osi_approved: true
     linkage: separate-process
@@ -499,13 +541,13 @@ dependencies:
     purpose: "Vector search for hybrid retrieval"
     br_g3: pass
   - id: DEP-SVC-MINIO
-    version: 1
+    version: 2
     source_requirement: [AC-006-2]
     depends_on: []
     status: active
     name: MinIO
     ecosystem: container (minio/minio)
-    version_range: "RELEASE.2025-* or later community release"
+    version_range: "minio/minio:RELEASE.2025-04-22T22-12-26Z (pinned, LLD FR-007 A-8)"
     licence: AGPL-3.0
     osi_approved: true
     linkage: "separate-process (S3 API over HTTP only; no MinIO client SDK linked — @aws-sdk/client-s3)"
@@ -513,13 +555,13 @@ dependencies:
     purpose: "Object storage for images and documents"
     br_g3: pass-separate-process
   - id: DEP-SVC-MARTIN
-    version: 1
+    version: 2
     source_requirement: [AC-011-5]
     depends_on: [DEP-SVC-POSTGIS]
     status: active
     name: Martin tile server
     ecosystem: container (ghcr.io/maplibre/martin)
-    version_range: "0.14.x or later"
+    version_range: "ghcr.io/maplibre/martin:v0.15.0 (pinned, LLD FR-007 A-8)"
     licence: "Apache-2.0 OR MIT"
     osi_approved: true
     linkage: separate-process
@@ -541,6 +583,35 @@ dependencies:
     used_by: [TS-FR015-OPS-01]
     purpose: "Verify TLS 1.3-only on external endpoints and the compose proxy"
     br_g3: pass-separate-process
+
+  - id: DEP-SVC-MINIO-MC
+    version: 1
+    source_requirement: [FR-007, "LLD FR-007 A-8"]
+    depends_on: [DEP-SVC-MINIO]
+    status: active
+    name: MinIO client (mc)
+    ecosystem: container (minio/mc)
+    version_range: "minio/mc:RELEASE.2025-04-16T18-13-26Z"
+    licence: AGPL-3.0
+    osi_approved: true
+    linkage: "separate-process (one-shot init container that creates buckets and the bucket-scoped user)"
+    used_by: [deploy/kavach-demo]
+    purpose: "Bucket and policy bootstrap"
+    br_g3: pass-separate-process
+  - id: DEP-SVC-NGINX
+    version: 1
+    source_requirement: [AC-015-1, "requirements.md §9 AMB-19", "LLD FR-007 A-8"]
+    depends_on: []
+    status: active
+    name: nginx (TLS 1.3 reverse proxy)
+    ecosystem: container (nginx)
+    version_range: "nginx:1.27-alpine"
+    licence: BSD-2-Clause
+    osi_approved: true
+    linkage: separate-process
+    used_by: [deploy/kavach-demo]
+    purpose: "Only published port (443, and 80 for the redirect); TLS 1.3 termination; serves kavach-ui and proxies /api and /tiles"
+    br_g3: pass
 
   # ═══════════ Data (not software; recorded for provenance) ═══════════
   - id: DEP-DATA-PROTOMAPS-OSM

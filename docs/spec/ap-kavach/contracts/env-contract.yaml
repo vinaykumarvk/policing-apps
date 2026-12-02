@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 8
+  version: 9
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -27,6 +27,15 @@ rules:
     — separate product, never deployed from this repo; policing-project-context). Ignored names: VITEST, CI, HOME, PATH, TZ, PWD; DB_READY (vitest
     provide/inject key, not an env var) and ON_ERROR_STOP (psql variable). Dynamic names: `${prefix}_DATABASE_URL` resolves to KAVACH_, CCTNS_SIM_,
     DOPAMS_, FORENSIC_, SM_ (all listed).'
+  db_logins: 'Per-service runtime logins (operator decision): <app>_api and <app>_worker (DML-only, never owners) plus <app>_migrator (owner,
+    migrations only). kavach: KAVACH_DATABASE_URL = kavach_api, KAVACH_WORKER_DATABASE_URL = kavach_worker, ANALYTICS_DATABASE_URL = kavach_analytics,
+    KAVACH_MIGRATOR_DATABASE_URL = kavach_migrator; domain apps: <APP>_DATABASE_URL = <app>_api (their in-process schedulers run under it until
+    a worker split exists) and <APP>_MIGRATOR_DATABASE_URL. Role creation and grants belong to the data model (DDL owner) and LLD FR-007 / FR-013
+    / FR-015.'
+  third_party_container_vars: Variables consumed only by third-party images and set literally in deploy compose files are exempt from individual
+    listing when they carry the image prefix KAFKA_ (KRaft settings such as KAFKA_NODE_ID, KAFKA_PROCESS_ROLES, KAFKA_LISTENERS, KAFKA_CONTROLLER_QUORUM_VOTERS,
+    KAFKA_LOG_DIRS) — except KAFKA_AUTO_CREATE_TOPICS_ENABLE, which is a contract setting and listed. MinIO and PostgreSQL image variables that
+    carry secrets are listed (LLD FR-007 A-2).
   pattern_connector_mode: CONNECTOR_MODE_<NAME> per connector (requirements §0.5); only CONNECTOR_MODE_CCTNS exists in this phase.
   origin_values:
     architecture.md §6: listed in architecture §6/§5
@@ -35,23 +44,24 @@ rules:
     coordinator decision 2026-12-02: introduced by the coordinator decisions of 2026-12-02 (ADR-K8, OI-05, OI-07, OI-14)
 variables:
 - id: ENV-KAVACH_DATABASE_URL
-  version: 1
+  version: 2
   source_requirement:
   - FR-004
   - FR-009
   - FR-010
+  - 'operator decision: per-service logins'
   depends_on: []
   status: active
   name: KAVACH_DATABASE_URL
   services:
-  - kavach-api
-  - services/analytics
+  - kavach-api (KAVACH_MODE=api)
   kind: secret
   required: required (non-test)
   default: null
   origin: architecture.md §6
-  description: kavach DB (schemas kavach + analytics) for the runtime login (not the migration owner). Read by api-core db.ts as `${envPrefix}_DATABASE_URL`
-    with prefix KAVACH.
+  description: 'kavach DB login kavach_api (DML-only, group kavach_api_runtime) for the api container only. Read by api-core db.ts as `${envPrefix}_DATABASE_URL`
+    with prefix KAVACH. The worker uses KAVACH_WORKER_DATABASE_URL and services/analytics uses ANALYTICS_DATABASE_URL (operator decision: per-service
+    runtime logins; CAV-B09 relies on the api login having no privilege on analytics.risk_score).'
   example: postgres://kavach_app:***@kavach-db:5432/kavach
 - id: ENV-CCTNS_QUERY_DATABASE_URL
   version: 1
@@ -395,23 +405,26 @@ variables:
   description: Existing model override (llm-provider.ts:393).
   example: null
 - id: ENV-AUTH_DIRECT_LOGIN
-  version: 2
+  version: 3
   source_requirement:
   - AC-015-5
   - CAV-008
+  - requirements.md §9 AMB-21
   depends_on: []
   status: active
   name: AUTH_DIRECT_LOGIN
-  services: &id006
+  services:
   - dopams-api
   - forensic-api
   - social-media-api
+  - kavach-api
   kind: config
   required: optional
   default: 'false'
   origin: architecture.md §6
-  description: true only in local dev and test; when false POST /api/v1/auth/login (and LDAP login) returns 403 DIRECT_LOGIN_DISABLED, and GET
-    /api/v1/auth/config reports directLogin=false so the UI redirects to PLATFORM_LOGIN_URL.
+  description: 'true only in local dev and test. Startup guard (AMB-21): every domain app and kavach-api refuse to start when AUTH_DIRECT_LOGIN=true
+    and NODE_ENV is not development or test (LLD FR-015 A-7). When false, POST /api/v1/auth/login (and LDAP login) returns 403 DIRECT_LOGIN_DISABLED
+    and GET /api/v1/auth/config reports directLogin=false so the UI redirects to PLATFORM_LOGIN_URL.'
   example: 'false'
 - id: ENV-ALLOWED_ORIGINS
   version: 1
@@ -454,7 +467,7 @@ variables:
   description: Generic fallback in api-core db.ts; platform-api primary DB URL (server.ts:20). New services set the prefixed variable instead.
   example: null
 - id: ENV-DOPAMS_DATABASE_URL
-  version: 1
+  version: 2
   source_requirement:
   - FR-001
   - FR-012
@@ -467,10 +480,11 @@ variables:
   required: required (non-test)
   default: null
   origin: existing code
-  description: Existing; DB now also holds ai_output/ai_signoff (packages/ai-signoff migrations).
+  description: Runtime login dopams_api (DML-only, never the owner); migrations use DOPAMS_MIGRATOR_DATABASE_URL (CAV-B05). DB also holds ai_output/ai_signoff
+    (packages/ai-signoff migrations).
   example: null
 - id: ENV-FORENSIC_DATABASE_URL
-  version: 1
+  version: 2
   source_requirement:
   - FR-001
   - FR-012
@@ -483,10 +497,10 @@ variables:
   required: required (non-test)
   default: null
   origin: existing code
-  description: Existing.
+  description: Runtime login forensic_api (DML-only); migrations use FORENSIC_MIGRATOR_DATABASE_URL (CAV-B05).
   example: null
 - id: ENV-SM_DATABASE_URL
-  version: 1
+  version: 2
   source_requirement:
   - FR-001
   - FR-012
@@ -499,7 +513,7 @@ variables:
   required: required (non-test)
   default: null
   origin: existing code
-  description: Existing.
+  description: Runtime login sm_api (DML-only); migrations use SM_MIGRATOR_DATABASE_URL (CAV-B05).
   example: null
 - id: ENV-JWT_SECRET
   version: 2
@@ -519,10 +533,11 @@ variables:
     JWTs carry iss = aud = the app id and verifiers check both (Gate C att. 3 F-012).
   example: null
 - id: ENV-JWT_EXPIRES_IN
-  version: 2
+  version: 3
   source_requirement:
   - AC-008-4
   - ADR-K8
+  - LLD FR-015 A-7
   depends_on: []
   status: active
   name: JWT_EXPIRES_IN
@@ -531,14 +546,15 @@ variables:
   required: optional
   default: 15m
   origin: existing code
-  description: Local session token lifetime. kavach-api and the domain apps MUST use <= 15m (cookie maxAge 900 s) so a posting change applies
-    within 15 min; renewal only by re-launch through the platform (ADR-K8, AC-008-4). Existing default in code is 30m and must change.
+  description: Local session token lifetime. kavach-api and the domain apps refuse to start when it exceeds 900 s (LLD FR-015 A-7); cookie maxAge
+    900 s; renewal only by re-launch through the platform (ADR-K8, AC-008-4).
   example: null
 - id: ENV-PLATFORM_SSO_SECRET
-  version: 2
+  version: 3
   source_requirement:
   - AC-008-5
   - Gate C att. 2 F-001
+  - LLD FR-015 A-7
   depends_on:
   - INT-PLATFORM-SSO
   status: deprecated
@@ -550,11 +566,11 @@ variables:
   - forensic-api
   - social-media-api
   kind: secret
-  required: removed in the same release as the EdDSA launch-token switch
+  required: removed after release R1 (the EdDSA launch-token release)
   default: null
   origin: existing code
-  description: 'DEPRECATED (Gate C att. 2 F-001): launch tokens are now signed by platform-api with EdDSA (PLATFORM_TOKEN_SIGNING_KEY) and verified
-    via JWKS; the shared HMAC secret let any app forge tokens and is removed in the same release.'
+  description: 'DEPRECATED, removed after release R1 (Gate C att. 2 F-001, LLD FR-015 A-7): launch tokens are EdDSA-signed by platform-api and
+    verified via JWKS; the shared HMAC secret let any app forge tokens.'
   example: null
 - id: ENV-PLATFORM_SESSION_SECRET
   version: 1
@@ -1257,7 +1273,7 @@ variables:
     remove after the longest token TTL, 900 s, has passed).'
   example: null
 - id: ENV-PLATFORM_TOKEN_JWKS_URL
-  version: 1
+  version: 2
   source_requirement:
   - Gate C att. 2 F-001
   depends_on:
@@ -1269,6 +1285,7 @@ variables:
   - dopams-api
   - forensic-api
   - social-media-api
+  - iqw (out of repo; domains/iqw-api adapter)
   kind: config
   required: required unless PLATFORM_TOKEN_PUBLIC_KEYS is set
   default: null
@@ -1276,7 +1293,7 @@ variables:
   description: JWKS URL of platform-api (GET /api/v1/platform/.well-known/jwks.json) used by every verifier of launch and delegation tokens.
   example: http://platform-api:3000/api/v1/platform/.well-known/jwks.json
 - id: ENV-PLATFORM_TOKEN_PUBLIC_KEYS
-  version: 1
+  version: 2
   source_requirement:
   - Gate C att. 2 F-001
   depends_on:
@@ -1288,6 +1305,7 @@ variables:
   - dopams-api
   - forensic-api
   - social-media-api
+  - iqw (out of repo; domains/iqw-api adapter)
   kind: config
   required: optional
   default: null
@@ -1896,7 +1914,7 @@ variables:
   description: Existing configuration read by current code (registered for env closure, Gate C att. 2 F-003); behaviour unchanged by AP KAVACH.
   example: null
 - id: ENV-PII_ENCRYPTION_KEY
-  version: 1
+  version: 2
   source_requirement:
   - AC-015-4
   - Gate C att. 2 F-003
@@ -1907,13 +1925,14 @@ variables:
   - dopams-api
   - forensic-api
   - social-media-api
+  - kavach-api
   kind: secret
   required: required
   default: null
   origin: existing code
-  description: 'AES-256-GCM key for field-level PII encryption (Aadhaar, PAN, bank account; dopams pii-field.ts, AC-015-4). Production: from Secret
-    Manager, never committed. Test value policy: generated randomly per test run by the vitest globalSetup (never a fixed key in repo or CI config)
-    — Gate C att. 2 F-003.'
+  description: 'AES-256-GCM key for field-level PII encryption (Aadhaar, PAN, bank account; dopams pii-field.ts, AC-015-4) and, in kavach-api,
+    image_upload.storage_key field encryption (AMB-20, LLD FR-006 A-3 / FR-015 A-9). Production: from Secret Manager, never committed. Test value
+    policy: generated randomly per test run by the vitest globalSetup (never a fixed key in repo or CI config).'
   example: null
 - id: ENV-PII_SALT
   version: 1
@@ -2390,6 +2409,155 @@ variables:
   origin: LLD FR-003 A-6
   description: Secret of CCTNS_CONTRACT_LIMITED_CLIENT_ID; CI/test only.
   example: null
+- id: ENV-KAVACH_WORKER_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-009
+  - FR-010
+  - LLD FR-012 D-15
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: KAVACH_WORKER_DATABASE_URL
+  services:
+  - kavach-api (KAVACH_MODE=worker)
+  kind: secret
+  required: required in worker mode
+  default: null
+  origin: coordinator decision 2026-12-02 (DB login split)
+  description: kavach DB login kavach_worker (DML-only, group kavach_worker_runtime) used by the worker container (connector, consumer, schedulers,
+    risk scoring writes); the api container never holds it.
+  example: null
+- id: ENV-ANALYTICS_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-010
+  - FR-013
+  - 'operator decision: per-service logins'
+  depends_on:
+  - INT-ANALYTICS
+  status: active
+  name: ANALYTICS_DATABASE_URL
+  services: *id005
+  kind: secret
+  required: required (non-test)
+  default: null
+  origin: coordinator decision 2026-12-02 (DB login split, LLD FR-007 A-3)
+  description: kavach DB login kavach_analytics (DML-only, group kavach_analytics_runtime) used by services/analytics; replaces the former shared
+    use of KAVACH_DATABASE_URL.
+  example: null
+- id: ENV-KAVACH_MIGRATOR_DATABASE_URL
+  version: 1
+  source_requirement:
+  - DATA_MODEL §3.2
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: KAVACH_MIGRATOR_DATABASE_URL
+  services:
+  - kavach-api migrate job
+  kind: secret
+  required: required for migrations
+  default: null
+  origin: coordinator decision 2026-12-02 (LLD FR-007 A-4, FR-015 A-8)
+  description: 'Owner login kavach_migrator: runs kavach migrations only; never used by a runtime container.'
+  example: null
+- id: ENV-DOPAMS_MIGRATOR_DATABASE_URL
+  version: 1
+  source_requirement:
+  - DATA_MODEL §3.2
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: DOPAMS_MIGRATOR_DATABASE_URL
+  services:
+  - dopams-api migrate job
+  kind: secret
+  required: required for migrations
+  default: null
+  origin: coordinator decision 2026-12-02 (LLD FR-015 A-8)
+  description: Owner login dopams_migrator (migrations only); the runtime uses DOPAMS_DATABASE_URL = dopams_api (DML-only).
+  example: null
+- id: ENV-FORENSIC_MIGRATOR_DATABASE_URL
+  version: 1
+  source_requirement:
+  - DATA_MODEL §3.2
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: FORENSIC_MIGRATOR_DATABASE_URL
+  services:
+  - forensic-api migrate job
+  kind: secret
+  required: required for migrations
+  default: null
+  origin: coordinator decision 2026-12-02 (LLD FR-015 A-8)
+  description: Owner login forensic_migrator (migrations only); the runtime uses FORENSIC_DATABASE_URL = forensic_api.
+  example: null
+- id: ENV-SM_MIGRATOR_DATABASE_URL
+  version: 1
+  source_requirement:
+  - DATA_MODEL §3.2
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: SM_MIGRATOR_DATABASE_URL
+  services:
+  - social-media-api migrate job
+  kind: secret
+  required: required for migrations
+  default: null
+  origin: coordinator decision 2026-12-02 (LLD FR-015 A-8)
+  description: Owner login sm_migrator (migrations only); the runtime uses SM_DATABASE_URL = sm_api.
+  example: null
+- id: ENV-MINIO_ROOT_USER
+  version: 1
+  source_requirement:
+  - FR-007
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_ROOT_USER
+  services:
+  - minio container (deploy/kavach-demo, secrets/minio-root.env)
+  kind: secret
+  required: required by the image
+  default: null
+  origin: third-party container env (minio/minio, LLD FR-007 A-2)
+  description: MinIO root user for bootstrap only; kavach-api uses the bucket-scoped MINIO_ACCESS_KEY.
+  example: null
+- id: ENV-MINIO_ROOT_PASSWORD
+  version: 1
+  source_requirement:
+  - FR-007
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_ROOT_PASSWORD
+  services:
+  - minio container (deploy/kavach-demo, secrets/minio-root.env)
+  kind: secret
+  required: required by the image
+  default: null
+  origin: third-party container env (minio/minio, LLD FR-007 A-2)
+  description: MinIO root password; bootstrap only.
+  example: null
+- id: ENV-MINIO_KMS_SECRET_KEY
+  version: 1
+  source_requirement:
+  - AC-015-4
+  depends_on:
+  - INT-MINIO
+  status: active
+  name: MINIO_KMS_SECRET_KEY
+  services:
+  - minio container (deploy/kavach-demo, secrets/minio-root.env)
+  kind: secret
+  required: required
+  default: null
+  origin: third-party container env (minio/minio, LLD FR-007 A-2)
+  description: Static KMS key for MinIO SSE-S3 (encryption at rest).
+  example: null
 - id: ENV-DELEGATION_TOKEN_TTL_SECONDS
   version: 1
   source_requirement:
@@ -2425,19 +2593,24 @@ variables:
     Same image, separate containers.
   example: worker
 - id: ENV-PLATFORM_LOGIN_URL
-  version: 1
+  version: 2
   source_requirement:
   - AC-015-5
   depends_on:
   - API-DOM-AUTH-002
   status: active
   name: PLATFORM_LOGIN_URL
-  services: *id006
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  - kavach-api
   kind: config
   required: required when AUTH_DIRECT_LOGIN=false
   default: null
   origin: coordinator decision 2026-12-02 (UX handoff Q-007)
-  description: Platform sign-in URL returned by GET /api/v1/auth/config so the domain UI redirects there when direct login is off.
+  description: 'Platform sign-in URL: domain apps return it from GET /api/v1/auth/config when direct login is off; kavach-api returns it as platformLaunchUrl
+    in GET /api/v1/kavach/config for silent re-launch and the Return-to-platform link (LLD FR-008 A-5).'
   example: https://platform.example.org/
 - id: ENV-DELEGATION_LAUNCH_TTL_SECONDS
   version: 1

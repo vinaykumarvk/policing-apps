@@ -3,7 +3,7 @@
 
 ## Setup
 - TH-DB-READY harness (as FR-002-tests). Database built by `bootstrap-roles.sql` + `migrate` (001–005) and loaded with `generate -- --seed 42 --firs 1000 --profile train`.
-- In-process tests use `buildServer()` + `app.inject()` with env: `CCTNS_SIM_DATABASE_URL` (login `cctns_sim_app`), `CCTNS_SIM_TOKEN_SECRET=<32+ chars test value>`, `CCTNS_SIM_CLIENTS` with clients `kavach-connector` (all scopes), `contract-test` (all scopes), `contract-test-limited` (`cctns.fir.read`), hashes produced by `scripts/hash-secret.ts` in the setup.
+- In-process tests use `buildServer()` + `app.inject()` with env: `CCTNS_SIM_DATABASE_URL` (login `cctns_sim_api`), `CCTNS_SIM_TOKEN_SECRET=<32+ chars test value>`, `CCTNS_SIM_CLIENTS` with clients `kavach-connector` (all scopes), `contract-test` (all scopes), `contract-test-limited` (`cctns.fir.read`), hashes produced by `scripts/hash-secret.ts` in the setup.
 - Fault tests inject `now`/`rand` into `faultHook` (no wall-clock sleeps longer than 200 ms).
 
 ## Test cases

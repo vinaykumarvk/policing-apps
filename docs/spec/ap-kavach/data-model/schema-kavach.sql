@@ -477,3 +477,146 @@ BEGIN
                       (SELECT m.status::text FROM kavach.model_version m WHERE m.model_version_id = mv.model_version_id), t;
 END $$;
 REVOKE ALL ON FUNCTION kavach.complete_evaluation_run(uuid, boolean, jsonb, text) FROM PUBLIC;
+
+-- ═════════════ LLD FR-004…FR-014 amendments (2026-12-02) ═════════════
+-- FR-004 A-7 (api-core shared/011, here for the kavach DB): prompt version + input hash on every gateway log row.
+-- model_prediction_log is created by packages/api-core shared/010 (applied before this file); guarded so this file
+-- still loads on its own.
+DO $$ BEGIN
+  IF to_regclass('public.model_prediction_log') IS NOT NULL THEN
+    ALTER TABLE public.model_prediction_log ADD COLUMN IF NOT EXISTS prompt_version text;
+    ALTER TABLE public.model_prediction_log ADD COLUMN IF NOT EXISTS input_sha256 char(64);
+  END IF;
+END $$;
+-- FR-004 A-8: keyset pagination of query history
+CREATE INDEX IF NOT EXISTS ix_query_log_user_time_id ON kavach.query_log (user_id, created_at DESC, query_id DESC);
+
+-- FR-005 A-1/A-2: route accuracy as a metric row (strict superset of the metric CHECK) and explicit expected route
+ALTER TABLE kavach.evaluation_metric DROP CONSTRAINT IF EXISTS evaluation_metric_metric_check;
+ALTER TABLE kavach.evaluation_metric ADD CONSTRAINT evaluation_metric_metric_check CHECK (metric IN
+  ('PRECISION','RECALL','AUC','FPR','PRECISION_TOP_DECILE','PAI','MASE','EXECUTION_ACCURACY','MIXED_BOTH_CITED','ROUTE_ACCURACY'));
+ALTER TABLE kavach.eval_question ADD COLUMN IF NOT EXISTS expected_route varchar(4);
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'eval_question_expected_route_check') THEN
+    ALTER TABLE kavach.eval_question ADD CONSTRAINT eval_question_expected_route_check CHECK (expected_route IN ('SQL','DOCS','BOTH'));
+  END IF;
+END $$;
+
+-- FR-006 A-1: uploader's posting paths at upload time (SR-IMAGE-READ: ANY path <@ ANY(caller scope))
+ALTER TABLE kavach.image_upload ADD COLUMN IF NOT EXISTS uploader_scope_paths ltree[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS ix_image_upload_user_time ON kavach.image_upload (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_image_upload_scope ON kavach.image_upload USING gist (uploader_scope_paths);
+
+-- FR-007 A-1 (CAV-B10): rehearsal run header + result provenance
+CREATE TABLE IF NOT EXISTS kavach.rehearsal_run (
+  run_id              uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
+  question_set        varchar(16)  NOT NULL CHECK (question_set IN ('REHEARSAL','ALT_SCHEMA')),
+  set_version         text         NOT NULL,
+  set_sha256          char(64)     NOT NULL,
+  dry_run_no          smallint     CHECK (dry_run_no IN (1,2)),
+  install_started_at  timestamptz,
+  install_finished_at timestamptz,
+  bundle_commit       text         NOT NULL,
+  image_digests       jsonb        NOT NULL DEFAULT '{}',
+  host_profile        jsonb        NOT NULL DEFAULT '{}',
+  base_url            text         NOT NULL,
+  query_schema        text,
+  operator            text         NOT NULL,
+  started_at          timestamptz  NOT NULL DEFAULT now(),
+  finished_at         timestamptz,
+  items_total         integer,
+  items_flow_ok       integer,
+  answers_correct     integer,
+  CONSTRAINT rehearsal_run_install_order CHECK (install_finished_at IS NULL OR (install_started_at IS NOT NULL AND install_finished_at >= install_started_at))
+);
+ALTER TABLE kavach.rehearsal_result ADD COLUMN IF NOT EXISTS answer_text text;
+ALTER TABLE kavach.rehearsal_result ADD COLUMN IF NOT EXISTS detail jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE kavach.rehearsal_result ADD COLUMN IF NOT EXISTS presentation_scored_by text;
+ALTER TABLE kavach.rehearsal_result ADD COLUMN IF NOT EXISTS presentation_scored_at timestamptz;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_rehearsal_result_run') THEN
+    ALTER TABLE kavach.rehearsal_result ADD CONSTRAINT fk_rehearsal_result_run FOREIGN KEY (run_id) REFERENCES kavach.rehearsal_run (run_id);
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS ix_rehearsal_run_started ON kavach.rehearsal_run (started_at DESC);
+
+-- FR-011 A-7 (migration 011): KPI/grid facts, node reference, dashboard views, refresh functions, alert indexes
+ALTER TABLE analytics.fir_event ADD COLUMN IF NOT EXISTS fir_status_cd       varchar(4);
+ALTER TABLE analytics.fir_event ADD COLUMN IF NOT EXISTS final_report_at_utc timestamptz;
+ALTER TABLE analytics.fir_event ADD COLUMN IF NOT EXISTS arrest_at_utc       timestamptz[] NOT NULL DEFAULT '{}';
+ALTER TABLE analytics.fir_event ADD COLUMN IF NOT EXISTS h3_r7               varchar(15);
+ALTER TABLE analytics.fir_event ADD COLUMN IF NOT EXISTS h3_r8               varchar(15);
+CREATE OR REPLACE VIEW analytics.fir_current AS
+SELECT DISTINCT ON (fir_id) * FROM analytics.fir_event ORDER BY fir_id, record_version DESC;
+
+CREATE TABLE IF NOT EXISTS kavach.hierarchy_node_ref (
+  node_path  ltree        PRIMARY KEY,
+  level      varchar(16)  NOT NULL CHECK (level IN ('STATE','RANGE','COMMISSIONERATE','DISTRICT','SUB_DIVISION','CIRCLE','POLICE_STATION','STATEWIDE_UNIT')),
+  code       varchar(16)  NOT NULL,
+  name_en    text         NOT NULL,
+  name_te    text         NOT NULL,
+  ps_cd      varchar(12),
+  source     text         NOT NULL,
+  loaded_at  timestamptz  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_hnr_path ON kavach.hierarchy_node_ref USING gist (node_path);
+CREATE INDEX IF NOT EXISTS ix_hnr_level ON kavach.hierarchy_node_ref (level);
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.mv_fir_kpi AS
+SELECT fir_id, record_version, registered_at_utc, ps_cd, node_path, crime_head_cd,
+       split_part(crime_head_cd, '_', 1) AS top_head, geo_precision, geom,
+       fir_status_cd, final_report_at_utc, arrest_at_utc, h3_r7, h3_r8
+  FROM analytics.fir_current
+WITH NO DATA;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mv_fir_kpi ON analytics.mv_fir_kpi (fir_id);
+CREATE INDEX IF NOT EXISTS ix_mv_fir_kpi_path ON analytics.mv_fir_kpi USING gist (node_path);
+CREATE INDEX IF NOT EXISTS ix_mv_fir_kpi_reg ON analytics.mv_fir_kpi (registered_at_utc);
+CREATE INDEX IF NOT EXISTS ix_mv_fir_kpi_geom ON analytics.mv_fir_kpi USING gist (geom);
+
+-- weekly counts per station node and leaf head, IST Monday weeks
+CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.mv_weekly_node_counts AS
+SELECT (date_trunc('week', registered_at_utc AT TIME ZONE 'Asia/Kolkata'))::date AS week_start,
+       node_path, crime_head_cd, count(*)::int AS fir_count
+  FROM analytics.fir_current
+ GROUP BY 1, 2, 3
+WITH NO DATA;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_mv_wnc ON analytics.mv_weekly_node_counts (week_start, node_path, crime_head_cd);
+CREATE INDEX IF NOT EXISTS ix_mv_wnc_path ON analytics.mv_weekly_node_counts USING gist (node_path);
+
+CREATE TABLE IF NOT EXISTS analytics.mv_refresh_log (mv_name text PRIMARY KEY, refreshed_at timestamptz NOT NULL);
+
+CREATE OR REPLACE FUNCTION analytics.refresh_kpi_views() RETURNS timestamptz
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = analytics, pg_temp AS $$
+DECLARE t timestamptz := clock_timestamp(); v text;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['mv_fir_kpi','mv_weekly_node_counts'] LOOP
+    IF (SELECT ispopulated FROM pg_matviews WHERE schemaname = 'analytics' AND matviewname = v) THEN
+      EXECUTE format('REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.%I', v);
+    ELSE
+      EXECUTE format('REFRESH MATERIALIZED VIEW analytics.%I', v);
+    END IF;
+    INSERT INTO analytics.mv_refresh_log (mv_name, refreshed_at) VALUES (v, t)
+    ON CONFLICT (mv_name) DO UPDATE SET refreshed_at = EXCLUDED.refreshed_at;
+  END LOOP;
+  RETURN t;
+END $$;
+REVOKE ALL ON FUNCTION analytics.refresh_kpi_views() FROM PUBLIC;
+CREATE OR REPLACE FUNCTION analytics.refresh_weekly_counts() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = analytics, pg_temp AS $$
+BEGIN
+  IF (SELECT ispopulated FROM pg_matviews WHERE schemaname = 'analytics' AND matviewname = 'mv_weekly_counts') THEN
+    REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.mv_weekly_counts;
+  ELSE
+    REFRESH MATERIALIZED VIEW analytics.mv_weekly_counts;
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION analytics.refresh_weekly_counts() FROM PUBLIC;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_anomaly ON kavach.alert (node_path, crime_head_cd, window_from) WHERE source = 'ANOMALY';
+CREATE INDEX IF NOT EXISTS ix_alert_status_raised ON kavach.alert (status, raised_at DESC, alert_id DESC);
+CREATE INDEX IF NOT EXISTS ix_alert_rule_enabled ON kavach.alert_rule (enabled) WHERE enabled;
+
+-- FR-014 A-3 (migration 014): lookup indexes (the issue-guard expiry check is in schema-kavach-post-signoff.sql)
+CREATE INDEX IF NOT EXISTS ix_recommendation_district_slot ON kavach.recommendation (district_path, shift_date, shift);
+CREATE INDEX IF NOT EXISTS ix_recommendation_expires ON kavach.recommendation (expires_at DESC, recommendation_id DESC);
+CREATE INDEX IF NOT EXISTS ix_recommendation_area_ps ON kavach.recommendation_area (ps_cd);

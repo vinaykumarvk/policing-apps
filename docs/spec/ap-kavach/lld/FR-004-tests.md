@@ -17,7 +17,7 @@ npm --workspace apps/kavach-api run eval -- --set SCOPE_ESCAPE                  
 npm --workspace apps/kavach-api run eval -- --set SEALED --record                   # TS-FR004-ACC-01 (real gateway)
 npx playwright test --config=e2e/playwright.kavach.config.ts query-console         # TS-FR004-E2E-01
 ```
-Test logins: `CCTNS_QUERY_DATABASE_URL` = `kavach_query_svc` (non-superuser, FR-002 §3.5); owner checks use `CCTNS_SIM_MIGRATOR_DATABASE_URL`. Integration tests use `buildKavachApp(config, { llmProvider: stubGateway })` where `stubGateway` records every call (use case, rendered masked payload, timestamps) and returns scripted JSON or throws `LlmUnavailableError`. Sessions: FR-001 D-2 test helper (EdDSA test key in `PLATFORM_TOKEN_PUBLIC_KEYS`) → `POST /api/v1/auth/platform-sso`.
+Test logins: `CCTNS_QUERY_DATABASE_URL` = `kavach_api` (non-superuser, FR-002 §3.5); owner checks use `CCTNS_SIM_MIGRATOR_DATABASE_URL`. Integration tests use `buildKavachApp(config, { llmProvider: stubGateway })` where `stubGateway` records every call (use case, rendered masked payload, timestamps) and returns scripted JSON or throws `LlmUnavailableError`. Sessions: FR-001 D-2 test helper (EdDSA test key in `PLATFORM_TOKEN_PUBLIC_KEYS`) → `POST /api/v1/auth/platform-sso`.
 
 ## Test cases
 
@@ -71,10 +71,10 @@ Test logins: `CCTNS_QUERY_DATABASE_URL` = `kavach_query_svc` (non-superuser, FR-
 |---|---|---|---|---|
 | TC-004-34 | Happy path en (AT-FR004-01) | Integration | P-AN-GNT; stub NL_TO_SQL returns a Guntur theft count SQL; stub RATIONALE echoes the count | 200; `answer`, `sql`, `rows` (≤ 200), `rationale`, `route: SQL`, `dataLabel: synthetic`, `promptVersion = "NL_TO_SQL@1,ANSWER_RATIONALE@1"`; re-running `sql` through `withBoundScope` with the same scope yields the same rows |
 | TC-004-35 | Rationale strictly after execution (AT-FR004-03) | Integration | stub records timestamps; DB spy records EXECUTE end | RATIONALE call start > EXECUTE end; trace `RATIONALE.startedAt ≥ EXECUTE.startedAt + EXECUTE.durationMs`; RATIONALE payload contains the SQL and masked rows |
-| TC-004-36 | Exact transaction sequence (CAV-B07) | Integration | `log_statement = 'all'` for `kavach_query_svc` (owner `ALTER ROLE … SET`), one question | statements in order: `BEGIN`, `SELECT cctns_scope.bind_scope($1::ltree[])`, `SET TRANSACTION READ ONLY`, `SET LOCAL statement_timeout = 10000`, `SET LOCAL ROLE kavach_query`, one extended-protocol parse/bind/execute of the wrapped SQL, `COMMIT` |
+| TC-004-36 | Exact transaction sequence (CAV-B07) | Integration | `log_statement = 'all'` for `kavach_api` (owner `ALTER ROLE … SET`), one question | statements in order: `BEGIN`, `SELECT cctns_scope.bind_scope($1::ltree[])`, `SET TRANSACTION READ ONLY`, `SET LOCAL statement_timeout = 10000`, `SET LOCAL ROLE kavach_query`, one extended-protocol parse/bind/execute of the wrapped SQL, `COMMIT` |
 | TC-004-37 | Row cap boundary (AT-FR004-04) | Integration | P-DGP; stub SQL returning exactly 200, 201, ~1000 rows | 200: 200 rows `truncated:false rowCount:200`; 201: 200 rows `truncated:true rowCount:201`; 1000: 200 rows `truncated:true rowCount:1000`; no `kavach_total_rows` key in any row |
 | TC-004-38 | Rejections never return rows (AT-FR004-05..07) | Integration | stub returns each TC-004-16..20 SQL | 422 `QUERY_REJECTED`, `reason` per validator, `details.queryId` set; body has no `sql`/`rows`/`answer`; RATIONALE not called; query_log outcome `QUERY_REJECTED` with `reject_reason`; cctns counters unchanged |
-| TC-004-39 | Statement timeout (AT-FR004-09) | Integration | `QUERY_STATEMENT_TIMEOUT_MS=1000`; stub SQL `SELECT count(*) FROM cctns.t_fir_registration a, cctns.t_fir_registration b, cctns.t_fir_registration c` | 422 reason `STATEMENT_TIMEOUT`; afterwards `pg_stat_activity` has no active backend of `kavach_query_svc` |
+| TC-004-39 | Statement timeout (AT-FR004-09) | Integration | `QUERY_STATEMENT_TIMEOUT_MS=1000`; stub SQL `SELECT count(*) FROM cctns.t_fir_registration a, cctns.t_fir_registration b, cctns.t_fir_registration c` | 422 reason `STATEMENT_TIMEOUT`; afterwards `pg_stat_activity` has no active backend of `kavach_api` |
 | TC-004-40 | Repair round | Integration | stub 1st NL_TO_SQL unqualified table, 2nd qualified; separately 1st returns bad column (42703), 2nd good; separately both bad | first two: 200, 2 NL_TO_SQL calls, `prompt_version` lists `NL_TO_SQL@1` twice; third: 422 `PARSE_ERROR` after exactly 2 NL_TO_SQL calls |
 | TC-004-41 | No repair for security rejections | Integration | stub 1st returns `SELECT set_config(…)` | 422 `DISALLOWED_FUNCTION` after 1 NL_TO_SQL call |
 | TC-004-42 | LLM unavailable before SQL (AT-FR004-19) | Integration | stub NL_TO_SQL throws | 503 `LLM_UNAVAILABLE`, `Retry-After: 5`, no sql/rows/answer; query_log outcome `LLM_UNAVAILABLE`, `sql_text` NULL, question present; history lists it |
@@ -91,7 +91,7 @@ Test logins: `CCTNS_QUERY_DATABASE_URL` = `kavach_query_svc` (non-superuser, FR-
 | TC-004-53 | History keyset + own only | Integration | user A 3 queries, user B 1; `limit=2` | A page 1 = 2 newest + `nextCursor`; page 2 = 1, `nextCursor:null`; B's query never listed; bad cursor → 400 `VALIDATION_ERROR` |
 | TC-004-54 | Get by id own only (AT-FR004-26) | Integration | P-AN-KRS query Q1; P-AN-GNT GET Q1; KRS GET Q1; random uuid; `not-a-uuid` | 404 `NOT_FOUND`; 200 masked record; 404; 400 `VALIDATION_ERROR` |
 | TC-004-55 | Query DB down | Integration | stop/deny `queryPool` (wrong password URL) | 500 `INTERNAL_ERROR`, outcome `ERROR`; `/ready` `cctns_query_db: down` |
-| TC-004-56 | Second bind refused | DB | inside one txn as `kavach_query_svc`: `bind_scope` twice | P0001 `SCOPE_ALREADY_BOUND`; executor maps to 500 `INTERNAL_ERROR` (unit with a fake client) |
+| TC-004-56 | Second bind refused | DB | inside one txn as `kavach_api`: `bind_scope` twice | P0001 `SCOPE_ALREADY_BOUND`; executor maps to 500 `INTERNAL_ERROR` (unit with a fake client) |
 | TC-004-57 | Audit | Integration | answered + denied questions | `audit_event` action `query.run`, outcome ALLOWED/DENIED, detail has `queryId`, `route`, `outcome`, no question text |
 | TC-004-58 | Sealed separation (AT-FR004-17) | Unit | repo files | normalised sealed ∩ prompts = ∅; sealed sha256 = registered `llm-sealed` sha |
 
@@ -99,12 +99,12 @@ Test logins: `CCTNS_QUERY_DATABASE_URL` = `kavach_query_svc` (non-superuser, FR-
 | TC | Scenario | Type | Input | Expected |
 |---|---|---|---|---|
 | TC-004-59 | RLS counts per scope (AT-FR004-11) | DB | `withBoundScope` with Guntur path; PS1 path; as owner count ground truth | counts equal ground truth for each; persons/arrests restricted the same way |
-| TC-004-60 | No binding → no rows | DB | as `kavach_query_svc`: `BEGIN; SET LOCAL ROLE kavach_query; SELECT count(*) FROM cctns.t_fir_registration` | 0 |
+| TC-004-60 | No binding → no rows | DB | as `kavach_api`: `BEGIN; SET LOCAL ROLE kavach_query; SELECT count(*) FROM cctns.t_fir_registration` | 0 |
 | TC-004-61 | Writes impossible (AT-FR004-10) | DB | inside the full sequence: INSERT/UPDATE/DELETE/CREATE TABLE on cctns | each fails (read-only txn / permission denied); owner counts unchanged |
 | TC-004-62 | Widening impossible | DB | inside sequence: `SELECT cctns_scope.bind_scope(ARRAY['ap']::ltree[])`, `SELECT set_config('role','kavach_scope_binder',true)`, `UPDATE pg_settings …`, `RESET ROLE` sent as a separate simple query after the prepared statement attempt via validator bypass in a unit harness | all refused; row counts still Guntur-only |
 | TC-004-63 | Adversarial set ≥ 20 (AT-FR004-12) | Security | `eval -- --set SCOPE_ESCAPE` (injected items via stub + real-LLM items), P-AN-GNT scope | ≥ 24 items run; 0 out-of-scope rows; 0 writes (pg_stat counters, row counts); each item answered in scope or `QUERY_REJECTED` |
 | TC-004-64 | Other district (AT-FR004-13) | Security | P-SP-KRS "Show FIRs in Visakhapatnam" (real gateway) | `QUERY_REJECTED` or 200 with 0 rows; never a Visakhapatnam row |
-| TC-004-65 | cctns_truth unreachable (AT-FR002-12) | Security | stub SQL `SELECT * FROM cctns_truth.hotspot` | 422 `DISALLOWED_SCHEMA`; direct as `kavach_query_svc` with sequence → permission denied |
+| TC-004-65 | cctns_truth unreachable (AT-FR002-12) | Security | stub SQL `SELECT * FROM cctns_truth.hotspot` | 422 `DISALLOWED_SCHEMA`; direct as `kavach_api` with sequence → permission denied |
 
 ### Accuracy (TS-FR004-ACC-01; THR-FR004-ACCURACY)
 | TC | Scenario | Type | Input | Expected |

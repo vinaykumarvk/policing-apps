@@ -12,9 +12,10 @@ DDL (source of truth for table/column names):
 | `schema-ai-signoff-links.sql` | `dopams`, `forensic`, `social_media` | `ai_output_id` link columns, FKs, unique links, consumption ledger `ai_output_use` and gate triggers on the existing approval tables (`packages/ai-signoff` migration 002; common section + per-app section; §11) |
 | `schema-kavach-post-signoff.sql` | `kavach` | FKs/guards that depend on the gate (recommendation → output, issue → signed output), view `analytics.v_risk_score_usable` (CAV-B09) |
 | `schema-amendments.sql` | `policing_platform`, `dopams`, `forensic`, `social_media` | Hierarchy, postings, superset enum, `hierarchy_path` |
-| `verify.sh` | all | Reproducible verification: clean build from repo migrations + these files, twice-load, 186 rule tests |
+| `schema-roles.sql` | all five | CAV-B05 role/grant bootstrap: groups (`ai_signoff_runtime`, `<app>_runtime`, `kavach_{api,worker,analytics}_runtime`), every LLD grant list, ownership handed to `<app>_migrator`, canonical logins joined to their groups (§13) |
+| `verify.sh` | all | Reproducible verification: clean build from repo migrations + these files, twice-load, 233 rule tests |
 
-**Apply order** — app DBs: repo migrations → `schema-amendments.sql` (section) → `schema-ai-signoff.sql` → `schema-ai-signoff-links.sql` (section). `kavach`: `packages/api-core/src/migrations/shared/*` (incl. `002_connector_dead_letter.sql`, home of the CCTNS connector's dead letters, AC-009-4) → `schema-kavach.sql` → `schema-ai-signoff.sql` → `schema-kavach-post-signoff.sql`. `cctns_sim`: `schema-cctns-sim.sql`. `policing_platform`: repo migrations → `schema-amendments.sql` (platform section).
+**Apply order** — app DBs: repo migrations → `schema-amendments.sql` (section) → `schema-ai-signoff.sql` → `schema-ai-signoff-links.sql` (section) → `schema-roles.sql` (gate + domain sections). `kavach`: `packages/api-core/src/migrations/shared/002_connector_dead_letter.sql` and `010_nl_assistant.sql` → `schema-kavach.sql` → `schema-ai-signoff.sql` → `schema-kavach-post-signoff.sql` → `schema-roles.sql` (gate + kavach sections). `shared/001_config_governance.sql` cannot load on kavach (it references the domain apps' `user_account`), so it is not applied there; see §13. `cctns_sim`: `schema-cctns-sim.sql` → `schema-roles.sql` (cctns_sim section). `policing_platform`: repo migrations → `schema-amendments.sql` (platform section).
 
 ## 1. Database topology
 
@@ -221,4 +222,38 @@ Evidence: `verify.sh` 2026-12-02, 61 CAV-B08 probes (every attempt-3 vector + ha
 **Migration mapping.** The data-model files are the source of truth. FR-002/003/009/010/013 name separate app migrations (`cctns-simulator` 002–005, `kavach-api` 009/010/013) with the same statements. All are idempotent, so applying both the file copy (`001`) and the numbered files is harmless. Because FR-002 requires `001` to be a byte-identical copy of `schema-cctns-sim.sql`, `001` now already contains 002–005; those numbered files become no-ops, or are dropped by the FR-002/FR-003 build.
 
 Evidence: `verify.sh` — 34 new probes (15 F-002 re-approval/SLA-swap, 9 simulator, 10 kavach), **186 passed, 0 failed** on two consecutive clean runs.
+
+## 13. LLD FR-004…FR-016 data-model amendments and CAV-B05 roles (2026-12-02)
+
+| LLD item | Change | File |
+|---|---|---|
+| FR-004 A-7, A-8 | `model_prediction_log.prompt_version`, `input_sha256` (kavach; api-core `shared/011` carries the same for app DBs); `ix_query_log_user_time_id` | `schema-kavach.sql` |
+| FR-005 A-1, A-2 | `evaluation_metric.metric` CHECK + `ROUTE_ACCURACY` (strict superset); `eval_question.expected_route` (SQL/DOCS/BOTH) | `schema-kavach.sql` |
+| FR-006 A-1 | `image_upload.uploader_scope_paths ltree[]` (uploader postings at upload) + indexes | `schema-kavach.sql` |
+| FR-007 A-1 | `kavach.rehearsal_run` header; `rehearsal_result` `answer_text`, `detail`, `presentation_scored_by/at`, FK to the run | `schema-kavach.sql` |
+| FR-008 §3.2, §10.1 | `platform.hierarchy_node_parent_level_fn` + trigger (level must fit the parent's level); gist index on `organization_unit.hierarchy_path` in forensic and social_media | `schema-amendments.sql` |
+| FR-011 A-7 | `fir_event` KPI/grid columns; `kavach.hierarchy_node_ref`; MVs `mv_fir_kpi`, `mv_weekly_node_counts` (IST Monday weeks per station × head); `mv_refresh_log`; `refresh_kpi_views()`, `refresh_weekly_counts()` (SECURITY DEFINER, owner = migrator); alert indexes | `schema-kavach.sql` |
+| FR-012 §3.2, §3.3; FR-015 WP-6 | roles and grants (CAV-B05): see below | `schema-roles.sql` |
+| FR-014 A-3, D-15 | issue refused after `expires_at` (end of shift) in `recommendation_issue_guard_fn`; three lookup indexes; scheduler grants (A-7) | `schema-kavach-post-signoff.sql`, `schema-kavach.sql`, `schema-roles.sql` |
+
+**Roles (operator/coordinator decision 2026-12-02).** Per database:
+- **Owner:** `<app>_migrator` owns every non-extension object.
+- **DML-only runtime logins:** `<app>_api` and `<app>_worker`, joined to a NOLOGIN group: `<app>_runtime` for domain apps; `kavach_api_runtime` / `kavach_worker_runtime` for kavach, plus `kavach_analytics` → `kavach_analytics_runtime`.
+- **cctns_sim groups:** `cctns_writer` → `cctns_sim_api` / `cctns_sim_worker`; `kavach_query` + `kavach_scope_binder` → `kavach_api`; `kavach_eval` → `kavach_analytics`.
+- **Never granted to runtime groups:** TRUNCATE, TRIGGER, REFERENCES or ownership.
+- **Gate tables:** reached only through `ai_signoff_runtime`, which has no privilege on `ai_output_use`.
+- **Ledger writer:** `ai_gate_enforce` is executable by `ai_signoff_runtime` (trg_gate functions call it as the caller) and refuses a direct call (`pg_trigger_depth() = 0`).
+- **Audit tables:** append-only for the runtime.
+- **Risk scores (CAV-B09):** `kavach_api` reads them only through `analytics.v_risk_score_usable`.
+
+The bug the role probes surfaced: before this change, `ai_gate_enforce` was revoked from PUBLIC, so every gated UPDATE by a non-superuser runtime login would have failed with "permission denied".
+
+**Not applied / open:**
+1. `shared/001_config_governance.sql` cannot load on the kavach DB (it references `user_account`). Owner: LLD FR-001/FR-004 runner.
+2. The domain apps have no `*_WORKER_DATABASE_URL` in the env-contract, although `<app>_worker` logins exist.
+3. The `KAVACH_DATABASE_URL` example still names `kavach_app`.
+4. `martin_rt` / `martin_ro` (tile server) is outside the canonical scheme.
+5. FR-011's dashboard MVs cannot carry row-level security. Scope is the API's `node_path <@ ANY(scope)` filter; `verify.sh` checks that the MVs carry station paths so that filter returns only in-scope rows.
+
+Evidence: `verify.sh` — 47 new probes, the role/grant ones run as the canonical logins. They cover: DISABLE TRIGGER and TRUNCATE denied (dopams, forensic, social_media, kavach, cctns_sim); risk_score base table unreadable by `kavach_api`; plan issue after shift end refused; a gate end-to-end as runtime logins; the `report_instance` link swap outside an approval refused; the in-scope view reads. **233 passed, 0 failed** on two consecutive clean runs.
 

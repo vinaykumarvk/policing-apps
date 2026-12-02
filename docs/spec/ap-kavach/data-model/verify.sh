@@ -56,7 +56,22 @@ apply_twice $PORT_APPS  policing_platform "platform: amendments"                
 apply_twice $PORT_APPS  dopams            "dopams: amendments+signoff+links"            $tmp/dop.sql "$D/schema-ai-signoff.sql" $tmp/l-dop.sql
 apply_twice $PORT_APPS  forensic          "forensic: amendments+signoff+links"          $tmp/for.sql "$D/schema-ai-signoff.sql" $tmp/l-for.sql
 apply_twice $PORT_APPS  social_media      "social_media: amendments+signoff+links"      $tmp/sm.sql  "$D/schema-ai-signoff.sql" $tmp/l-sm.sql
-apply_twice $PORT_KAVACH kavach           "kavach: kavach+signoff+post-signoff"         "$D/schema-kavach.sql" "$D/schema-ai-signoff.sql" "$D/schema-kavach-post-signoff.sql"
+apply_twice $PORT_KAVACH kavach           "kavach: shared+kavach+signoff+post-signoff"  "$ROOT/packages/api-core/src/migrations/shared/002_connector_dead_letter.sql" "$ROOT/packages/api-core/src/migrations/shared/010_nl_assistant.sql" "$D/schema-kavach.sql" "$D/schema-ai-signoff.sql" "$D/schema-kavach-post-signoff.sql"
+
+# 2b. roles and grants (CAV-B05, schema-roles.sql) after every schema file; test logins stand in for the DBA bootstrap
+section "$D/schema-roles.sql" "═ gate runtime" "═ domain runtime" > $tmp/r-gate.sql
+section "$D/schema-roles.sql" "═ domain runtime" "═ kavach runtime" > $tmp/r-dom.sql
+section "$D/schema-roles.sql" "═ kavach runtime" "═ cctns_sim runtime" > $tmp/r-kav.sql
+section "$D/schema-roles.sql" "═ cctns_sim runtime" "" > $tmp/r-sim.sql
+mklogins() { for l in "${@:2}"; do psqlq $1 postgres -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='$l') THEN CREATE ROLE $l LOGIN PASSWORD 't' NOSUPERUSER INHERIT; END IF; END \$\$" >/dev/null; done; }
+mklogins $PORT_APPS dopams_migrator dopams_api dopams_worker forensic_migrator forensic_api forensic_worker sm_migrator sm_api sm_worker \
+  cctns_sim_migrator cctns_sim_api cctns_sim_worker kavach_api kavach_analytics
+mklogins $PORT_KAVACH kavach_migrator kavach_api kavach_worker kavach_analytics
+apply_twice $PORT_APPS  dopams       "dopams: roles"       $tmp/r-gate.sql $tmp/r-dom.sql
+apply_twice $PORT_APPS  forensic     "forensic: roles"     $tmp/r-gate.sql $tmp/r-dom.sql
+apply_twice $PORT_APPS  social_media "social_media: roles" $tmp/r-gate.sql $tmp/r-dom.sql
+apply_twice $PORT_KAVACH kavach      "kavach: roles"       $tmp/r-gate.sql $tmp/r-kav.sql
+apply_twice $PORT_APPS  cctns_sim    "cctns_sim: roles"    $tmp/r-sim.sql
 
 # 3. rule tests (expect_err: statement must fail with the given marker; expect_val: query must return value)
 expect_err() { # port db label marker sql
@@ -299,6 +314,33 @@ expect_val $A forensic "f002(forensic) v2 publish after re-approval" PUBLISHED "
 psqlq $A forensic -c "update report set state_id='DRAFT' where report_id='$(u 984)'" >/dev/null
 expect_err $A forensic "f002(forensic) old output not reusable (swap back to v1 output)"   AI_GATE_OUTPUT_CONSUMED  "update report set ai_output_id='$RV1', approved_at=now() where report_id='$(u 984)'"
 expect_err $A social_media "f002(sm) SLA escalation step cannot swap in an unsigned output" AI_GATE_SIGNOFF_REQUIRED "update sm_alert set pending_approval=true, escalation_level=escalation_level+1 where alert_id='$(u 923)'; update sm_alert set ai_output_id='$(amk social_media social-media ESCALATION "sm_alert:$(u 923)" ap.r1)', pending_approval=false, escalation_level=escalation_level+1 where alert_id='$(u 923)'"
+# ── CAV-B05: probes run as the runtime logins (schema-roles.sql; operator split <app>_api / <app>_worker / <app>_migrator) ──
+asr()  { PGPASSWORD=t psql -h localhost -p $1 -U $2 -d $3 -v ON_ERROR_STOP=1 -q -t -A -c "$4" 2>&1; }
+rerr() { out=$(asr $1 $2 $3 "$6"); echo "$out" | grep -q "$5" && ok "$4" || bad "$4" "expected $5, got: $(echo "$out" | head -1)"; }
+rval() { out=$(asr $1 $2 $3 "$6" | tail -1); [ "$out" = "$5" ] && ok "$4" || bad "$4" "expected '$5', got '$out'"; }
+OWNQ="select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','v','m') and not exists (select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=c.oid and d.deptype='e') and pg_get_userbyid(c.relowner)"
+expect_val $A dopams       "roles(dopams): every table/view owned by dopams_migrator"     0 "$OWNQ <> 'dopams_migrator'"
+expect_val $A forensic     "roles(forensic): every table/view owned by forensic_migrator" 0 "$OWNQ <> 'forensic_migrator'"
+expect_val $A social_media "roles(social_media): every table/view owned by sm_migrator"   0 "$OWNQ <> 'sm_migrator'"
+rerr $A dopams_api   dopams       "runtime(dopams_api): ALTER TABLE … DISABLE TRIGGER trg_gate denied"     "must be owner" "alter table legal_mapping disable trigger trg_gate"
+rerr $A dopams_worker dopams      "runtime(dopams_worker): ALTER TABLE ai_signoff DISABLE TRIGGER denied"   "must be owner" "alter table ai_signoff disable trigger trg_ai_signoff_immutable"
+rerr $A forensic_api forensic     "runtime(forensic_api): ALTER TABLE report DISABLE TRIGGER denied"        "must be owner" "alter table report disable trigger trg_gate"
+rerr $A sm_worker    social_media "runtime(sm_worker): ALTER TABLE sm_alert DISABLE TRIGGER denied"         "must be owner" "alter table sm_alert disable trigger trg_gate"
+rerr $A dopams_api   dopams       "runtime(dopams_api): TRUNCATE ai_signoff denied"                          "permission denied" "truncate ai_signoff"
+rerr $A forensic_worker forensic  "runtime(forensic_worker): TRUNCATE report denied"                         "permission denied" "truncate report cascade"
+rerr $A dopams_api   dopams       "runtime(dopams_api): no direct write to ai_output_use"                    "permission denied" "insert into ai_output_use (output_id,subject_ref) values (gen_random_uuid(),'x')"
+rerr $A dopams_api   dopams       "runtime(dopams_api): direct ai_gate_enforce call refused"                 AI_GATE_USE_APPEND_ONLY "select ai_gate_enforce('UPDATE','x',ARRAY['X'],NULL,NULL,false,false,false,false,'{}')"
+expect_val $A dopams "runtime(dopams_api): no UPDATE/DELETE privilege on audit_event (append-only)" "false|false" "select has_table_privilege('dopams_api','audit_event','UPDATE')||'|'||has_table_privilege('dopams_api','audit_event','DELETE')"
+rerr $A dopams_api   dopams       "runtime(dopams_api): ai_signoff update denied"                            "permission denied" "update ai_signoff set basis = basis"
+psqlq $A dopams -c "insert into legal_mapping (mapping_id,entity_type,entity_id,statute_id,mapping_source) values ('$(u 936)','dopams_alert','$(u 921)','$(u 911)','AUTO')" >/dev/null
+rerr $A dopams_api   dopams       "runtime(dopams_api): confirm without link is gated (trigger runs as runtime)" AI_GATE_SIGNOFF_REQUIRED "update legal_mapping set confirmed=true where mapping_id='$(u 936)'"
+RTO=$(asr $A dopams_api dopams "insert into ai_output (app,output_type,subject_ref,node_path,payload,model_ref,requested_by) values ('dopams','LEGAL_SECTION_SUGGESTION','legal_mapping:$(u 936)','ap.r1.d1','{}','m@1','system:dopams:legal') returning output_id" | head -1)
+asr $A dopams_worker dopams "insert into ai_signoff (output_id,signer_user_id,signer_rank,signer_rank_level,signer_designation,signer_node_path,decision,basis) values ('$RTO','sp1','SP',4,'SP','ap','CONCUR',$B)" >/dev/null
+rval $A dopams_api   dopams       "runtime(dopams_api): raise, sign, approve own row end-to-end as runtime logins (happy)" t "update legal_mapping set ai_output_id='$RTO', confirmed=true where mapping_id='$(u 936)'; select confirmed from legal_mapping where mapping_id='$(u 936)'"
+RSW=$(signed social_media social-media DRAFTED_DOCUMENT "report_instance:$(u 982)" ap.r1.d1)
+rerr $A sm_api social_media       "runtime(sm_api): report_instance link swap outside an approval event"    AI_GATE_LINK_FROZEN "update report_instance set ai_output_id='$RSW' where report_id='$(u 982)'"
+expect_err $PORT_APPS policing_platform "hierarchy: DISTRICT directly under STATE (parent-level rule, FR-008)" HIERARCHY_PATH_INVALID \
+  "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('pl1','PL1','STATE','S','S','pl'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('pl2','PL2','DISTRICT','D','D','pl1','pl.d1')"
 expect_err $PORT_APPS policing_platform "hierarchy: path not under parent" HIERARCHY_PATH_INVALID \
   "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('n1','AP','STATE','AP','AP','ap'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('n2','R1','RANGE','R','R','n1','other.r1')" 2>/dev/null
 
@@ -328,6 +370,14 @@ serr "cctns: query role cannot write"            "permission denied" "$BIND dele
 serr "cctns: query role cannot read truth"       "permission denied" "$BIND select * from cctns_truth.hotspot; commit"
 serr "cctns: query role cannot create temp"      "permission denied" "$BIND create temp table x(a int); commit"
 expect_val $C "cctns: rolled-back FIR leaves no outbox row" 2 "begin; insert into cctns.t_fir_registration (fir_reg_num,ps_cd,fir_reg_dt) values ('PS01/2026/9','PS01',now()); rollback; select count(*) from cctns_outbox.fir_change"
+# ── canonical cctns_sim logins (CAV-B05): groups granted to kavach_api / kavach_analytics / cctns_sim_api ──
+expect_val $C "roles(cctns_sim): every cctns* table owned by cctns_sim_migrator" 0 "select count(*) from pg_tables where schemaname like 'cctns%' and tableowner <> 'cctns_sim_migrator'"
+rval $PORT_APPS kavach_api cctns_sim "runtime(kavach_api on cctns_sim): bound ap.r1.d01 -> 1 row via kavach_query" 1 "$BIND select count(*) from cctns.t_fir_registration; commit"
+rerr $PORT_APPS kavach_api cctns_sim "runtime(kavach_api on cctns_sim): cannot read planted truth" "permission denied" "select count(*) from cctns_truth.hotspot"
+rval $PORT_APPS kavach_analytics cctns_sim "runtime(kavach_analytics on cctns_sim): reads planted truth via kavach_eval" 0 "select count(*) from cctns_truth.hotspot"
+rerr $PORT_APPS cctns_sim_api cctns_sim "runtime(cctns_sim_api): ALTER TABLE … DISABLE TRIGGER trg_fir_change denied" "must be owner" "alter table cctns.t_fir_registration disable trigger trg_fir_change"
+rerr $PORT_APPS cctns_sim_api cctns_sim "runtime(cctns_sim_api): TRUNCATE outbox denied" "permission denied" "truncate cctns_outbox.fir_change"
+
 # ── Data-plane DDL amendments (Gate C att. 3): simulator ──
 expect_val $C "sim: child-table write bumps FIR version + outbox (FR-002 D-9)" "2|2" "insert into cctns.m_crime_head values ('BOD','Bodily','శారీరక',NULL) on conflict do nothing; insert into cctns.t_crime_details (fir_id,crime_head_cd) select fir_id,'BOD' from cctns.t_fir_registration where fir_reg_num='PS01/2026/1'; select (select record_version from cctns.t_fir_registration where fir_reg_num='PS01/2026/1')||'|'||(select count(*) from cctns_outbox.fir_change o join cctns.t_fir_registration f using (fir_id) where f.fir_reg_num='PS01/2026/1')"
 expect_val $C "sim: bulk-load flag skips the child bump" 2 "begin; set local cctns.bulk_load='on'; update cctns.t_crime_details set weapon_used='knife' where fir_id=(select fir_id from cctns.t_fir_registration where fir_reg_num='PS01/2026/1'); commit; select record_version from cctns.t_fir_registration where fir_reg_num='PS01/2026/1'"
@@ -358,4 +408,34 @@ expect_val $K "kavach: completed run stores the UAT report" "COMPLETED|true|true
 expect_err $K "kavach: completing a finished run is a CONFLICT" CONFLICT "select * from kavach.complete_evaluation_run('00000000-0000-0000-0000-0000000000d1',true,'{}','/r')"
 expect_val $K "kavach: newer passing version retires the approved one (T-MV-03)" "RETIRED|APPROVED" "insert into kavach.evaluation_run (eval_run_id,model_version_id,eval_set_id,dataset_provenance,triggered_by) values ('00000000-0000-0000-0000-0000000000d2','00000000-0000-0000-0000-0000000000e2','00000000-0000-0000-0000-0000000000f1','synthetic','ci'); select 1 from kavach.complete_evaluation_run('00000000-0000-0000-0000-0000000000d2',true,'{}','/r/d2'); select string_agg(status, '|' order by version) from kavach.model_version where model_name='risk_rf'"
 expect_val $K "kavach: failing the approved version reinstates the retired one (T-MV-04/05)" "{T-MV-04,T-MV-05}" "insert into kavach.evaluation_run (eval_run_id,model_version_id,eval_set_id,dataset_provenance,triggered_by) values ('00000000-0000-0000-0000-0000000000d3','00000000-0000-0000-0000-0000000000e2','00000000-0000-0000-0000-0000000000f1','synthetic','ci'); select transitions::text from kavach.complete_evaluation_run('00000000-0000-0000-0000-0000000000d3',false,'{}','/r/d3')"
+# ── kavach: LLD FR-004…FR-014 DDL + runtime logins (CAV-B05, CAV-B09, CAV-B10) ──
+expect_val $K "kavach: model_prediction_log has prompt_version + input_sha256 (FR-004)" 2 "select count(*) from information_schema.columns where table_name='model_prediction_log' and column_name in ('prompt_version','input_sha256')"
+expect_val $K "kavach: ROUTE_ACCURACY metric accepted (FR-005)" 1 "begin; insert into kavach.evaluation_metric (eval_run_id,metric,value) values ('00000000-0000-0000-0000-0000000000d1','ROUTE_ACCURACY',0.95); select count(*) from kavach.evaluation_metric where metric='ROUTE_ACCURACY'; rollback"
+expect_err $K "kavach: eval_question.expected_route outside SQL/DOCS/BOTH" eval_question_expected_route_check "insert into kavach.eval_question (question_set,language,question,expected_route) values ('SEALED','en','q','WEB')"
+expect_val $K "kavach: image_upload.uploader_scope_paths defaults to {} (FR-006)" "{}" "begin; insert into kavach.image_upload (user_id,sha256,mime_type,size_bytes,storage_key,image_policy) values ('u',repeat('a',64),'image/png',1,'k','testing') returning uploader_scope_paths; rollback"
+expect_err $K "kavach: rehearsal_result needs its run header (FR-007)" fk_rehearsal_result_run "with q as (insert into kavach.eval_question (question_set,language,question) values ('REHEARSAL','en','q') returning question_id) insert into kavach.rehearsal_result (run_id,question_id,score_answer,score_justification,score_presentation,scored_by) select gen_random_uuid(),question_id,3,1,1,'op' from q"
+KA="$PORT_KAVACH"
+expect_val $K "roles(kavach): every kavach/analytics/public table and view owned by kavach_migrator" 0 "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','kavach','analytics') and c.relkind in ('r','v','m') and not exists (select 1 from pg_depend d where d.classid='pg_class'::regclass and d.objid=c.oid and d.deptype='e') and pg_get_userbyid(c.relowner) <> 'kavach_migrator'"
+psqlq $K -c "$(so $(psqlq $K -c "select output_id from analytics.risk_score where person_ref='p1'") sp1 4 ap.r1 CONCUR)" >/dev/null
+rerr $KA kavach_api kavach    "runtime(kavach_api): analytics.risk_score base table unreadable (CAV-B09)" "permission denied" "select count(*) from analytics.risk_score"
+rval $KA kavach_api kavach    "runtime(kavach_api): v_risk_score_usable returns only the signed score" 1 "select count(*) from analytics.v_risk_score_usable"
+rval $KA kavach_worker kavach "runtime(kavach_worker): risk_score readable for output linking" 2 "select count(*) from analytics.risk_score"
+rerr $KA kavach_analytics kavach "runtime(kavach_analytics): cannot set risk_score.output_id" "permission denied" "update analytics.risk_score set output_id = NULL"
+rerr $KA kavach_api kavach    "runtime(kavach_api): ALTER TABLE recommendation_issue DISABLE TRIGGER denied" "must be owner" "alter table kavach.recommendation_issue disable trigger trg_recommendation_issue_guard"
+rerr $KA kavach_worker kavach "runtime(kavach_worker): ALTER TABLE ai_signoff DISABLE TRIGGER denied"        "must be owner" "alter table ai_signoff disable trigger trg_ai_signoff_immutable"
+rerr $KA kavach_worker kavach "runtime(kavach_worker): TRUNCATE kavach.audit_event denied"                    "permission denied" "truncate kavach.audit_event"
+rerr $KA kavach_api kavach    "runtime(kavach_api): audit_event is append-only"                               "permission denied" "update kavach.audit_event set action = action"
+rerr $KA kavach_api kavach    "runtime(kavach_api): cannot refresh dashboard views (worker job)"              "permission denied" "select analytics.refresh_kpi_views()"
+# plan issued after the end of its shift (CAV-B10, FR-014 D-15), as the api login
+SE=$(mk PATROL_RECOMMENDATION "date_trunc('second', now()) + interval '3 seconds'")
+psqlq $K -c "insert into kavach.recommendation (recommendation_id,district_path,shift_date,shift,model_version_id,output_id,expires_at) select '00000000-0000-0000-0000-0000000000c9','ap.r1.d1',current_date,'NIGHT','00000000-0000-0000-0000-0000000000aa',output_id,expires_at from ai_output where output_id='$SE'" >/dev/null
+psqlq $K -c "$(so $SE sp1 4 ap.r1 CONCUR)" >/dev/null
+sleep 4
+SES=$(psqlq $K -c "select signoff_id from ai_signoff where output_id='$SE'")
+rerr $KA kavach_api kavach    "runtime(kavach_api): plan issue after shift end refused" "RECOMMENDATION_NOT_SIGNED: shift ended" "insert into kavach.recommendation_issue (recommendation_id,output_id,signoff_id,issued_by) values ('00000000-0000-0000-0000-0000000000c9','$SE','$SES','sp1')"
+# dashboard views (FR-011): worker refreshes; api reads; rows carry station paths so the API's scope filter returns only in-scope rows
+psqlq $K -c "insert into analytics.fir_event (fir_id,record_version,registered_at_utc,ps_cd,node_path,crime_head_cd,geo_precision) values (2,1,'2026-01-02','PS9','ap.r2.d5.ps9','BOD','STATION')" >/dev/null
+rval $KA kavach_worker kavach "runtime(kavach_worker): refresh_kpi_views() as the worker" t "select analytics.refresh_kpi_views() is not null"
+rval $KA kavach_api kavach    "runtime(kavach_api): mv_fir_kpi scoped to ap.r1.d1 returns only in-scope FIRs" "1|2" "select (select count(*) from analytics.mv_fir_kpi where node_path <@ 'ap.r1.d1')||'|'||(select count(*) from analytics.mv_fir_kpi)"
+rval $KA kavach_api kavach    "runtime(kavach_api): weekly per-station counts scoped to ap.r1.d1 (latest version only)" "1|1" "select (select count(*) from analytics.mv_weekly_node_counts where node_path <@ 'ap.r1.d1')||'|'||(select sum(fir_count) from analytics.mv_weekly_node_counts where node_path <@ 'ap.r1.d1')"
 echo; echo "RESULT: $pass passed, $fail failed"; [ $fail -eq 0 ]

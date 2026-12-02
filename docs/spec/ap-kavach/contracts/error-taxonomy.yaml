@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 7
+  version: 8
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -39,7 +39,7 @@ envelopes:
 
 platform_envelope_mapping:
   id: MAP-PLATFORM-ENVELOPE
-  version: 3
+  version: 4
   source_requirement: ["architecture.md §5", "OI-03 decision"]
   depends_on: [ENV-PLATFORM, ENV-API-CORE]
   status: active
@@ -68,6 +68,10 @@ platform_envelope_mapping:
     DELEGATION_TOKEN_AUDIENCE: FORBIDDEN
     DELEGATION_EXCHANGE_NOT_ALLOWED: FORBIDDEN
     DELEGATION_EXCHANGE_UNAUTHENTICATED: AUTHENTICATION_REQUIRED
+    LOGIN_BODY_INVALID: VALIDATION_ERROR
+    LOGIN_FIELDS_REQUIRED: VALIDATION_ERROR
+    LOGIN_LOCKED: RATE_LIMITED
+    LOGIN_FAILED: AUTHENTICATION_REQUIRED
 
 reason_codes:
   id: REASON-CODES
@@ -223,7 +227,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Session idle longer than the inactivity timeout (15 min default)."
   - id: ERR-MFA_REQUIRED
-    version: 1
+    version: 2
     source_requirement: [AC-015-2]
     depends_on: [ENV-API-CORE]
     status: active
@@ -234,8 +238,8 @@ errors:
     user_visible: true
     triggers_alert: false
     origin: api
-    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "MFA_CHALLENGE token used outside /api/v1/auth/mfa/*."
+    emitted_by: [kavach-api, dopams-api, "forensic-api (incl. POST /api/v1/reports/{id}/transition PUBLISH)", social-media-api, platform-api]
+    meaning: "MFA_CHALLENGE token used outside /api/v1/auth/mfa/*, or step-up required for a protected action (forensic report publish) whose launch-token `at` is too old; `details.action` names the action (LLD FR-015 A-4)."
   - id: ERR-UNAUTHORIZED
     version: 2
     source_requirement: []
@@ -521,7 +525,7 @@ errors:
     emitted_by: [platform-api]
     meaning: "node_id unknown or inactive."
   - id: ERR-HIERARCHY_PATH_INVALID
-    version: 1
+    version: 2
     source_requirement: [AC-008-1]
     depends_on: [ENV-PLATFORM]
     status: active
@@ -532,10 +536,10 @@ errors:
     user_visible: false
     triggers_alert: true
     origin: db-trigger
-    db_source: "schema-amendments.sql platform.hierarchy_node_path_fn"
+    db_source: "schema-amendments.sql platform.hierarchy_node_path_fn; platform.hierarchy_node_parent_level_fn"
     sqlstate: P0001
     emitted_by: [platform-api]
-    meaning: "Node path is not parent path + one label (master-data load error)."
+    meaning: "Node path is not parent path + one label, or the parent's level is not allowed for the node's level (e.g. a POLICE_STATION directly under a DISTRICT without circle/sub-division where not permitted) — LLD FR-008 D-7 (master-data load error)."
   - id: ERR-POSTING_NOT_FOUND
     version: 1
     source_requirement: [AC-008-4]
@@ -952,6 +956,62 @@ errors:
     origin: worker
     emitted_by: [kavach-api (startup, both modes)]
     meaning: "CONNECTOR_MODE_<NAME>=real without a configured real endpoint/credentials: the process exits non-zero at startup with this code; it never falls back to the simulator."
+  - id: ERR-LOGIN_BODY_INVALID
+    version: 1
+    source_requirement: [AC-015-2, "LLD FR-015 A-1"]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: LOGIN_BODY_INVALID
+    http_status: 400
+    retryable: false
+    user_message_key: errors.validation_error
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Existing platform login code: body is not valid JSON / wrong shape."
+  - id: ERR-LOGIN_FIELDS_REQUIRED
+    version: 1
+    source_requirement: [AC-015-2, "LLD FR-015 A-1"]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: LOGIN_FIELDS_REQUIRED
+    http_status: 400
+    retryable: false
+    user_message_key: errors.login_fields_required
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "username, password and TOTP code are all required (no password-only mode, AC-015-2)."
+  - id: ERR-LOGIN_LOCKED
+    version: 1
+    source_requirement: [AC-015-2, "LLD FR-015 A-1"]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: LOGIN_LOCKED
+    http_status: 429
+    retryable: true
+    user_message_key: errors.login_locked
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Too many failed sign-in or re-verify attempts; locked for the configured window."
+  - id: ERR-LOGIN_FAILED
+    version: 1
+    source_requirement: [AC-015-2, "LLD FR-015 A-1"]
+    depends_on: [ENV-PLATFORM]
+    status: active
+    code: LOGIN_FAILED
+    http_status: 401
+    retryable: false
+    user_message_key: errors.login_failed
+    user_visible: true
+    triggers_alert: false
+    origin: api
+    emitted_by: [platform-api]
+    meaning: "Wrong username, password or TOTP (existing gateway.ts code; one generic message)."
   - id: ERR-DELEGATION_AUDIENCE_UNKNOWN
     version: 1
     source_requirement: [ADR-K8]
@@ -995,7 +1055,7 @@ errors:
     emitted_by: [kavach-api]
     meaning: "Owning app (dopams/forensic/social-media) unreachable when forwarding a sign-off or loading a queue item; queue list shows a per-app unavailable banner instead of failing."
   - id: ERR-SIGNER_POSTING_REQUIRED
-    version: 2
+    version: 3
     source_requirement: [AC-012-2, AC-012-5, "DATA_MODEL §8 F-008", ADR-K8]
     depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN]
     status: active
@@ -1007,7 +1067,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "Signer's token claims carry no rank_level or no jurisdiction path containing the output node (analyst, platform administrator, no posting); rank/node come only from server-verified token claims, never the request body."
+    meaning: "The signer has NO posting with a non-null rank_level (analyst, platform administrator, no posting). Distinct from AI_SIGNOFF_OUT_OF_SCOPE (403): ranked postings exist but none covers the output node (LLD FR-012 D-3, operator decision). Rank/node come only from server-verified token claims, never the request body."
   - id: ERR-EVALUATION_RUN_IN_PROGRESS
     version: 2
     source_requirement: [AC-013-2]
@@ -1259,7 +1319,7 @@ errors:
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Signer (normalised lower/trim) equals requested_by."
   - id: ERR-AI_SIGNOFF_OUT_OF_SCOPE
-    version: 1
+    version: 2
     source_requirement: [AC-012-5]
     depends_on: [SM-AI-SIGNOFF]
     status: active
@@ -1273,7 +1333,7 @@ errors:
     db_source: "ai_signoff_validate_fn"
     sqlstate: P0001
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "Output node_path not at or below signer_node_path."
+    meaning: "Output node_path not at or below the signer node: raised by the API when the signer has ranked postings but none covers the output node (before insert), and by the DB trigger as a re-check. Distinct from SIGNER_POSTING_REQUIRED."
   - id: ERR-AI_SIGNOFF_RANK
     version: 1
     source_requirement: [AC-012-5]

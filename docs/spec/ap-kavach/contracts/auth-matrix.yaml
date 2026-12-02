@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 7
+  version: 8
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -347,24 +347,28 @@ scope_rules:
   rule: SR-NODE-DESC on nodePath AND hierarchy_node(nodePath).level matches the requested {level} (COMMISSIONERATE maps to RANGE, police district
     to DISTRICT).
 - id: SR-RECO-DISTRICT
-  version: 1
+  version: 2
   source_requirement:
   - AC-014-1
   - AC-014-2
+  - 'operator decision: patrol plans'
   depends_on:
   - SR-NODE-DESC
   status: active
-  rule: districtPath is a DISTRICT-level node and districtPath <@ ANY(caller.scope_paths).
+  rule: 'districtPath is a DISTRICT-level node and districtPath <@ ANY(caller.scope_paths). Create: a district analyst or a DSP whose posting
+    covers the district (the worker scheduler creates with requested_by system without this endpoint). Issue: officers at district level and above
+    in scope. The PATROL_RECOMMENDATION signer is the district SP/CP (rank 4) within the shift.'
 - id: SR-RECO-SHO
-  version: 1
+  version: 2
   source_requirement:
   - requirements.md §1 (SHO receives issued recommendations)
+  - LLD FR-014 A-5
   depends_on: []
   status: active
-  rule: SHO sees only recommendations with status ISSUED that have at least one recommendation_area.ps_cd equal to the cctns_ps_cd of the SHO's
-    station node; only those areas are returned.
+  rule: Officers whose scope lies below the district (sho, ci, sdpo, acp) see only recommendations with status ISSUED that have at least one recommendation_area
+    at a station inside their scope; only those areas are returned.
 - id: SR-SIGNER
-  version: 3
+  version: 4
   source_requirement:
   - AC-012-2
   - AC-012-3
@@ -375,7 +379,8 @@ scope_rules:
   rule: 'signer != output.requested_by; output.node_path <@ signer_node_path; signer_rank_level >= ai_output_type.min_rank_level. signer_user_id
     and the signer posting come ONLY from server-verified claims (session launch u/postings, or delegation sub/postings): the posting whose path
     is the longest prefix covering the output node is used (ties: highest rank_level) — Gate C F-006; never from the request body. Re-checked
-    by trg_ai_signoff_validate (AI_SIGNOFF_SELF / _OUT_OF_SCOPE / _RANK). No covering posting with a rank_level -> SIGNER_POSTING_REQUIRED. Legacy
+    by trg_ai_signoff_validate (AI_SIGNOFF_SELF / _OUT_OF_SCOPE / _RANK). No posting with a rank_level at all -> SIGNER_POSTING_REQUIRED; ranked
+    postings exist but none covers the output node -> AI_SIGNOFF_OUT_OF_SCOPE (403) — distinct codes (LLD FR-012 D-3, operator decision). Legacy
     approval endpoints apply the same rule after their existing role guard. AMB-17: only an authenticated human officer''s own request creates
     a sign-off; no service, system or batch principal (svc_*, system:*) ever can, and the UI pre-selects no decision and pre-fills no basis.'
 - id: SR-CCTNS-CLIENT
@@ -407,14 +412,14 @@ scope_rules:
     no unit sees nothing (empty list / 404 REPORT_NOT_FOUND); platform_administrator has no data scope and is denied. Not node-path scoping —
     recorded as an accepted legacy limitation.'
 - id: SR-IMAGE-READ
-  version: 1
+  version: 2
   source_requirement:
   - AC-006-2
   - requirements.md §9 AMB-09
   depends_on: []
   status: active
-  rule: image_upload.user_id = caller, OR uploader_node_path <@ ANY(caller.scope_paths) where uploader_node_path is the uploader's posting path(s)
-    recorded at upload time (not re-resolved later); nobody else (404).
+  rule: image_upload.user_id = caller, OR ANY uploader posting path recorded at upload time (image_upload.uploader_scope_paths; the uploader may
+    hold several postings) <@ ANY(caller.scope_paths); not re-resolved later; nobody else (404) — LLD FR-006 A-2.
 - id: SR-ALERT-RECIPIENT
   version: 1
   source_requirement:
@@ -1967,6 +1972,250 @@ rows:
     svc_analytics: deny
     svc_ci: deny
   notes: Service-only.
+- id: AUTH-PLAT-011
+  version: 1
+  source_requirement:
+  - AC-008-4
+  - LLD FR-008 A-2
+  depends_on:
+  - API-PLAT-011
+  - SR-ADMIN
+  status: active
+  operationId: platformCancelPosting
+  method: DELETE
+  path: /api/v1/platform/admin/users/{userId}/postings/{postingId}
+  service: platform-api
+  auth: protected
+  scope_rule: SR-ADMIN
+  audit_action: platform.admin.posting:cancel
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: allow
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Only SCHEDULED postings; audited platform.admin.posting:cancel.
+- id: AUTH-PLAT-012
+  version: 1
+  source_requirement:
+  - AC-008-2
+  - LLD FR-008 A-4
+  depends_on:
+  - API-PLAT-012
+  - SR-ADMIN
+  status: active
+  operationId: platformListRoleTemplates
+  method: GET
+  path: /api/v1/platform/admin/users/role-templates
+  service: platform-api
+  auth: protected
+  scope_rule: SR-ADMIN
+  audit_action: null
+  roles:
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: deny
+    acp: deny
+    ci: deny
+    sho: deny
+    analyst: deny
+    platform_administrator: allow
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Existing; adds posting_roles.
+- id: AUTH-PLAT-013
+  version: 1
+  source_requirement:
+  - AC-015-2
+  - LLD FR-015 A-2
+  depends_on:
+  - API-PLAT-013
+  - SR-NONE
+  status: active
+  operationId: platformLogin
+  method: POST
+  path: /api/v1/platform/auth/login
+  service: platform-api
+  auth: public
+  scope_rule: SR-NONE
+  audit_action: null
+  roles: *id001
+  notes: Password + TOTP always.
+- id: AUTH-PLAT-014
+  version: 1
+  source_requirement:
+  - AC-015-2
+  depends_on:
+  - API-PLAT-014
+  - SR-NONE
+  status: active
+  operationId: platformAuthConfig
+  method: GET
+  path: /api/v1/platform/auth/config
+  service: platform-api
+  auth: public
+  scope_rule: SR-NONE
+  audit_action: null
+  roles: *id001
+  notes: Never reports password-only login.
+- id: AUTH-PLAT-015
+  version: 1
+  source_requirement:
+  - AC-015-2
+  depends_on:
+  - API-PLAT-015
+  - SR-NONE
+  status: active
+  operationId: platformAuthSession
+  method: GET
+  path: /api/v1/platform/auth/session
+  service: platform-api
+  auth: public
+  scope_rule: SR-NONE
+  audit_action: null
+  roles: *id001
+  notes: Session probe.
+- id: AUTH-PLAT-016
+  version: 1
+  source_requirement:
+  - AC-015-2
+  depends_on:
+  - API-PLAT-016
+  - SR-NONE
+  status: active
+  operationId: platformLogout
+  method: POST
+  path: /api/v1/platform/auth/logout
+  service: platform-api
+  auth: public
+  scope_rule: SR-NONE
+  audit_action: null
+  roles: *id001
+  notes: null
+- id: AUTH-PLAT-017
+  version: 1
+  source_requirement:
+  - AC-015-2
+  - LLD FR-015 A-2
+  depends_on:
+  - API-PLAT-017
+  - SR-OWN
+  status: active
+  operationId: platformReverify
+  method: POST
+  path: /api/v1/platform/auth/reverify
+  service: platform-api
+  auth: protected
+  scope_rule: SR-OWN
+  audit_action: platform.auth:reverify
+  roles:
+    dgp: own
+    addl_dgp: own
+    range_ig: own
+    range_dig: own
+    cp: own
+    sp: own
+    sdpo: own
+    acp: own
+    ci: own
+    sho: own
+    analyst: own
+    platform_administrator: own
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Step-up TOTP for the session subject; audited platform.auth:reverify.
+- id: AUTH-PLAT-018
+  version: 1
+  source_requirement:
+  - AC-008-5
+  - LLD FR-015 A-3
+  depends_on:
+  - API-PLAT-018
+  - SR-ENTITLEMENT
+  status: active
+  operationId: platformLaunchApp
+  method: GET
+  path: /domains/{app}
+  service: platform-api
+  auth: protected
+  scope_rule: SR-ENTITLEMENT
+  audit_action: null
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: conditional
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: evaluateEntitlement per app; stepup=report_publish forensic only.
+- id: AUTH-KAV-CFG-003
+  version: 1
+  source_requirement:
+  - AC-011-1
+  - LLD FR-011 A-1
+  depends_on:
+  - API-KAV-CFG-003
+  - SR-NODE-DESC
+  status: active
+  operationId: kavachListHierarchyNodes
+  method: GET
+  path: /api/v1/kavach/hierarchy/nodes
+  service: kavach-api
+  auth: protected
+  scope_rule: SR-NODE-DESC
+  audit_action: null
+  roles:
+    dgp: scoped
+    addl_dgp: scoped
+    range_ig: scoped
+    range_dig: scoped
+    cp: scoped
+    sp: scoped
+    sdpo: scoped
+    acp: scoped
+    ci: scoped
+    sho: scoped
+    analyst: scoped
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: Only nodes at or below the caller scope.
 - id: AUTH-KAV-CFG-001
   version: 1
   source_requirement:
@@ -2853,10 +3102,11 @@ rows:
     svc_ci: deny
   notes: null
 - id: AUTH-KAV-REC-001
-  version: 1
+  version: 3
   source_requirement:
   - AC-014-1
   - AC-014-2
+  - 'operator decision: patrol plans (UX Q-013)'
   depends_on:
   - API-KAV-REC-001
   - SR-RECO-DISTRICT
@@ -2869,29 +3119,32 @@ rows:
   scope_rule: SR-RECO-DISTRICT
   audit_action: recommendation.create
   roles:
-    dgp: scoped
-    addl_dgp: scoped
-    range_ig: scoped
-    range_dig: scoped
-    cp: scoped
-    sp: scoped
-    sdpo: deny
-    acp: deny
+    dgp: deny
+    addl_dgp: deny
+    range_ig: deny
+    range_dig: deny
+    cp: deny
+    sp: deny
+    sdpo: conditional
+    acp: conditional
     ci: deny
     sho: deny
-    analyst: deny
+    analyst: conditional
     platform_administrator: deny
     delegated_officer: deny
     svc_cctns_connector: deny
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: Requester becomes ai_output.requested_by and cannot sign it.
+  notes: 'Requesters: the worker scheduler (requested_by system, not this endpoint) or a district analyst / DSP whose posting covers the district
+    (sdpo/acp only when posted at the district node). The district SP/CP (rank 4) signs within the shift; officers of rank ≥ 4 do not request,
+    so requester ≠ signer.'
 - id: AUTH-KAV-REC-002
-  version: 1
+  version: 2
   source_requirement:
   - AC-014-1
   - §1
+  - LLD FR-014 A-5
   depends_on:
   - API-KAV-REC-002
   - SR-NODE-DESC
@@ -2910,22 +3163,24 @@ rows:
     range_dig: scoped
     cp: scoped
     sp: scoped
-    sdpo: scoped
-    acp: scoped
-    ci: scoped
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
     sho: conditional
-    analyst: deny
+    analyst: conditional
     platform_administrator: deny
     delegated_officer: deny
     svc_cctns_connector: deny
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'SHO: SR-RECO-SHO (only ISSUED recommendations with an area at their station).'
+  notes: 'sdpo, acp, ci, sho: SR-RECO-SHO station view (ISSUED only, areas at in-scope stations), because their scope lies below the district.
+    analyst: own requests.'
 - id: AUTH-KAV-REC-003
-  version: 1
+  version: 2
   source_requirement:
   - AC-014-1
+  - LLD FR-014 A-5
   depends_on:
   - API-KAV-REC-003
   - SR-NODE-DESC
@@ -2944,18 +3199,18 @@ rows:
     range_dig: scoped
     cp: scoped
     sp: scoped
-    sdpo: scoped
-    acp: scoped
-    ci: scoped
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
     sho: conditional
-    analyst: deny
+    analyst: conditional
     platform_administrator: deny
     delegated_officer: deny
     svc_cctns_connector: deny
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'SHO: SR-RECO-SHO.'
+  notes: 'sdpo, acp, ci, sho: SR-RECO-SHO station view. analyst: own requests.'
 - id: AUTH-KAV-REC-004
   version: 1
   source_requirement:

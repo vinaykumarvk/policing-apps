@@ -1,7 +1,7 @@
 # Requirements — AP KAVACH Phase 0 + Phase 1
 
-Version 1.8 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
-v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.8: resolves the 30 acceptance-oracle ambiguities (§9). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
+Version 1.9 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
+v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.9: §9.1 resolves acceptance interpretations R-01..R-06. v1.8: resolves the 30 acceptance-oracle ambiguities (§9). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
 
 Conventions: FR = functional requirement, AC = acceptance criterion (each testable), BR = business rule. "Synthetic" = generated or public data; no department data exists.
 
@@ -344,3 +344,14 @@ The acceptance generator (docs/spec/ap-kavach/acceptance/) found 30 places where
 | AMB-28 | AC-011-5 | Manual check against the Survey of India political map, recorded with reviewer and date; boundary source licence verified before sign-off. |
 | AMB-29 | AC-012-5, AC-014-1 | Shifts (Asia/Kolkata): MORNING 06:00–14:00, EVENING 14:00–22:00, NIGHT 22:00–06:00. |
 | AMB-30 | AC-012-6 | Existing approval screens stay, and gain the decision and basis fields (LLD FR-012). |
+
+### 9.1 Acceptance interpretations confirmed (v1.9)
+
+| ID | Resolution |
+|---|---|
+| R-01 | Accepted: UPPER_SNAKE_CASE is checked on the data dictionary (PostgreSQL folds unquoted names to lower case). |
+| R-02 | A BOTH-routed question while retrieval is down: answer the SQL part with the `RETRIEVAL_UNAVAILABLE` notice (same as SQL-routable). |
+| R-03 | Rehearsal passes when ≥ 9 of the 10 named questions are correct **and** ≥ 90% of the full rehearsal set is correct. |
+| R-04 | Patrol plans are requested only by the worker scheduler or a district crime analyst; SP/CP and above do not request plans (they sign them). |
+| R-05 | UX: the district analyst gets the Recommendations screen with "Generate plan"; the SP sees the plan in the sign-off queue and on Recommendations read-only with Sign. (UX handoff amended.) |
+| R-06 | Yes: any officer or analyst whose posting covers the uploader's node at upload time can read the image, including a second analyst at the same node. |
