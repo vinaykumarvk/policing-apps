@@ -139,6 +139,13 @@ const en: Record<string, string> = {
   "errors.username_invalid": "Usernames are 3-64 chars: lowercase letters, digits, dots, dashes.",
   "errors.password_too_short": "Password must be at least 12 characters.",
   "errors.cannot_disable_self": "You cannot disable your own account.",
+
+  // reverify (ReverifyDialog.tsx; FR-015 WP-5 step-up)
+  "reverify.title": "Confirm it's you",
+  "reverify.body": "Enter the code from your authenticator app to continue with this action.",
+  "reverify.confirm": "Confirm",
+  "common.cancel": "Cancel",
+  "common.network_error": "The platform could not be reached. Check your connection and try again.",
 };
 
 export default en;

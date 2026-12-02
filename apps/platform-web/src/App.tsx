@@ -5,6 +5,7 @@ import { DecisionAuditPanel } from "./components/DecisionAuditPanel";
 import { GovBanner, StateEmblem } from "./components/GovBranding";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 import { LoginScreen } from "./components/LoginScreen";
+import { ReverifyDialog, readReverifyRequest } from "./components/ReverifyDialog";
 import { UsersPanel } from "./components/UsersPanel";
 import { intlLocale } from "./i18n";
 import { RouteTable, SHELL_ROUTES } from "./routes";
@@ -80,9 +81,35 @@ export default function App(): JSX.Element {
     };
   }, [session.status]);
 
-  const handleSignedIn = useCallback((user: PlatformSessionUser) => {
-    setSession({ status: "signed-in", user });
+  // FR-015 WP-5: `/?reverify=1&next=…` (from a step-up launch with a stale TOTP) opens the ReverifyDialog.
+  const [reverify, setReverify] = useState(() => {
+    try {
+      return readReverifyRequest(window.location.search);
+    } catch {
+      return null; // no location (non-browser render)
+    }
+  });
+
+  const dismissReverify = useCallback(() => {
+    setReverify(null);
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    } catch {
+      /* history unavailable: the dialog is closed either way */
+    }
   }, []);
+
+  const handleSignedIn = useCallback(
+    (user: PlatformSessionUser) => {
+      // A sign-in just verified a TOTP, so a pending step-up continues straight away (the launch re-checks freshness).
+      if (reverify && reverify.next !== "/") {
+        window.location.assign(reverify.next);
+        return;
+      }
+      setSession({ status: "signed-in", user });
+    },
+    [reverify],
+  );
 
   const handleSignOut = useCallback(() => {
     void platformLogout().finally(() => {
@@ -105,6 +132,7 @@ export default function App(): JSX.Element {
           {loadState.status === "loading" ? <StatusPanel title={t("shell.loading_registry")} /> : null}
           {loadState.status === "failed" ? <FailureState reason={loadState.reason} /> : null}
           {loadState.status === "ready" ? <ShellDashboard data={loadState.data} /> : null}
+          {reverify ? <ReverifyDialog next={reverify.next} onCancel={dismissReverify} /> : null}
         </>
       ) : null}
     </div>
