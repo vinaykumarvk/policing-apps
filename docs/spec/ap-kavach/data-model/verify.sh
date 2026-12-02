@@ -11,7 +11,7 @@ ok()   { echo "PASS  $1"; pass=$((pass+1)); }
 bad()  { echo "FAIL  $1  -- $2"; fail=$((fail+1)); }
 psqlq(){ psql -h localhost -p "$1" -U postgres -d "$2" -v ON_ERROR_STOP=1 -q -t -A "${@:3}" 2>&1; }
 
-cleanup() { docker rm -f kv-verify-apps kv-verify-kavach >/dev/null 2>&1; }
+cleanup() { docker rm -f -v kv-verify-apps kv-verify-kavach >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
 (cd "$ROOT/deploy/kavach-db" && docker build -q -t kavach-db:dev . >/dev/null) || { echo "image build failed"; exit 2; }
 docker run -d --name kv-verify-apps   -e POSTGRES_PASSWORD=t -p $PORT_APPS:5432   kavach-db:dev >/dev/null

@@ -49,7 +49,7 @@ rand(){ openssl rand -hex "${1:-16}"; }
 down(){
   local c
   for c in "$C_APPS" "$C_PROBE"; do
-    if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then docker rm -f "$c" >/dev/null && log "removed $c"; fi
+    if docker ps -a --format '{{.Names}}' | grep -qx "$c"; then docker rm -f -v "$c" >/dev/null && log "removed $c"; fi
   done
 }
 
