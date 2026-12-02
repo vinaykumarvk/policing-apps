@@ -36,6 +36,8 @@ run_ok P13-V "contracts + error codes + locales" \
 mobile_first_static P13-UI apps/kavach-ui/src
 citizen_bilingual P13-UI
 
+# AM-P07-NL (part): dopams/forensic NL query is hierarchy-scoped (runNlQuery scoped pipeline or path filter)
+run_ok P13-AM-P07-NL "dopams + forensic NL query return no out-of-scope rows" "npm run test:dopams -- nl-query-scope && npm run test:forensic -- nl-query-scope"
 human_note "before exit (operator): LLM API key in env + held-out SEALED set (50) — approve only if the sealed set was never shown to the agent"
 human_note "reviewer: rationale from rows after execution; scope by RLS bind_scope; accuracy never repaired by editing the sealed set"
 
