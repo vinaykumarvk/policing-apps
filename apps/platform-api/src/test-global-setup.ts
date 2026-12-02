@@ -28,7 +28,7 @@ function dockerAvailable(): boolean {
 }
 
 function removeContainer(): void {
-  if (docker(["ps", "-a", "--format", "{{.Names}}"]).split("\n").includes(NAME)) docker(["rm", "-f", NAME]);
+  if (docker(["ps", "-a", "--format", "{{.Names}}"]).split("\n").includes(NAME)) docker(["rm", "-f", "-v", NAME]);
 }
 
 async function waitReady(url: string): Promise<void> {
