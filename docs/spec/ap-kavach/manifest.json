@@ -702,34 +702,51 @@
         "95624ac",
         "a6cce12",
         "564f221",
-        "add726f"
+        "add726f",
+        "8c6b4ce",
+        "7f9579e",
+        "4ecc75e"
       ],
-      "executor_verdict": "ESCALATED: implementation committed; checks/p02.sh RED on P02-X2 and P02-X3 only, every failure traced to oracle contradictions A-D (docs/reviews/P02-escalation.md); awaiting operator decision and human gate",
+      "executor_verdict": "implementation complete after amendments AM-P02-A..D (escalation resolved); checks/p02.sh GREEN locally (2026-12-02 14:34); awaiting conductor re-run and human gate",
       "check": {
         "script": "docs/spec/ap-kavach/pipeline/checks/p02.sh",
-        "exit": 1,
-        "run_at": "2026-12-02 14:26",
+        "exit": 0,
+        "run_at": "2026-12-02 14:34",
         "criteria": {
           "P02-X1": "ok (233 passed, 0 failed x2)",
-          "P02-X2": "RED (21 failed / 25 passed; findings A, B, C, D)",
-          "P02-X3": "RED (39 ok / 9 RED; findings B, D)",
+          "P02-X2": "ok (43/43)",
+          "P02-X3": "ok (39 ok, 0 RED)",
           "P02-X4": "ok",
           "P02-X5": "ok (dopams 388+3 skipped/391, forensic 393/393, social-media 549/549; DB_READY x3)",
           "P02-G": "ok (validate.py, error closure, licences)"
+        },
+        "first_run": {
+          "run_at": "2026-12-02 14:26",
+          "exit": 1,
+          "red": [
+            "P02-X2",
+            "P02-X3"
+          ],
+          "cause": "findings A-D"
         }
       },
       "operator_inputs": {
         "before_exit": {
-          "decide escalation findings A-D (P02-escalation.md)": "pending"
+          "decide escalation findings A-D": "decided (AM-P02-A..D, 20ef911)"
         },
         "release": {
-          "DBA bootstrap.sql per DB + migrate jobs to <app>_migrator (FR-015 O-4, R2)": "blocked by finding A",
-          "confirm deployed DB login has CREATEROLE before R1 (risk R-A')": "operator item"
+          "DBA runs amended bootstrap.sql per DB + migrate jobs to <app>_migrator (FR-015 O-4, R2)": "operator item",
+          "confirm deployed DB login has CREATEROLE (or bootstrap first) before R1": "operator item"
         }
       },
       "escalated": true,
       "escalation": "docs/reviews/P02-escalation.md",
-      "evidence": "docs/reviews/ap-kavach-P02-evidence.md"
+      "evidence": "docs/reviews/ap-kavach-P02-evidence.md",
+      "escalation_status": "resolved",
+      "p12_obligations": [
+        "packages/ai-signoff/src/__tests__/ai-output-use.p12-pending.ts -> *.db.test.ts (TC-074, TC-053 ai_output_use clause)",
+        "CAV-P02-D"
+      ]
     },
     "P04": {
       "name": "Telugu i18n infrastructure: platform-web, locale checks, fonts (FR-016 part 1)",

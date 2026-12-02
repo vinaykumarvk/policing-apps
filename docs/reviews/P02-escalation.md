@@ -1,5 +1,14 @@
 # P02 escalation — oracle contradictions block P02-X2 / P02-X3
 
+> **RESOLVED 2026-12-02.** Decided by the coordinator and committed on `feat/ap-kavach-p01` as `20ef911`
+> ("AP KAVACH: amendments from P02/P08 escalations"; phased-plan.yaml `amendments` AM-P02-A..D), merged into
+> `ap-kavach-p02` (`7f9579e`). A → option 1 (bootstrap pre-creates the group roles NOLOGIN and grants them to the
+> migrator WITH ADMIN OPTION; migrator stays NOCREATEROLE). B → TC-074 and the ai_output_use clause of TC-053 move
+> to P12 (`packages/ai-signoff/src/__tests__/ai-output-use.p12-pending.ts`, not collected in P02). C → runtime rows
+> 42501, trigger codes as the owner. D → 0-row result accepted on domain DBs when the row is unchanged and the login
+> has no privilege (CAV-P02-D: P12 replaces the rules). After the rework `checks/p02.sh` is GREEN — see
+> `docs/reviews/ap-kavach-P02-evidence.md` §4. The record below is kept unchanged as the history of the stop.
+
 *Phase P02 (Gate DDL foundation + DB role split for domain DBs). Branch `ap-kavach-p02` (based on `feat/ap-kavach-p01` @ `1f10ff6`). Date 2026-12-02. Executor: phase-executor (Claude Opus 5.5).*
 *escalate_when triggered: "An oracle (test, acceptance case, contract, LLD) appears wrong or contradicts another — request an amendment, do not edit it" and "Any need to … change grants on a non-throwaway database" (finding A needs a bootstrap/role design decision). No oracle file was edited; no test was weakened, skipped or deleted.*
 
