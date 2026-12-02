@@ -145,3 +145,14 @@ exit 1
 ## 8. Token accounting
 
 Recorded in `docs/spec/ap-kavach/manifest.json` → `phase_runs.P08` (turn-count fallback estimate).
+
+## 9. After the escalation decision (2026-12-02)
+
+Coordinator decision: P08-X2 becomes "no new PUDA failures versus base 1f10ff6"; `fr001-verify.sh` counts shared migrations from the `shared/` directory (amended on `feat/ap-kavach-p01`).
+
+- `docs/reviews/P08-puda-known-failures.txt` — the 11 base failures from vitest's JSON reporter (production method in its header). Commit `79447a0`.
+- `feat/ap-kavach-p01` merged in `e4dac12`; only conflict `docs/spec/ap-kavach/manifest.json` → kept both `phase_runs.P04` and `phase_runs.P08`.
+- After the merge (`npm ci`, `build:packages`, authz build; fresh DBs in `p08-db`, port 56810):
+  - `CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/p08.sh` (run `p08-20261202-143553`): X1 ok, X3 ok (0), X4 ok (391/393/549, DB_READY ×3), build ok; X2 RED as expected — `Tests 11 failed | 821 passed | 151 skipped`; the 11 failing names equal the known-failures file (diffed; only the separator differs: vitest text output `>`, file `›`).
+  - `FR001_PORT=56811 bash docs/spec/ap-kavach/pipeline/checks/p01.sh` (run `p01-20261202-144726`): **GREEN** — X1 incl. `PASS 5 shared migrations recorded` ×3, X2 DB_READY ×3, X3 verify.sh 0 failed ×2, X4, X5.
+- Flakes seen while another executor ran `data-model/verify.sh` concurrently (same fixed names `kv-verify-*`, ports 55445/55446): connection-refused / password errors in verify.sh — retried after `docker ps` showed no `kv-verify-*` for 60 s → green. Also seen once each and not reproduced in the next runs: forensic `model.test.ts › registers a new model` 500 (`test-model-${Date.now()}` vs `UNIQUE(model_name, version)`), forensic `crud.test.ts › TC-044 replays the second POST …`. Neither touches code changed by P08.
