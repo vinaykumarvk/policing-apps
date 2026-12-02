@@ -50,6 +50,23 @@ function isInsideFence(lat: number, lng: number, fence: FenceRow): boolean {
 }
 
 // CRUD
+// Map the API geometry (GeoJSON order: [lng, lat, ...]) to the stored fence record (LLD FR-001 FX-19).
+export function toFenceRecord(
+  geometry: { type: "Polygon" | "Circle" | "Point"; coordinates: number[] },
+  radius?: number,
+): { fenceType: "POLYGON" | "CIRCLE"; coordinates: Record<string, unknown> | { lat: number; lng: number }[] } | { error: string } {
+  const c = geometry.coordinates;
+  if (geometry.type === "Polygon") {
+    if (c.length < 6 || c.length % 2 !== 0) return { error: "Polygon needs at least 3 [lng, lat] pairs" };
+    const pts: { lat: number; lng: number }[] = [];
+    for (let i = 0; i < c.length; i += 2) pts.push({ lng: c[i], lat: c[i + 1] });
+    return { fenceType: "POLYGON", coordinates: pts };
+  }
+  if (c.length !== 2) return { error: "Point/Circle needs exactly one [lng, lat] pair" };
+  if (radius === undefined || radius <= 0) return { error: "radius (metres) is required for Point/Circle" };
+  return { fenceType: "CIRCLE", coordinates: { center: { lng: c[0], lat: c[1] }, radius_m: radius } };
+}
+
 export async function createGeofence(data: {
   name: string;
   description?: string;
@@ -57,14 +74,15 @@ export async function createGeofence(data: {
   coordinates: Record<string, unknown> | unknown[];
   alertOnEntry?: boolean;
   alertOnExit?: boolean;
+  isActive?: boolean;
   createdBy?: string;
   unitId?: string;
 }): Promise<DbRow> {
   const result = await query(
-    `INSERT INTO geofence (name, description, fence_type, coordinates, alert_on_entry, alert_on_exit, created_by, unit_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    `INSERT INTO geofence (name, description, fence_type, coordinates, alert_on_entry, alert_on_exit, is_active, created_by, unit_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
     [data.name, data.description || null, data.fenceType, JSON.stringify(data.coordinates),
-     data.alertOnEntry !== false, data.alertOnExit || false, data.createdBy || null, data.unitId || null]
+     data.alertOnEntry !== false, data.alertOnExit || false, data.isActive !== false, data.createdBy || null, data.unitId || null]
   );
   return result.rows[0];
 }

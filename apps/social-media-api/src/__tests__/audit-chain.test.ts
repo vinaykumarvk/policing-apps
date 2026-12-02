@@ -6,6 +6,7 @@
  * Prerequisites: Postgres running, migrations applied, seed run.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { randomUUID } from "node:crypto";
 import { buildTestApp, getAuthToken, authInject, SEED_USERS, TestApp } from "../test-helpers";
 
 describe("Social Media API — Audit Chain", () => {
@@ -95,7 +96,8 @@ describe("Social Media API — Audit Chain", () => {
         app,
         token,
         "GET",
-        "/api/v1/cases/00000000-0000-0000-0000-000000000000/activity",
+        // A random UUID, not the nil UUID: the audit logger records id-less requests under the nil UUID (LLD FR-001 D-6).
+        `/api/v1/cases/${randomUUID()}/activity`,
       );
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.payload);

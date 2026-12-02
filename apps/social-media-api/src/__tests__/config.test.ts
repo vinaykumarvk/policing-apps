@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady, SEED_USERS } from "../test-helpers";
 import { FastifyInstance } from "fastify";
 import { DB_READY } from "../test-db-ready";
+import { query } from "../db";
 
 describe("Social Media API — Config", () => {
   let app: FastifyInstance;
@@ -63,5 +64,19 @@ describe("Social Media API — Config", () => {
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
     expect(Array.isArray(body.slaConfig)).toBe(true);
+  });
+
+  it.skipIf(!DB_READY)("TC-026 GET /api/v1/config/roles maps display_name to role_label and is_active true (LLD FR-001 FX-05)", async () => {
+    const res = await authInject(app, token, "GET", "/api/v1/config/roles");
+    expect(res.statusCode).toBe(200);
+    const roles = JSON.parse(res.payload).roles;
+    expect(roles.length).toBeGreaterThan(0);
+    const db = await query(`SELECT role_key, display_name FROM role`);
+    const byKey = new Map(db.rows.map((r: any) => [r.role_key, r.display_name]));
+    for (const r of roles) {
+      expect(r.role_key).toBeTruthy();
+      expect(r.role_label).toBe(byKey.get(r.role_key));
+      expect(r.is_active).toBe(true);
+    }
   });
 });

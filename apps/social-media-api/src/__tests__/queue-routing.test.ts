@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -30,7 +31,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady || !token)("GET /api/v1/queue-routing/rules returns rules array", async () => {
+  it.skipIf(!DB_READY)("GET /api/v1/queue-routing/rules returns rules array", async () => {
     const res = await authInject(app, token!, {
       method: "GET",
       url: "/api/v1/queue-routing/rules",
@@ -41,7 +42,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(Array.isArray(body.rules)).toBe(true);
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/queue-routing/rules creates a rule", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/queue-routing/rules creates a rule", async () => {
     const res = await authInject(app, token!, {
       method: "POST",
       url: "/api/v1/queue-routing/rules",
@@ -61,7 +62,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(body.rule.target_queue).toBe("CRITICAL");
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/queue-routing/rules validates targetQueue enum", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/queue-routing/rules validates targetQueue enum", async () => {
     const res = await authInject(app, token!, {
       method: "POST",
       url: "/api/v1/queue-routing/rules",
@@ -73,7 +74,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady || !token)("PATCH /api/v1/queue-routing/rules/:ruleId with no fields returns 400", async () => {
+  it.skipIf(!DB_READY)("PATCH /api/v1/queue-routing/rules/:ruleId with no fields returns 400", async () => {
     const res = await authInject(app, token!, {
       method: "PATCH",
       url: `/api/v1/queue-routing/rules/${NON_EXISTENT_UUID}`,
@@ -82,7 +83,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it.skipIf(!dbReady || !token)("DELETE /api/v1/queue-routing/rules/:ruleId with nonexistent id returns 404", async () => {
+  it.skipIf(!DB_READY)("DELETE /api/v1/queue-routing/rules/:ruleId with nonexistent id returns 404", async () => {
     const res = await authInject(app, token!, {
       method: "DELETE",
       url: `/api/v1/queue-routing/rules/${NON_EXISTENT_UUID}`,
@@ -90,7 +91,7 @@ describe("Queue Routing Rules (FR-07 AC-05)", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/queue-routing/route with no classification returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/queue-routing/route with no classification returns 404", async () => {
     const res = await authInject(app, token!, {
       method: "POST",
       url: "/api/v1/queue-routing/route",

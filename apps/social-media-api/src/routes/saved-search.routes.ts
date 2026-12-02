@@ -27,10 +27,10 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
 
       const result = await query(
         `SELECT search_id, search_name, query_jsonb, alert_on_match,
-                last_run_at, result_count, is_active, created_at, updated_at,
+                last_run_at, match_count AS result_count, is_active, created_at, updated_at,
                 COUNT(*) OVER() AS total_count
          FROM saved_search
-         WHERE created_by = $1 AND is_active = TRUE
+         WHERE owner_id = $1 AND is_active = TRUE
          ORDER BY updated_at DESC
          LIMIT $2 OFFSET $3`,
         [userId, limit, offset],
@@ -63,9 +63,9 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
 
       const result = await query(
         `SELECT search_id, search_name, query_jsonb, alert_on_match,
-                last_run_at, result_count, is_active, created_by, created_at, updated_at
+                last_run_at, match_count AS result_count, is_active, owner_id AS created_by, created_at, updated_at
          FROM saved_search
-         WHERE search_id = $1 AND created_by = $2`,
+         WHERE search_id = $1 AND owner_id = $2 AND is_active = TRUE`,
         [id, userId],
       );
       if (result.rows.length === 0) {
@@ -102,10 +102,10 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
       const { userId } = request.authUser!;
 
       const result = await query(
-        `INSERT INTO saved_search (search_name, query_jsonb, alert_on_match, created_by)
+        `INSERT INTO saved_search (search_name, query_jsonb, alert_on_match, owner_id)
          VALUES ($1, $2, $3, $4)
          RETURNING search_id, search_name, query_jsonb, alert_on_match,
-                   last_run_at, result_count, is_active, created_by, created_at, updated_at`,
+                   last_run_at, match_count AS result_count, is_active, owner_id AS created_by, created_at, updated_at`,
         [searchName, JSON.stringify(queryJsonb), alertOnMatch, userId],
       );
       reply.code(201);
@@ -161,7 +161,7 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
 
       const result = await query(
         `UPDATE saved_search SET ${sets.join(", ")}
-         WHERE search_id = $${idx++} AND created_by = $${idx} AND is_active = TRUE
+         WHERE search_id = $${idx++} AND owner_id = $${idx} AND is_active = TRUE
          RETURNING search_id, search_name, query_jsonb, alert_on_match, is_active, updated_at`,
         params,
       );
@@ -196,7 +196,7 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
       const result = await query(
         `UPDATE saved_search
          SET is_active = FALSE, updated_at = NOW()
-         WHERE search_id = $1 AND created_by = $2 AND is_active = TRUE
+         WHERE search_id = $1 AND owner_id = $2 AND is_active = TRUE
          RETURNING search_id`,
         [id, userId],
       );
@@ -243,7 +243,7 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
       // Load saved search
       const ssResult = await query(
         `SELECT search_id, query_jsonb FROM saved_search
-         WHERE search_id = $1 AND created_by = $2 AND is_active = TRUE`,
+         WHERE search_id = $1 AND owner_id = $2 AND is_active = TRUE`,
         [id, userId],
       );
       if (ssResult.rows.length === 0) {
@@ -313,9 +313,9 @@ export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<v
 
       const total = contentResult.rows.length > 0 ? parseInt(contentResult.rows[0].total_count, 10) : 0;
 
-      // Update last_run_at and result_count on the saved search
+      // Update last_run_at and match_count (API name result_count) on the saved search
       await query(
-        `UPDATE saved_search SET last_run_at = NOW(), result_count = $1 WHERE search_id = $2`,
+        `UPDATE saved_search SET last_run_at = NOW(), match_count = $1 WHERE search_id = $2`,
         [total, id],
       );
 

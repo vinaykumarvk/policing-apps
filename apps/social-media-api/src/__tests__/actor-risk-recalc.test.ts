@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -30,7 +31,7 @@ describe("Actor Risk Recalculation (FR-07)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/actors/:id/recalculate-risk with nonexistent id returns 404", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/actors/:id/recalculate-risk with nonexistent id returns 404", async () => {
     const res = await authInject(app, token!, {
       method: "POST",
       url: `/api/v1/actors/${NON_EXISTENT_UUID}/recalculate-risk`,

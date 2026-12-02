@@ -167,4 +167,21 @@ describe("Social Media API — Case Timeline & Supervisor Close (FR-12)", () => 
       expect(JSON.parse(res.payload).error).toBe("ALREADY_CLOSED");
     });
   });
+
+  // TC-030 (LLD FR-001 FX-06b): the custom denial code does not block supervisors.
+  it("POST /api/v1/cases/:id/supervisor-close as supervisor is allowed (not 403)", async () => {
+    const supervisorToken = await getAuthToken(app, "supervisor1", "password");
+    expect(supervisorToken).toBeTruthy();
+    const caseRes = await authInject(app, adminToken, "POST", "/api/v1/cases", {
+      title: "TC-030 supervisor close case",
+      description: "Case created for the supervisor close allow path",
+    });
+    expect(caseRes.statusCode).toBe(201);
+    const caseId = JSON.parse(caseRes.payload).case.case_id;
+    const res = await authInject(app, supervisorToken!, "POST", `/api/v1/cases/${caseId}/supervisor-close`, {
+      justification: "Supervisor closes this case directly for TC-030",
+    });
+    expect(res.statusCode).not.toBe(403);
+    expect(res.statusCode).toBe(200);
+  });
 });

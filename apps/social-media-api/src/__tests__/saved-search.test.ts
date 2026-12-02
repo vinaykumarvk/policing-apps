@@ -50,4 +50,38 @@ describe("Social Media API — Saved Searches", () => {
     expect(body.savedSearch.alert_on_match).toBe(false);
     expect(body.savedSearch.search_id).toBeDefined();
   });
+
+  it.skipIf(!DB_READY)("TC-028 POST /api/v1/saved-searches with an undeclared field is rejected (strict validation, LLD FR-001 D-3)", async () => {
+    const res = await authInject(app, token, "POST", "/api/v1/saved-searches", {
+      searchName: "TC-028 strict",
+      queryJsonb: { keywords: ["x"] },
+      foo: "not declared",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.payload).error).toBe("VALIDATION_ERROR");
+  });
+
+  it.skipIf(!DB_READY)("TC-029 saved-search lifecycle: create, list, get, delete (LLD FR-001 FX-23)", async () => {
+    const me = JSON.parse((await authInject(app, token, "GET", "/api/v1/auth/me")).payload).user;
+    const created = await authInject(app, token, "POST", "/api/v1/saved-searches", {
+      searchName: "TC-029 lifecycle",
+      queryJsonb: { keywords: ["tc029"] },
+    });
+    expect(created.statusCode).toBe(201);
+    const ss = JSON.parse(created.payload).savedSearch;
+    expect(ss.created_by).toBe(me.userId);
+    expect([0, null]).toContain(ss.result_count);
+
+    const list = await authInject(app, token, "GET", "/api/v1/saved-searches?limit=200");
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.payload).savedSearches.map((s: any) => s.search_id)).toContain(ss.search_id);
+
+    const one = await authInject(app, token, "GET", `/api/v1/saved-searches/${ss.search_id}`);
+    expect(one.statusCode).toBe(200);
+
+    const del = await authInject(app, token, "DELETE", `/api/v1/saved-searches/${ss.search_id}`);
+    expect(del.statusCode).toBe(200);
+    const gone = await authInject(app, token, "GET", `/api/v1/saved-searches/${ss.search_id}`);
+    expect(gone.statusCode).toBe(404);
+  });
 });

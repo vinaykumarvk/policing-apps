@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -31,7 +32,7 @@ describe("Four-Eyes Report Approval (FR-08 AC-05)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/reports/:id/transition returns 404 for nonexistent report", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/reports/:id/transition returns 404 for nonexistent report", async () => {
     const res = await authInject(app, token!, {
       method: "POST",
       url: `/api/v1/reports/${NON_EXISTENT_UUID}/transition`,

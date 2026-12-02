@@ -6,7 +6,11 @@ import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
-const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
+// LLD FR-001 FX-06b: restore the legacy SUPERVISOR_REQUIRED code for direct closure (regression in dae019c).
+const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"], {
+  code: "SUPERVISOR_REQUIRED",
+  message: "Only supervisors can perform direct closure",
+});
 
 export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/cases", {
