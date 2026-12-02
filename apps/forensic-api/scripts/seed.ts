@@ -4,6 +4,7 @@
  */
 import { query, pool } from "../src/db";
 import { hashPassword } from "../src/auth";
+import { applyHierarchyBackfill } from "@puda/api-core";
 
 async function seed() {
   console.log("[SEED] Starting Forensic API seed...");
@@ -44,6 +45,10 @@ async function seed() {
     );
   }
   console.log("[SEED] AP demo organization units created");
+  // FR-008 §10.2: map the units just created to their hierarchy nodes (deploy/hierarchy/org-unit-map.csv). On a fresh
+  // install the order is migrate → seed, so the backfill in scripts/migrate.ts ran before these units existed.
+  // Idempotent (only hierarchy_path, only when it differs); an unknown node_code aborts the seed.
+  await applyHierarchyBackfill(pool, "forensic", { log: (m) => console.log(`[SEED] ${m}`) });
 
   // 2. Roles (use existing roles from init migration, ensure they exist)
   const roles = ["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "LEGAL_ADVISOR"];

@@ -17,7 +17,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateTestKeyPair, launchClaims, publicKeysJson, signLaunch, type TestKeyPair } from "../../../authz/src/__tests__/helpers";
-import { applyHierarchyBackfill } from "../migrations/hierarchy-backfill";
+import { applyHierarchyBackfill, DEFAULT_HIERARCHY_FILES, DEFAULT_ORG_UNIT_MAP, loadNodePaths, readOrgUnitMap } from "../migrations/hierarchy-backfill";
 import type { QueryFn } from "../types";
 
 type AppId = "dopams" | "forensic" | "social-media";
@@ -154,6 +154,23 @@ export function runFr008ScopeSuite(cfg: ScopeSuiteConfig): void {
     it("requires the database (DB_READY)", () => {
       expect(cfg.dbReady, "no database: the FR-008 scope cases cannot run (set the app's DATABASE_URL)").toBe(true);
     });
+    it.skipIf(!cfg.dbReady)(
+      "fresh install (migrate once, then seed once): every unit in deploy/hierarchy/org-unit-map.csv carries its node path",
+      async () => {
+        // The suite DB is built exactly that way (test-env.sh up: scripts/migrate.ts, then scripts/seed.ts). The backfill in
+        // migrate ran before the seeded AP units existed; seed.ts applies it after inserting them. Nothing here re-runs it.
+        const rows = readOrgUnitMap(DEFAULT_ORG_UNIT_MAP).filter((r) => r.app === appId);
+        expect(rows.length).toBeGreaterThan(0);
+        const paths = loadNodePaths(DEFAULT_HIERARCHY_FILES);
+        const res = await cfg.query(
+          `SELECT ${cfg.unitKey}::text AS k, hierarchy_path::text AS p FROM organization_unit WHERE ${cfg.unitKey}::text = ANY($1::text[])`,
+          [rows.map((r) => r.unitKey)],
+        );
+        const actual = Object.fromEntries(res.rows.map((r: { k: string; p: string | null }) => [r.k, r.p]));
+        const expected = Object.fromEntries(rows.map((r) => [r.unitKey, paths.get(r.nodeCode) ?? "unknown node"]));
+        expect(actual).toEqual(expected);
+      },
+    );
     it.skipIf(!cfg.dbReady)("TC-056 / AT-FR008-09 range, district, sub-division and circle sessions see exactly their subtree (= SQL ground truth)", async () => {
       for (const [persona, paths] of Object.entries(PERSONAS) as Array<[keyof typeof PERSONAS, readonly string[]]>) {
         const token = await session(paths);
