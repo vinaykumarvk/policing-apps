@@ -1,5 +1,7 @@
 # P07 escalation — oracle contradiction in `data-model/verify.sh` (P07-X5)
 
+**RESOLVED 2026-12-03** by the conductor (verify.sh probe fixed in ae014f0, merged 3d9ea42); P07 check GREEN after `55c6c1e`.
+
 *2026-12-03 · branch `ap-kavach-p07` · executor stopped here (escalate_when: "an oracle … contradicts another — request an amendment, do not edit it")*
 
 ## Failing check

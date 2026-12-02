@@ -1045,7 +1045,22 @@
       ],
       "escalated": true,
       "escalation": "docs/reviews/P07-escalation.md",
-      "evidence": "docs/reviews/ap-kavach-P07-evidence.md"
+      "evidence": "docs/reviews/ap-kavach-P07-evidence.md",
+      "round_2": {
+        "commits": [
+          "3d9ea42 (merge)",
+          "55c6c1e"
+        ],
+        "executor_verdict": "checks/p07.sh GREEN (exit 0) on test-env.sh up -> p07.sh -> down, no manual migrate; awaiting conductor re-run and HUMAN gate (O-3 map review, security review)",
+        "check": {
+          "exit": 0,
+          "log": "docs/spec/ap-kavach/pipeline/logs/checks/p07-20261203-003152",
+          "P07-X2": "9/9 x3",
+          "P07-X5": "verify.sh 233/0; dopams 420/420, forensic 422/422, social-media 578/578"
+        },
+        "escalation_resolved": "verify.sh probe fixed upstream (ae014f0)",
+        "flake_note": "forensic crud.test.ts:293 TC-044 failed once, passed on re-run (idempotency onResponse race, pre-existing)"
+      }
     }
   },
   "requirements": {

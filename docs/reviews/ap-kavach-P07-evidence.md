@@ -1,7 +1,23 @@
 # AP KAVACH P07 — AP hierarchy, postings and jurisdiction scoping (FR-008): evidence
 
 *Executor run 2026-12-02/03 · branch `ap-kavach-p07` (worktree), base `feat/ap-kavach-p01` @ `78e53c8` · gate: **human** ·
-status: **ESCALATED** (P07-X5 oracle contradiction, `docs/reviews/P07-escalation.md`) · operator O-3 mapping review **pending***
+status: **check GREEN** (2026-12-03 00:31; escalation resolved by the conductor, §0) · operator O-3 mapping review **pending***
+
+## 0. Round 2 (conductor findings, 2026-12-03)
+- Escalation resolved on the integration branch: verify.sh probe uses non-colliding codes (ae014f0); test-env.sh exports
+  `P07_PROBE_*` = the app DB URLs (521c2f4); merged into `ap-kavach-p07` (3d9ea42).
+- Defect fixed (`55c6c1e`): on a fresh install (migrate → seed) the AP demo units were created after the migrate-time backfill, so their
+  `hierarchy_path` stayed NULL. Each `apps/{dopams,forensic,social-media}-api/scripts/seed.ts` now calls `applyHierarchyBackfill`
+  after inserting units (idempotent, `hierarchy_path` only). Test: `packages/api-core/src/__tests__/fr008-scope-suite.ts:157`
+  (migrate-once/seed-once DB: every mapped unit carries exactly its node path; the test does not re-run the backfill).
+- Run exactly as instructed, no manual extra migrate: `eval "$(bash …/test-env.sh up)"` → `bash …/p07.sh` → `test-env.sh down`
+  (no kv-env-*/kv-verify-* running before). Result **exit 0, GREEN** — log `docs/spec/ap-kavach/pipeline/logs/checks/p07-20261203-003152/`:
+  X2 `Tests 9 passed (9)` ×3; X5 `RESULT: 233 passed, 0 failed`, dopams 420/420, forensic 422/422, social-media 578/578, DB-backed ×3.
+- One intermediate run (p07-20261203-002926) failed X5 on forensic `crud.test.ts:293` TC-044 (idempotent replay header missing);
+  passed on the immediate re-run. Pre-existing race: `packages/api-core/src/middleware/idempotency.ts:71` writes the cache in an
+  `onResponse` hook, which `app.inject` does not await. Not touched by P07; recorded as a flake risk.
+- Note: seeds can run on demo deployments, so a demo seed now also writes `hierarchy_path` for the mapped AP demo units (conductor
+  decision); the O-3 review of the map still applies before that.
 
 ## 1. Phase-executor block
 
@@ -23,7 +39,7 @@ tests_run:
   - python3 docs/spec/ap-kavach/contracts/validate.py && node scripts/check-locales.mjs && node scripts/check-i18n-usage.mjs -> PASS / 0 / 0
   - bash docs/spec/ap-kavach/data-model/verify.sh                                     -> 232 passed, 1 failed (oracle collision, §6)
   - bash docs/spec/ap-kavach/pipeline/checks/p07.sh                                   -> RED only on P07-X5 (§5)
-results: P07-X1, X2, X3, X4, V, UI GREEN; P07-X5 RED on one verify.sh probe that contradicts the LLD seed (escalated)
+results: round 2 — all criteria GREEN (p07.sh exit 0, §0); round 1 P07-X5 RED on a verify.sh probe (fixed upstream, ae014f0)
 traceability_updates: §8 (docs/spec/traceability.json not present; mapping kept here)
 remaining_risks: §9
 verification_gaps: §10
@@ -41,7 +57,10 @@ verification_gaps: §10
 | `0604b29` | silent re-launch at exp-60s and return-route restore in dopams/forensic/social-media UIs (D-10) |
 | `84fae23` | platform test DB teardown removes the container's anonymous volume |
 | `1cf951e` | FR-008 scope suite fails (never passes vacuously) without a database |
-| (this commit) | evidence, escalation, manifest record |
+| `90a6f0f` | evidence, escalation, manifest record |
+| `3d9ea42` | merge integration branch (conductor: verify.sh probe fix ae014f0, test-env P07 probe exports 521c2f4) |
+| `55c6c1e` | seed applies hierarchy backfill |
+| (this commit) | evidence + manifest round 2 |
 
 ## 3. Changed files → LLD (docs/spec/ap-kavach/lld/FR-008.md)
 
