@@ -4,7 +4,13 @@ import type { QueryMessage, AssistantConfig } from "../types";
 let messageIdCounter = 0;
 function nextId() { return `msg_${++messageIdCounter}_${Date.now()}`; }
 
-export function useNlQuery(config: AssistantConfig) {
+/**
+ * `onAsk` (KAVACH, LLD FR-004 §12.1): when set it replaces the built-in fetch; it returns the assistant message
+ * (or throws, and the error text is shown). Absent → PUDA behaviour unchanged.
+ */
+export type NlAskHandler = (question: string, opts: { route: string }) => Promise<QueryMessage>;
+
+export function useNlQuery(config: AssistantConfig, onAsk?: NlAskHandler, route = "AUTO") {
   const [messages, setMessages] = useState<QueryMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +31,11 @@ export function useNlQuery(config: AssistantConfig) {
     abortRef.current = controller;
 
     try {
+      if (onAsk) {
+        const answer = await onAsk(question.trim(), { route });
+        setMessages((prev) => [...prev, { ...answer, id: answer.id || nextId(), role: "assistant", timestamp: answer.timestamp || Date.now() }]);
+        return;
+      }
       const res = await fetch(`${config.apiBaseUrl}/api/v1/query`, {
         method: "POST",
         headers: { ...config.authHeaders, "Content-Type": "application/json" },
@@ -61,7 +72,7 @@ export function useNlQuery(config: AssistantConfig) {
     } finally {
       setLoading(false);
     }
-  }, [config.apiBaseUrl, config.authHeaders, config.isOffline]);
+  }, [config.apiBaseUrl, config.authHeaders, config.isOffline, onAsk, route]);
 
   const clearMessages = useCallback(() => {
     setMessages([]);

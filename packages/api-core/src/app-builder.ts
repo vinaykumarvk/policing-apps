@@ -1,4 +1,4 @@
-import Fastify, { FastifyInstance } from "fastify";
+import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
 import helmet from "@fastify/helmet";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
@@ -25,6 +25,13 @@ export interface AppBuilderConfig {
   dbQueryFn: () => Promise<{ rows: any[] }>;
   logWarnFn: (message: string, fields?: Record<string, unknown>) => void;
   domainRoutes: (app: FastifyInstance) => Promise<void>;
+  /**
+   * Optional readiness composition (LLD FR-004 §4.5). When set, `/ready` replies with its status and body;
+   * when absent, the existing DB-only check is used unchanged.
+   */
+  readiness?: () => Promise<{ httpStatus: 200 | 503; body: Record<string, unknown> }>;
+  /** Optional Fastify server options merged into the factory call (e.g. ajv customOptions). */
+  fastifyOptions?: Partial<FastifyServerOptions>;
 }
 
 export async function createApp(config: AppBuilderConfig, logger = true): Promise<FastifyInstance> {
@@ -38,6 +45,8 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     dbQueryFn,
     logWarnFn,
     domainRoutes,
+    readiness,
+    fastifyOptions,
   } = config;
 
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
@@ -51,7 +60,7 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
     : isTestRuntime ? true : [];
 
-  const app = Fastify({ logger, bodyLimit: 10_485_760 });
+  const app = Fastify({ logger, bodyLimit: 10_485_760, ...(fastifyOptions ?? {}) } as FastifyServerOptions);
 
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -155,6 +164,16 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   app.get("/health", async () => ({ status: "ok" }));
 
   app.get("/ready", async (_request, reply) => {
+    if (readiness) {
+      try {
+        const r = await readiness();
+        reply.code(r.httpStatus);
+        return r.body;
+      } catch {
+        reply.code(503);
+        return { status: "down", reason: "readiness_check_failed" };
+      }
+    }
     try {
       await dbQueryFn();
       return { status: "ok" };

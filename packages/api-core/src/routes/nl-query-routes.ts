@@ -3,12 +3,25 @@
  *
  * POST /api/v1/query — ask a question, get data back
  * GET  /api/v1/query/history — past queries for current user
+ *
+ * Two modes (LLD FR-004 D-4.1, D-4.2; SU-NL-QUERY-HOOKS v2; gap C-01..C-03, X-01):
+ * - legacy (default, every new hook absent): PUDA behaviour byte-for-byte — one LLM call returns
+ *   {sql, summary, citations}, regex fallback, 200 {summary, data, citations, source, executionTimeMs}, nl_query_log.
+ * - pipeline (opt-in: typedErrors / postExecutionRationale / requestSchema "kavach"): the handler calls
+ *   runNlQuery — masked question → NL_TO_SQL (llmRoute) → validateSql hook → executeScoped hook (scope enforced by
+ *   the database) → ANSWER_RATIONALE strictly after execution → typed outcomes (422 QUERY_REJECTED,
+ *   503 LLM_UNAVAILABLE, 500 INTERNAL_ERROR), no regex fallback, one logQuery entry per question.
  */
 
-import { FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
+import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { QueryFn } from "../types";
-import type { LlmProvider } from "../llm/llm-provider";
-import { sendError } from "../errors";
+import type { LlmProvider, LlmTextPart, LlmUseCase } from "../llm/llm-provider";
+import { isLlmUnavailableError } from "../llm/errors";
+import {
+  createMaskContext, maskWithContext, maskRows, unmaskForCaller, addKnownValue, type MaskContext, type PiiKind,
+} from "../llm/pii-masker";
+import { sendError, sendApiError } from "../errors";
 import { logInfo, logWarn, logError } from "../logging/logger";
 
 export interface NlQueryPattern {
@@ -30,6 +43,103 @@ export interface NlQueryRouteDeps {
   scopeRestrictions?: (userId: string, roles: string[]) => string;
   /** Extract user from request (varies by app — authUser, user, etc.) */
   getUser?: (request: any) => any;
+
+  // ── Opt-in pipeline hooks (SU-NL-QUERY-HOOKS v2; all absent for PUDA) ────────────────────────────────
+  /** SU-SCOPE-BINDER: runs validated SQL with scope enforced by the database (read-only txn, timeout, role). */
+  executeScoped?: (sql: string, principal: NlPrincipal) => Promise<NlScopedResult>;
+  /** SU-SQL-VALIDATOR */
+  validateSql?: (sql: string) => NlSqlValidation;
+  /** true: summary is NOT taken from the SQL-generation call; the rationale use case runs after execution */
+  postExecutionRationale?: boolean;
+  /** true: LLM failure → 503 LLM_UNAVAILABLE, rejected SQL → 422 QUERY_REJECTED; no regex fallback */
+  typedErrors?: boolean;
+  /** rows returned (default 200) */
+  rowCap?: number;
+  /** gateway use cases (pipeline default NL_TO_SQL / ANSWER_RATIONALE) */
+  useCases?: { generate: LlmUseCase; rationale: LlmUseCase };
+  /** one entry per processed question (KAVACH writes kavach.query_log); awaited, failure logged */
+  logQuery?: (entry: NlQueryLogEntry) => Promise<void>;
+  /** principal from the verified session; null → 401 */
+  getPrincipal?: (request: any) => NlPrincipal | null;
+  /** throws an error carrying { statusCode, code } (FORBIDDEN / SCOPE_NOT_RESOLVED) to deny */
+  authorize?: (principal: NlPrincipal) => void;
+  /** live data dictionary (catalog text, allow-terms, PII column hints); state "failed" fails closed */
+  dictionary?: () => Promise<NlDictionary>;
+  /** masking additions (known-name lookup); masking itself cannot be switched off */
+  masking?: NlMaskingHooks;
+  /** "kavach": body { question, language?, route? }, trimmed length re-checked */
+  requestSchema?: "legacy" | "kavach";
+  /** "none": the app registers its own history routes */
+  historyRoutes?: "legacy" | "none";
+  /** per-route rate limit (needs @fastify/rate-limit registered on the app, as createApp does) */
+  rateLimit?: { max: number; timeWindow: string };
+  /** audit sink, called once per POST with ALLOWED / DENIED / ERROR */
+  audit?: (entry: NlAuditEntry) => Promise<void>;
+  /** one SQL repair round-trip after a repairable rejection (D-4.7) */
+  repairOnce?: boolean;
+  /** few-shot examples appended as a catalog part */
+  fewShot?: string;
+  /** extra prompt variables per use case (e.g. { allowed_functions } for NL_TO_SQL) */
+  promptVars?: (useCase: LlmUseCase) => Record<string, string>;
+}
+
+// ── Pipeline types (LLD FR-004 §7.2) ──────────────────────────────────────────────────────────────────
+
+export type NlLanguage = "en" | "te";
+export type NlRequestedRoute = "AUTO" | "SQL" | "DOCS" | "BOTH";
+export type NlRoute = "SQL" | "DOCS" | "BOTH";
+export interface NlPrincipal { userId: string; scopePaths: string[]; roles: string[] }
+export type SqlRejectReasonAll =
+  | "PARSE_ERROR" | "NOT_SELECT" | "MULTI_STATEMENT" | "DISALLOWED_SCHEMA" | "DISALLOWED_TABLE" | "DISALLOWED_FUNCTION"
+  | "STATEMENT_TIMEOUT" | "PERMISSION_DENIED" | "OUT_OF_SCOPE";
+export type NlSqlValidation =
+  | { ok: true; normalizedSql: string; tables: string[] }
+  | { ok: false; reason: SqlRejectReasonAll; detail: string; repairable: boolean };
+export interface NlScopedResult { rows: Record<string, unknown>[]; rowCount: number; truncated: boolean }
+export interface NlDictionary {
+  state: "ready" | "building" | "failed";
+  problems: string[];
+  allowTerms: string[];
+  sha256?: string;
+  schemas?: string[];
+  tables?: number;
+  render(opts: { language: NlLanguage }): string;
+  /** PII kind per result column for the tables a statement read */
+  columnHints?(tables: string[]): Record<string, PiiKind>;
+}
+export interface NlMaskingHooks {
+  /** values from the caller's scope that appear in the question (e.g. person names); added as knownValues */
+  lookupKnownNames?(i: { question: string; principal: NlPrincipal; dictionary: NlDictionary | null; allowTerms: string[] }): Promise<string[]>;
+}
+export interface TraceStep { step: string; startedAt: string; durationMs: number; detail?: Record<string, unknown> }
+export interface NlQueryInput { requestId: string; principal: NlPrincipal; question: string; language?: NlLanguage; route?: NlRequestedRoute }
+export interface NlQueryResponse {
+  queryId: string; route: NlRoute; routeReason: string | null; outcome: "ANSWERED"; answer: string; sql: string | null;
+  rows: Record<string, unknown>[]; rowCount: number | null; truncated: boolean; rationale: string | null;
+  citations: unknown[]; trace: TraceStep[]; promptVersion: string; model: string; latencyMs: number;
+  language: NlLanguage; dataLabel: "synthetic"; notices: string[];
+}
+export type NlQueryOutcome =
+  | { kind: "answered"; status: 200; body: NlQueryResponse }
+  | { kind: "rejected"; status: 422; queryId: string; reason: SqlRejectReasonAll; message: string }
+  | { kind: "llm_unavailable"; status: 503; queryId: string }
+  | { kind: "retrieval_unavailable"; status: 503; queryId: string }
+  | { kind: "error"; status: 500; queryId: string };
+export interface NlQueryLogEntry {
+  queryId: string; userId: string; scopePaths: string[]; question: string; language: NlLanguage; route: NlRoute;
+  routeReason: string | null; sqlText: string | null; rowCount: number | null; rowsSample: Record<string, unknown>[] | null;
+  answer: string | null; rationale: string | null; citations: unknown[]; trace: TraceStep[];
+  outcome: "ANSWERED" | "QUERY_REJECTED" | "LLM_UNAVAILABLE" | "ERROR"; rejectReason: string | null;
+  promptVersion: string; model: string; latencyMs: number;
+}
+export interface NlAuditEntry {
+  action: "query.run"; principal: NlPrincipal | null; outcome: "ALLOWED" | "DENIED" | "ERROR"; statusCode: number;
+  requestId: string; detail: Record<string, unknown>;
+}
+
+/** Thrown by an executeScoped hook for a policy rejection it detects itself (e.g. wrapped SQL fails re-validation). */
+export class NlQueryRejectedError extends Error {
+  constructor(readonly reason: SqlRejectReasonAll, readonly detail = "") { super(`QUERY_REJECTED: ${reason}`); this.name = "NlQueryRejectedError"; }
 }
 
 const SELECT_ONLY_RE = /^\s*(SELECT|WITH)\b/i;
@@ -39,10 +149,17 @@ const MULTI_STATEMENT_RE = /;\s*\S/;
 
 export function createNlQueryRoutes(deps: NlQueryRouteDeps) {
   const { queryFn, llmProvider, queryPatterns, dbSchemaContext, appId, scopeRestrictions, getUser = (r: any) => r.authUser || r.user } = deps;
+  const pipelineMode = isPipelineMode(deps);
+  if (pipelineMode && (!deps.executeScoped || !deps.validateSql)) {
+    throw new Error("NL_QUERY_HOOKS: pipeline mode requires executeScoped and validateSql");
+  }
 
   return async function registerNlQueryRoutes(app: FastifyInstance): Promise<void> {
+    // ── POST /api/v1/query (pipeline mode, opt-in) ─────────────────────────
+    if (pipelineMode) registerPipelineQueryRoute(app, deps, getUser);
+
     // ── POST /api/v1/query ─────────────────────────────────────────────────
-    app.post("/api/v1/query", {
+    if (!pipelineMode) app.post("/api/v1/query", {
       schema: {
         body: {
           type: "object",
@@ -116,7 +233,7 @@ export function createNlQueryRoutes(deps: NlQueryRouteDeps) {
     });
 
     // ── GET /api/v1/query/history ──────────────────────────────────────────
-    app.get("/api/v1/query/history", {
+    if (deps.historyRoutes !== "none") app.get("/api/v1/query/history", {
       config: { skipStrictReadSchema: true },
     }, async (request, reply) => {
       const user = getUser(request);
@@ -195,4 +312,394 @@ ${scopeClause ? `- Always apply this scope filter: ${scopeClause}` : ""}
       ).catch((err) => logWarn("NL query log write failed", { error: String(err) }));
     }
   };
+}
+
+// ══ Pipeline mode (opt-in) — LLD FR-004 §7, §10.1 ═══════════════════════════════════════════════════════
+
+export function isPipelineMode(deps: NlQueryRouteDeps): boolean {
+  return deps.typedErrors === true || deps.postExecutionRationale === true || deps.requestSchema === "kavach";
+}
+
+const ROW_CAP_DEFAULT = 200;
+const LLM_ROWS_BUDGET_CHARS = 24_000;
+const QUESTION_MIN = 3;
+const QUESTION_MAX = 1000;
+const PLACEHOLDER_LITERAL_RE = /'\[(AADHAAR|PAN|PHONE|EMAIL|ACCOUNT|IFSC|VEHICLE|PERSON|ADDRESS)_(\d+)\]'/g;
+
+/** §10.1 messages for 422 by reason (English; the UI shows its own localised text). */
+export const QUERY_REJECTED_MESSAGES: Record<SqlRejectReasonAll, string> = {
+  PARSE_ERROR: "The generated query could not be read",
+  NOT_SELECT: "Only read-only queries are allowed",
+  MULTI_STATEMENT: "Generated SQL contains more than one statement",
+  DISALLOWED_SCHEMA: "Generated SQL reads a schema that is not allowed",
+  DISALLOWED_TABLE: "Generated SQL reads a table that is not allowed",
+  DISALLOWED_FUNCTION: "Generated SQL calls a function that is not allowed",
+  STATEMENT_TIMEOUT: "The query took too long",
+  PERMISSION_DENIED: "The query tried to read data that is not accessible",
+  OUT_OF_SCOPE: "The question is outside your jurisdiction",
+};
+
+/** §7.1: `te` when Telugu letters are ≥ 30 % of all letters. */
+export function detectLanguage(q: string): NlLanguage {
+  const letters = q.match(/\p{L}/gu)?.length ?? 0;
+  if (letters === 0) return "en";
+  const telugu = q.match(/[ఀ-౿]/gu)?.filter((c) => /\p{L}/u.test(c)).length ?? 0;
+  return telugu / letters >= 0.3 ? "te" : "en";
+}
+
+type ExecClass =
+  | { kind: "rejected"; reason: SqlRejectReasonAll }
+  | { kind: "repair"; text: string }
+  | { kind: "error"; why: string };
+
+/** §9.3 error mapping. Server text goes to the repair prompt only after masking (caller's job). */
+function classifyExecError(err: unknown): ExecClass {
+  if (err instanceof NlQueryRejectedError) return { kind: "rejected", reason: err.reason };
+  const e = err as { code?: unknown; message?: unknown; name?: unknown };
+  const code = typeof e?.code === "string" ? e.code : "";
+  const message = typeof e?.message === "string" ? e.message : "";
+  if (code === "57014") return { kind: "rejected", reason: "STATEMENT_TIMEOUT" };
+  if (code === "42501" || code === "25006") return { kind: "rejected", reason: "PERMISSION_DENIED" };
+  if (/^(42|22)/.test(code)) return { kind: "repair", text: `${code} ${message}`.slice(0, 500) };
+  return { kind: "error", why: code ? `db ${code}` : `exec ${typeof e?.name === "string" ? e.name : "error"}` };
+}
+
+/** Largest prefix of rows whose JSON serialisation fits the LLM budget. */
+function fitRowCount(rows: Record<string, unknown>[], budget = LLM_ROWS_BUDGET_CHARS): number {
+  let size = 2; // []
+  for (let i = 0; i < rows.length; i++) {
+    size += JSON.stringify(rows[i]).length + (i > 0 ? 1 : 0);
+    if (size > budget) return i;
+  }
+  return rows.length;
+}
+
+/** D-4.11: '[PHONE_1]' literals from the question are replaced by the quoted original value before validation. */
+function substitutePlaceholders(sql: string, ctx: MaskContext): string {
+  return sql.replace(PLACEHOLDER_LITERAL_RE, (lit: string) => {
+    const e = ctx.map.get(lit.slice(1, -1));
+    if (!e || e.origin !== "question") return lit;
+    return `'${e.value.replace(/'/g, "''")}'`;
+  });
+}
+
+/**
+ * The single NL→SQL pipeline (D-4.1): used by the POST handler in pipeline mode and by the evaluation runners.
+ * Never throws for runtime failures — every outcome reached after step 1 is logged once through deps.logQuery.
+ */
+export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): Promise<NlQueryOutcome> {
+  if (!deps.executeScoped || !deps.validateSql) throw new Error("NL_QUERY_HOOKS: runNlQuery requires executeScoped and validateSql");
+  const executeScoped = deps.executeScoped;
+  const validateSql = deps.validateSql;
+  const llm = deps.llmProvider;
+  const t0 = Date.now();
+  const queryId = randomUUID();
+  const { principal, question } = input;
+  const language: NlLanguage = input.language ?? detectLanguage(question);
+  const scopeNode = principal.scopePaths[0];
+  const useCases = { generate: deps.useCases?.generate ?? "NL_TO_SQL", rationale: deps.useCases?.rationale ?? "ANSWER_RATIONALE" } as const;
+  const rowCap = deps.rowCap ?? ROW_CAP_DEFAULT;
+  const trace: TraceStep[] = [];
+  const calls: Array<{ promptVersion: string; provider: string; model: string }> = [];
+  const route: NlRoute = "SQL";
+  const routeReason = "FIXED: SQL only";
+
+  let sqlText: string | null = null;
+  let rowCount: number | null = null;
+  let rowsSample: Record<string, unknown>[] | null = null;
+  let storedAnswer: string | null = null;
+  let storedRationale: string | null = null;
+
+  const timed = async <T>(step: string, fn: () => Promise<T>, detail?: (r: T) => Record<string, unknown>): Promise<T> => {
+    const startedAt = new Date();
+    const s = Date.now();
+    try {
+      const r = await fn();
+      trace.push({ step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, ...(detail ? { detail: detail(r) } : {}) });
+      return r;
+    } catch (err) {
+      trace.push({ step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error: isLlmUnavailableError(err) ? `LLM_UNAVAILABLE ${err.cause}` : "failed" } });
+      throw err;
+    }
+  };
+
+  const finish = async (
+    out: NlQueryOutcome, logOutcome: NlQueryLogEntry["outcome"], rejectReason: string | null,
+  ): Promise<NlQueryOutcome> => {
+    const latencyMs = Date.now() - t0;
+    const promptVersion = calls.length ? calls.map((c) => c.promptVersion).join(",") : "none";
+    const model = calls.length ? [...new Set(calls.map((c) => `${c.provider}:${c.model}`))].join(",") : "none";
+    if (out.kind === "answered") Object.assign(out.body, { latencyMs, promptVersion, model, trace });
+    const entry: NlQueryLogEntry = {
+      queryId, userId: principal.userId, scopePaths: principal.scopePaths, question, language, route, routeReason,
+      sqlText, rowCount, rowsSample, answer: storedAnswer, rationale: storedRationale, citations: [], trace,
+      outcome: logOutcome, rejectReason, promptVersion, model, latencyMs,
+    };
+    if (deps.logQuery) {
+      try { await deps.logQuery(entry); } catch (err) { logError("QUERY_LOG_WRITE_FAILED", { queryId, error: err instanceof Error ? err.name : "error" }); }
+    }
+    const steps: Record<string, number> = {};
+    for (const t of trace) steps[t.step] = (steps[t.step] ?? 0) + t.durationMs;
+    // never question text, SQL rows or answer text
+    logInfo("kavach_query", { queryId, route, outcome: logOutcome, rejectReason, rowCount, latencyMs, steps, promptVersion, model });
+    return out;
+  };
+
+  const unavailable = (err: unknown, useCase: LlmUseCase) => {
+    const e = err as { promptVersion?: string; provider?: string; model?: string; cause?: string };
+    if (e.promptVersion && e.promptVersion !== "none") calls.push({ promptVersion: e.promptVersion, provider: e.provider ?? "none", model: e.model ?? "none" });
+    return finish({ kind: "llm_unavailable", status: 503, queryId }, "LLM_UNAVAILABLE", `${useCase} ${e.cause ?? "UNKNOWN"}`);
+  };
+  const rejected = (reason: SqlRejectReasonAll) =>
+    finish({ kind: "rejected", status: 422, queryId, reason, message: QUERY_REJECTED_MESSAGES[reason] }, "QUERY_REJECTED", reason);
+  const failed = (why: string) => finish({ kind: "error", status: 500, queryId }, "ERROR", why);
+
+  try {
+    // 1. DICTIONARY (fail closed, no LLM call)
+    let dict: NlDictionary | null = null;
+    if (deps.dictionary) {
+      try {
+        dict = await timed("DICTIONARY", () => deps.dictionary!(), (d) => ({ schemas: d.schemas, tables: d.tables, sha256: d.sha256, state: d.state }));
+      } catch {
+        return await failed("dictionary: unavailable");
+      }
+      if (dict.state === "failed") return await failed(`dictionary: ${dict.problems[0] ?? "failed"}`);
+    }
+
+    // 2–3. MASK (known names from the caller's scope, then the masker; values recorded as known for later prompts)
+    const ctx = createMaskContext(input.requestId, { allowTerms: dict?.allowTerms ?? [] });
+    const maskedQuestion = await timed("MASK", async () => {
+      if (deps.masking?.lookupKnownNames) {
+        try {
+          const names = await deps.masking.lookupKnownNames({ question, principal, dictionary: dict, allowTerms: dict?.allowTerms ?? [] });
+          for (const v of names) addKnownValue(ctx, v, { kind: "PERSON_NAME", origin: "question", sourceNodePath: scopeNode });
+        } catch (err) {
+          logWarn("NAME_LOOKUP_FAILED", { queryId, error: err instanceof Error ? err.name : "error" });
+        }
+      }
+      const m = maskWithContext(question, ctx, { origin: "question", sourceNodePath: scopeNode });
+      for (const e of ctx.map.values()) addKnownValue(ctx, e.value, { kind: e.kind, origin: "question", sourceNodePath: e.sourceNodePath });
+      return m;
+    }, () => {
+      const counts: Record<string, number> = {};
+      for (const e of ctx.map.values()) counts[e.kind] = (counts[e.kind] ?? 0) + 1;
+      return { counts };
+    });
+
+    // 4. ROUTE (FR-005 adds the hybrid hook; without it the route is fixed)
+    trace.push({ step: "ROUTE", startedAt: new Date().toISOString(), durationMs: 0, detail: { route, reason: routeReason } });
+
+    // 5–8. NL_TO_SQL → placeholder substitution → VALIDATE → EXECUTE, with at most one repair round (D-4.7)
+    const catalogText = dict ? dict.render({ language }) : deps.dbSchemaContext;
+    const baseParts: LlmTextPart[] = [
+      { type: "text", source: "catalog", text: catalogText },
+      ...(deps.fewShot ? [{ type: "text" as const, source: "catalog" as const, text: deps.fewShot }] : []),
+      { type: "text", source: "user", text: `QUESTION (${language}): ${maskedQuestion}` },
+    ];
+    let repairParts: LlmTextPart[] = [];
+    let exec: NlScopedResult | null = null;
+    let tables: string[] = [];
+    let validSql = "";
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      let gen: { data: { sql?: unknown }; promptVersion: string; provider: string; model: string };
+      try {
+        gen = await timed(useCases.generate, () => llm.llmRoute<{ sql: string; tables: string[]; assumptions: string[] }>({
+          useCase: useCases.generate,
+          vars: deps.promptVars?.(useCases.generate) ?? {},
+          parts: [...baseParts, ...repairParts],
+          schema: { required: ["sql", "tables", "assumptions"], types: { sql: "string", tables: "array", assumptions: "array" } },
+          maskContext: ctx, temperature: 0, maxTokens: 1024, timeoutMs: 8000,
+          entityType: "kavach.query_log", entityId: queryId,
+        }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+      } catch (err) {
+        if (isLlmUnavailableError(err)) return await unavailable(err, useCases.generate);
+        throw err;
+      }
+      calls.push({ promptVersion: gen.promptVersion, provider: gen.provider, model: gen.model });
+      const sql = substitutePlaceholders(typeof gen.data.sql === "string" ? gen.data.sql : "", ctx);
+      sqlText = sql.trim() ? sql : null;
+      const canRepair = deps.repairOnce === true && attempt === 1;
+      const repairWith = (error: string) => {
+        repairParts = [{ type: "text", source: "data", text: `PREVIOUS SQL:\n${maskWithContext(sql, ctx, { heuristics: false })}\nERROR: ${maskWithContext(error, ctx, { heuristics: false })}\nReturn corrected JSON.` }];
+      };
+
+      // 7. VALIDATE
+      const v: NlSqlValidation = sql.trim()
+        ? validateSql(sql)
+        : { ok: false, reason: "PARSE_ERROR", detail: "empty SQL", repairable: true };
+      trace.push({ step: "VALIDATE", startedAt: new Date().toISOString(), durationMs: 0, detail: v.ok ? { ok: true, tables: v.tables } : { ok: false, reason: v.reason } });
+      if (!v.ok) {
+        if (v.repairable && canRepair) { repairWith(`${v.reason} ${v.detail}`); continue; }
+        return await rejected(v.reason);
+      }
+
+      // 8. EXECUTE (scope enforced by the database)
+      try {
+        exec = await timed("EXECUTE", () => executeScoped(v.normalizedSql, principal), (r) => ({ rowCount: r.rowCount, truncated: r.truncated }));
+        validSql = v.normalizedSql;
+        sqlText = v.normalizedSql;
+        tables = v.tables;
+        break;
+      } catch (err) {
+        const c = classifyExecError(err);
+        if (c.kind === "repair" && canRepair) { repairWith(c.text); continue; }
+        if (c.kind === "repair") return await rejected("PARSE_ERROR");
+        if (c.kind === "rejected") return await rejected(c.reason);
+        logError("NL_QUERY_EXECUTE_FAILED", { queryId, why: c.why });
+        return await failed(c.why);
+      }
+    }
+    if (!exec) return await rejected("PARSE_ERROR");
+
+    const rows = exec.rows.slice(0, rowCap);
+    rowCount = exec.rowCount;
+    const truncated = exec.truncated;
+    const hints = dict?.columnHints?.(tables) ?? {};
+
+    // 9. RATIONALE — strictly after execution resolved
+    const fit = fitRowCount(rows);
+    const rowsForLlm = maskRows(rows.slice(0, fit), hints, ctx, scopeNode);
+    const languageName = language === "te" ? "Telugu" : "English";
+    let rat: { data: { answer?: unknown; rationale?: unknown }; promptVersion: string; provider: string; model: string };
+    try {
+      rat = await timed(useCases.rationale, () => llm.llmRoute<{ answer: string; rationale: string; language: string }>({
+        useCase: useCases.rationale,
+        vars: { language_name: languageName, language_code: language, ...(deps.promptVars?.(useCases.rationale) ?? {}) },
+        parts: [
+          { type: "text", source: "user", text: `QUESTION: ${maskedQuestion}` },
+          { type: "text", source: "data", text: `SQL:\n${maskWithContext(validSql, ctx, { heuristics: false })}` },
+          { type: "text", source: "data", text: `TOTAL ROWS: ${exec!.rowCount}${fit < rows.length ? ` (first ${fit} shown)` : ""}` },
+          { type: "text", source: "data", text: `ROWS (JSON):\n${JSON.stringify(rowsForLlm)}` },
+        ],
+        schema: { required: ["answer", "rationale", "language"], types: { answer: "string", rationale: "string", language: "string" } },
+        maskContext: ctx, temperature: 0.2, maxTokens: 1024, timeoutMs: 8000,
+        entityType: "kavach.query_log", entityId: queryId,
+      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+    } catch (err) {
+      // rows are NOT returned when the rationale fails (§5 row 1)
+      rowsSample = maskRows(rows, hints, ctx, scopeNode);
+      if (isLlmUnavailableError(err)) return await unavailable(err, useCases.rationale);
+      throw err;
+    }
+    calls.push({ promptVersion: rat.promptVersion, provider: rat.provider, model: rat.model });
+
+    // 10. compose — stored text masked, HTTP text unmasked for the caller's own scope (D-4.12, AMB-22)
+    storedAnswer = String(rat.data.answer ?? "");
+    storedRationale = String(rat.data.rationale ?? "");
+    rowsSample = maskRows(rows, hints, ctx, scopeNode);
+    const body: NlQueryResponse = {
+      queryId, route, routeReason, outcome: "ANSWERED",
+      answer: unmaskForCaller(storedAnswer, ctx, principal.scopePaths),
+      sql: validSql, rows, rowCount, truncated,
+      rationale: unmaskForCaller(storedRationale, ctx, principal.scopePaths),
+      citations: [], trace, promptVersion: "", model: "", latencyMs: 0, language, dataLabel: "synthetic", notices: [],
+    };
+    // 11. log (finish fills latency / promptVersion / model)
+    return await finish({ kind: "answered", status: 200, body }, "ANSWERED", null);
+  } catch (err) {
+    logError("NL_QUERY_PIPELINE_FAILED", { queryId, error: err instanceof Error ? err.message.slice(0, 120) : "error" });
+    return await failed(`internal: ${err instanceof Error ? err.message.split(":")[0].slice(0, 60) : "error"}`);
+  }
+}
+
+function auditOutcome(statusCode: number): NlAuditEntry["outcome"] {
+  if (statusCode >= 200 && statusCode < 300) return "ALLOWED";
+  if (statusCode === 401 || statusCode === 403 || statusCode === 429) return "DENIED";
+  return "ERROR";
+}
+
+/** POST /api/v1/query in pipeline mode (LLD FR-004 §10.1). */
+function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps, getUser: (r: any) => any): void {
+  const kavachBody = deps.requestSchema === "kavach";
+  const bodySchema = kavachBody
+    ? {
+      type: "object",
+      required: ["question"],
+      additionalProperties: false,
+      properties: {
+        question: { type: "string", minLength: QUESTION_MIN, maxLength: QUESTION_MAX },
+        language: { type: "string", enum: ["en", "te"] },
+        route: { type: "string", enum: ["AUTO", "SQL", "DOCS", "BOTH"], default: "AUTO" },
+      },
+    }
+    : {
+      type: "object",
+      required: ["question"],
+      additionalProperties: false,
+      properties: { question: { type: "string", minLength: QUESTION_MIN, maxLength: QUESTION_MAX } },
+    };
+
+  const routeConfig: Record<string, unknown> = { auditAction: "query.run" };
+  if (deps.rateLimit) {
+    routeConfig.rateLimit = {
+      max: deps.rateLimit.max,
+      timeWindow: deps.rateLimit.timeWindow,
+      keyGenerator: (req: FastifyRequest) => {
+        const u = getUser(req);
+        return String(u?.userId ?? u?.user_id ?? req.ip);
+      },
+      errorResponseBuilder: (_req: FastifyRequest, c: { after: string }) => ({
+        statusCode: 429, code: "RATE_LIMITED", error: "RATE_LIMITED", message: `Too many questions; try again in ${c.after}`,
+      }),
+    };
+  }
+
+  app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const requestId = String(request.id);
+    let principal: NlPrincipal | null = null;
+    const audit = (statusCode: number, detail: Record<string, unknown>) => {
+      (request as any).auditDetail = detail;
+      if (!deps.audit) return;
+      deps.audit({ action: "query.run", principal, outcome: auditOutcome(statusCode), statusCode, requestId, detail })
+        .catch((err) => logError("AUDIT_WRITE_FAILED", { requestId, error: err instanceof Error ? err.name : "error" }));
+    };
+
+    const user = getUser(request);
+    if (user) {
+      principal = deps.getPrincipal
+        ? deps.getPrincipal(request)
+        : { userId: String(user.userId ?? user.user_id ?? ""), scopePaths: Array.isArray(user.scopePaths) ? user.scopePaths : [], roles: Array.isArray(user.roles) ? user.roles : [] };
+    }
+    if (!user || !principal) {
+      audit(401, { reason: "AUTHENTICATION_REQUIRED" });
+      return sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
+    }
+    if (deps.authorize) {
+      try {
+        deps.authorize(principal);
+      } catch (err) {
+        const e = err as { statusCode?: unknown; code?: unknown; message?: unknown };
+        const statusCode = typeof e.statusCode === "number" ? e.statusCode : 403;
+        const code = typeof e.code === "string" ? e.code : "FORBIDDEN";
+        audit(statusCode, { reason: code });
+        return sendApiError(reply, statusCode, code, typeof e.message === "string" && e.message ? e.message : code, { requestId });
+      }
+    }
+
+    const body = request.body as { question: string; language?: NlLanguage; route?: NlRequestedRoute };
+    const question = String(body.question ?? "").trim();
+    if (question.length < QUESTION_MIN || question.length > QUESTION_MAX) {
+      audit(400, { reason: "VALIDATION_ERROR" });
+      return sendApiError(reply, 400, "VALIDATION_ERROR", `question must be ${QUESTION_MIN}..${QUESTION_MAX} characters after trimming`, { requestId });
+    }
+
+    const out = await runNlQuery(deps, { requestId, principal, question, language: body.language, route: body.route });
+    switch (out.kind) {
+      case "answered":
+        audit(200, { queryId: out.body.queryId, route: out.body.route, outcome: "ANSWERED", rowCount: out.body.rowCount, rejectReason: null });
+        return reply.code(200).send(out.body);
+      case "rejected":
+        audit(422, { queryId: out.queryId, route: "SQL", outcome: "QUERY_REJECTED", rowCount: null, rejectReason: out.reason });
+        return sendApiError(reply, 422, "QUERY_REJECTED", out.message, { reason: out.reason, details: { queryId: out.queryId }, requestId });
+      case "llm_unavailable":
+        audit(503, { queryId: out.queryId, route: "SQL", outcome: "LLM_UNAVAILABLE", rowCount: null, rejectReason: null });
+        return sendApiError(reply, 503, "LLM_UNAVAILABLE", "The AI service did not respond.", { details: { queryId: out.queryId }, retryAfterS: 5, requestId });
+      case "retrieval_unavailable":
+        audit(503, { queryId: out.queryId, route: "DOCS", outcome: "ERROR", rowCount: null, rejectReason: "RETRIEVAL_UNAVAILABLE" });
+        return sendApiError(reply, 503, "RETRIEVAL_UNAVAILABLE", "Document search is unavailable.", { details: { queryId: out.queryId }, retryAfterS: 10, requestId });
+      default:
+        audit(500, { queryId: out.queryId, route: "SQL", outcome: "ERROR", rowCount: null, rejectReason: null });
+        return sendApiError(reply, 500, "INTERNAL_ERROR", "An unexpected error occurred", { requestId });
+    }
+  });
 }

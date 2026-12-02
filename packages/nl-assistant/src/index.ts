@@ -23,6 +23,9 @@ export type {
   FeatureFlags,
   AssistantConfig,
   AssistantTab,
+  KavachAnswer,
+  KavachCitation,
+  KavachTraceStep,
 } from "./types";
 
 // i18n

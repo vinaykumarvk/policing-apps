@@ -7,6 +7,25 @@ export function sendError(reply: FastifyReply, statusCode: number, error: string
   reply.code(statusCode).send(body);
 }
 
+/**
+ * Contract error body (ENV-API-CORE, LLD FR-004 §4.5): `{ error, message, statusCode, reason?, requestId?, details? }`;
+ * sets `Retry-After` when retryAfterS is given. `sendError` is unchanged for existing callers.
+ */
+export function sendApiError(
+  reply: FastifyReply,
+  statusCode: number,
+  error: string,
+  message: string,
+  extra?: { reason?: string; details?: Record<string, unknown>; requestId?: string; retryAfterS?: number },
+): void {
+  const body: ApiError & { reason?: string; requestId?: string; details?: Record<string, unknown> } = { error, message, statusCode };
+  if (extra?.reason !== undefined) body.reason = extra.reason;
+  if (extra?.requestId !== undefined) body.requestId = extra.requestId;
+  if (extra?.details !== undefined) body.details = extra.details;
+  if (extra?.retryAfterS !== undefined) reply.header("Retry-After", String(extra.retryAfterS));
+  reply.code(statusCode).send(body);
+}
+
 export function send400(reply: FastifyReply, error: string, message?: string) {
   return sendError(reply, 400, error, message);
 }
