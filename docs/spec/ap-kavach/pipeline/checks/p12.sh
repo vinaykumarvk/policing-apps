@@ -55,6 +55,18 @@ run_ok P12-V "data-model/verify.sh second run" "bash docs/spec/ap-kavach/data-mo
 run_ok P12-V "contracts/validate.py" "python3 docs/spec/ap-kavach/contracts/validate.py"
 mobile_first_static P12-UI apps/dopams-ui/src apps/forensic-ui/src apps/social-media-ui/src
 
+# ── Amendments moved into P12 (phased-plan.yaml amendments) ──
+# AM-P02-B: TC-074 + TC-053 ai_output_use clause enabled (renamed from *.p12-pending.ts)
+need_file packages/ai-signoff/src/__tests__/ai-output-use.db.test.ts
+[ ! -e packages/ai-signoff/src/__tests__/ai-output-use.p12-pending.ts ] && grn "AM-P02-B pending file renamed" || red "AM-P02-B ai-output-use.p12-pending.ts still present"
+run_ok P12-AM-P02-B "ai_output_use hidden from runtime logins (TC-074, TC-053)" "npm --workspace packages/ai-signoff run test -- ai-output-use"
+# CAV-P02-D: legacy DO INSTEAD NOTHING audit rules replaced by a raising trigger in all three domain DBs
+run_ok P12-CAV-P02-D "audit append-only raises for runtime logins (TC-073 strict)" "npm run test:dopams -- audit-append-only && npm run test:forensic -- audit-append-only && npm run test:social-media -- audit-append-only"
+# AM-P05-M2: same-origin /api proxy + cookie-only sessions (no token in JSON body or localStorage)
+run_ok P12-AM-P05-M2 "session cookie-only, token never in JSON or localStorage (Playwright)" "npx playwright test e2e/tests/session-cookie-only.spec.ts"
+expect_zero P12-AM-P05-M2-src "localStorage token writes in domain UIs" "$(grep -rn 'STORAGE_TOKEN' apps/dopams-ui/src apps/forensic-ui/src apps/social-media-ui/src 2>/dev/null | grep -v __tests__ | grep -c 'setItem')"
+# AM-P07-NL (part): forensic search is hierarchy-scoped
+run_ok P12-AM-P07-NL "forensic search returns no out-of-scope rows" "npm run test:forensic -- search-scope"
 human_note "reviewer: every §5 path is a thin wrapper over signOffAndApply; old one-click calls -> 400; SLA/OFFICER not gated"
 human_note "PC-001: P06 merged first; PUBLISH keeps the step-up check ahead of the gate wrapper"
 human_note "release R2 (operator): runtime-login URL switch + GRANT ai_signoff_runtime before 002; approvals paused; post-deploy verify.sh"
