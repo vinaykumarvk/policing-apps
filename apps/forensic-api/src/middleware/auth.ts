@@ -8,6 +8,7 @@ const auth = createAuthMiddleware({
   cookieName: "forensic_auth",
   defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
   queryFn: query,
+  appId: "forensic",
 });
 
 export const verifyToken = auth.verifyToken;

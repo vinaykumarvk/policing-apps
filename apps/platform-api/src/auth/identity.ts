@@ -60,6 +60,12 @@ export interface IdentityAdminStore extends IdentityStore {
   setUserStatus: (userId: string, status: "active" | "disabled") => Promise<boolean>;
   setPasswordHash: (userId: string, passwordHash: string) => Promise<boolean>;
   setTotpSecret: (userId: string, totpSecret: string) => Promise<boolean>;
+  /**
+   * TOTP replay protection (FR-015 security review M-4): atomically records `step` as the user's last accepted
+   * RFC 6238 time-step and returns true only if it is strictly greater than the stored one. A code (or any earlier
+   * code still inside the ±1 window) can therefore be used once.
+   */
+  consumeTotpStep: (userId: string, step: number) => Promise<boolean>;
 }
 
 export interface MintClaimsInput {
@@ -132,6 +138,7 @@ export function createInMemoryIdentityStore(
   const entitlementMap = new Map<string, readonly UserEntitlement[]>(Object.entries(entitlements));
 
   const find = (userId: string) => userList.find((user) => user.userId === userId);
+  const lastSteps = new Map<string, number>();
 
   return {
     getUserByUsername: async (username) =>
@@ -176,6 +183,14 @@ export function createInMemoryIdentityStore(
         return false;
       }
       user.totpSecret = totpSecret;
+      return true;
+    },
+    consumeTotpStep: async (userId, step) => {
+      const last = lastSteps.get(userId);
+      if (last !== undefined && step <= last) {
+        return false;
+      }
+      lastSteps.set(userId, step);
       return true;
     },
   };

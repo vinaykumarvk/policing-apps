@@ -8,7 +8,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const platformPort = Number(process.env.PLATFORM_PREVIEW_PORT || 4176);
 const baseURL = `http://127.0.0.1:${platformPort}`;
-const testMatch = /platform-(language|a11y-smoke)\.spec\.ts/;
+const testMatch = /platform-(language|a11y-smoke|login)\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./tests",

@@ -3,12 +3,22 @@
 // browser to the destination application. This is the cloud equivalent of the
 // local stack's nginx /domains/* routes. Domain-local auth remains authoritative
 // inside each destination app (transition contract, auth-entitlements v1.1).
-import { createHmac, randomUUID } from "node:crypto";
+//
+// FR-015 WP-1 (D-2, D-3, D-5): the launch token is an EdDSA (Ed25519) JWS minted by mintLaunchToken with the
+// platform signing key (PLATFORM_TOKEN_SIGNING_KEY); destination apps verify it against the platform JWKS. There is no
+// shared secret and no HMAC token format. Tokens travel only in URL fragments.
+import { randomUUID } from "node:crypto";
 import {
   createAuthorizationDecisionEvidence,
   type AuthorizationDecisionEvidence,
 } from "../../../../packages/audit-ledger/src";
-import { evaluateEntitlement, type PlatformClaims } from "../../../../packages/authz/src";
+import {
+  evaluateEntitlement,
+  mintLaunchToken,
+  type PlatformClaims,
+  type PlatformSigningKey,
+  type PostingClaim,
+} from "../../../../packages/authz/src";
 import {
   createPlatformAppRegistry,
   entitlementRequestForTenant,
@@ -34,45 +44,41 @@ const SSO_REDIRECT_BUILDERS: Readonly<Record<string, (target: string, token: str
   dopams: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
   forensic: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
   "social-media": (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
-  // IQW establishes its server-side session directly on /sso and redirects, so
-  // the token must reach the server; it is single-use and expires in 60s.
-  iqw: (target, token) => `${target}/sso?token=${encodeURIComponent(token)}`,
+  // IQW (FR-015 D-11): GET /sso serves a static page whose inline script scrubs
+  // the fragment and POSTs the token to /sso — the token never reaches a query
+  // string, access log or Referer.
+  iqw: (target, token) => `${target}/sso#token=${encodeURIComponent(token)}`,
 };
 
-export const SSO_TOKEN_TTL_SECONDS = 60;
-
-export interface SsoTokenPayload {
-  u: string; // username (falls back to the opaque platform user_id when unknown)
-  d: string; // display name
-  p: string; // persona
-  t: string; // tenant id
-  a: string; // audience (destination app slug)
-  e: number; // expiry epoch ms
-  n: string; // single-use nonce; destination apps reject a nonce seen before
-}
-
-export function createSsoLaunchToken(
+/**
+ * Mints the EdDSA launch token for one destination (LLD FR-015 D-2): u = username (the opaque platform user_id only
+ * when no username is known — destination apps map by exact username and refuse unknown subjects), j/postings from the
+ * claims (FR-008 fills them; empty until then).
+ */
+export async function createSsoLaunchToken(
   claims: PlatformClaims,
   audience: string,
-  secret: string,
-  nowMs: number,
+  signingKey: PlatformSigningKey,
+  now: Date,
   username?: string,
-): string {
-  // Destination apps resolve their local account by username; the opaque
-  // user_id ("user-<uuid>") never matches one, which silently demotes every
-  // launch to the destination's fallback account.
-  const payload: SsoTokenPayload = {
-    u: username ?? claims.subject.user_id,
-    d: claims.subject.display_name,
-    p: claims.subject.persona,
-    t: claims.subject.tenant_id,
-    a: audience,
-    e: nowMs + SSO_TOKEN_TTL_SECONDS * 1000,
-    n: randomUUID(),
+): Promise<{ token: string; nonce: string; exp: number }> {
+  const extended = claims as PlatformClaims & {
+    postings?: PostingClaim[];
+    jurisdiction: PlatformClaims["jurisdiction"] & { paths?: string[] };
   };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const signature = createHmac("sha256", secret).update(encoded).digest("base64url");
-  return `${encoded}.${signature}`;
+  return mintLaunchToken(
+    {
+      u: username ?? claims.subject.user_id,
+      d: claims.subject.display_name,
+      p: claims.subject.persona,
+      t: claims.subject.tenant_id,
+      a: audience,
+      j: extended.jurisdiction.paths ?? [],
+      postings: extended.postings ?? [],
+    },
+    signingKey,
+    now,
+  );
 }
 
 export interface LaunchRouterOptions {
@@ -80,8 +86,11 @@ export interface LaunchRouterOptions {
   targets?: Readonly<Record<string, string>>;
   evidenceSink?: AdminEvidenceSink;
   now?: () => Date;
-  /** Shared secret for SSO launch tokens. Without it, launches redirect plainly. */
-  ssoSecret?: string;
+  /**
+   * Platform Ed25519 signing key (PLATFORM_TOKEN_SIGNING_KEY). Without it no launch token is minted and the browser
+   * is redirected to the destination without one (the destination then sends the user back to platform sign-in).
+   */
+  signingKey?: PlatformSigningKey;
   /**
    * DEMO MODE ONLY: allow any authenticated session to launch any launch-capable
    * app, bypassing the per-app entitlement decision (still recorded in evidence).
@@ -169,11 +178,16 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
       );
     }
     const ssoBuilder = SSO_REDIRECT_BUILDERS[slug];
-    const location =
-      options.ssoSecret && ssoBuilder
-        ? ssoBuilder(target, createSsoLaunchToken(claims, slug, options.ssoSecret, now().getTime(), username))
-        : target;
-    return new Response(null, { status: 302, headers: { location } });
+    if (!options.signingKey || !ssoBuilder) {
+      return new Response(null, { status: 302, headers: { location: target } });
+    }
+    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, now(), username);
+    // Log the jti only — never the token (INT-PLATFORM-SSO fragment hygiene).
+    console.log(JSON.stringify({ event: "platform_launch", app: slug, jti: nonce }));
+    return new Response(null, {
+      status: 302,
+      headers: { location: ssoBuilder(target, token), "cache-control": "no-store", "referrer-policy": "no-referrer" },
+    });
   };
 
   return { handle };

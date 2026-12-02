@@ -88,7 +88,6 @@ const te: Record<string, string> = {
     "నియంత్రిత వ్యవస్థ — ప్రతి యాక్సెస్ నమోదు చేయబడి ఆడిట్ చేయబడుతుంది. అనధికార యాక్సెస్ సమాచార సాంకేతిక చట్టం, 2000 ప్రకారం నేరం.",
   "login.test_credentials": "పరీక్ష ఆధారాలు",
   "login.test_password": "పాస్‌వర్డ్:",
-  "login.test_code": "కోడ్:",
   "login.test_persona_admin": "admin — ప్లాట్‌ఫామ్ నిర్వాహకుడు (DOPAMS · IQW · Knowledge)",
   "login.test_persona_forensic": "forensic.analyst — ఫోరెన్సిక్ ల్యాబ్ తెరుస్తుంది",
   "login.test_persona_intel": "intel.analyst — సోషల్ మీడియా నిఘా తెరుస్తుంది",

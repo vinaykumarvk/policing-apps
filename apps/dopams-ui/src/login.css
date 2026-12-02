@@ -313,3 +313,116 @@
 .sso-gate__continue:active {
   transform: translateY(0);
 }
+
+/* ── Platform sign-in redirect card (SCR-016, Login.tsx) — mobile-first ── */
+.platform-redirect__brand {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(1.125rem, 2.5vw, 1.375rem);
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.platform-redirect__body {
+  display: grid;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.platform-redirect__body h1 {
+  font-size: clamp(1.125rem, 2.5vw, 1.375rem);
+  line-height: 1.2;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.platform-redirect__body p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.platform-redirect__why {
+  font-size: 0.8125rem;
+}
+
+.platform-redirect__continue,
+.platform-redirect__retry,
+.sso-gate__secondary {
+  width: 100%;
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.platform-redirect__continue {
+  border: none;
+  color: var(--color-text-on-brand);
+  background: var(--color-brand);
+}
+
+.platform-redirect__continue:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+}
+
+.platform-redirect__continue:active:not(:disabled) {
+  background: var(--color-brand-hover);
+  transform: translateY(1px);
+}
+
+.platform-redirect__continue:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.platform-redirect__retry,
+.sso-gate__secondary {
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.platform-redirect__retry:hover,
+.sso-gate__secondary:hover {
+  background: var(--color-bg-elevated);
+}
+
+.platform-redirect__retry:active,
+.sso-gate__secondary:active {
+  background: var(--color-brand-soft);
+}
+
+.platform-redirect__skeleton {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.platform-redirect__skeleton span {
+  display: block;
+  height: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-border);
+  opacity: 0.6;
+}
+
+.platform-redirect__skeleton span:last-child {
+  height: 3rem;
+}
+
+.sso-gate__continue {
+  width: 100%;
+  min-height: 3rem;
+}
+
+@media (min-width: 48rem) {
+  .platform-redirect__continue,
+  .platform-redirect__retry,
+  .sso-gate__secondary,
+  .sso-gate__continue {
+    min-height: 2.75rem;
+  }
+}

@@ -44,7 +44,7 @@ async function loginAs(username: string, password: string): Promise<string> {
     new Request("http://platform/api/v1/platform/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username, password, totp: totpCode(TOTP_SECRET, NOW.getTime()) }),
+      body: JSON.stringify({ username, password, totp: await totpCode(TOTP_SECRET, NOW.getTime()) }),
     }),
   );
   return (response?.headers.get("set-cookie") ?? "").split(";")[0];
@@ -179,7 +179,7 @@ describe("user lifecycle", () => {
         body: JSON.stringify({
           username: "new.analyst",
           password: "a-long-password-123",
-          totp: totpCode(body.totp_secret, NOW.getTime()),
+          totp: await totpCode(body.totp_secret, NOW.getTime()),
         }),
       }),
     );
@@ -241,7 +241,7 @@ describe("user lifecycle", () => {
         body: JSON.stringify({
           username: "todisable",
           password: "a-long-password-123",
-          totp: totpCode(body.totp_secret, NOW.getTime()),
+          totp: await totpCode(body.totp_secret, NOW.getTime()),
         }),
       }),
     );

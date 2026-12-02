@@ -1,0 +1,47 @@
+// Builds the claims-issuer gateway options from the process environment (LLD FR-015 §2.2, WP-3, D-10).
+// Read here: PLATFORM_SESSION_SECRET, PLATFORM_TOKEN_SIGNING_KEY, PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS,
+// PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES. There is deliberately no password-only switch and no
+// shared TOTP code: the removed demo variables are not read anywhere (TS-FR015-INT-02), and no shared SSO secret
+// exists (CAV-C02).
+import { ConfigError, buildJwks, loadSigningKey } from "../../../../packages/authz/src";
+import type { AdminEvidenceReader, AdminEvidenceSink } from "./admin-routes";
+import type { AuthGatewayOptions } from "./gateway";
+import type { IdentityAdminStore } from "./identity";
+
+export interface GatewayEnvDeps {
+  store: IdentityAdminStore;
+  evidenceSink?: AdminEvidenceSink;
+  evidenceReader?: AdminEvidenceReader;
+  now?: () => Date;
+  secureCookies?: boolean;
+}
+
+/** Throws ConfigError (variable name only) when the signing key or the previous-key list is missing/invalid. */
+export async function gatewayOptionsFromEnv(
+  env: NodeJS.ProcessEnv,
+  deps: GatewayEnvDeps,
+): Promise<AuthGatewayOptions> {
+  if (!env.PLATFORM_SESSION_SECRET) throw new ConfigError("PLATFORM_SESSION_SECRET");
+  const signingKey = await loadSigningKey(env.PLATFORM_TOKEN_SIGNING_KEY);
+  const jwks = buildJwks(signingKey.publicJwk, env.PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS);
+  let launchTargets: Record<string, string> | undefined;
+  if (env.PLATFORM_LAUNCH_TARGETS) {
+    try {
+      launchTargets = JSON.parse(env.PLATFORM_LAUNCH_TARGETS) as Record<string, string>;
+    } catch {
+      console.error("platform-api: PLATFORM_LAUNCH_TARGETS is not valid JSON — using defaults");
+    }
+  }
+  return {
+    store: deps.store,
+    sessionSecret: env.PLATFORM_SESSION_SECRET,
+    evidenceSink: deps.evidenceSink,
+    evidenceReader: deps.evidenceReader,
+    ...(deps.now ? { now: deps.now } : {}),
+    ...(deps.secureCookies !== undefined ? { secureCookies: deps.secureCookies } : {}),
+    launchTargets,
+    signingKey,
+    jwks,
+    demoAllowAllLaunches: env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",
+  };
+}

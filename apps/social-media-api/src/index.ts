@@ -1,9 +1,12 @@
 import dotenv from "dotenv";
 import path from "path";
+import { assertSecurityConfigAtStartup } from "@puda/api-core";
 
 dotenv.config({ path: path.resolve(__dirname, "..", "..", "..", ".env") });
 
 async function main() {
+  // FR-015 D-8 / AMB-21: fail closed before anything else is loaded or any port is opened.
+  await assertSecurityConfigAtStartup({ appId: "social-media", requiresPlatformLoginUrl: true });
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
   const port = Number(process.env.PORT || process.env.SM_API_PORT || 3004);

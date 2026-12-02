@@ -62,9 +62,9 @@ Fixture: `docs/spec/fixtures/sso-launch-tokens.v1.json`. It holds tokens minted 
 | FX-015-02 | Same token replayed | 401 `PLATFORM_SSO_TOKEN_REPLAYED` | P1 |
 | FX-015-03 | Expired token (`e` in the past) | 401 `PLATFORM_SSO_TOKEN_INVALID` | P1 |
 | FX-015-04 | Wrong audience (`a` = other app) | 401 | P1 |
-| FX-015-05 | Tampered payload (HMAC mismatch) | 401 | P1 |
+| FX-015-05 | Tampered payload (EdDSA signature no longer valid) | 401 | P1 |
 | FX-015-06 | Unknown platform subject | 403 `PLATFORM_SSO_NO_LOCAL_USER`, no fallback account | P1 |
-| FX-015-07 | `PLATFORM_SSO_SECRET` unset | 503 `PLATFORM_SSO_NOT_CONFIGURED` | P2 |
+| FX-015-07 | Neither `PLATFORM_TOKEN_JWKS_URL` nor `PLATFORM_TOKEN_PUBLIC_KEYS` set (FR-015 A-10) | 503 `PLATFORM_SSO_NOT_CONFIGURED` | P2 |
 | FX-015-08 | Direct login disabled (`AUTH_DIRECT_LOGIN=false`) | `POST /api/v1/auth/login` → 403 (AC-015-5) | P1 |
 
 ## 2. Planned fixtures for parser/integration layers not yet written (MISSING today)

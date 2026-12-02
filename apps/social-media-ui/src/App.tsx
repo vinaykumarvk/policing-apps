@@ -132,7 +132,7 @@ function resolveHash(hash: string): { view: View; resourceId: string | null; red
 }
 
 export default function App() {
-  const { auth, login, logout, authHeaders, roles, ssoStatus, clearSsoStatus } = useAuth();
+  const { auth, login, logout, authHeaders, roles, ssoStatus, ssoErrorCode, clearSsoStatus } = useAuth();
   const { theme, setTheme } = useTheme("sm_theme");
   const { showToast } = useToast();
   const { t } = useTranslation();
@@ -263,7 +263,7 @@ export default function App() {
     navigate(entityTypeToView(entityType), entityId);
   };
 
-  if (!auth && ssoStatus) return <SsoGate status={ssoStatus} onContinueToLogin={clearSsoStatus} />;
+  if (!auth && ssoStatus) return <SsoGate status={ssoStatus} errorCode={ssoErrorCode} onContinueToLogin={clearSsoStatus} />;
   if (!auth) return <SecondaryLanguageProvider><Login onLogin={login} /></SecondaryLanguageProvider>;
 
   const userName = auth.user.full_name || auth.user.username;

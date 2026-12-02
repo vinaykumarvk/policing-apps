@@ -10,12 +10,14 @@ import {
   type AdminEvidenceReader,
   type AdminEvidenceSink,
 } from "./admin-routes";
-import { createSessionToken, verifyPassword, verifySessionToken, verifyTotp } from "./crypto";
+import { createSessionToken, matchTotpStep, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
 import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
-import type { PlatformClaims } from "../../../../packages/authz/src";
+import type { JWK } from "jose";
+import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/authz/src";
 
 const SESSION_COOKIE = "platform_session";
+const JWKS_PATH = "/api/v1/platform/.well-known/jwks.json";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
@@ -27,22 +29,12 @@ export interface AuthGatewayOptions {
   secureCookies?: boolean;
   evidenceSink?: AdminEvidenceSink;
   evidenceReader?: AdminEvidenceReader;
-  /**
-   * DEMO MODE ONLY: permits login without a TOTP code. Sessions created this
-   * way are recorded with mfa.methods ["password"] in every claim and ledger
-   * record. Must never be enabled where real data is reachable.
-   */
-  allowPasswordOnly?: boolean;
-  /**
-   * DEMO MODE ONLY: a fixed authenticator code (e.g. "000000") accepted in place
-   * of a real TOTP for every user. Sessions still record mfa.methods ["totp"].
-   * Must never be enabled where real data is reachable.
-   */
-  demoTotpCode?: string;
   /** Destination URLs for /domains/<app> launch handoffs, keyed by launch slug. */
   launchTargets?: Readonly<Record<string, string>>;
-  /** Shared secret for SSO launch tokens handed to destination apps. */
-  ssoSecret?: string;
+  /** Ed25519 signing key for launch tokens (PLATFORM_TOKEN_SIGNING_KEY; FR-015 WP-1). */
+  signingKey?: PlatformSigningKey;
+  /** Public JWKS served at /api/v1/platform/.well-known/jwks.json (current + at most one previous key). */
+  jwks?: { keys: JWK[] };
   /** DEMO MODE ONLY: bypass per-app launch entitlement for any signed-in session. */
   demoAllowAllLaunches?: boolean;
 }
@@ -68,12 +60,12 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   const launchRouter = createLaunchRouter({
     targets: options.launchTargets,
     evidenceSink: options.evidenceSink,
-    ssoSecret: options.ssoSecret,
+    signingKey: options.signingKey,
     demoAllowAllLaunches: options.demoAllowAllLaunches,
     now,
   });
 
-  const readSession = (request: Request) => {
+  const readSession = async (request: Request) => {
     const cookie = parseCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (!cookie) {
       return null;
@@ -82,7 +74,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   };
 
   const sessionUserFor = async (request: Request) => {
-    const session = readSession(request);
+    const session = await readSession(request);
     if (!session) {
       return null;
     }
@@ -113,6 +105,16 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
 
   const handleAuthRoute = async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
+    if (url.pathname === JWKS_PATH) {
+      // API-PLAT-010 platformGetJwks: public, public key members only (buildJwks strips everything else).
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return json(405, { error: { code: "METHOD_NOT_ALLOWED" } }, { allow: "GET, HEAD" });
+      }
+      if (!options.jwks) {
+        return json(503, { error: { code: "PLATFORM_SSO_NOT_CONFIGURED" } });
+      }
+      return json(200, options.jwks, { "cache-control": "public, max-age=300" });
+    }
     if (isAdminRoute(url.pathname)) {
       const claims = await mintForSession(request).catch(() => null);
       if (!claims || !callerCanManageUsers(claims)) {
@@ -144,7 +146,8 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/config") {
-      return json(200, { password_only_login: options.allowPasswordOnly === true });
+      // FR-015 D-10: constant for old clients — platform sign-in always verifies TOTP.
+      return json(200, { password_only_login: false });
     }
     if (request.method === "POST" && url.pathname === "/api/v1/platform/auth/login") {
       return login(request);
@@ -153,7 +156,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       return json(200, { ok: true }, clearCookieHeader(secure));
     }
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/session") {
-      const session = readSession(request);
+      const session = await readSession(request);
       if (!session) {
         return json(200, { authenticated: false });
       }
@@ -179,8 +182,9 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     const username = typeof body.username === "string" ? body.username.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
     const totp = typeof body.totp === "string" ? body.totp.trim() : "";
-    const passwordOnly = options.allowPasswordOnly === true && totp === "";
-    if (!username || !password || (!totp && !passwordOnly)) {
+    // FR-015 D-10 / AC-015-2: username, password AND a TOTP code are always required (no password-only mode, no
+    // shared demo code).
+    if (!username || !password || !totp) {
       return json(400, { error: { code: "LOGIN_FIELDS_REQUIRED" } });
     }
 
@@ -192,17 +196,12 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
 
     const user = await options.store.getUserByUsername(username);
     const passwordOk = user ? verifyPassword(password, user.passwordHash) : false;
-    const demoCodeOk =
-      typeof options.demoTotpCode === "string" &&
-      options.demoTotpCode.length > 0 &&
-      totp === options.demoTotpCode;
-    const totpOk = passwordOnly
-      ? true
-      : demoCodeOk
-        ? true
-        : user
-          ? verifyTotp(user.totpSecret, totp, nowMs)
-          : false;
+    const step = user ? await matchTotpStep(user.totpSecret, totp, nowMs) : null;
+    // Replay protection: a time-step is accepted once per user, and only after password and code both matched.
+    const totpOk =
+      user !== null && user.status === "active" && passwordOk && step !== null
+        ? await options.store.consumeTotpStep(user.userId, step)
+        : false;
     if (!user || user.status !== "active" || !passwordOk || !totpOk) {
       const next: FailureState = {
         count: (failure?.count ?? 0) + 1,
@@ -217,13 +216,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     failures.delete(username);
-    const token = createSessionToken(
-      user.userId,
-      options.sessionSecret,
-      nowMs,
-      SESSION_TTL_SECONDS,
-      passwordOnly ? "password" : "totp",
-    );
+    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS);
     return json(
       200,
       {

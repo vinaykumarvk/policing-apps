@@ -826,6 +826,56 @@
       "escalation_decision": "P08-X2 becomes no new PUDA failures versus base 1f10ff6 (docs/reviews/P08-puda-known-failures.txt); fr001-verify.sh shared count follows shared/ (amended on feat/ap-kavach-p01, merged)",
       "evidence": "docs/reviews/ap-kavach-P08-evidence.md"
     },
+    "P05": {
+      "name": "Platform identity R1: EdDSA launch + delegation primitives, secret removal, MFA-only, direct login off (FR-015 WP-1..WP-4)",
+      "branch": "ap-kavach-p05",
+      "base": "1047793",
+      "commits": [
+        "60a6faa",
+        "3f4713b",
+        "ade5df4",
+        "a934a13"
+      ],
+      "executor_verdict": "implementation complete; checks/p05.sh GREEN locally (2026-12-02 16:08, throwaway kv-env DBs on 56551/56552); awaiting conductor re-run and HUMAN gate (security review + R1 operator items)",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p05.sh",
+        "exit": 0,
+        "criteria": {
+          "P05-X1": "ok (0)",
+          "P05-X2": "ok (0)",
+          "P05-X3": "ok (authz delegation 29/29; platform-api mfa/removed-demo-flags/jwks/launch 23/23)",
+          "P05-X4": "ok (direct-login 20/20 x 3 apps)",
+          "P05-X5": "ok (dopams 411/411, forensic 413/413, social-media 569/569; DB_READY in all three)",
+          "P05-X6": "ok (20 locale files 0 errors; 16 files 0 findings)",
+          "P05-X7": "not run (release, operator, ~/compliant-parser)"
+        }
+      },
+      "tests": {
+        "packages/authz delegation": "29/29",
+        "apps/platform-api (all)": "98/98",
+        "packages/api-core (all)": "117/117",
+        "e2e/playwright.domain-login.config.ts": "54/54",
+        "e2e/playwright.platform.config.ts": "45/45 (incl. platform-login)"
+      },
+      "operator_steps": {
+        "P05-OP-IQW": "pending (release window R1, operator-run in ~/compliant-parser; not attempted)"
+      },
+      "operator_inputs": {
+        "release": {
+          "Ed25519 signing key as PLATFORM_TOKEN_SIGNING_KEY + PLATFORM_TOKEN_JWKS_URL on apps and IQW (O-2)": "pending",
+          "demo users' TOTP enrolment before R1 (O-1)": "pending",
+          "R1 maintenance window platform-api -> 3 APIs -> IQW (O-3)": "pending"
+        }
+      },
+      "verification_gaps": [
+        "TC-025 as browser E2E (TC-UI-008), not jsdom unit (jsdom not in dependency register)",
+        "TC-027..029 IQW (P05-X7) operator-run",
+        "kavach-api parts (TC-030a..c, startup guard for kavach-api) -> P09",
+        "D-12 DB-owner startup check implemented but not wired until the R2 runtime-login switch (O-4)"
+      ],
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P05-evidence.md"
+    },
     "P03": {
       "name": "CCTNS simulator: schema, synthetic generator, REST interface (FR-002 + FR-003)",
       "branch": "ap-kavach-p03",
@@ -967,7 +1017,16 @@
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback",
         "note": "P02 (FR-012 data layer + FR-015 WP-6); no per-phase budget in phased-plan.yaml; ~110 tool turns"
-      }
+      },
+      "tokens_P05": {
+        "budget": null,
+        "actual": 600000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P05 executor (~140 tool turns) + one UI sub-agent (~330k tokens reported); no per-phase budget in phased-plan.yaml"
+      },
+      "phases_P05": "WP-1..WP-4 GREEN locally (checks/p05.sh exit 0); WP-2 IQW operator step pending; WP-5..WP-10 in P02/P06/P19"
     },
     "FR-016": {
       "tokens": {

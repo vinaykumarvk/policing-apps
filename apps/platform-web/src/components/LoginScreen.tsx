@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../i18n";
-import { fetchAuthConfig, platformLogin, type PlatformSessionUser } from "../platform-api";
+import { platformLogin, type PlatformSessionUser } from "../platform-api";
 import { GovBanner, OfficialsRow, StateEmblem } from "./GovBranding";
 
 /** i18n keys of the integrated applications listed on the login screen. */
@@ -13,9 +13,9 @@ const MODULE_KEYS = [
   "login.module_knowledge",
 ];
 
-/** Local-dev demo credentials shown only in `vite dev` (import.meta.env.DEV). */
+/** Local-dev demo password shown only in `vite dev` (import.meta.env.DEV). Every user also needs their own
+ *  authenticator code: there is no shared demo code and no password-only mode (FR-015 WP-3, AC-015-2). */
 const DEV_PASSWORD = "password123";
-const DEV_TOTP = "000000";
 const DEV_PERSONA_KEYS = [
   "login.test_persona_admin",
   "login.test_persona_forensic",
@@ -34,16 +34,14 @@ export function LoginScreen({
   const [totp, setTotp] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [passwordOnly, setPasswordOnly] = useState(false);
-
-  useEffect(() => {
-    fetchAuthConfig()
-      .then((config) => setPasswordOnly(config.password_only_login))
-      .catch(() => setPasswordOnly(false));
-  }, []);
 
   const handleSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    // MFA-only sign-in (FR-015 WP-3): username, password and authenticator code are all required.
+    if (!username.trim() || !password || !totp.trim()) {
+      setErrorCode("LOGIN_FIELDS_REQUIRED");
+      return;
+    }
     setSubmitting(true);
     setErrorCode(null);
     try {
@@ -79,7 +77,7 @@ export function LoginScreen({
         </section>
 
         <div className="gov-login-card-col">
-          <form className="gov-login-card" onSubmit={handleSubmit} aria-label={t("login.form_label")}>
+          <form className="gov-login-card" onSubmit={handleSubmit} aria-label={t("login.form_label")} noValidate>
             <div className="gov-login-card-head">
               <StateEmblem size={56} />
               <h2>{t("login.sign_in")}</h2>
@@ -105,22 +103,18 @@ export function LoginScreen({
               onChange={(event) => setPassword(event.target.value)}
               required
             />
-            {passwordOnly ? null : (
-              <>
-                <label htmlFor="login-totp">{t("login.totp")}</label>
-                <input
-                  id="login-totp"
-                  name="totp"
-                  inputMode="numeric"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  autoComplete="one-time-code"
-                  value={totp}
-                  onChange={(event) => setTotp(event.target.value)}
-                  required
-                />
-              </>
-            )}
+            <label htmlFor="login-totp">{t("login.totp")}</label>
+            <input
+              id="login-totp"
+              name="totp"
+              inputMode="numeric"
+              pattern="\d{6}"
+              maxLength={6}
+              autoComplete="one-time-code"
+              value={totp}
+              onChange={(event) => setTotp(event.target.value)}
+              required
+            />
             {errorCode ? (
               <p className="login-error" role="alert">
                 {errorMessage(errorCode, "login.failed")}
@@ -134,8 +128,7 @@ export function LoginScreen({
             {import.meta.env.DEV ? (
               <div className="test-credentials">
                 <p className="test-credentials__title">
-                  {t("login.test_credentials")} — {t("login.test_password")} <code>{DEV_PASSWORD}</code>,{" "}
-                  {t("login.test_code")} <code>{DEV_TOTP}</code>
+                  {t("login.test_credentials")} — {t("login.test_password")} <code>{DEV_PASSWORD}</code>
                 </p>
                 {DEV_PERSONA_KEYS.map((key) => (
                   <p key={key}>{t(key)}</p>

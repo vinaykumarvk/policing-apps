@@ -87,7 +87,6 @@ const en: Record<string, string> = {
     "Restricted system — all access is logged and audited. Unauthorised access is an offence under the Information Technology Act, 2000.",
   "login.test_credentials": "Test credentials",
   "login.test_password": "Password:",
-  "login.test_code": "Code:",
   "login.test_persona_admin": "admin — Platform Admin (DOPAMS · IQW · Knowledge)",
   "login.test_persona_forensic": "forensic.analyst — opens Forensic Lab",
   "login.test_persona_intel": "intel.analyst — opens Social Media Intelligence",

@@ -12,6 +12,32 @@ export interface AuthMiddlewareConfig {
   publicRoutes?: string[];
   /** When provided, the middleware will attempt RS256 OIDC verification as a fallback when HS256 fails. */
   oidcAuth?: OidcAuth;
+  /**
+   * Policing apps (LLD FR-015 D-6): the app id is the session JWT's `iss` and `aud` (dopams, forensic, social-media,
+   * kavach, cctns-simulator); tokens without the matching iss/aud are refused, so a session from one app is never
+   * accepted by another. PUDA (apps/api) passes nothing and keeps its previous behaviour.
+   */
+  appId?: string;
+}
+
+/** FR-015 D-6 / ADR-K9: app sessions last at most 15 minutes. */
+export const MAX_SESSION_SECONDS = 900;
+export const DEFAULT_SESSION_DURATION = "15m";
+
+/** `^\d+(s|m|h)?$` (bare number = seconds) → seconds; anything else → null. */
+export function parseDurationSeconds(value: string): number | null {
+  const m = /^(\d+)(s|m|h)?$/.exec(value.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2] ?? "s";
+  return unit === "h" ? n * 3600 : unit === "m" ? n * 60 : n;
+}
+
+/** Session lifetime from JWT_EXPIRES_IN (default 15m), never above 900 s (the startup guard refuses larger values). */
+export function sessionLifetimeSeconds(raw: string | undefined = process.env.JWT_EXPIRES_IN): number {
+  const parsed = parseDurationSeconds(raw ?? DEFAULT_SESSION_DURATION);
+  if (parsed === null || parsed <= 0) return MAX_SESSION_SECONDS;
+  return Math.min(parsed, MAX_SESSION_SECONDS);
 }
 
 const DEFAULT_PUBLIC_ROUTES = [
@@ -22,6 +48,8 @@ const DEFAULT_PUBLIC_ROUTES = [
   "/api/v1/auth/logout",
   // Platform SSO token exchange is pre-auth: it mints the local session.
   "/api/v1/auth/platform-sso",
+  // FR-015 API-DOM-AUTH-002: public auth configuration for the domain Login screen.
+  "/api/v1/auth/config",
 ];
 
 const OIDC_PUBLIC_ROUTES = [
@@ -44,7 +72,9 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     inactivityTimeoutMs = 15 * 60 * 1000,
     publicRoutes: customPublicRoutes,
     oidcAuth,
+    appId,
   } = config;
+  const issuerAudience = appId ? { issuer: appId, audience: appId } : {};
 
   // Merge OIDC public routes when OIDC is enabled
   const publicRoutes = customPublicRoutes
@@ -57,26 +87,48 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
 
   function verifyToken(token: string): AuthPayload | null {
     try {
-      const payload = jwt.verify(token, jwtSecret, { algorithms: ["HS256"] }) as JwtPayload;
+      const payload = jwt.verify(token, jwtSecret, { algorithms: ["HS256"], ...issuerAudience }) as JwtPayload;
       if (!payload.userId || !payload.userType) return null;
-      return {
+      const authPayload: AuthPayload = {
         userId: payload.userId as string,
         userType: payload.userType as string,
         roles: (payload.roles as string[]) || [],
         jti: (payload.jti as string) || "",
         unitId: (payload.unitId as string) || null,
       };
+      if (Array.isArray(payload.scopePaths)) authPayload.scopePaths = payload.scopePaths as string[];
+      if (Array.isArray(payload.postings)) authPayload.postings = payload.postings as AuthPayload["postings"];
+      if (typeof payload.tenant === "string") authPayload.tenant = payload.tenant;
+      return authPayload;
     } catch {
       return null;
     }
   }
 
-  function generateToken(user: { user_id: string; user_type: string; roles: string[]; unit_id?: string | null }): string {
-    return jwt.sign(
-      { userId: user.user_id, userType: user.user_type, roles: user.roles, unitId: user.unit_id || null, jti: randomUUID() },
-      jwtSecret,
-      { expiresIn: process.env.JWT_EXPIRES_IN || "30m" } as SignOptions
-    );
+  function generateToken(user: {
+    user_id: string;
+    user_type: string;
+    roles: string[];
+    unit_id?: string | null;
+    scopePaths?: string[];
+    postings?: AuthPayload["postings"];
+    tenant?: string;
+  }): string {
+    const claims: Record<string, unknown> = {
+      userId: user.user_id,
+      userType: user.user_type,
+      roles: user.roles,
+      unitId: user.unit_id || null,
+      jti: randomUUID(),
+    };
+    if (user.scopePaths) claims.scopePaths = user.scopePaths;
+    if (user.postings) claims.postings = user.postings;
+    if (user.tenant !== undefined) claims.tenant = user.tenant;
+    return jwt.sign(claims, jwtSecret, {
+      algorithm: "HS256",
+      expiresIn: sessionLifetimeSeconds(),
+      ...issuerAudience,
+    } as SignOptions);
   }
 
   function setAuthCookie(reply: FastifyReply, token: string): void {
@@ -86,7 +138,7 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
       secure: isProduction,
       sameSite: isProduction ? "none" : "lax",
       path: "/",
-      maxAge: 1800,
+      maxAge: sessionLifetimeSeconds(),
     });
   }
 

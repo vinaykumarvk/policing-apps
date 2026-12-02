@@ -39,7 +39,7 @@ const expectedScripts = {
   "dev:dopams-ui": "npm --workspace apps/dopams-ui run dev",
   "dev:forensic-ui": "npm --workspace apps/forensic-ui run dev",
   "dev:social-media-ui": "npm --workspace apps/social-media-ui run dev",
-  "build:packages": "npm run build:shared && npm run build:workflow-engine && npm run build:api-core && npm run build:api-integrations",
+  "build:packages": "npm run build:shared && npm run build:workflow-engine && npm run build:authz && npm run build:api-core && npm run build:ai-signoff && npm run build:api-integrations",
   "typecheck": "npm --workspace packages/workflow-engine run typecheck && npm --workspace packages/shared run typecheck && npm --workspace packages/api-core run typecheck && npm --workspace packages/api-integrations run typecheck && npm --workspace apps/api run typecheck && npm --workspace apps/citizen run typecheck && npm --workspace apps/officer run typecheck && npm --workspace apps/dopams-api run typecheck && npm --workspace apps/forensic-api run typecheck && npm --workspace apps/social-media-api run typecheck",
   "check:repo-layout": "node scripts/check-repo-layout.mjs",
   "build:platform": "node scripts/run-workspace-script-if-present.mjs build apps/platform-api apps/platform-web",
