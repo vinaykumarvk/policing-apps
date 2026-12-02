@@ -60,6 +60,9 @@ run_ok P09-V "error-code closure + licences" "node scripts/check-error-codes.mjs
 mobile_first_static P09-UI apps/kavach-ui/src
 citizen_bilingual P09-UI
 
+# AM-FLAKY-TC044: the idempotency replay race is fixed — forensic TC-044 passes 20 consecutive runs (needs FORENSIC_DATABASE_URL)
+run_ok P09-AM-TC044 "forensic idempotency replay (TC-044) x20, no flake" \
+  "for i in \$(seq 1 20); do npm run test:forensic -- crud -t 'TC-044' >/dev/null 2>&1 || { echo \"failed on run \$i\"; exit 1; }; done"
 human_note "security-review: kavach exchange needs launch + aud=kavach delegation token, server-side only; kavach-ui renders no credential form"
 
 echo "== $([ $fail -eq 0 ] && echo 'GREEN — P09 exit-criteria met' || echo 'RED — P09 not complete') =="
