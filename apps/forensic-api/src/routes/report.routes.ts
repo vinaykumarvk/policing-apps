@@ -5,6 +5,7 @@ import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireReportPublish = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -159,7 +160,10 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   }, async (request, reply) => {
     const { roles, unitId } = request.authUser!;
     if (roles.includes("PLATFORM_ADMINISTRATOR")) return sendError(reply, 403, "FORBIDDEN", "Insufficient permissions");
-    if (!unitId) return { reports: [], total: 0 };
+    // FR-008 §9.3: reports scope through their parent forensic_case.unit_id.
+    const scope = dataScope(request);
+    if (scope.mode === "legacy" && !unitId) return { reports: [], total: 0 };
+    const s2 = scopeSlot(scope, "c.unit_id", 2, "c.unit_id = $2::uuid", unitId);
     try {
       const { state_id, limit = 50, offset = 0 } = request.query as { state_id?: string; limit?: number; offset?: number };
       const result = await query(
@@ -167,10 +171,10 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
                 r.created_by, r.approved_by, r.published_at, r.created_at,
                 COUNT(*) OVER() AS total_count
          FROM report r JOIN forensic_case c ON c.case_id = r.case_id
-         WHERE ($1::text IS NULL OR r.state_id = $1) AND c.unit_id = $2::uuid
+         WHERE ($1::text IS NULL OR r.state_id = $1) AND ${s2.sql}
          ORDER BY r.created_at DESC, r.report_id DESC
          LIMIT $3 OFFSET $4`,
-        [state_id || null, unitId, limit, offset],
+        [state_id || null, s2.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { reports: result.rows.map(({ total_count, ...r }: any) => r), total };
@@ -187,15 +191,17 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   }, async (request, reply) => {
     const { roles, unitId } = request.authUser!;
     if (roles.includes("PLATFORM_ADMINISTRATOR")) return sendError(reply, 403, "FORBIDDEN", "Insufficient permissions");
-    if (!unitId) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
+    const scope = dataScope(request);
+    if (scope.mode === "legacy" && !unitId) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
+    const s2 = scopeSlot(scope, "c.unit_id", 2, "c.unit_id = $2::uuid", unitId);
     try {
       const { id } = request.params as { id: string };
       const result = await query(
         `SELECT r.report_id, r.case_id, r.title, r.report_type, r.report_ref, r.state_id, r.version_number,
                 r.created_by, r.approved_by, r.published_at, r.created_at, r.content_jsonb
          FROM report r JOIN forensic_case c ON c.case_id = r.case_id
-         WHERE r.report_id = $1 AND c.unit_id = $2::uuid`,
-        [id, unitId],
+         WHERE r.report_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
       return { report: result.rows[0] };

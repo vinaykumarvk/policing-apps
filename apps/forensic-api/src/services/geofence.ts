@@ -87,7 +87,17 @@ export async function createGeofence(data: {
   return result.rows[0];
 }
 
-export async function listGeofences(unitId?: string | null): Promise<DbRow[]> {
+export async function listGeofences(unitId?: string | null, scopePaths?: string[]): Promise<DbRow[]> {
+  if (scopePaths && scopePaths.length > 0) {
+    // FR-008 §9.3 path mode: geofence.unit_id mapped at or below the caller's paths; NULL/unmapped = ap (D-9).
+    const result = await query(
+      `SELECT * FROM geofence WHERE is_active = true
+         AND COALESCE((SELECT ou.hierarchy_path FROM organization_unit ou WHERE ou.unit_id = geofence.unit_id), 'ap'::ltree) <@ ANY($1::ltree[])
+       ORDER BY created_at DESC`,
+      [scopePaths],
+    );
+    return result.rows;
+  }
   if (unitId) {
     const result = await query(`SELECT * FROM geofence WHERE is_active = true AND (unit_id = $1 OR unit_id IS NULL) ORDER BY created_at DESC`, [unitId]);
     return result.rows;

@@ -4,6 +4,7 @@ import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 export async function registerLeadRoutes(app: FastifyInstance): Promise<void> {
   const requireLeadCreate = createRoleGuard([
@@ -28,9 +29,11 @@ export async function registerLeadRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { state_id, priority, source_type, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const unitId = request.authUser?.unitId || null;
+      const s4 = scopeSlot(scope, "lead.unit_id", 4, "($4::uuid IS NULL OR unit_id = $4::uuid)", unitId);
       const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
 
@@ -42,10 +45,10 @@ export async function registerLeadRoutes(app: FastifyInstance): Promise<void> {
          WHERE ($1::text IS NULL OR state_id = $1)
            AND ($2::text IS NULL OR priority = $2)
            AND ($3::text IS NULL OR source_type = $3)
-           AND ($4::uuid IS NULL OR unit_id = $4::uuid)
+           AND ${s4.sql}
          ORDER BY created_at DESC
          LIMIT $5 OFFSET $6`,
-        [state_id || null, priority || null, source_type || null, unitId, limit, offset],
+        [state_id || null, priority || null, source_type || null, s4.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { leads: result.rows.map(({ total_count, ...r }) => r), total };
@@ -56,12 +59,14 @@ export async function registerLeadRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/v1/leads/facets", async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
+      const s1 = scopeSlot(scope, "lead.unit_id", 1, "($1::uuid IS NULL OR unit_id = $1::uuid)", unitId);
       const [stateRows, priorityRows, sourceRows] = await Promise.all([
-        query(`SELECT state_id AS value, COUNT(*)::int AS count FROM lead WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY state_id ORDER BY count DESC`, [unitId]),
-        query(`SELECT priority AS value, COUNT(*)::int AS count FROM lead WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY priority ORDER BY count DESC`, [unitId]),
-        query(`SELECT source_type AS value, COUNT(*)::int AS count FROM lead WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY source_type ORDER BY count DESC`, [unitId]),
+        query(`SELECT state_id AS value, COUNT(*)::int AS count FROM lead WHERE ${s1.sql} GROUP BY state_id ORDER BY count DESC`, [s1.value]),
+        query(`SELECT priority AS value, COUNT(*)::int AS count FROM lead WHERE ${s1.sql} GROUP BY priority ORDER BY count DESC`, [s1.value]),
+        query(`SELECT source_type AS value, COUNT(*)::int AS count FROM lead WHERE ${s1.sql} GROUP BY source_type ORDER BY count DESC`, [s1.value]),
       ]);
       return { facets: { state_id: stateRows.rows, priority: priorityRows.rows, source_type: sourceRows.rows } };
     } catch (err) {
@@ -142,16 +147,18 @@ export async function registerLeadRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/leads/:id", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "lead.unit_id", 2, "($2::uuid IS NULL OR unit_id = $2::uuid)", unitId);
       const result = await query(
         `SELECT lead_id, lead_ref, source_type, summary, details, priority, state_id, row_version,
                 subject_id, assigned_to, channel, informant_name, informant_contact, urgency,
                 duplicate_of_lead_id, auto_memo_generated, geo_latitude, geo_longitude,
                 created_by, created_at, updated_at
-         FROM lead WHERE lead_id = $1 AND ($2::uuid IS NULL OR unit_id = $2::uuid)`,
-        [id, unitId],
+         FROM lead WHERE lead_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) {
         return send404(reply, "LEAD_NOT_FOUND", "Lead not found");

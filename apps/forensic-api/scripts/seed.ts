@@ -24,6 +24,27 @@ async function seed() {
   }
   console.log("[SEED] Organization units created");
 
+  // 1a. AP demo units (AP KAVACH FR-008, AT-FR008-09: records attached to Guntur and Krishna stations). Codes are the
+  //     unit_key of deploy/hierarchy/org-unit-map.csv; hierarchy_path is set only by the reviewed backfill
+  //     (applyHierarchyBackfill, scripts/migrate.ts), never here.
+  const apUnits = [
+    { name: "Guntur District Police Office (AP)", code: "AP-GNT-DIST" },
+    { name: "Guntur PS 01 (AP)", code: "AP-GNT-PS01" },
+    { name: "Guntur PS 05 (AP)", code: "AP-GNT-PS05" },
+    { name: "Guntur PS 02 (AP)", code: "AP-GNT-PS02" },
+    { name: "Palnadu PS 01 (AP)", code: "AP-PLN-PS01" },
+    { name: "Krishna PS 01 (AP)", code: "AP-KRS-PS01" },
+  ];
+  for (const u of apUnits) {
+    await query(
+      `INSERT INTO organization_unit (unit_id, name, code)
+       VALUES (gen_random_uuid(), $1, $2)
+       ON CONFLICT (code) DO NOTHING`,
+      [u.name, u.code],
+    );
+  }
+  console.log("[SEED] AP demo organization units created");
+
   // 2. Roles (use existing roles from init migration, ensure they exist)
   const roles = ["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "LEGAL_ADVISOR"];
   for (const rk of roles) {

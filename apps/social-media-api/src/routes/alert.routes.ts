@@ -5,6 +5,7 @@ import { createRoleGuard } from "@puda/api-core";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { generateAndLogWatermark } from "../services/watermark";
+import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -24,9 +25,11 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { state_id, priority, alert_type, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const unitId = request.authUser?.unitId || null;
+      const s4 = scopeSlot(scope, "sm_alert.unit_id", 4, "(unit_id IS NULL OR unit_id = $4::uuid OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $4::uuid))", unitId);
       const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
       const result = await query(
@@ -37,10 +40,10 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
          WHERE ($1::text IS NULL OR state_id = $1)
            AND ($2::text IS NULL OR priority = $2)
            AND ($3::text IS NULL OR alert_type = $3)
-           AND (unit_id IS NULL OR unit_id = $4::uuid OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $4::uuid))
+           AND ${s4.sql}
          ORDER BY created_at DESC
          LIMIT $5 OFFSET $6`,
-        [state_id || null, priority || null, alert_type || null, unitId, limit, offset],
+        [state_id || null, priority || null, alert_type || null, s4.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { alerts: result.rows.map(({ total_count, ...r }) => r), total };
@@ -51,12 +54,14 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/v1/alerts/facets", async (request) => {
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
-    const unitClause = `(unit_id IS NULL OR unit_id = $1::uuid OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $1::uuid))`;
+    const s1 = scopeSlot(scope, "sm_alert.unit_id", 1, `(unit_id IS NULL OR unit_id = $1::uuid OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $1::uuid))`, unitId);
+    const unitClause = s1.sql;
     const [stateRows, priorityRows, typeRows] = await Promise.all([
-      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY state_id ORDER BY count DESC`, [unitId]),
-      query(`SELECT priority AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY priority ORDER BY count DESC`, [unitId]),
-      query(`SELECT alert_type AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY alert_type ORDER BY count DESC`, [unitId]),
+      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY state_id ORDER BY count DESC`, [s1.value]),
+      query(`SELECT priority AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY priority ORDER BY count DESC`, [s1.value]),
+      query(`SELECT alert_type AS value, COUNT(*)::int AS count FROM sm_alert WHERE ${unitClause} GROUP BY alert_type ORDER BY count DESC`, [s1.value]),
     ]);
     return { facets: { state_id: stateRows.rows, priority: priorityRows.rows, alert_type: typeRows.rows } };
   });
@@ -64,13 +69,16 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/alerts/:id", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    // FR-008 §9.3 (TC-057): in path mode an out-of-scope alert is "not found"; legacy sessions keep the existing read.
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
+      const pathFilter = scope.mode === "paths" ? ` AND ${pathPredicate("sm_alert.unit_id", 2)}` : "";
       const result = await query(
         `SELECT alert_id, alert_ref, alert_type, priority, title, description, content_id,
                 category_id, state_id, row_version, assigned_to, due_at, created_at, updated_at
-         FROM sm_alert WHERE alert_id = $1`,
-        [id],
+         FROM sm_alert WHERE alert_id = $1${pathFilter}`,
+        scope.mode === "paths" ? [id, scope.paths] : [id],
       );
       if (result.rows.length === 0) {
         return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
@@ -234,10 +242,12 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { queueName } = request.params as { queueName: string };
       const { limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "a.unit_id", 2, "(a.unit_id IS NULL OR a.unit_id = $2::uuid)", unitId);
       const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
       const result = await query(
@@ -248,11 +258,11 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
          FROM sm_alert a
          LEFT JOIN classification_result cr ON cr.entity_type = 'sm_alert' AND cr.entity_id = a.alert_id
          WHERE a.priority_queue = $1
-           AND (a.unit_id IS NULL OR a.unit_id = $2::uuid)
+           AND ${s2.sql}
            AND a.state_id NOT IN ('DISMISSED', 'FALSE_POSITIVE', 'CLOSED')
          ORDER BY cr.risk_score DESC NULLS LAST, a.created_at DESC
          LIMIT $3 OFFSET $4`,
-        [queueName, unitId, limit, offset],
+        [queueName, s2.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { queue: queueName, alerts: result.rows.map(({ total_count, ...r }) => r), total };

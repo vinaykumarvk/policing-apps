@@ -154,10 +154,29 @@ const PATTERNS: QueryPattern[] = [
 // Execute NL query
 // ---------------------------------------------------------------------------
 
+/** Tables the NL patterns read that carry unit_id (content_item has none: refused in path mode). */
+const UNIT_SCOPED_TABLES = new Set(["sm_alert", "case_record", "evidence_item"]);
+
+/**
+ * FR-008 §9.3 path mode: every `FROM <table>` gets the hierarchy predicate (unmapped/NULL units = ap, D-9); a table
+ * without unit_id yields no rows (refused, never widened).
+ */
+export function applyPathScope(sql: string, params: unknown[], scopePaths: string[]): { sql: string; params: unknown[] } {
+  const p = params.length + 1;
+  const scoped = sql.replace(/FROM (\w+)(\s+WHERE\s+)?/, (_m, table: string, where?: string) => {
+    const pred = UNIT_SCOPED_TABLES.has(table)
+      ? `COALESCE((SELECT ou.hierarchy_path FROM organization_unit ou WHERE ou.unit_id = ${table}.unit_id), 'ap'::ltree) <@ ANY($${p}::ltree[])`
+      : "false";
+    return `FROM ${table} WHERE ${pred}${where ? " AND " : " "}`;
+  });
+  return { sql: scoped, params: [...params, scopePaths] };
+}
+
 export async function executeNlQuery(
   queryText: string,
   userId: string,
   unitId: string | null,
+  scopePaths?: string[],
 ): Promise<QueryResult> {
   const startTime = Date.now();
 
@@ -165,7 +184,8 @@ export async function executeNlQuery(
     const matches = queryText.match(pattern.regex);
     if (!matches) continue;
 
-    const { sql, params } = pattern.buildSql(matches, unitId);
+    const built = scopePaths && scopePaths.length > 0 ? pattern.buildSql(matches, null) : pattern.buildSql(matches, unitId);
+    const { sql, params } = scopePaths && scopePaths.length > 0 ? applyPathScope(built.sql, built.params, scopePaths) : built;
 
     try {
       const result = await query(sql, params);

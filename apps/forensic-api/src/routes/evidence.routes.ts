@@ -5,6 +5,7 @@ import { query } from "../db";
 import { sendError, send403, send404 } from "../errors";
 import { validateFilePath, createRoleGuard } from "@puda/api-core";
 import { createEvidencePackager, createPdfGenerator } from "@puda/api-integrations";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireEvidenceUpload = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 const requireEvidenceDelete = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
@@ -82,17 +83,19 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
   app.get("/api/v1/evidence/:id", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "evidence_source.unit_id", 2, "(unit_id = $2::uuid)", unitId);
       const result = await query(
         `SELECT evidence_id, case_id, source_type, device_info, file_url, file_name,
                 file_size_bytes, hash_sha256, chain_of_custody, evidence_ref, state_id, row_version,
                 quarantine_status, quarantine_reason, quarantine_approved_by,
                 extraction_detail, extraction_language,
                 uploaded_by, created_at, updated_at
-         FROM evidence_source WHERE evidence_id = $1 AND (unit_id = $2::uuid)`,
-        [id, unitId],
+         FROM evidence_source WHERE evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) {
         return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
@@ -188,10 +191,12 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
   app.post("/api/v1/evidence/:id/package", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const { userId } = request.authUser!;
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "e.unit_id", 2, "e.unit_id = $2::uuid", unitId);
 
       // Get evidence and its case
       const result = await query(
@@ -199,8 +204,8 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
                 e.file_size_bytes, e.evidence_ref, c.case_number
          FROM evidence_source e
          JOIN forensic_case c ON c.case_id = e.case_id
-         WHERE e.evidence_id = $1 AND e.unit_id = $2::uuid`,
-        [id, unitId],
+         WHERE e.evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
       const ev = result.rows[0];

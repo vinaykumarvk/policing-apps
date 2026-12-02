@@ -7,6 +7,8 @@ import {
   getMonthlyReport,
   getKpiValues,
 } from "../services/monthly-report";
+import { dataScope, UNIT_IN_SCOPE_SQL } from "../scope-filter";
+import { ScopeError } from "@policing-platform/authz";
 
 export async function registerMonthlyReportRoutes(
   app: FastifyInstance,
@@ -130,6 +132,18 @@ export async function registerMonthlyReportRoutes(
       },
     },
     async (request, reply) => {
+      // FR-008 §9.3: an explicit unit outside the caller's paths is refused (OUT_OF_SCOPE), never widened; in path
+      // mode a whole-state report (no unitId) needs the state node in scope.
+      const scope = dataScope(request);
+      const { unitId: requestedUnit } = (request.body ?? {}) as { unitId?: string };
+      if (scope.mode === "paths") {
+        if (!requestedUnit) {
+          if (!scope.paths.includes("ap")) throw new ScopeError("OUT_OF_SCOPE");
+        } else {
+          const inScope = await query(UNIT_IN_SCOPE_SQL, [requestedUnit, scope.paths]);
+          if (!inScope.rows.length) throw new ScopeError("OUT_OF_SCOPE");
+        }
+      }
       try {
         const { month, unitId } = request.body as {
           month: string;

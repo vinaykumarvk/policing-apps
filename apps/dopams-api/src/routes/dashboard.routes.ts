@@ -4,6 +4,7 @@ import { sendError } from "../errors";
 import { buildFilterClauses } from "@puda/api-integrations";
 import { createRoleGuard } from "@puda/api-core";
 import { resolveEntityTable } from "../services/entity-resolver";
+import { dataScope, tableScopedFilter } from "../scope-filter";
 
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
   const requireDashboardAccess = createRoleGuard([
@@ -26,6 +27,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
     },
   }, async (request, reply) => {
     if (!requireDashboardAccess(request, reply)) return;
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
       const qs = request.query as Record<string, string | undefined>;
@@ -37,20 +39,21 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         statusColumn: "state_id",
         priority: qs.priority,
         district: qs.district,
-        unit: unitId || undefined,
+        unit: scope.mode === "paths" ? undefined : unitId || undefined,
         unitColumn: "unit_id",
       });
 
       // When buildFilterClauses returns a WHERE clause, use it directly; otherwise use unit-only filter.
       const filterSql = whereClause || (unitId ? `WHERE unit_id = $1` : "");
       const filterParams = whereClause ? params : (unitId ? [unitId] : []);
+      const tf = tableScopedFilter(scope, whereClause, params, { sql: filterSql, params: filterParams });
 
       const [alertsBySeverity, leadsByState, casesTotal, subjectsTotal, recentAlerts] = await Promise.all([
-        query(`SELECT severity, COUNT(*)::int AS count FROM alert ${filterSql} GROUP BY severity`, filterParams),
-        query(`SELECT state_id, COUNT(*)::int AS count FROM lead ${filterSql} GROUP BY state_id`, filterParams),
-        query(`SELECT COUNT(*)::int AS total FROM dopams_case ${filterSql}`, filterParams),
-        query(`SELECT COUNT(*)::int AS total FROM subject_profile ${filterSql}`, filterParams),
-        query(`SELECT alert_id, title, severity, state_id, created_at FROM alert ${filterSql} ORDER BY created_at DESC LIMIT 5`, filterParams),
+        query(`SELECT severity, COUNT(*)::int AS count FROM alert ${tf.filterFor("alert")} GROUP BY severity`, tf.params),
+        query(`SELECT state_id, COUNT(*)::int AS count FROM lead ${tf.filterFor("lead")} GROUP BY state_id`, tf.params),
+        query(`SELECT COUNT(*)::int AS total FROM dopams_case ${tf.filterFor("dopams_case")}`, tf.params),
+        query(`SELECT COUNT(*)::int AS total FROM subject_profile ${tf.filterFor("subject_profile")}`, tf.params),
+        query(`SELECT alert_id, title, severity, state_id, created_at FROM alert ${tf.filterFor("alert")} ORDER BY created_at DESC LIMIT 5`, tf.params),
       ]);
 
       return {

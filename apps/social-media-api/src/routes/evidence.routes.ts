@@ -11,6 +11,7 @@ import { createEvidencePackager } from "@puda/api-integrations";
 import { generateAndLogWatermark } from "../services/watermark";
 import { getRetentionDashboardStats } from "../services/retention-enforcer";
 import { generateOsintCollectionReport } from "../services/osint-report-generator";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 const requireCustodian = createRoleGuard(["EVIDENCE_CUSTODIAN", "LEGAL_REVIEWER", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
@@ -74,15 +75,17 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
   app.get("/api/v1/evidence/:id", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "evidence_item.unit_id", 2, "(unit_id = $2::uuid)", unitId);
       const result = await query(
         `SELECT evidence_id, evidence_ref, content_id, alert_id, case_id, capture_type, screenshot_url,
                 archive_url, hash_sha256, chain_of_custody, state_id, row_version,
                 captured_by, created_at, updated_at
-         FROM evidence_item WHERE evidence_id = $1 AND (unit_id = $2::uuid)`,
-        [id, unitId],
+         FROM evidence_item WHERE evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) {
         return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
@@ -104,12 +107,14 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
   app.get("/api/v1/evidence/:id/file", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "evidence_item.unit_id", 2, "(unit_id = $2::uuid OR unit_id IS NULL)", unitId);
       const result = await query(
-        `SELECT evidence_id, screenshot_url, archive_url FROM evidence_item WHERE evidence_id = $1 AND (unit_id = $2::uuid OR unit_id IS NULL)`,
-        [id, unitId],
+        `SELECT evidence_id, screenshot_url, archive_url FROM evidence_item WHERE evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
       const ev = result.rows[0];
@@ -282,17 +287,19 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
     if (!requireAnalyst(request, reply)) return;
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const { userId } = request.authUser!;
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "e.unit_id", 2, "e.unit_id = $2::uuid", unitId);
 
       const result = await query(
         `SELECT e.evidence_id, e.evidence_ref, e.content_id, e.case_id, e.capture_type,
                 e.screenshot_url, e.archive_url, e.hash_sha256
          FROM evidence_item e
-         WHERE e.evidence_id = $1 AND e.unit_id = $2::uuid`,
-        [id, unitId],
+         WHERE e.evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (result.rows.length === 0) return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
       const ev = result.rows[0];
@@ -476,17 +483,19 @@ export async function registerEvidenceRoutes(app: FastifyInstance): Promise<void
     },
   }, async (request, reply) => {
     if (!requireAnalyst(request, reply)) return;
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const { userId } = request.authUser!;
       const body = request.body as { officerName?: string; officerBadge?: string; caseId?: string };
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "e.unit_id", 2, "e.unit_id = $2::uuid", unitId);
 
       const evResult = await query(
         `SELECT e.*, u.full_name AS captured_by_name
          FROM evidence_item e LEFT JOIN user_account u ON u.user_id = e.captured_by
-         WHERE e.evidence_id = $1 AND e.unit_id = $2::uuid`,
-        [id, unitId],
+         WHERE e.evidence_id = $1 AND ${s2.sql}`,
+        [id, s2.value],
       );
       if (evResult.rows.length === 0) return send404(reply, "EVIDENCE_NOT_FOUND", "Evidence not found");
       const ev = evResult.rows[0];

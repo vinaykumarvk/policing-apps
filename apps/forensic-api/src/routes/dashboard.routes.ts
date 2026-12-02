@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { sendError } from "../errors";
 import { buildFilterClauses } from "@puda/api-integrations";
+import { dataScope, tableScopedFilter } from "../scope-filter";
 
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/dashboard/stats", {
@@ -21,6 +22,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
       const qs = request.query as Record<string, string | undefined>;
@@ -34,20 +36,21 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         district: qs.district,
         category: qs.category,
         categoryColumn: "case_type",
-        unit: unitId || undefined,
+        unit: scope.mode === "paths" ? undefined : unitId || undefined,
         unitColumn: "unit_id",
       });
 
       const filterSql = whereClause || (unitId ? `WHERE unit_id = $1` : "");
       const filterParams = whereClause ? params : (unitId ? [unitId] : []);
+      const tf = tableScopedFilter(scope, whereClause, params, { sql: filterSql, params: filterParams });
 
       const [casesByState, casesByType, evidenceTotal, pendingFindings, draftReports, recentCases] = await Promise.all([
-        query(`SELECT state_id, COUNT(*)::int AS count FROM forensic_case ${filterSql} GROUP BY state_id`, filterParams),
-        query(`SELECT case_type, COUNT(*)::int AS count FROM forensic_case ${filterSql} GROUP BY case_type`, filterParams),
-        query(`SELECT COUNT(*)::int AS total FROM evidence_source ${filterSql}`, filterParams),
+        query(`SELECT state_id, COUNT(*)::int AS count FROM forensic_case ${tf.filterFor("forensic_case")} GROUP BY state_id`, tf.params),
+        query(`SELECT case_type, COUNT(*)::int AS count FROM forensic_case ${tf.filterFor("forensic_case")} GROUP BY case_type`, tf.params),
+        query(`SELECT COUNT(*)::int AS total FROM evidence_source ${tf.filterFor("evidence_source")}`, tf.params),
         query(`SELECT COUNT(*)::int AS total FROM ai_finding WHERE state_id = 'UNREVIEWED'`, []),
         query(`SELECT COUNT(*)::int AS total FROM report WHERE state_id = 'DRAFT'`, []),
-        query(`SELECT case_id, case_number, title, case_type, state_id, priority, created_at FROM forensic_case ${filterSql} ORDER BY created_at DESC LIMIT 5`, filterParams),
+        query(`SELECT case_id, case_number, title, case_type, state_id, priority, created_at FROM forensic_case ${tf.filterFor("forensic_case")} ORDER BY created_at DESC LIMIT 5`, tf.params),
       ]);
 
       const statsData = {
@@ -111,6 +114,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
       const qs = request.query as Record<string, string | undefined>;
@@ -124,18 +128,19 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         district: qs.district,
         category: qs.category,
         categoryColumn: "case_type",
-        unit: unitId || undefined,
+        unit: scope.mode === "paths" ? undefined : unitId || undefined,
         unitColumn: "unit_id",
       });
 
       const filterSql = whereClause || (unitId ? `WHERE unit_id = $1` : "");
       const filterParams = whereClause ? params : (unitId ? [unitId] : []);
+      const tf = tableScopedFilter(scope, whereClause, params, { sql: filterSql, params: filterParams });
 
       const casesResult = await query(
         `SELECT case_id, case_number, title, case_type, state_id, priority, created_by, created_at, updated_at
-         FROM forensic_case ${filterSql}
+         FROM forensic_case ${tf.filterFor("forensic_case")}
          ORDER BY created_at DESC`,
-        filterParams,
+        tf.params,
       );
 
       const csvLines: string[] = [];

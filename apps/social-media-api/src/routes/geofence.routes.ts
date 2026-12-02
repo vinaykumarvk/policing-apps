@@ -5,6 +5,7 @@ import {
   createTowerDump, uploadTowerDumpRecords, getTowerDump, getTowerDumpRanked, listTowerDumps
 } from "../services/geofence";
 import { sendError } from "../errors";
+import { dataScope } from "../scope-filter";
 
 export async function registerGeofenceRoutes(app: FastifyInstance): Promise<void> {
   // Geofence CRUD
@@ -58,9 +59,10 @@ export async function registerGeofenceRoutes(app: FastifyInstance): Promise<void
   });
 
   app.get("/api/v1/geofences", async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = (request as any).authUser?.unitId;
-      return { geofences: await listGeofences(unitId) };
+      return { geofences: await listGeofences(unitId, scope.mode === "paths" ? scope.paths : undefined) };
     } catch (err: unknown) {
       request.log.error(err, "Failed to list geofences");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");

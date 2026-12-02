@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { globalSearch, getSearchFacets } from "../services/search";
 import { query } from "../db";
 import { sendError } from "../errors";
+import { dataScope, pathPredicate } from "../scope-filter";
 
 export async function registerSearchRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/search", async (request, reply) => {
@@ -73,6 +74,7 @@ export async function registerSearchRoutes(app: FastifyInstance): Promise<void> 
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const qs = request.query as { caseId?: string; type?: string; page?: number; limit?: number };
       const unitId = request.authUser?.unitId || null;
@@ -92,7 +94,11 @@ export async function registerSearchRoutes(app: FastifyInstance): Promise<void> 
         conditions.push(`e.source_type = $${idx++}`);
         params.push(qs.type);
       }
-      if (unitId) {
+      if (scope.mode === "paths") {
+        // FR-008 §9.3 path mode (D-9: unmapped units = ap)
+        conditions.push(pathPredicate("e.unit_id", idx++));
+        params.push(scope.paths);
+      } else if (unitId) {
         conditions.push(`e.unit_id = $${idx++}`);
         params.push(unitId);
       }

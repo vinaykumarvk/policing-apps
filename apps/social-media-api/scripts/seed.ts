@@ -295,6 +295,27 @@ async function seed() {
   }
   console.log("[SEED] Base organization units created");
 
+  // 1a. AP demo units (AP KAVACH FR-008, AT-FR008-09). social_media.organization_unit has no code column, so the
+  //     unit_id is fixed: it is the unit_key of deploy/hierarchy/org-unit-map.csv. hierarchy_path is set only by the
+  //     reviewed backfill (applyHierarchyBackfill, scripts/migrate.ts), never here.
+  const apUnits = [
+    { unitId: "5a7e0000-0000-4000-8000-000000002814", name: "Guntur District Police Office (AP)", unitType: "DISTRICT" },
+    { unitId: "5a7e0000-0000-4000-8000-000028140001", name: "Guntur PS 01 (AP)", unitType: "POLICE_STATION" },
+    { unitId: "5a7e0000-0000-4000-8000-000028140005", name: "Guntur PS 05 (AP)", unitType: "POLICE_STATION" },
+    { unitId: "5a7e0000-0000-4000-8000-000028140002", name: "Guntur PS 02 (AP)", unitType: "POLICE_STATION" },
+    { unitId: "5a7e0000-0000-4000-8000-000028150001", name: "Palnadu PS 01 (AP)", unitType: "POLICE_STATION" },
+    { unitId: "5a7e0000-0000-4000-8000-000028120001", name: "Krishna PS 01 (AP)", unitType: "POLICE_STATION" },
+  ];
+  for (const u of apUnits) {
+    await query(
+      `INSERT INTO organization_unit (unit_id, name, unit_type, is_active)
+       VALUES ($1::uuid, $2::varchar, $3::varchar, true)
+       ON CONFLICT (unit_id) DO NOTHING`,
+      [u.unitId, u.name, u.unitType],
+    );
+  }
+  console.log("[SEED] AP demo organization units created");
+
   // Get TGCSB HQ unit_id
   const tgcsbResult = await query(`SELECT unit_id FROM organization_unit WHERE name = 'TGCSB Headquarters' LIMIT 1`);
   const tgcsbUnitId = tgcsbResult.rows[0]?.unit_id || null;
