@@ -834,7 +834,9 @@
         "359cb92",
         "e5736e1",
         "cef25e4",
-        "cce7702"
+        "cce7702",
+        "37e0cd1",
+        "abe3fe0"
       ],
       "executor_verdict": "escalated: checks/p03.sh RED on P03-X2 only (TC-019 calibration, TC-026 learnability = oracle conflicts E-1, E-3); all other criteria ok",
       "check": {
@@ -853,7 +855,7 @@
       },
       "escalated": true,
       "escalation": "docs/reviews/P03-escalation.md",
-      "escalation_status": "open",
+      "escalation_status": "re-opened after AM-002-1..5: amended parameters make seed-42 1k/60k exit 2 (N_bg < 0.2N) and 100k exit 3 (PLANTED_EXCEEDS_REFERENCE ECO_CHT/FRG/CYB, CAW_CRU, PRP_DAC)",
       "evidence": "docs/reviews/ap-kavach-P03-evidence.md",
       "operator_inputs": {
         "release": {
@@ -865,6 +867,22 @@
           "decide E-1 (calibration vs LLD FR-002 5.9) and E-3 (learnability)": "open",
           "ratify E-2 planted-volume scaling": "open"
         }
+      },
+      "check_after_amendments": {
+        "run_at": "2026-12-02 16:23",
+        "exit": 1,
+        "red": [
+          "P03-X2",
+          "P03-X3",
+          "P03-X5"
+        ],
+        "ok": [
+          "P03-X1",
+          "P03-X4",
+          "P03-X6",
+          "P03-G"
+        ],
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-162356/"
       }
     }
   },
