@@ -289,6 +289,10 @@ const pa: Record<string, string> = {
   "errors.platform_sso_no_local_user": "ਤੁਹਾਡਾ ਪਲੇਟਫਾਰਮ ਖਾਤਾ ਇਸ ਐਪ ਵਿੱਚ ਅਜੇ ਸੈੱਟ ਨਹੀਂ ਹੈ। ਆਪਣੇ ਪ੍ਰਬੰਧਕ ਨਾਲ ਸੰਪਰਕ ਕਰੋ।",
   "errors.platform_sso_not_configured": "ਇਸ ਐਪ ਲਈ ਪਲੇਟਫਾਰਮ ਸਾਈਨ-ਇਨ ਕੌਂਫਿਗਰ ਨਹੀਂ ਹੈ।",
   "errors.rate_limited": "ਬਹੁਤ ਜ਼ਿਆਦਾ ਸਾਈਨ-ਇਨ ਕੋਸ਼ਿਸ਼ਾਂ। ਇੱਕ ਮਿੰਟ ਉਡੀਕ ਕਰੋ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  // FR-015 WP-5 (pa draft, marked for review)
+  "stepup.title": "ਔਥੈਂਟੀਕੇਟਰ ਜਾਂਚ ਲੋੜੀਂਦੀ ਹੈ",
+  "stepup.body": "ਰਿਪੋਰਟ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰਨ ਲਈ ਨਵੇਂ ਔਥੈਂਟੀਕੇਟਰ ਕੋਡ ਦੀ ਲੋੜ ਹੈ। ਤੁਸੀਂ ਪਲੇਟਫਾਰਮ 'ਤੇ ਪੁਸ਼ਟੀ ਕਰੋਗੇ ਅਤੇ ਇੱਥੇ ਵਾਪਸ ਆਓਗੇ।",
+  "stepup.continue": "ਪਲੇਟਫਾਰਮ 'ਤੇ ਜਾਰੀ ਰੱਖੋ",
 };
 
 export default pa;

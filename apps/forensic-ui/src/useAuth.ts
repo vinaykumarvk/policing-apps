@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { AuthState, apiBaseUrl } from "./types";
-import { readSsoToken, scrubSsoToken } from "./sso";
+import { readSsoToken, scrubSsoToken, takeReturnRoute } from "./sso";
 
 const STORAGE_USER = "forensic_auth_user";
 
@@ -44,9 +44,14 @@ export function useAuth() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.error) throw new Error(typeof data.error === "string" ? data.error : "PLATFORM_SSO_TOKEN_INVALID");
         const newAuth: AuthState = { user: data.user };
+        // FR-015 WP-5 / FR-008 §9.4: back from a platform round trip (step-up) — restore the remembered route. The
+        // hash is set before auth so a first sign-in picks it up; popstate re-routes an already signed-in shell.
+        const returnRoute = takeReturnRoute();
+        if (returnRoute) window.history.replaceState(null, "", returnRoute);
         setAuth(newAuth);
         localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
         setSsoStatus(null);
+        if (returnRoute) window.dispatchEvent(new PopStateEvent("popstate"));
       })
       .catch((err) => {
         console.warn("Platform SSO failed:", err instanceof Error ? err.message : "unknown");
