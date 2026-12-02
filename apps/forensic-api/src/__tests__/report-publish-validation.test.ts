@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
+import { createStepUpSession } from "../middleware/auth";
 
 let app: FastifyInstance;
 let token: string;
@@ -115,6 +116,11 @@ describe("Report transitions are not blocked by MFA (TC-039, LLD FR-001 FX-16)",
     const reportRes = await authInject(app, examinerToken, "POST", "/api/v1/reports", { caseId, title: "TC-039 report" });
     expect(reportRes.statusCode).toBe(201);
     const reportId = JSON.parse(reportRes.payload).report.report_id;
+    // FR-001 R-5 ended with FR-015 WP-5 (PC-001): PUBLISH now consumes a platform MFA step-up. Precondition only —
+    // the supervisor holds a fresh step-up (what a stepup=report_publish launch creates); every assertion is unchanged.
+    // Recorded in docs/reviews/fr015-requirement-driven-test-changes.md (#4).
+    const supervisor = JSON.parse((await authInject(app, supervisorToken, "GET", "/api/v1/auth/me")).payload).user;
+    await createStepUpSession(supervisor.userId, "report_publish");
 
     for (const [tk, transitionId, state] of [
       [examinerToken, "SUBMIT", "PENDING_APPROVAL"],

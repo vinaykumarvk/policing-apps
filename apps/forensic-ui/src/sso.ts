@@ -71,6 +71,53 @@ export function goToPlatform(platformLoginUrl: string): void {
   window.location.assign(platformLaunchUrl(platformLoginUrl));
 }
 
+// ── FR-015 WP-5: report-publish step-up ──
+
+/** sessionStorage key holding the hash route to restore after a platform round trip (FR-008 §9.4 routeKey). */
+export const RETURN_ROUTE_KEY = "forensic_return_route";
+/** Only in-app hash routes are restored (FR-008 §9.4). */
+const RETURN_ROUTE_RE = /^#\/[A-Za-z0-9/_-]{0,200}$/;
+
+/** `<platform>/domains/forensic?stepup=report_publish` — the platform re-verifies TOTP, then launches back here. */
+export function stepUpLaunchUrl(platformLoginUrl: string): string {
+  const path = `domains/${APP_SLUG}?stepup=report_publish`;
+  try {
+    return new URL(path, platformLoginUrl).toString();
+  } catch {
+    return new URL(path, DEFAULT_PLATFORM_LOGIN_URL).toString();
+  }
+}
+
+/**
+ * Remembers the current route, then leaves for the platform step-up. The user presses Publish again after returning;
+ * the mutation is never replayed automatically.
+ */
+export async function goToPlatformStepUp(): Promise<void> {
+  try {
+    window.sessionStorage.setItem(RETURN_ROUTE_KEY, window.location.hash);
+  } catch {
+    // storage blocked: the user lands on the default route after the round trip
+  }
+  let platformLoginUrl = DEFAULT_PLATFORM_LOGIN_URL;
+  try {
+    platformLoginUrl = (await fetchAuthConfig()).platformLoginUrl;
+  } catch {
+    // config unreachable: default platform URL
+  }
+  window.location.assign(stepUpLaunchUrl(platformLoginUrl));
+}
+
+/** Reads and removes the remembered route; returns it only when it is an in-app hash route. */
+export function takeReturnRoute(): string | null {
+  try {
+    const route = window.sessionStorage.getItem(RETURN_ROUTE_KEY);
+    window.sessionStorage.removeItem(RETURN_ROUTE_KEY);
+    return route && RETURN_ROUTE_RE.test(route) ? route : null;
+  } catch {
+    return null;
+  }
+}
+
 const PRE_AUTH_LANGS = ["te", "hi", "pa"];
 
 /** Language for the pre-sign-in screens: the first browser language this app ships (te, hi, pa), else en. */

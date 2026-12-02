@@ -129,6 +129,11 @@ export interface SessionToken {
   expiresAtMs: number;
   /** How the session was authenticated — carried into minted mfa.methods. */
   authMethod: SessionAuthMethod;
+  /**
+   * FR-015 WP-5: epoch ms of the last TOTP verification (`ma`: login or POST /auth/reverify). Undefined for sessions
+   * issued before the step-up release — those count as stale for step-up launches.
+   */
+  mfaAtMs?: number;
 }
 
 async function signPayload(payload: string, secret: string): Promise<string> {
@@ -136,18 +141,43 @@ async function signPayload(payload: string, secret: string): Promise<string> {
   return digest.toString("base64url");
 }
 
+async function encodeSession(
+  fields: { u: string; s: string; e: number; m: SessionAuthMethod; ma?: number },
+  secret: string,
+): Promise<string> {
+  const payload = Buffer.from(JSON.stringify(fields)).toString("base64url");
+  return `${payload}.${await signPayload(payload, secret)}`;
+}
+
+/**
+ * New platform session (FR-015 WP-5 signature): `ma` = mfaAtMs (the TOTP verification time; login passes nowMs).
+ */
 export async function createSessionToken(
   userId: string,
   secret: string,
   nowMs: number,
   ttlSeconds: number,
+  method: SessionAuthMethod = "totp",
+  mfaAtMs: number = nowMs,
 ): Promise<string> {
   const sessionId = `sess-${randomBytes(12).toString("hex")}`;
   const expiresAtMs = nowMs + ttlSeconds * 1000;
-  const payload = Buffer.from(
-    JSON.stringify({ u: userId, s: sessionId, e: expiresAtMs, m: "totp" }),
-  ).toString("base64url");
-  return `${payload}.${await signPayload(payload, secret)}`;
+  return encodeSession({ u: userId, s: sessionId, e: expiresAtMs, m: method, ma: mfaAtMs }, secret);
+}
+
+/**
+ * FR-015 WP-5: the same session (same `s`, same `e` — the lifetime is never extended) with a new `ma` (reverify), or
+ * with no `ma` at all (`undefined`: the fresh TOTP was spent on a step-up launch, so the next step-up re-verifies).
+ */
+export async function reissueSessionToken(
+  session: SessionToken,
+  secret: string,
+  mfaAtMs: number | undefined,
+): Promise<string> {
+  return encodeSession(
+    { u: session.userId, s: session.sessionId, e: session.expiresAtMs, m: session.authMethod, ma: mfaAtMs },
+    secret,
+  );
 }
 
 export async function verifySessionToken(token: string, secret: string, nowMs: number): Promise<SessionToken | null> {
@@ -163,7 +193,7 @@ export async function verifySessionToken(token: string, secret: string, nowMs: n
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     return null;
   }
-  let parsed: { u?: unknown; s?: unknown; e?: unknown; m?: unknown };
+  let parsed: { u?: unknown; s?: unknown; e?: unknown; m?: unknown; ma?: unknown };
   try {
     parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
@@ -178,5 +208,9 @@ export async function verifySessionToken(token: string, secret: string, nowMs: n
   if (parsed.e <= nowMs) {
     return null;
   }
-  return { userId: parsed.u, sessionId: parsed.s, expiresAtMs: parsed.e, authMethod: parsed.m };
+  const session: SessionToken = { userId: parsed.u, sessionId: parsed.s, expiresAtMs: parsed.e, authMethod: parsed.m };
+  if (typeof parsed.ma === "number" && Number.isFinite(parsed.ma)) {
+    session.mfaAtMs = parsed.ma;
+  }
+  return session;
 }

@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import type { QueryFn } from "../types";
-import { sendError, send403, send404 } from "../errors";
+import { sendApiError, sendError, send403, send404 } from "../errors";
 
 export interface TaskRouteDeps {
   queryFn: QueryFn;
@@ -8,7 +8,7 @@ export interface TaskRouteDeps {
   executeTransition: (
     entityId: string, entityType: string, action: string,
     actorId: string, actorType: string, roles: string[], remarks?: string
-  ) => Promise<{ success: boolean; error?: string; newStateId?: string }>;
+  ) => Promise<{ success: boolean; error?: string; newStateId?: string; details?: Record<string, unknown> }>;
 }
 
 export function createTaskRoutes(deps: TaskRouteDeps) {
@@ -86,6 +86,12 @@ export function createTaskRoutes(deps: TaskRouteDeps) {
       const result = await executeTransition(
         task.entity_id, task.entity_type, action, userId, "OFFICER", roles, remarks,
       );
+      if (result.error === "MFA_REQUIRED") {
+        // FR-015 WP-5: the action needs a step-up (forensic report publish); details.action names it.
+        return sendApiError(reply, 403, "MFA_REQUIRED", "Confirm with your authenticator to continue.", {
+          details: result.details,
+        });
+      }
       if (!result.success) {
         return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Task action failed");
       }

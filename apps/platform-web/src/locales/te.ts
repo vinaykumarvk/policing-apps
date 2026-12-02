@@ -141,6 +141,13 @@ const te: Record<string, string> = {
   "errors.username_invalid": "వినియోగదారు పేర్లు 3-64 అక్షరాలు: చిన్న అక్షరాలు, అంకెలు, చుక్కలు, డాష్‌లు.",
   "errors.password_too_short": "పాస్‌వర్డ్ కనీసం 12 అక్షరాలు ఉండాలి.",
   "errors.cannot_disable_self": "మీ స్వంత ఖాతాను మీరు నిలిపివేయలేరు.",
+
+  // reverify (FR-015 WP-5)
+  "reverify.title": "ఇది మీరేనని నిర్ధారించండి",
+  "reverify.body": "ఈ చర్యను కొనసాగించడానికి మీ ఆథెంటికేటర్ యాప్‌లోని కోడ్‌ను నమోదు చేయండి.",
+  "reverify.confirm": "నిర్ధారించండి",
+  "common.cancel": "రద్దు చేయండి",
+  "common.network_error": "ప్లాట్‌ఫామ్‌ను చేరుకోలేకపోయాము. మీ కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
 };
 
 export default te;

@@ -1756,3 +1756,169 @@ button {
   border-color: var(--color-border-strong);
   box-shadow: var(--shadow-sm);
 }
+
+/* ── Step-up re-verification dialog (FR-015 WP-5, ReverifyDialog.tsx) ──
+   Mobile first: a bottom sheet with a sticky, safe-area-aware action footer; from 48rem a centred modal. */
+
+.reverify-backdrop {
+  align-items: flex-end;
+  background: rgba(7, 30, 61, 0.55);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding-top: env(safe-area-inset-top);
+  position: fixed;
+  z-index: calc(var(--z-header) + 10);
+}
+
+.reverify-sheet {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-md);
+  max-height: 90dvh;
+  overflow-y: auto;
+  width: 100%;
+}
+
+.reverify-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.reverify-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-5) var(--space-4) var(--space-3);
+}
+
+.reverify-title {
+  color: var(--color-gov-navy);
+  font-size: clamp(1.15rem, 1rem + 0.8vw, 1.35rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.reverify-text {
+  color: var(--color-text-muted);
+  margin: 0 0 var(--space-2);
+  max-width: 65ch;
+  overflow-wrap: break-word;
+}
+
+.reverify-label {
+  font-weight: 700;
+}
+
+.reverify-input {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1.25rem;
+  letter-spacing: 0.3em;
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-3);
+  width: 100%;
+}
+
+.reverify-input:focus-visible {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus), transparent 78%);
+  outline: none;
+}
+
+.reverify-message {
+  border-radius: var(--radius-sm);
+  margin: 0;
+  overflow-wrap: break-word;
+  padding: var(--space-2) var(--space-3);
+}
+
+.reverify-message--error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.reverify-message--offline {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.reverify-actions {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  bottom: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+  position: sticky;
+}
+
+.reverify-button {
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-weight: 800;
+  min-height: 3rem;
+  padding: 0 var(--space-5);
+  width: 100%;
+}
+
+.reverify-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.reverify-button--primary {
+  background: var(--color-gov-navy);
+  border: 1px solid var(--color-gov-navy);
+  color: var(--color-text-on-brand);
+}
+
+.reverify-button--primary:not(:disabled):hover,
+.reverify-button--primary:not(:disabled):active {
+  background: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
+}
+
+.reverify-button--secondary {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.reverify-button--secondary:not(:disabled):hover,
+.reverify-button--secondary:not(:disabled):active {
+  background: var(--color-bg-elevated);
+}
+
+@media (min-width: 48rem) {
+  .reverify-backdrop {
+    align-items: center;
+    padding: var(--space-4);
+  }
+
+  .reverify-sheet {
+    border-radius: var(--radius-lg);
+    width: min(100%, 36rem);
+  }
+
+  .reverify-body {
+    padding: var(--space-6) var(--space-6) var(--space-3);
+  }
+
+  .reverify-actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    padding: var(--space-3) var(--space-6) var(--space-5);
+    position: static;
+  }
+
+  .reverify-button {
+    min-height: 2.75rem;
+    width: auto;
+  }
+}

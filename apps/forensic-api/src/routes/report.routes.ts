@@ -1,12 +1,97 @@
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { getClient, query } from "../db";
 import { sendError, send404 } from "../errors";
-import { executeTransition } from "../workflow-bridge";
+import { executeTransition, setReportPublishHandler, type TransitionResult } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
+import { STEPUP_AUDIT_CONSUME, writeStepUpAudit } from "../workflow-bridge/audit-writer";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendApiError } from "@puda/api-core";
 
 const requireReportPublish = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
+
+/** FR-015 WP-5 / FR-001 R-5 (PC-001): the step-up action a PUBLISH consumes. */
+const REPORT_PUBLISH_STEPUP = "report_publish";
+const PUBLISH_ROLES = ["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"];
+
+/**
+ * PUBLISH with the MFA step-up (LLD FR-015 WP-5, §5 Transactions). Registered with the workflow bridge as the only
+ * way any caller (this route, POST /api/v1/tasks/:id/action, …) reaches PUBLISHED. In ONE transaction:
+ *   1. lock the report row and re-read its state (a stale best-effort read can never skip the checks);
+ *   2. re-check the publish role guard and the FR-11 AC-04 unreviewed-findings rule on the locked state;
+ *   3. lock the caller's newest unexpired `stepup_session` row for report_publish (FOR UPDATE) — none → ROLLBACK,
+ *      MFA_REQUIRED (details.action = report_publish), report state unchanged;
+ *   4. run the transition on the same client, delete the step-up row (single use), COMMIT.
+ * A failed transition rolls back, so the row survives for a retry. Concurrent publishes serialise on the row lock and
+ * the loser finds no row. From a state where PUBLISH is not available the result is INVALID_STATE (409), as before.
+ */
+async function publishWithStepUp(
+  reportId: string, transitionId: string, userId: string, roles: string[], remarks?: string,
+): Promise<TransitionResult> {
+  const client = await getClient();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    const report = await client.query(`SELECT state_id, case_id FROM report WHERE report_id = $1 FOR UPDATE`, [reportId]);
+    if (report.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return { success: false, error: "ENTITY_NOT_FOUND" };
+    }
+    const publishable = getAvailableTransitions("forensic_report", report.rows[0].state_id)
+      .some((t) => t.transitionId === transitionId && t.toStateId === "PUBLISHED");
+    if (!publishable) {
+      await client.query("ROLLBACK");
+      return { success: false, error: "INVALID_STATE" };
+    }
+    if (!roles.some((r) => PUBLISH_ROLES.includes(r))) {
+      await client.query("ROLLBACK");
+      return { success: false, error: "FORBIDDEN" };
+    }
+    const unreviewed = await client.query(
+      `SELECT COUNT(*) AS unreviewed_count FROM ai_finding WHERE case_id = $1 AND state_id = 'UNREVIEWED'`,
+      [report.rows[0].case_id],
+    );
+    if (parseInt(unreviewed.rows[0].unreviewed_count, 10) > 0) {
+      await client.query("ROLLBACK");
+      return { success: false, error: "UNREVIEWED_FINDINGS" };
+    }
+    const stepup_session = await client.query(
+      `SELECT session_id FROM stepup_session
+        WHERE user_id = $1 AND action_type = $2 AND expires_at > now()
+        ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`,
+      [userId, REPORT_PUBLISH_STEPUP],
+    );
+    if (stepup_session.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return { success: false, error: "MFA_REQUIRED", details: { action: REPORT_PUBLISH_STEPUP } };
+    }
+    const result = await executeTransition(
+      reportId, "forensic_report", transitionId, userId, "OFFICER", roles, remarks, undefined, client,
+    );
+    if (!result.success) {
+      await client.query("ROLLBACK");
+      return result;
+    }
+    await client.query(`DELETE FROM stepup_session WHERE session_id = $1`, [stepup_session.rows[0].session_id]);
+    // Audited in the same transaction: which step-up authorised which publish.
+    await writeStepUpAudit(client, {
+      action: STEPUP_AUDIT_CONSUME,
+      stepupSessionId: stepup_session.rows[0].session_id,
+      actorUserId: userId,
+      detail: { action: REPORT_PUBLISH_STEPUP, reportId, transitionId },
+    });
+    await client.query("COMMIT");
+    // Which step-up authorised the publish (never a token or code).
+    console.info(JSON.stringify({ event: "report_publish_stepup_consumed", reportId, userId, stepupSessionId: stepup_session.rows[0].session_id }));
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+setReportPublishHandler(publishWithStepUp);
 
 function buildReportTemplate(report: Record<string, any>) {
   const content = report.content_jsonb || {};
@@ -426,9 +511,14 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         );
       }
 
-      const result = await executeTransition(
-        id, "forensic_report", transitionId, userId, "OFFICER", roles, remarks,
-      );
+      // FR-015 WP-5: the workflow bridge routes every transition that can reach PUBLISHED (decided from the definition,
+      // not from the best-effort state read above) through publishWithStepUp. Other transitions never need a step-up.
+      const result = await executeTransition(id, "forensic_report", transitionId, userId, "OFFICER", roles, remarks);
+      if (result.error === "MFA_REQUIRED") {
+        return sendApiError(reply, 403, "MFA_REQUIRED", "Confirm with your authenticator to publish.", {
+          details: { action: REPORT_PUBLISH_STEPUP },
+        });
+      }
       if (!result.success) {
         if (result.error === "ENTITY_NOT_FOUND") return send404(reply, "REPORT_NOT_FOUND", "Report not found");
         return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Report transition failed");
