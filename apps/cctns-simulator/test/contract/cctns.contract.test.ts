@@ -150,6 +150,12 @@ drive("cctnsGetFir", "200", async () => {
   expect(r.status).toBe(200);
   expect(r.headers.get("etag")).toBe(`"${firId}:${r.body.fir.record_version}"`);
 });
+drive("cctnsGetFir", "400", async () => {
+  const r = await call("GET", `${base}/firs/abc`, { headers: bearer(full) });
+  validate("cctnsGetFir", r);
+  expect(r.status).toBe(400);
+  expect(r.body.error).toBe("VALIDATION_ERROR");
+});
 drive("cctnsGetFir", "401", async () => {
   const r = await call("GET", `${base}/firs/${firId}`);
   validate("cctnsGetFir", r);

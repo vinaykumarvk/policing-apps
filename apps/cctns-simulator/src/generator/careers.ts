@@ -46,7 +46,10 @@ export interface GenParams {
 export function paramsFor(profile: Profile): GenParams {
   const common = {
     repeat_base_rate: 0.2,
-    careers_per_fir: 0.35,
+    // AM-002-7 (LLD FR-002 §12): largest value in 0.20..0.35 with train seed 42 / 100 000 planting <= 0.65 N and
+    // passing the 0.90 x reference guard — chosen by scripts/choose-careers.ts (0.26: planted 0.6431 N); fixed for
+    // every profile and size
+    careers_per_fir: 0.26,
     extra_firs_poisson: 0.6,
     p_co_accused_repeat_of_r: 0.5,
     anomaly_rate: 0.002,

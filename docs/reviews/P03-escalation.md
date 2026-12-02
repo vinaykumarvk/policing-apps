@@ -152,3 +152,41 @@ Decision needed (any one is enough to unblock; none applied):
 - (c) Relax the step-7 guard (0.2 N) and the AM-002-1 guard (0.9) for small leaves.
 
 The check (`p03-20261202-162356`) is RED on X2, X3 and X5 (all generation failures); X1, X4, X6 and G are ok. The golden fixture and `GENERATOR_CARD.md` were **not** regenerated, because the seed-42 runs exit non-zero; they still show the pre-amendment generator.
+
+## Round 2 (AM-002-6, AM-002-7; merged 2026-12-02) — still OPEN
+
+Implemented:
+- AM-002-6: the anomaly planting probability per cell is `anomaly_rate × 6 × p(h|d)` (`src/generator/planting.ts`).
+- AM-002-7: `scripts/choose-careers.ts` runs a deterministic search on train seed 42 / 100 000 (`--check` guards the fixed value).
+
+| careers_per_fir | 0.35 | 0.34 | 0.33 | 0.32 | 0.31 | 0.30 | 0.29 | 0.28 | 0.27 | **0.26** |
+|---|---|---|---|---|---|---|---|---|---|---|
+| planted / N | 0.800 | 0.783 | 0.765 | 0.747 | 0.731 | 0.714 | 0.695 | 0.678 | 0.661 | **0.643** |
+| leaves over 0.9 × ref | PRP_DAC | PRP_DAC | PRP_DAC | – | – | – | – | – | – | – |
+
+**Chosen: 0.26** (planted 0.6431 N). It is fixed in `paramsFor()` and recorded in `params.careers_per_fir` and the card.
+- **TC-019 at its specified size (seed 42, 100 000, train): PASS.** The worst leaves as a fraction of their tolerance:
+  OTH_NDP 1.070 vs 1.039 % (3.0 % rel, 30 % of the tolerance); CAW_RAP 0.486 vs 0.464 % (0.02 pp, 22 %); CAW_POC
+  1.570 vs 1.595 % (1.6 % rel); PRP_VTH 4.029 vs 4.073 %; BOD_ATM 1.218 vs 1.206 %. PRP leaves: THF 6.16 vs 6.13,
+  BUR 3.04 vs 3.05, VTH 4.03 vs 4.07, ROB 0.23 vs 0.22, DAC 0.03 vs 0.04.
+- P03-X5: 100 k generates and loads in 18 s.
+
+**New blocker: the per-run AM-002-1 guard trips at small N.** Small leaves have only single-digit reference counts,
+so sampling noise alone exceeds 0.9 × reference. This is a property of the guard, not of the parameters:
+
+| Run | Result |
+|---|---|
+| seed 42 / 1 000 / train (D-SIM-1K, golden fixture, TC-005/007, test DBs, `npm start`) | exit 3: PRP_ROB 2 vs ref 2.2, OTH_NDP 13 vs 10.4, OTH_MIS 9 vs 9.7 |
+| seed 43 / 20 000 / holdout (TC-026 evaluation set) | exit 3: OTH_ARM 8 vs ref 6.9 |
+| seed 43 / 1 000 / train | exit 3 (BOD_KID, PRP_ROB, CAW_ASL, CAW_POC, …) |
+| seed 42 / 2 000, 5 000, 6 000 train; seed 42 / 1 000 holdout; seed 42 / 60 000 train | generate |
+
+As a result, **TC-026 was not evaluated**. The test errored while generating the holdout, before any score or label
+was computed, so the single holdout evaluation is still unspent. The golden fixture could not be regenerated (it still
+shows the pre-amendment generator). Check `p03-20261202-162652`, run on fresh containers with the dev DB dropped first:
+X1, X5, X6 and G ok; X2 (9 failed / 26 passed / 80 skipped), X3 and X4 RED, all from the seed-42 / 1 000 exit 3.
+
+Decision needed: limit the AM-002-1 guard to leaves whose reference count is ≥ some minimum, or to runs with
+N ≥ 100 000 (where it was designed), or apply it with a sampling tolerance, e.g. planted ≤ 0.9 × ref + 3√ref.
+Also: `contracts/api.openapi.yaml` v2 now documents `400` for cctnsGetFir. openapi.yaml was regenerated and the
+contract suite has the matching driver.

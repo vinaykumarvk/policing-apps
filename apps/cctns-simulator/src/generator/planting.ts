@@ -124,7 +124,10 @@ export function plantAnomalies(ctx: Ctx): AnomalyPlan[] {
   for (let st = 0; st < ctx.m.stations.length; st++) {
     for (let t = 0; t < tops.length; t++) {
       for (let w = p.anomaly_min_week_index; w < ctx.weeks.length; w++) {
-        if (!rng.bern(rate)) continue;
+        // AM-002-6 (LLD FR-002 §12): cells per head in proportion to the calibrated head mix p(h|d); the mean
+        // rate over the heads stays anomaly_rate (× the AM-002-3 small-N scale)
+        const s = ctx.m.stations[st];
+        if (!rng.bern(rate * tops.length * ctx.topShareByDist[s.distIdx][t])) continue;
         const lambda = lambdaOf(ctx, st, t, w);
         const spike = Math.max(p.anomaly_spike_min, Math.ceil(p.anomaly_spike_k * Math.sqrt(lambda)));
         const wk = ctx.weeks[w];
