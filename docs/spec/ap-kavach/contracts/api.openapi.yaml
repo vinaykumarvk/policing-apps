@@ -497,7 +497,6 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [modelVersionId, areas]
                 required: [modelVersionId, areas, stations]
                 properties:
                   modelVersionId: {type: string, format: uuid}
