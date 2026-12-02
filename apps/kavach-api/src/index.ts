@@ -1,0 +1,69 @@
+// kavach-api entry point — mode branch (LLD FR-004 §4.3; env KAVACH_MODE api|worker).
+// FR-015 D-8 / AMB-21: the security startup guard runs FIRST in both modes, before the config is read and before any
+// port is opened: AUTH_DIRECT_LOGIN=true outside development/test, JWT_EXPIRES_IN > 900 s → FATAL, exit 1. In production
+// it also refuses a database login that owns objects or is superuser (CAV-B05, D-12). Messages name variables only.
+import { assertSecurityConfigAtStartup, securityConfigProblems } from "@puda/api-core";
+import { loadConfig, type KavachConfig } from "./config";
+
+function fatal(message: string): never {
+  console.error(message.startsWith("FATAL") ? message : `FATAL: ${message}`);
+  process.exit(1);
+}
+
+function installShutdown(close: () => Promise<void>): void {
+  const timeoutMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 10_000;
+  let shuttingDown = false;
+  const stop = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[KAVACH] ${signal}: shutting down`);
+    const timer = setTimeout(() => process.exit(1), timeoutMs);
+    timer.unref();
+    close()
+      .then(() => process.exit(0))
+      .catch(() => process.exit(1));
+  };
+  process.on("SIGTERM", () => stop("SIGTERM"));
+  process.on("SIGINT", () => stop("SIGINT"));
+}
+
+async function main(): Promise<void> {
+  // 1. environment-only guard (no I/O), both modes
+  const problems = securityConfigProblems({ requiresPlatformLoginUrl: false });
+  if (problems.length > 0) {
+    for (const line of problems) console.error(line);
+    process.exit(1);
+  }
+  // 2. configuration
+  let config: KavachConfig;
+  try {
+    config = loadConfig();
+  } catch (err) {
+    fatal((err as Error).message);
+  }
+
+  if (config.mode === "worker") {
+    const { startWorker } = await import("./worker");
+    const worker = await startWorker(config);
+    installShutdown(worker.close);
+    return;
+  }
+
+  const { buildKavachApp } = await import("./app");
+  let app: Awaited<ReturnType<typeof buildKavachApp>>;
+  try {
+    app = await buildKavachApp(config);
+  } catch (err) {
+    fatal((err as Error).message); // e.g. ConfigError: "PLATFORM_TOKEN_JWKS_URL missing or invalid" (AM-015-3)
+  }
+  // 3. full guard incl. the production DB-login check (D-12) and the [AUTH] startup lines
+  await assertSecurityConfigAtStartup({
+    appId: "kavach",
+    requiresPlatformLoginUrl: false,
+    dbQuery: (sql) => app.kavach.kavachPool.query(sql),
+  });
+  await app.listen({ host: "0.0.0.0", port: config.port });
+  installShutdown(() => app.close());
+}
+
+main().catch((err) => fatal((err as Error).message));

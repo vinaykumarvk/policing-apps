@@ -1,0 +1,128 @@
+// TS-AUTHZ-01 (kavach-api shell routes) — cases generated at test time from contracts/auth-matrix.yaml rows × roles
+// (no pinned counts, Gate C F-014): unauthenticated → 401 on protected rows, deny → 403, allow/own → 2xx; public rows
+// answer without a session. Cases are generated for every kavach-api row whose operation is a registered route; rows of
+// operations later phases implement (query, map, alerts, sign-off, …) are listed by the closure test, and a registered
+// route WITHOUT a row fails it (NFR-5: every new route is in the auth matrix). Real kavach DB (TH-DB-READY).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { FastifyInstance } from "fastify";
+import { parse } from "yaml";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildTestApp, GUNTUR, launchPair, platformKeys, type Platform } from "./helpers";
+
+interface Row {
+  id: string;
+  operationId: string;
+  method: string;
+  path: string;
+  service: string | string[];
+  auth: "public" | "protected";
+  roles: Record<string, string>;
+}
+interface Role {
+  id: string;
+  kind: "human" | "principal" | "service";
+}
+
+const MATRIX = parse(readFileSync(resolve(__dirname, "../../../../docs/spec/ap-kavach/contracts/auth-matrix.yaml"), "utf8")) as {
+  rows: Row[];
+  roles: Role[];
+};
+const ROLE_KIND = new Map(MATRIX.roles.map((r) => [r.id, r.kind]));
+const KAVACH_ROWS = MATRIX.rows.filter((r) => (Array.isArray(r.service) ? r.service : [r.service]).includes("kavach-api"));
+const fastifyPath = (p: string) => p.replace(/\{([^}]+)\}/g, ":$1");
+const concretePath = (p: string) => p.replace(/\{[^}]+\}/g, "00000000-0000-4000-8000-000000000000");
+
+/**
+ * The route table of the app as the code registers it — read from the source of the route modules is fragile, so the
+ * operations kavach-api implements are taken from Fastify itself (beforeAll) and the per-cell cases are generated for
+ * exactly those rows (declared here; checked against Fastify in the closure test).
+ */
+const IMPLEMENTED_OPERATIONS = ["getHealth", "getReady", "kavachPlatformSso", "kavachGetSession", "kavachLogout"];
+const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includes(r.operationId));
+
+let platform: Platform;
+let app: FastifyInstance;
+
+beforeAll(async () => {
+  platform = await platformKeys();
+  app = await buildTestApp(platform);
+  await app.ready();
+});
+afterAll(async () => {
+  await app?.close();
+});
+
+const isRegistered = (row: Row) => app.hasRoute({ method: row.method as "GET", url: fastifyPath(row.path) });
+
+async function credentialFor(role: string): Promise<{ cookie?: string; authorization?: string }> {
+  const kind = ROLE_KIND.get(role);
+  if (kind === "human") {
+    const token = await app.kavach.session.generateToken({
+      user_id: `u_${role}`,
+      user_type: "PLATFORM_USER",
+      roles: [role],
+      scopePaths: role === "platform_administrator" ? [] : [GUNTUR],
+      postings: [],
+    });
+    return { cookie: `kavach_session=${token}` };
+  }
+  // delegated_officer: a platform delegation token (aud=kavach) presented to kavach-api
+  if (kind === "principal") return { authorization: `Bearer ${(await launchPair(platform)).delegationToken}` };
+  // service principals have no kavach-api credential type yet (client credentials / CI token arrive with FR-012 /
+  // FR-013): an opaque service token is no session
+  return { authorization: `Bearer svc.${role}.token` };
+}
+
+describe("auth-matrix closure for kavach-api routes", () => {
+  it("the implemented operations are exactly the registered rows; every registered API route has a row", () => {
+    expect(IMPLEMENTED_ROWS.map((r) => r.operationId).sort()).toEqual([...IMPLEMENTED_OPERATIONS].sort());
+    const registeredRows = KAVACH_ROWS.filter(isRegistered).map((r) => r.operationId).sort();
+    expect(registeredRows).toEqual([...IMPLEMENTED_OPERATIONS].sort());
+    const lines = app
+      .printRoutes({ commonPrefix: false })
+      .split("\n")
+      .map((l) => l.replace(/^[\s│├└─]+/, "").trim())
+      .filter((l) => /^\/(api|health|ready)/.test(l));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      const [url, methods = ""] = line.split(" (");
+      for (const method of methods.replace(")", "").split(", ").filter((m) => m && m !== "HEAD" && m !== "OPTIONS")) {
+        expect(KAVACH_ROWS.find((r) => r.method === method && fastifyPath(r.path) === url), `${method} ${url} has no auth-matrix row`).toBeDefined();
+      }
+    }
+    const pending = KAVACH_ROWS.filter((r) => !IMPLEMENTED_OPERATIONS.includes(r.operationId)).map((r) => r.operationId);
+    console.log(`[authz-matrix] kavach-api rows implemented by later phases (no route yet): ${pending.length}`);
+  });
+});
+
+describe("TS-AUTHZ-01 cells (rows × roles) for the implemented kavach-api operations", () => {
+  for (const row of IMPLEMENTED_ROWS) {
+    describe(`${row.id} ${row.method} ${row.path} (${row.auth})`, () => {
+      it(row.auth === "protected" ? "no session → 401" : "public: answers without a session (never 401/403)", async () => {
+        const res = await app.inject({ method: row.method as "GET", url: concretePath(row.path), ...(row.method === "GET" ? {} : { payload: {} }) });
+        if (row.auth === "protected") {
+          expect(res.statusCode).toBe(401);
+          expect(res.json().error).toBe("AUTHENTICATION_REQUIRED");
+        } else {
+          expect([401, 403]).not.toContain(res.statusCode);
+        }
+      });
+
+      if (row.auth !== "protected") return;
+      for (const [role, cell] of Object.entries(row.roles)) {
+        it(`${role}: ${cell}`, async () => {
+          const res = await app.inject({ method: row.method as "GET", url: concretePath(row.path), headers: await credentialFor(role) });
+          if (cell === "deny") {
+            // human/principal deny → 403; a service principal without a kavach credential type is refused at auth
+            if (ROLE_KIND.get(role) === "service") expect([401, 403]).toContain(res.statusCode);
+            else expect(res.statusCode).toBe(403);
+          } else {
+            expect(res.statusCode, `${role} ${cell}`).toBeGreaterThanOrEqual(200);
+            expect(res.statusCode, `${role} ${cell}`).toBeLessThan(300);
+          }
+        });
+      }
+    });
+  }
+});

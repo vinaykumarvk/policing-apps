@@ -1,0 +1,72 @@
+// SU-AUDIT-WRITER (LLD FR-004 §4.7; NFR-5; TS-AUDIT-01). kavach.audit_event is append-only (AUDIT_APPEND_ONLY trigger;
+// the runtime logins hold SELECT, INSERT only — CAV-B05). A failed write is logged and never fails the request.
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { logError } from "@puda/api-core";
+import type { QueryFn } from "@puda/api-core";
+import { principalFromSession } from "./auth/principal";
+
+export type AuditOutcome = "ALLOWED" | "DENIED" | "ERROR";
+
+export interface AuditEvent {
+  actorUserId: string;
+  action: string;
+  resource: string;
+  scopePaths: string[];
+  outcome: AuditOutcome;
+  requestId?: string;
+  /** never SQL rows, question text, image bytes or tokens */
+  detail?: Record<string, unknown>;
+}
+
+declare module "fastify" {
+  interface FastifyContextConfig {
+    /** auth-matrix audit_action of the route (e.g. "query.run"); routes without it are not audited by the hook */
+    auditAction?: string;
+  }
+  interface FastifyRequest {
+    auditDetail?: Record<string, unknown>;
+  }
+}
+
+export type AuditWriter = (e: AuditEvent) => Promise<void>;
+
+export function createAuditWriter(queryFn: QueryFn): AuditWriter {
+  return async (e) => {
+    try {
+      await queryFn(
+        `INSERT INTO kavach.audit_event (actor_user_id, action, resource, scope_paths, outcome, request_id, detail)
+         VALUES ($1, $2, $3, $4::ltree[], $5, $6, $7::jsonb)`,
+        [e.actorUserId, e.action, e.resource, e.scopePaths, e.outcome, e.requestId ?? null, JSON.stringify(e.detail ?? {})],
+      );
+    } catch (err) {
+      logError("AUDIT_WRITE_FAILED", { action: e.action, resource: e.resource, error: (err as Error).message });
+    }
+  };
+}
+
+export function outcomeOf(statusCode: number): AuditOutcome {
+  if (statusCode >= 200 && statusCode < 300) return "ALLOWED";
+  if (statusCode === 401 || statusCode === 403 || statusCode === 429) return "DENIED";
+  return "ERROR";
+}
+
+/**
+ * onResponse hook: one audit_event for every response of a route whose config sets `auditAction`, denials included.
+ * actor = principal username or "anonymous"; scope = principal scope or []; resource = "<METHOD> <routerPath>".
+ */
+export function registerAuditHook(app: FastifyInstance, write: AuditWriter): void {
+  app.addHook("onResponse", async (request: FastifyRequest, reply) => {
+    const action = request.routeOptions?.config?.auditAction;
+    if (!action) return;
+    const principal = principalFromSession(request.authUser);
+    await write({
+      actorUserId: principal?.username ?? "anonymous",
+      action,
+      resource: `${request.method} ${request.routeOptions.url ?? request.url.split("?")[0]}`,
+      scopePaths: principal?.scopePaths ?? [],
+      outcome: outcomeOf(reply.statusCode),
+      requestId: request.id,
+      detail: request.auditDetail ?? {},
+    });
+  });
+}

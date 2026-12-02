@@ -1,0 +1,68 @@
+// kavach-api configuration (LLD FR-004 §4.1; env-contract ENV-KAVACH_MODE, ENV-KAVACH_DATABASE_URL,
+// ENV-KAVACH_WORKER_DATABASE_URL, ENV-CCTNS_QUERY_DATABASE_URL, ENV-PLATFORM_TOKEN_*). Every violation throws
+// Error("FATAL: <VAR> …") naming the variable only, never its value; index.ts prints it and exits 1.
+// Later phases (FR-005/006/007/009/011/012/013) append their fields here.
+
+export type KavachMode = "api" | "worker";
+
+export interface KavachConfig {
+  mode: KavachMode;
+  nodeEnv: string;
+  port: number;
+  /** api mode: KAVACH_DATABASE_URL (runtime login kavach_api); worker mode: KAVACH_WORKER_DATABASE_URL (kavach_worker). */
+  kavachDatabaseUrl: string;
+  /** CCTNS_QUERY_DATABASE_URL — required in api mode (query service, FR-004); empty in worker mode. */
+  queryDatabaseUrl: string;
+  queryStatementTimeoutMs: number;
+  dictionaryTtlSeconds: number;
+  imagePolicy: "testing" | "restricted";
+  /** Platform launch / delegation token verification (FR-015 WP-1, AM-015-3). */
+  platformTokenPublicKeys?: string;
+  platformTokenJwksUrl?: string;
+  platformTokenJwksCacheSeconds: number;
+}
+
+function intInRange(env: NodeJS.ProcessEnv, name: string, def: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return def;
+  if (!/^\d+$/.test(raw.trim())) throw new Error(`FATAL: ${name} must be ${min}..${max}`);
+  const n = Number(raw);
+  if (n < min || n > max) throw new Error(`FATAL: ${name} must be ${min}..${max}`);
+  return n;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
+  const rawMode = env.KAVACH_MODE ?? "api";
+  if (rawMode !== "api" && rawMode !== "worker") throw new Error("FATAL: KAVACH_MODE must be api or worker");
+  const mode: KavachMode = rawMode;
+
+  const kavachDatabaseUrl =
+    mode === "worker"
+      ? env.KAVACH_WORKER_DATABASE_URL || env.KAVACH_DATABASE_URL || env.DATABASE_URL || ""
+      : env.KAVACH_DATABASE_URL || env.DATABASE_URL || "";
+  if (!kavachDatabaseUrl) {
+    throw new Error(mode === "worker" ? "FATAL: KAVACH_WORKER_DATABASE_URL is required in worker mode" : "FATAL: KAVACH_DATABASE_URL is required");
+  }
+  const queryDatabaseUrl = env.CCTNS_QUERY_DATABASE_URL || "";
+  if (mode === "api" && !queryDatabaseUrl) throw new Error("FATAL: CCTNS_QUERY_DATABASE_URL is required in api mode");
+
+  const imagePolicy = env.IMAGE_POLICY ?? "testing";
+  if (imagePolicy !== "testing" && imagePolicy !== "restricted") throw new Error("FATAL: IMAGE_POLICY must be testing or restricted");
+
+  const cacheRaw = env.PLATFORM_TOKEN_JWKS_CACHE_SECONDS;
+  const cache = cacheRaw && /^\d+$/.test(cacheRaw) && Number(cacheRaw) > 0 ? Number(cacheRaw) : 300;
+
+  return {
+    mode,
+    nodeEnv: env.NODE_ENV ?? "",
+    port: intInRange(env, "PORT", mode === "worker" ? 8087 : 8086, 1, 65535),
+    kavachDatabaseUrl,
+    queryDatabaseUrl,
+    queryStatementTimeoutMs: intInRange(env, "QUERY_STATEMENT_TIMEOUT_MS", 10000, 1000, 60000),
+    dictionaryTtlSeconds: intInRange(env, "KAVACH_DICTIONARY_TTL_SECONDS", 600, 30, 86400),
+    imagePolicy,
+    ...(env.PLATFORM_TOKEN_PUBLIC_KEYS ? { platformTokenPublicKeys: env.PLATFORM_TOKEN_PUBLIC_KEYS } : {}),
+    ...(env.PLATFORM_TOKEN_JWKS_URL ? { platformTokenJwksUrl: env.PLATFORM_TOKEN_JWKS_URL } : {}),
+    platformTokenJwksCacheSeconds: cache,
+  };
+}
