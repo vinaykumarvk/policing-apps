@@ -1,0 +1,337 @@
+{
+  "crime_head_share": {
+    "source": "NCRB, Crime in India 2022 (published Dec 2023), state-wise tables, Andhra Pradesh row, I = cases registered in 2022. Volume I Table 1A.4 (IPC crimes, PDF pp.46-91) and Table 1A.5 (SLL crimes, PDF pp.92-115); https://www.ncrb.gov.in/uploads/nationalcrimerecordsbureau/custom/1701607577CrimeinIndia2022Book1.pdf . Transcribed 2026-12-02 by the P03 executor; operator confirmation pending (FR-002 O-3). Leaf share = mapped NCRB count / total of all mapped heads (133910).",
+    "year": 2022,
+    "counts": {
+      "BOD_MUR": 925,
+      "BOD_ATM": 1615,
+      "BOD_HRT": 28197,
+      "BOD_KID": 903,
+      "PRP_THF": 8213,
+      "PRP_VTH": 5454,
+      "PRP_BUR": 4086,
+      "PRP_ROB": 294,
+      "PRP_DAC": 49,
+      "CAW_CRU": 11964,
+      "CAW_ASL": 5884,
+      "CAW_RAP": 621,
+      "CAW_POC": 2136,
+      "ECO_CHT": 6098,
+      "ECO_FRG": 266,
+      "ECO_CYB": 418,
+      "RTA_DTH": 7619,
+      "RTA_INJ": 31883,
+      "OTH_NDP": 1391,
+      "OTH_ARM": 47,
+      "OTH_EXC": 14545,
+      "OTH_MIS": 1302
+    },
+    "shares": {
+      "BOD_MUR": 0.006907624523933986,
+      "BOD_ATM": 0.012060339033679337,
+      "BOD_HRT": 0.210566798596072,
+      "BOD_KID": 0.006743335075797177,
+      "PRP_THF": 0.061332238070345754,
+      "PRP_VTH": 0.040728847733552384,
+      "PRP_BUR": 0.030513031140318125,
+      "PRP_ROB": 0.002195504443282802,
+      "PRP_DAC": 0.00036591740721380033,
+      "CAW_CRU": 0.08934358897767157,
+      "CAW_ASL": 0.04393995967440818,
+      "CAW_RAP": 0.004637443058770816,
+      "CAW_POC": 0.01595101187364648,
+      "ECO_CHT": 0.04553804794264805,
+      "ECO_FRG": 0.0019864087820177733,
+      "ECO_CYB": 0.0031214995145993577,
+      "RTA_DTH": 0.05689642297065193,
+      "RTA_INJ": 0.23809274886117543,
+      "OTH_NDP": 0.010387573743559107,
+      "OTH_ARM": 0.0003509820028377268,
+      "OTH_EXC": 0.1086177283249944,
+      "OTH_MIS": 0.009722948248823837
+    },
+    "tables": {
+      "BOD_MUR": "Vol I T1A.4 col 3, PDF p.46",
+      "BOD_ATM": "Vol I T1A.4 col 39, PDF p.50",
+      "BOD_HRT": "Vol I T1A.4 col 51/54/72, PDF p.51,53",
+      "BOD_KID": "Vol I T1A.4 col 129, PDF p.60",
+      "PRP_THF": "Vol I T1A.4 col 269, PDF p.75",
+      "PRP_VTH": "Vol I T1A.4 col 266, PDF p.74",
+      "PRP_BUR": "Vol I T1A.4 col 272, PDF p.75-76",
+      "PRP_ROB": "Vol I T1A.4 col 284, PDF p.76",
+      "PRP_DAC": "Vol I T1A.4 col 290, PDF p.77",
+      "CAW_CRU": "Vol I T1A.4 col 404, PDF p.90",
+      "CAW_ASL": "Vol I T1A.4 col 99, PDF p.56",
+      "CAW_RAP": "Vol I T1A.4 col 174, PDF p.65",
+      "CAW_POC": "Vol I T1A.5 col 18, PDF p.93",
+      "ECO_CHT": "Vol I T1A.4 col 347, PDF p.83",
+      "ECO_FRG": "Vol I T1A.4 col 350, PDF p.84",
+      "ECO_CYB": "Vol I T1A.5 col 79, PDF p.101",
+      "RTA_DTH": "Vol I T1A.4 col 12, PDF p.47",
+      "RTA_INJ": "Vol I T1A.4 col 368, PDF p.86",
+      "OTH_NDP": "Vol I T1A.5 col 109, PDF p.104",
+      "OTH_ARM": "Vol I T1A.5 col 63, PDF p.99",
+      "OTH_EXC": "Vol I T1A.5 col 105 + col 107, PDF p.103",
+      "OTH_MIS": "Vol I T1A.4 col 359, PDF p.85"
+    }
+  },
+  "ncrb_mapping": {
+    "Murder (Sec.302)": "BOD_MUR",
+    "Attempt to commit murder (Sec.307)": "BOD_ATM",
+    "Hurt (simple 26,746 + grievous 1,451)": "BOD_HRT",
+    "Kidnapping & Abduction (Total)": "BOD_KID",
+    "Other thefts (theft excluding motor vehicle)": "PRP_THF",
+    "Auto/Motor vehicle theft": "PRP_VTH",
+    "Burglary (Total)": "PRP_BUR",
+    "Robbery (Sec.392/394/397)": "PRP_ROB",
+    "Dacoity (Total)": "PRP_DAC",
+    "Cruelty by husband or his relatives (Sec.498A)": "CAW_CRU",
+    "Assault on women with intent to outrage her modesty (Total)": "CAW_ASL",
+    "Rape (Sec.376)": "CAW_RAP",
+    "POCSO Act (Total)": "CAW_POC",
+    "Cheating (Sec.420)": "ECO_CHT",
+    "Forgery (Sec.467-469, 471 & 474)": "ECO_FRG",
+    "Information Technology Act, 2000 (SLL)": "ECO_CYB",
+    "Deaths due to negligence relating to road accidents (Sec.304A)": "RTA_DTH",
+    "Rash driving on public way (Total)": "RTA_INJ",
+    "NDPS Act (Total)": "OTH_NDP",
+    "Arms Act (Total)": "OTH_ARM",
+    "Prohibition Act (State) 9,065 + The Excise Act, 1944 5,480": "OTH_EXC",
+    "Disobedience of order duly promulgated by public servant (Sec.188)": "OTH_MIS"
+  },
+  "mapping_notes": [
+    "PRP_THF uses NCRB Other thefts (total theft 13,667 minus motor vehicle theft 5,454).",
+    "CAW_ASL uses the NCRB head total for assault on women with intent to outrage her modesty (Sec.354 alone: 3,047).",
+    "ECO_CYB uses the IT Act line of the SLL table (418), not the cyber-crime total of Vol II Table 9A.1 (2,341), which also counts IPC cheating cases already in ECO_CHT.",
+    "RTA_INJ uses the NCRB Rash driving on public way total (Sec.279 alone or read with 336/337/338), as the LLD FR-002 §4.5 mapping names it.",
+    "OTH_EXC = State Prohibition Act + The Excise Act, 1944 (NCRB has no single combined head)."
+  ],
+  "monthly_index": {
+    "source": "ASSUMPTION",
+    "note": "No published monthly AP crime shares known (FR-002 O-1); LLD FR-002 §4.5 assumed values, normalised to mean 1.",
+    "values": [
+      0.95,
+      0.92,
+      1,
+      1.04,
+      1.08,
+      1.06,
+      1.03,
+      1.02,
+      0.99,
+      1,
+      0.96,
+      0.95
+    ]
+  },
+  "district_head_tilt": {
+    "2801": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2802": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2803": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2804": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2805": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2806": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2807": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2808": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2809": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2810": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2811": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2812": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2813": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2814": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2815": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2816": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2817": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2818": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2819": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2820": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2821": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2822": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2823": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2824": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2825": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    },
+    "2826": {
+      "BOD": 1,
+      "PRP": 1,
+      "CAW": 1,
+      "ECO": 1,
+      "RTA": 1,
+      "OTH": 1
+    }
+  }
+}

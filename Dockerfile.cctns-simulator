@@ -1,0 +1,46 @@
+# ==============================================================================
+# AP KAVACH — CCTNS simulator (FR-002 schema + generator jobs, FR-003 REST API)
+# Multi-stage build like Dockerfile.dopams-api. Synthetic data only.
+#   Runtime : node dist/src/server.js        (CCTNS_SIM_DATABASE_URL = cctns_sim_api / cctns_writer)
+#   Jobs    : migrate (CCTNS_SIM_MIGRATOR_DATABASE_URL, every container start, architecture §9), generate, inject
+# The image keeps tsx (dev dependency) because the migrate/generate/inject jobs are TypeScript scripts.
+# Listens on PORT=8080 inside the image (repo convention); compose maps it to 8090.
+# ==============================================================================
+
+# --- Stage 1: dependencies ---
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/cctns-simulator/package.json apps/cctns-simulator/package.json
+RUN npm ci --workspace=apps/cctns-simulator --include-workspace-root
+
+# --- Stage 2: build ---
+FROM deps AS build
+WORKDIR /app
+COPY tsconfig.base.json ./
+COPY apps/cctns-simulator/tsconfig.json apps/cctns-simulator/
+COPY apps/cctns-simulator/src/ apps/cctns-simulator/src/
+COPY apps/cctns-simulator/data/ apps/cctns-simulator/data/
+RUN npm --workspace apps/cctns-simulator run build
+
+# --- Stage 3: runtime ---
+FROM node:22-alpine AS production
+WORKDIR /app
+RUN addgroup -g 1001 -S appgroup && adduser -S appuser -u 1001 -G appgroup
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY tsconfig.base.json ./
+COPY apps/cctns-simulator/package.json apps/cctns-simulator/tsconfig.json apps/cctns-simulator/
+COPY --from=build /app/apps/cctns-simulator/dist/ apps/cctns-simulator/dist/
+COPY apps/cctns-simulator/src/ apps/cctns-simulator/src/
+COPY apps/cctns-simulator/scripts/ apps/cctns-simulator/scripts/
+COPY apps/cctns-simulator/data/ apps/cctns-simulator/data/
+COPY apps/cctns-simulator/migrations/ apps/cctns-simulator/migrations/
+COPY apps/cctns-simulator/migrations-grants/ apps/cctns-simulator/migrations-grants/
+COPY apps/cctns-simulator/openapi.yaml apps/cctns-simulator/openapi.yaml
+ENV NODE_ENV=production PORT=8080
+USER appuser
+EXPOSE 8080
+WORKDIR /app/apps/cctns-simulator
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8080/health || exit 1
+CMD ["sh", "-c", "npx tsx scripts/migrate.ts && exec node dist/src/server.js"]

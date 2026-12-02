@@ -1,0 +1,115 @@
+{
+  "source": "LLD FR-002 §4.6 — 3 short synthetic English phrases per leaf; brief_facts = \"<MO>. Reported by complainant at <station name_en>.\"",
+  "phrases": {
+    "BOD_MUR": [
+      "attacked with a sharp weapon after a quarrel",
+      "assaulted over a land dispute",
+      "body found near an irrigation canal"
+    ],
+    "BOD_ATM": [
+      "stabbed during a drunken quarrel",
+      "attacked with an iron rod over money dispute",
+      "attempted to run over with a vehicle"
+    ],
+    "BOD_HRT": [
+      "beaten with a stick during a quarrel",
+      "injured in a dispute between neighbours",
+      "assaulted at a village gathering"
+    ],
+    "BOD_KID": [
+      "taken away on the pretext of a job",
+      "abducted while returning from school",
+      "lured away from a bus stand"
+    ],
+    "PRP_THF": [
+      "bag snatched at a bus stand",
+      "cash stolen from a shop counter",
+      "agricultural motor pump stolen from field"
+    ],
+    "PRP_BUR": [
+      "entry by breaking door lock at night",
+      "entry through window grille",
+      "lock broken while house vacant"
+    ],
+    "PRP_ROB": [
+      "gold chain snatched by two persons on a motorcycle",
+      "waylaid on highway and robbed of cash",
+      "mobile phone robbed at knife point"
+    ],
+    "PRP_DAC": [
+      "gang of five entered house armed with sticks",
+      "highway lorry stopped and looted by a gang",
+      "shop looted by armed gang at night"
+    ],
+    "PRP_VTH": [
+      "two-wheeler stolen from parking place",
+      "auto-rickshaw stolen from in front of house",
+      "tractor stolen from farm shed"
+    ],
+    "CAW_CRU": [
+      "harassed for additional dowry",
+      "subjected to physical cruelty by husband",
+      "driven out of matrimonial home"
+    ],
+    "CAW_ASL": [
+      "harassed on the way to work",
+      "outraged modesty at a public place",
+      "stalked and assaulted near residence"
+    ],
+    "CAW_RAP": [
+      "sexual assault on false promise of marriage",
+      "sexual assault by an acquaintance",
+      "sexual assault after luring to an isolated place"
+    ],
+    "CAW_POC": [
+      "sexual harassment of a minor near school",
+      "sexual assault of a minor by a known person",
+      "minor lured with sweets and assaulted"
+    ],
+    "ECO_CHT": [
+      "cheated on the promise of a government job",
+      "money taken for land sale that never happened",
+      "chit fund amount not returned"
+    ],
+    "ECO_FRG": [
+      "forged land documents produced for sale",
+      "fake educational certificates submitted",
+      "forged signature on cheque"
+    ],
+    "ECO_CYB": [
+      "OTP obtained by impersonating bank official",
+      "online shopping fraud through fake website",
+      "money transferred to fake customer care number"
+    ],
+    "RTA_DTH": [
+      "pedestrian hit by speeding lorry",
+      "two-wheeler rider killed in collision with bus",
+      "auto-rickshaw overturned due to rash driving"
+    ],
+    "RTA_INJ": [
+      "two-wheeler hit by car driven rashly",
+      "pedestrian injured by speeding auto-rickshaw",
+      "collision between two motorcycles at junction"
+    ],
+    "OTH_NDP": [
+      "ganja transported in a vehicle",
+      "dry ganja found in possession",
+      "ganja cultivation found in agency area"
+    ],
+    "OTH_ARM": [
+      "country-made pistol found in possession",
+      "unlicensed weapon carried at public place",
+      "sharp-edged weapon carried without licence"
+    ],
+    "OTH_EXC": [
+      "illicit distilled liquor transported",
+      "non-duty-paid liquor sold from shop",
+      "illicit arrack brewing found"
+    ],
+    "OTH_MIS": [
+      "public gathering held in violation of prohibitory order",
+      "shop opened in violation of order",
+      "procession taken out without permission"
+    ]
+  }
+}

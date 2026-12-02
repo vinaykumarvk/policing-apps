@@ -825,6 +825,117 @@
       "escalation": "docs/reviews/P08-escalation.md",
       "escalation_decision": "P08-X2 becomes no new PUDA failures versus base 1f10ff6 (docs/reviews/P08-puda-known-failures.txt); fr001-verify.sh shared count follows shared/ (amended on feat/ap-kavach-p01, merged)",
       "evidence": "docs/reviews/ap-kavach-P08-evidence.md"
+    },
+    "P03": {
+      "name": "CCTNS simulator: schema, synthetic generator, REST interface (FR-002 + FR-003)",
+      "branch": "ap-kavach-p03",
+      "base": "1047793",
+      "commits": [
+        "359cb92",
+        "e5736e1",
+        "cef25e4",
+        "cce7702",
+        "37e0cd1",
+        "abe3fe0",
+        "0c0fed4",
+        "ae0bcbc",
+        "c73558f",
+        "3d8fd73"
+      ],
+      "executor_verdict": "checks/p03.sh GREEN after amendments AM-002-1..10 (2026-12-02); escalation resolved",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p03.sh",
+        "exit": 1,
+        "run_at": "2026-12-02 16:18",
+        "criteria": {
+          "P03-X1": "ok",
+          "P03-X2": "RED (113/115; TC-019, TC-026)",
+          "P03-X3": "ok (15/15)",
+          "P03-X4": "ok (26/26)",
+          "P03-X5": "ok (18 s, laptop not 4 vCPU)",
+          "P03-X6": "ok (233 passed, 0 failed; validate.py PASS)",
+          "P03-G": "ok"
+        }
+      },
+      "escalated": true,
+      "escalation": "docs/reviews/P03-escalation.md",
+      "escalation_status": "resolved (round 5): TC-026 seed 44 precision 0.897 recall 0.867; careers_per_fir 0.26, planted 0.6947 N",
+      "evidence": "docs/reviews/ap-kavach-P03-evidence.md",
+      "operator_inputs": {
+        "release": {
+          "NCRB 2022 share confirmation (FR-002 O-3)": "operator item",
+          "Telugu native review of names/districts/heads (FR-002 O-2)": "operator item",
+          "monthly seasonality source or accept NOT_CALIBRATED (FR-002 O-1)": "operator item"
+        },
+        "before_exit": {
+          "decide E-1 (calibration vs LLD FR-002 5.9) and E-3 (learnability)": "open",
+          "ratify E-2 planted-volume scaling": "open"
+        }
+      },
+      "check_after_amendments": {
+        "run_at": "2026-12-02 16:23",
+        "exit": 1,
+        "red": [
+          "P03-X2",
+          "P03-X3",
+          "P03-X5"
+        ],
+        "ok": [
+          "P03-X1",
+          "P03-X4",
+          "P03-X6",
+          "P03-G"
+        ],
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-162356/"
+      },
+      "check_round2": {
+        "run_at": "2026-12-02 16:27",
+        "exit": 1,
+        "red": [
+          "P03-X2",
+          "P03-X3",
+          "P03-X4"
+        ],
+        "ok": [
+          "P03-X1",
+          "P03-X5",
+          "P03-X6",
+          "P03-G"
+        ],
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-162652/"
+      },
+      "check_round3": {
+        "run_at": "2026-12-02 16:30",
+        "exit": 1,
+        "red": [
+          "P03-X2 (114/115, TC-026)"
+        ],
+        "ok": [
+          "P03-X1",
+          "P03-X3 (15/15)",
+          "P03-X4 (27/27)",
+          "P03-X5 (17 s)",
+          "P03-X6 (233/0)",
+          "P03-G"
+        ],
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-163033/",
+        "containers": "p03-* removed after the run"
+      },
+      "check_final": {
+        "run_at": "2026-12-02",
+        "exit": 0,
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-191454/",
+        "criteria": {
+          "P03-X1": "ok",
+          "P03-X2": "ok (115/115)",
+          "P03-X3": "ok (15/15)",
+          "P03-X4": "ok (27/27)",
+          "P03-X5": "ok (20 s)",
+          "P03-X6": "ok (233/0; validate.py PASS)",
+          "P03-G": "ok"
+        },
+        "containers": "p03-* removed"
+      }
     }
   },
   "requirements": {
@@ -869,6 +980,26 @@
       "phases": {
         "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
         "P09": "kavach-ui part \u2014 pending"
+      }
+    },
+    "FR-002": {
+      "tokens": {
+        "budget": null,
+        "actual": 350000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P03 shared by FR-002 + FR-003 (~170 tool turns); no per-phase budget in phased-plan.yaml"
+      }
+    },
+    "FR-003": {
+      "tokens": {
+        "budget": null,
+        "actual": 350000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P03 shared by FR-002 + FR-003 (~170 tool turns); no per-phase budget in phased-plan.yaml"
       }
     }
   }
