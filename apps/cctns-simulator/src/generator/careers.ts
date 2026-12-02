@@ -50,7 +50,7 @@ export function paramsFor(profile: Profile): GenParams {
     // passing the 0.90 x reference guard — chosen by scripts/choose-careers.ts (0.26: planted 0.6431 N); fixed for
     // every profile and size
     careers_per_fir: 0.26,
-    extra_firs_poisson: 0.6,
+    extra_firs_poisson: 1.0, // AM-002-9 (was 0.6): second-round search, same for both profiles
     p_co_accused_repeat_of_r: 0.5,
     anomaly_rate: 0.002,
     anomaly_spike_min: 8,
@@ -71,7 +71,7 @@ export function paramsFor(profile: Profile): GenParams {
       p_co_accused: { R: 0.75, N: 0.35 },
       p_weapon: { R: 0.45, N: 0.12 },
       p_night: { R: 0.65, N: 0.3 },
-      p_prior: { R: 0.75, N: 0.04 },
+      p_prior: { R: 0.95, N: 0.04 }, // AM-002-9: train-only search (scripts/choose-prior.ts)
       level_multiplier: 1.0,
       head_mix_tilt: {},
       seasonal_phase_shift_days: 0,
@@ -85,7 +85,7 @@ export function paramsFor(profile: Profile): GenParams {
     p_co_accused: { R: 0.71, N: 0.35 },
     p_weapon: { R: 0.417, N: 0.12 },
     p_night: { R: 0.615, N: 0.3 },
-    p_prior: { R: 0.679, N: 0.04 },
+    p_prior: { R: 0.859, N: 0.04 }, // AM-002-9 under the holdout drift rule: N + 0.9 × (R − N)
     level_multiplier: 1.08,
     head_mix_tilt: { PRP: 1.05, ECO: 1.1 },
     seasonal_phase_shift_days: 14,

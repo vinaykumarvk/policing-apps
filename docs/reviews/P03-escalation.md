@@ -218,3 +218,32 @@ Open for the spec owner: the planted repeat-offender signal is now too weak for 
 the train-side precision ≥ 0.85 threshold rule (0.80) leaves recall at 0.61. The options are FR-002 §5.9 /
 FR-010 §6.4 / THR-MODEL-RISK decisions; the holdout was already evaluated once, so any re-assessment needs a new
 holdout seed or an explicit waiver.
+
+## Round 4 (AM-002-9; merged 2026-12-02) — STOPPED before seed 44: AM-002-7 no longer holds
+
+Train-only design search (`scripts/choose-prior.ts`, seed 42 / 60 000, time-ordered 80/20 split within train, FR-010 §6.4 threshold rule):
+
+| R extra FIRs | p(prior\|R) | threshold | precision | recall | ≥0.85 / ≥0.80 |
+|---|---|---|---|---|---|
+| 1 + Poisson(0.6) | 0.80 | 0.51 | 0.858 | 0.484 | no |
+| 1 + Poisson(0.6) | 0.85 | 0.52 | 0.858 | 0.508 | no |
+| 1 + Poisson(0.6) | 0.90 | 0.39 | 0.851 | 0.668 | no |
+| 1 + Poisson(0.6) | 0.95 | 0.17 | 0.870 | 0.784 | no |
+| 1 + Poisson(1.0) | 0.80 | 0.48 | 0.869 | 0.481 | no |
+| 1 + Poisson(1.0) | 0.85 | 0.38 | 0.857 | 0.547 | no |
+| 1 + Poisson(1.0) | 0.90 | 0.33 | 0.877 | 0.680 | no |
+| 1 + Poisson(1.0) | **0.95** | 0.21 | **0.868** | **0.809** | **OK** |
+
+**Chosen: p(prior|R) = 0.95 and R extras 1 + Poisson(1.0)**, set in `paramsFor()`. Holdout uses the drift rule:
+p(prior|R) = 0.04 + 0.9 × (0.95 − 0.04) = 0.859, extras unchanged.
+
+**AM-002-7 re-check fails.** With careers_per_fir = 0.26, train seed 42 / 100 000 now plants **0.6947 N > 0.65 N**.
+The extra priors and extra FIRs add planted volume. The AM-002-8 guard still passes (no leaf over) at 100 k, 60 k and
+1 k train and at the 20 k seed-44 holdout, and N_bg ≥ 0.2 N holds everywhere (0.709 N at 1 k). Per the instruction, I
+did not change careers_per_fir. **TC-026 was not evaluated, so seed 44 is unspent.** The golden fixture and the card
+were not regenerated: the committed fixture and card are from round 3 and no longer match the generator. The p03.sh
+check was not re-run. No p03-* containers exist.
+
+Decision needed: either re-run the AM-002-7 search with the AM-002-9 parameters (it would choose a smaller
+careers_per_fir, which changes the planted signal again and so needs a fresh train-CV confirmation), or raise the
+0.65 N ceiling to ≥ 0.70 N.
