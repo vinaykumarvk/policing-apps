@@ -2,7 +2,7 @@
 # Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
 contract:
   id: CONTRACT-SHARED-UTILITIES
-  version: 8
+  version: 9
   source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
   depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
   status: active
@@ -10,7 +10,7 @@ contract:
 
 utilities:
   - id: SU-AI-SIGNOFF
-    version: 7
+    version: 8
     source_requirement: [AC-012-1, AC-012-2, AC-012-3, AC-012-4, AC-012-5, AC-012-6, BR-G6, "§5 row 9", CAV-B08, "Gate C F-002", "Gate C F-006"]
     depends_on: [SM-AI-OUTPUT, SM-AI-SIGNOFF, SM-AI-OUTPUT-TYPE, SM-LEGACY-GATE, SU-DB-ERROR-MAPPER, SU-DELEGATION-TOKEN]
     status: active
@@ -18,6 +18,7 @@ utilities:
     consumers: [kavach-api, dopams-api, forensic-api, social-media-api]
     migrations: ["001 = data-model/schema-ai-signoff.sql", "002 = data-model/schema-ai-signoff-links.sql (dopams, forensic, social_media only)", "003 = runtime grants (group role ai_signoff_runtime)"]
     migrations_by_app: "aiSignoffMigrations(app): dopams/forensic/social-media → 001, 002, 003; kavach → 001, 003 (LLD FR-012 A-4, A-9)"
+    shared_migrations_by_database: "api-core runMigrations takes an explicit per-database allow-list of packages/api-core/src/migrations/shared files: kavach → [002_connector_dead_letter, 010_nl_assistant, 011_prediction_log_route] (dead letters + LLM/NL logging tables); 001_config_governance (needs user_account) and 005_idempotency_cache are SKIPPED on kavach by that list and the runner logs each skipped file — never a silent skip; dopams/forensic/social-media apply all shared files after their own migrations (FR-001 D-1)"
     migration_rule: "applied by each app's migration runner after the app's own migrations (and after api-core shared migrations; gap-analysis X-07)"
     api: |
       type AppId = 'kavach' | 'dopams' | 'forensic' | 'social-media';

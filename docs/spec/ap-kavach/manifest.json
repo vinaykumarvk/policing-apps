@@ -147,7 +147,14 @@
       "interpretations": "R-01..R-06 confirmed in requirements v1.9 \u00a79.1"
     },
     "phased_plan": {
-      "status": "pending"
+      "status": "complete",
+      "artefacts": [
+        "docs/spec/ap-kavach/phased-plan.yaml",
+        "docs/spec/ap-kavach/phased-plan.md"
+      ],
+      "phases": 19,
+      "critical_path": "P01>P02>P03>P07>P09>P10>P11>P15>P16>P18>P19",
+      "acceptance_cases_assigned": 294
     },
     "pipeline": {
       "status": "pending"
@@ -581,7 +588,8 @@
     {
       "id": "PC-001",
       "source": "LLD FR-001 R-5",
-      "rule": "FR-001 FX-16 (remove blanket MFA rule on forensic report transitions) must not be released before the FR-015 publish step-up; schedule them in the same phase or FR-015 first."
+      "rule": "FR-001 FX-16 (remove blanket MFA rule on forensic report transitions) must not be released before the FR-015 publish step-up; schedule them in the same phase or FR-015 first.",
+      "resolution": "FX-16 lands in P01 (needed for 0 failed); release hold: forensic-api is not deployed from this branch until P06 exit check passes"
     }
   ],
   "pre_production_blockers": [

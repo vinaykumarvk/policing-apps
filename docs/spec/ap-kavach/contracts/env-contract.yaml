@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 9
+  version: 10
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -29,9 +29,10 @@ rules:
     DOPAMS_, FORENSIC_, SM_ (all listed).'
   db_logins: 'Per-service runtime logins (operator decision): <app>_api and <app>_worker (DML-only, never owners) plus <app>_migrator (owner,
     migrations only). kavach: KAVACH_DATABASE_URL = kavach_api, KAVACH_WORKER_DATABASE_URL = kavach_worker, ANALYTICS_DATABASE_URL = kavach_analytics,
-    KAVACH_MIGRATOR_DATABASE_URL = kavach_migrator; domain apps: <APP>_DATABASE_URL = <app>_api (their in-process schedulers run under it until
-    a worker split exists) and <APP>_MIGRATOR_DATABASE_URL. Role creation and grants belong to the data model (DDL owner) and LLD FR-007 / FR-013
-    / FR-015.'
+    KAVACH_MIGRATOR_DATABASE_URL = kavach_migrator; domain apps: <APP>_DATABASE_URL = <app>_api, <APP>_WORKER_DATABASE_URL = <app>_worker (schedulers;
+    falls back to the API URL only in development|test) and <APP>_MIGRATOR_DATABASE_URL. Accepted exception to the <app>_* naming: martin_ro,
+    the read-only tile-server login (MARTIN_DATABASE_URL; SELECT on analytics.area_boundary only). Role creation and grants belong to the data
+    model (DDL owner) and LLD FR-007 / FR-013 / FR-015.'
   third_party_container_vars: Variables consumed only by third-party images and set literally in deploy compose files are exempt from individual
     listing when they carry the image prefix KAFKA_ (KRaft settings such as KAFKA_NODE_ID, KAFKA_PROCESS_ROLES, KAFKA_LISTENERS, KAFKA_CONTROLLER_QUORUM_VOTERS,
     KAFKA_LOG_DIRS) — except KAFKA_AUTO_CREATE_TOPICS_ENABLE, which is a contract setting and listed. MinIO and PostgreSQL image variables that
@@ -62,7 +63,7 @@ variables:
   description: 'kavach DB login kavach_api (DML-only, group kavach_api_runtime) for the api container only. Read by api-core db.ts as `${envPrefix}_DATABASE_URL`
     with prefix KAVACH. The worker uses KAVACH_WORKER_DATABASE_URL and services/analytics uses ANALYTICS_DATABASE_URL (operator decision: per-service
     runtime logins; CAV-B09 relies on the api login having no privilege on analytics.risk_score).'
-  example: postgres://kavach_app:***@kavach-db:5432/kavach
+  example: postgres://kavach_api:***@kavach-db:5432/kavach
 - id: ENV-CCTNS_QUERY_DATABASE_URL
   version: 1
   source_requirement:
@@ -2557,6 +2558,60 @@ variables:
   default: null
   origin: third-party container env (minio/minio, LLD FR-007 A-2)
   description: Static KMS key for MinIO SSE-S3 (encryption at rest).
+  example: null
+- id: ENV-DOPAMS_WORKER_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: DOPAMS_WORKER_DATABASE_URL
+  services:
+  - dopams-api (in-process schedulers)
+  kind: secret
+  required: required (production)
+  default: null
+  origin: coordinator decision 2026-12-02 (DB login split)
+  description: Runtime login dopams_worker (DML-only, never the owner) used by the app's schedulers (expiry sweep, SLA / connector jobs). Falls
+    back to DOPAMS_DATABASE_URL ONLY when NODE_ENV is development or test; in any other environment a missing value is a startup error.
+  example: null
+- id: ENV-FORENSIC_WORKER_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: FORENSIC_WORKER_DATABASE_URL
+  services:
+  - forensic-api (in-process schedulers)
+  kind: secret
+  required: required (production)
+  default: null
+  origin: coordinator decision 2026-12-02 (DB login split)
+  description: Runtime login forensic_worker (DML-only, never the owner) used by the app's schedulers (expiry sweep, SLA / connector jobs). Falls
+    back to FORENSIC_DATABASE_URL ONLY when NODE_ENV is development or test; in any other environment a missing value is a startup error.
+  example: null
+- id: ENV-SM_WORKER_DATABASE_URL
+  version: 1
+  source_requirement:
+  - FR-001
+  - FR-012
+  - 'operator decision: per-service logins'
+  depends_on: []
+  status: active
+  name: SM_WORKER_DATABASE_URL
+  services:
+  - social-media-api (in-process schedulers)
+  kind: secret
+  required: required (production)
+  default: null
+  origin: coordinator decision 2026-12-02 (DB login split)
+  description: Runtime login sm_worker (DML-only, never the owner) used by the app's schedulers (expiry sweep, SLA / connector jobs). Falls back
+    to SM_DATABASE_URL ONLY when NODE_ENV is development or test; in any other environment a missing value is a startup error.
   example: null
 - id: ENV-DELEGATION_TOKEN_TTL_SECONDS
   version: 1

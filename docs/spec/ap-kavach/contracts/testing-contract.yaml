@@ -4,7 +4,7 @@
 # services/analytics/tests/, e2e/tests/.
 contract:
   id: CONTRACT-TESTING
-  version: 8
+  version: 9
   source_requirement: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, "architecture.md §8"]
   depends_on: [CONTRACT-API, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES, CONTRACT-ERROR-TAXONOMY, CONTRACT-NFR-THRESHOLDS]
   status: active
@@ -12,7 +12,7 @@ contract:
 
 harness:
   id: TH-DB-READY
-  version: 1
+  version: 2
   source_requirement: [FR-001, AC-001-1, AC-001-2]
   depends_on: []
   status: active
@@ -20,7 +20,7 @@ harness:
     Existing DB_READY harness (commit e410f62): a vitest globalSetup probes the test database once and tests read
     inject('DB_READY'). New Node services (kavach-api, cctns-simulator, packages/ai-signoff) copy the pattern
     (vitest.config.ts globalSetup + src/test-global-setup.ts).
-  databases: "fresh PostgreSQL 16 from deploy/kavach-db (PostGIS, pgvector, TimescaleDB apache, ltree); app DBs built only from repo migrations + packages/api-core/src/migrations/shared/* + packages/ai-signoff/migrations (AC-001-1)"
+  databases: "fresh PostgreSQL 16 from deploy/kavach-db (PostGIS, pgvector, TimescaleDB apache, ltree); app DBs built only from repo migrations + packages/api-core/src/migrations/shared/* + packages/ai-signoff/migrations (AC-001-1); the kavach DB applies only its shared allow-list (002, 010, 011) and the runner's log must name 001_config_governance and 005_idempotency_cache as skipped-by-allow-list (a test asserts the log line; no silent skip)"
   rules:
     - "In CI, DB_READY=false is a FAILURE, not a skip: the job asserts DB_READY before running (no silent skipping)."
     - "Tests authenticate without direct password login when AUTH_DIRECT_LOGIN=false (CAV-008): test-only SSO minting helper or AUTH_DIRECT_LOGIN=true in the test env, decided in LLD FR-015."
