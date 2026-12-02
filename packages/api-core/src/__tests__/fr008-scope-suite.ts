@@ -150,6 +150,10 @@ export function runFr008ScopeSuite(cfg: ScopeSuiteConfig): void {
   });
 
   describe(`${appId}: FR-008 hierarchy scope (TS-FR008-INT-02)`, () => {
+    // TH-DB-READY: the scope cases must never pass vacuously (P07-X2 selects only this suite).
+    it("requires the database (DB_READY)", () => {
+      expect(cfg.dbReady, "no database: the FR-008 scope cases cannot run (set the app's DATABASE_URL)").toBe(true);
+    });
     it.skipIf(!cfg.dbReady)("TC-056 / AT-FR008-09 range, district, sub-division and circle sessions see exactly their subtree (= SQL ground truth)", async () => {
       for (const [persona, paths] of Object.entries(PERSONAS) as Array<[keyof typeof PERSONAS, readonly string[]]>) {
         const token = await session(paths);
