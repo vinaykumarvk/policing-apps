@@ -103,8 +103,11 @@ VALUES
 ON CONFLICT (flag_key) DO NOTHING;
 
 -- Seed default system prompts
+-- WHERE NOT EXISTS instead of ON CONFLICT: llm_system_prompt has no unique target in every app DB (LLD FR-001 A4).
 INSERT INTO llm_system_prompt (use_case, prompt_text, version, is_active)
-VALUES
-  ('NL_QUERY', 'You are a helpful database query assistant. Generate only SELECT queries. Always include LIMIT. Never modify data.', 1, TRUE),
-  ('PAGE_AGENT', 'You are a UI automation assistant. Help users navigate and interact with the application. Never perform destructive actions without explicit user confirmation.', 1, TRUE)
-ON CONFLICT DO NOTHING;
+SELECT v.use_case, v.prompt_text, 1, TRUE
+FROM (VALUES
+  ('NL_QUERY', 'You are a helpful database query assistant. Generate only SELECT queries. Always include LIMIT. Never modify data.'),
+  ('PAGE_AGENT', 'You are a UI automation assistant. Help users navigate and interact with the application. Never perform destructive actions without explicit user confirmation.')
+) v(use_case, prompt_text)
+WHERE NOT EXISTS (SELECT 1 FROM llm_system_prompt p WHERE p.use_case = v.use_case AND p.version = 1);

@@ -6,4 +6,4 @@ CREATE TABLE IF NOT EXISTS idempotency_cache (
   expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours')
 );
 
-CREATE INDEX idx_idempotency_cache_expires ON idempotency_cache (expires_at);
+CREATE INDEX IF NOT EXISTS idx_idempotency_cache_expires ON idempotency_cache (expires_at);

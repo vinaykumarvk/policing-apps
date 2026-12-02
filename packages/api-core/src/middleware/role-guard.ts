@@ -12,13 +12,20 @@ import { send403 } from "../errors";
  *     // ... route logic
  *   });
  */
-export function createRoleGuard(allowedRoles: string[]) {
+export interface RoleGuardDenial {
+  /** Error code sent with the 403 (default FORBIDDEN). */
+  code?: string;
+  /** Error message sent with the 403 (default "Insufficient permissions"). */
+  message?: string;
+}
+
+export function createRoleGuard(allowedRoles: string[], denial: RoleGuardDenial = {}) {
   return (request: FastifyRequest, reply: FastifyReply): boolean => {
     const userRoles = request.authUser?.roles ?? [];
     if (allowedRoles.some((role) => userRoles.includes(role))) {
       return true;
     }
-    send403(reply, "FORBIDDEN", "Insufficient permissions");
+    send403(reply, denial.code ?? "FORBIDDEN", denial.message ?? "Insufficient permissions");
     return false;
   };
 }

@@ -73,7 +73,8 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
     ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
     : isTestRuntime ? true : [];
 
-  const app = Fastify({ logger, bodyLimit: 10_485_760 }); // 10 MB
+  // Strict request validation (LLD FR-001 D-3): reject undeclared body fields instead of stripping them.
+  const app = Fastify({ logger, bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
 
   await app.register(helmet, {
     contentSecurityPolicy: {

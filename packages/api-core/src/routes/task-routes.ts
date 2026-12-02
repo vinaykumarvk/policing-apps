@@ -67,7 +67,7 @@ export function createTaskRoutes(deps: TaskRouteDeps) {
       const { userId, roles } = request.authUser!;
 
       const taskResult = await queryFn(
-        `SELECT task_id, entity_type, entity_id, state_id, role_id, assigned_to FROM ${taskTableName} WHERE task_id = $1 AND status IN ('PENDING', 'IN_PROGRESS')`,
+        `SELECT task_id, entity_type, entity_id, state_id, role_id, assignee_user_id AS assigned_to FROM ${taskTableName} WHERE task_id = $1 AND status IN ('PENDING', 'IN_PROGRESS')`,
         [id],
       );
       if (taskResult.rows.length === 0) {

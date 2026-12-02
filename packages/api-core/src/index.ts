@@ -39,6 +39,7 @@ export { createAuditLogger } from "./middleware/audit-logger";
 export type { AuditLogger, AuditLoggerConfig } from "./middleware/audit-logger";
 export { createIdempotencyMiddleware } from "./middleware/idempotency";
 export { createRoleGuard } from "./middleware/role-guard";
+export type { RoleGuardDenial } from "./middleware/role-guard";
 export type { IdempotencyMiddleware, IdempotencyMiddlewareConfig } from "./middleware/idempotency";
 
 // Scheduler
@@ -93,3 +94,7 @@ export type { CreatePoolConfig } from "./db";
 // Testing
 export { createTestHelpers } from "./testing/test-helpers";
 export type { TestHelperConfig } from "./testing/test-helpers";
+
+// Migrations (LLD FR-001 D-1)
+export { runMigrations, SHARED_MIGRATIONS_DIR } from "./migrations/runner";
+export type { MigrationSource, RunMigrationsOptions } from "./migrations/runner";

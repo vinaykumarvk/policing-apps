@@ -90,6 +90,9 @@ COPY --from=build /app/packages/authz/dist/ packages/authz/dist/
 # Copy migration scripts (needed for database setup)
 COPY apps/forensic-api/migrations/ apps/forensic-api/migrations/
 
+# Shared migrations (applied after the app folder by migrate-runner; tsc does not copy .sql into dist)
+COPY packages/api-core/src/migrations/shared/ packages/api-core/src/migrations/shared/
+
 # Switch to non-root user
 USER appuser
 

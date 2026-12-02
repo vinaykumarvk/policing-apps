@@ -59,7 +59,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps) {
     app.get("/api/v1/config/roles", async (request, reply) => {
       try {
         const result = await queryFn(
-          `SELECT role_id, role_key, role_label, description, is_active, created_at
+          `SELECT role_id, role_key, display_name AS role_label, description, TRUE AS is_active, created_at
            FROM role ORDER BY role_key ASC`,
         );
         return { roles: result.rows, total: result.rows.length };
