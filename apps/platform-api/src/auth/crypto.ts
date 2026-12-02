@@ -166,9 +166,14 @@ export async function createSessionToken(
 }
 
 /**
- * FR-015 WP-5 reverify: the same session (same `s`, same `e` — the lifetime is never extended) with a new `ma`.
+ * FR-015 WP-5: the same session (same `s`, same `e` — the lifetime is never extended) with a new `ma` (reverify), or
+ * with no `ma` at all (`undefined`: the fresh TOTP was spent on a step-up launch, so the next step-up re-verifies).
  */
-export async function reissueSessionToken(session: SessionToken, secret: string, mfaAtMs: number): Promise<string> {
+export async function reissueSessionToken(
+  session: SessionToken,
+  secret: string,
+  mfaAtMs: number | undefined,
+): Promise<string> {
   return encodeSession(
     { u: session.userId, s: session.sessionId, e: session.expiresAtMs, m: session.authMethod, ma: mfaAtMs },
     secret,

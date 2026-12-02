@@ -37,6 +37,11 @@ const STEPUP_ACTION = "report_publish";
 /** A step-up launch needs a TOTP verified at most this long ago (else the user re-verifies first). */
 export const STEPUP_MAX_MFA_AGE_MS = 300_000;
 
+/** Whether this launch URL requests the (only) supported step-up: `/domains/forensic?stepup=report_publish`. */
+export function isStepUpLaunch(url: URL): boolean {
+  return url.pathname === `${LAUNCH_PREFIX}${STEPUP_APP}` && url.searchParams.get("stepup") === STEPUP_ACTION;
+}
+
 export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   dopams: "https://police-dopams.adssoftek.com",
   iqw: "https://police-complaints.adssoftek.com",
@@ -173,7 +178,8 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
         app,
         outcome: allowed ? "allow" : "deny",
         reason,
-        path: url.pathname,
+        // A step-up launch is recorded as such (FR-015 WP-5 audit trail).
+        path: isStepUpLaunch(url) ? `${url.pathname}?stepup=${STEPUP_ACTION}` : url.pathname,
         claims,
         now: now(),
       }),
@@ -202,7 +208,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
     // FR-015 WP-5 step-up launch: only forensic + report_publish. A TOTP older than 300 s (or a session without `ma`)
     // goes to the platform's re-verify dialog first; nothing is minted on that path.
     let stepUp: { at: number; sa: "report_publish" } | undefined;
-    if (slug === STEPUP_APP && url.searchParams.get("stepup") === STEPUP_ACTION) {
+    if (isStepUpLaunch(url)) {
       const nowMs = now().getTime();
       if (typeof mfaAtMs !== "number" || nowMs - mfaAtMs > STEPUP_MAX_MFA_AGE_MS) {
         const next = `${LAUNCH_PREFIX}${STEPUP_APP}?stepup=${STEPUP_ACTION}`;

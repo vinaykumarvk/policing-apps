@@ -219,6 +219,35 @@ describe("TC-057 publish with step-up, single use", () => {
   });
 });
 
+describe("every path to PUBLISHED needs the step-up (P06 security review F-1: task-action route)", () => {
+  const openTask = async (reportId: string) =>
+    (
+      await query(
+        `SELECT task_id FROM task WHERE entity_id = $1 AND status IN ('PENDING', 'IN_PROGRESS') ORDER BY created_at DESC LIMIT 1`,
+        [reportId],
+      )
+    ).rows[0]?.task_id as string | undefined;
+
+  it.skipIf(!DB_READY)("POST /api/v1/tasks/:id/action PUBLISH without a step-up → 403 MFA_REQUIRED, state unchanged; with one → 200 and the row is consumed", async () => {
+    const reportId = await approvedReport("F-1 task-action report");
+    const taskId = await openTask(reportId);
+    expect(taskId, "APPROVED reports carry an open SUPERVISOR task").toBeTruthy();
+
+    const refused = await authInject(app, supervisorToken, "POST", `/api/v1/tasks/${taskId}/action`, { action: "PUBLISH" });
+    expect(refused.statusCode, refused.payload).toBe(403);
+    const body = JSON.parse(refused.payload);
+    expect(body.error).toBe("MFA_REQUIRED");
+    expect(body.details).toEqual({ action: "report_publish" });
+    expect(await stateOf(reportId)).toBe("APPROVED");
+
+    expect((await stepUpLaunch(15)).statusCode).toBe(200);
+    const ok = await authInject(app, supervisorToken, "POST", `/api/v1/tasks/${taskId}/action`, { action: "PUBLISH" });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(await stateOf(reportId)).toBe("PUBLISHED");
+    expect(await stepUpRows(supervisorId)).toEqual([]);
+  });
+});
+
 describe("TC-058 other transitions unaffected (FR-001 FX-16)", () => {
   it.skipIf(!DB_READY)("SUBMIT and APPROVE succeed without any step-up row", async () => {
     // approvedReport asserts 200 for SUBMIT (examiner1) and APPROVE (dedicated supervisor) with no stepup_session row for the approver.

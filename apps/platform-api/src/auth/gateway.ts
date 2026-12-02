@@ -12,7 +12,7 @@ import {
 } from "./admin-routes";
 import { createSessionToken, matchTotpStep, reissueSessionToken, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
-import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
+import { createLaunchRouter, isLaunchRoute, isStepUpLaunch } from "./launch-routes";
 import type { JWK } from "jose";
 import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/authz/src";
 
@@ -246,6 +246,12 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     if (!found) {
       return json(401, { error: { code: "AUTH_REQUIRED" } });
     }
+    // JSON only (P06 security review F-6): a cross-origin page cannot send application/json without a CORS
+    // preflight, so a same-site sibling cannot burn the user's shared lockout counter with simple requests.
+    const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (contentType !== "application/json") {
+      return json(400, { error: { code: "LOGIN_BODY_INVALID" } });
+    }
     let body: { totp?: unknown; action?: unknown };
     try {
       body = await request.json();
@@ -308,7 +314,18 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
-    return launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs);
+    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs);
+    // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
+    // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.
+    const location = response?.headers.get("location") ?? "";
+    if (found && response && response.status === 302 && isStepUpLaunch(url) && location.includes("#sso=")) {
+      const token = await reissueSessionToken(found.session, options.sessionSecret, undefined);
+      const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - now().getTime()) / 1000));
+      const headers = new Headers(response.headers);
+      headers.append("set-cookie", sessionCookieHeader(token, remainingSeconds, secure)["set-cookie"]);
+      return new Response(null, { status: 302, headers });
+    }
+    return response;
   };
 
   const claimsHeadersFor = async (request: Request): Promise<Record<string, string> | null> => {

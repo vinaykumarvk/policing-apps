@@ -22,10 +22,15 @@ const STEPUP_MAX_TOTP_AGE_SECONDS = 300;
  * Anything else creates nothing. Runs after the nonce was consumed and the local user was mapped.
  */
 export async function createReportPublishStepUp(user: { user_id: string }, claims: LaunchClaims): Promise<void> {
-  if (claims.sa !== "report_publish" || typeof claims.at !== "number") return;
-  const ageSeconds = Date.now() / 1000 - claims.at;
-  if (ageSeconds < -5 || ageSeconds > STEPUP_MAX_TOTP_AGE_SECONDS) return; // 5 s clock tolerance, as for launch tokens
+  if (claims.sa !== "report_publish") return;
+  const ageSeconds = typeof claims.at === "number" ? Date.now() / 1000 - claims.at : Number.NaN;
+  // 5 s clock tolerance for a future `at`, as for launch tokens. Rejections are logged (jti only, never the token).
+  if (!(ageSeconds >= -5 && ageSeconds <= STEPUP_MAX_TOTP_AGE_SECONDS)) {
+    console.warn(JSON.stringify({ event: "stepup_rejected", app: "forensic", jti: claims.n, reason: "TOTP_TOO_OLD" }));
+    return;
+  }
   await createStepUpSession(user.user_id, "report_publish");
+  console.info(JSON.stringify({ event: "stepup_created", app: "forensic", jti: claims.n, action: "report_publish" }));
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {

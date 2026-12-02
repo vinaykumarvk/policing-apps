@@ -150,6 +150,17 @@ describe("TC-051 reverify failures", () => {
     const raw = await gateway.handleAuthRoute(reverifyRequest(cookie, "totp=123456", true));
     expect(raw?.status).toBe(400);
     expect(await errorCode(raw)).toBe("LOGIN_BODY_INVALID");
+    // JSON only: a text/plain "simple request" (no CORS preflight) is refused before the code is even looked at.
+    const plain = await gateway.handleAuthRoute(
+      new Request(REVERIFY, {
+        method: "POST",
+        headers: { cookie, "content-type": "text/plain" },
+        body: JSON.stringify({ totp: await currentCode(at(60)) }),
+      }),
+    );
+    expect(plain?.status).toBe(400);
+    expect(await errorCode(plain)).toBe("LOGIN_BODY_INVALID");
+    expect(evidence.filter((entry) => entry.action === "platform.auth:reverify")).toHaveLength(0);
   });
 
   it("wrong code ×5 → 401 LOGIN_FAILED ×5, then the right code → 429 LOGIN_LOCKED; each denial audited", async () => {
@@ -230,6 +241,37 @@ describe("TC-053 fresh MFA → step-up claims", () => {
     const payload = decodeJwt(tokenOf(await launch(cookieOf(reverified), "/domains/forensic?stepup=report_publish")));
     expect(payload.sa).toBe("report_publish");
     expect(payload.at).toBe(Math.floor(at(900).getTime() / 1000));
+  });
+});
+
+describe("one fresh TOTP buys one step-up launch (P06 security review F-2)", () => {
+  it("a step-up launch re-issues the same session without ma; the next step-up launch re-verifies; normal launches still work", async () => {
+    const cookie = await signIn();
+    const before = (await sessionOf(cookie))!;
+    clock = at(20);
+    const first = await launch(cookie, "/domains/forensic?stepup=report_publish");
+    expect(decodeJwt(tokenOf(first)).sa).toBe("report_publish");
+    const setCookie = first!.headers.get("set-cookie")!;
+    expect(setCookie).toMatch(/^platform_session=/);
+    expect(setCookie).toContain(`Max-Age=${Math.ceil((before.expiresAtMs - clock.getTime()) / 1000)}`);
+    const spent = (await sessionOf(cookieOf(first)))!;
+    expect(spent.sessionId).toBe(before.sessionId);
+    expect(spent.expiresAtMs).toBe(before.expiresAtMs);
+    expect(spent.mfaAtMs).toBeUndefined();
+
+    const second = await launch(cookieOf(first), "/domains/forensic?stepup=report_publish");
+    expect(second?.headers.get("location")).toBe(STEPUP_NEXT);
+    const normal = await launch(cookieOf(first), "/domains/forensic");
+    expect(decodeJwt(tokenOf(normal)).sa).toBeUndefined();
+    expect(normal?.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("the launch decision evidence records the step-up request", async () => {
+    const cookie = await signIn();
+    clock = at(5);
+    await launch(cookie, "/domains/forensic?stepup=report_publish");
+    const launches = evidence.filter((entry) => entry.action === "platform.launch.forensic");
+    expect(launches.at(-1)?.path).toBe("/domains/forensic?stepup=report_publish");
   });
 });
 
