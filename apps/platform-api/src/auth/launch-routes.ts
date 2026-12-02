@@ -28,6 +28,15 @@ import type { AdminEvidenceSink } from "./admin-routes";
 
 const LAUNCH_PREFIX = "/domains/";
 
+/**
+ * FR-015 WP-5 (D-9): the only step-up a launch can carry — app `forensic`, action `report_publish`. Any other
+ * `stepup` value or app is ignored (normal launch).
+ */
+const STEPUP_APP = "forensic";
+const STEPUP_ACTION = "report_publish";
+/** A step-up launch needs a TOTP verified at most this long ago (else the user re-verifies first). */
+export const STEPUP_MAX_MFA_AGE_MS = 300_000;
+
 export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   dopams: "https://police-dopams.adssoftek.com",
   iqw: "https://police-complaints.adssoftek.com",
@@ -61,6 +70,7 @@ export async function createSsoLaunchToken(
   signingKey: PlatformSigningKey,
   now: Date,
   username?: string,
+  stepUp?: { at: number; sa: "report_publish" },
 ): Promise<{ token: string; nonce: string; exp: number }> {
   const extended = claims as PlatformClaims & {
     postings?: PostingClaim[];
@@ -75,6 +85,7 @@ export async function createSsoLaunchToken(
       a: audience,
       j: extended.jurisdiction.paths ?? [],
       postings: extended.postings ?? [],
+      ...(stepUp ? { at: stepUp.at, sa: stepUp.sa } : {}),
     },
     signingKey,
     now,
@@ -104,7 +115,13 @@ export function isLaunchRoute(pathname: string): boolean {
 }
 
 export interface LaunchRouter {
-  handle: (request: Request, claims: PlatformClaims | null, username?: string) => Promise<Response | null>;
+  /** `mfaAtMs`: the session's last TOTP verification (epoch ms; FR-015 WP-5), undefined for pre-release sessions. */
+  handle: (
+    request: Request,
+    claims: PlatformClaims | null,
+    username?: string,
+    mfaAtMs?: number,
+  ) => Promise<Response | null>;
 }
 
 export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRouter {
@@ -116,6 +133,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
     request: Request,
     claims: PlatformClaims | null,
     username?: string,
+    mfaAtMs?: number,
   ): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!isLaunchRoute(url.pathname)) {
@@ -181,9 +199,24 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
     if (!options.signingKey || !ssoBuilder) {
       return new Response(null, { status: 302, headers: { location: target } });
     }
-    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, now(), username);
+    // FR-015 WP-5 step-up launch: only forensic + report_publish. A TOTP older than 300 s (or a session without `ma`)
+    // goes to the platform's re-verify dialog first; nothing is minted on that path.
+    let stepUp: { at: number; sa: "report_publish" } | undefined;
+    if (slug === STEPUP_APP && url.searchParams.get("stepup") === STEPUP_ACTION) {
+      const nowMs = now().getTime();
+      if (typeof mfaAtMs !== "number" || nowMs - mfaAtMs > STEPUP_MAX_MFA_AGE_MS) {
+        const next = `${LAUNCH_PREFIX}${STEPUP_APP}?stepup=${STEPUP_ACTION}`;
+        return new Response(null, {
+          status: 302,
+          headers: { location: `/?reverify=1&next=${encodeURIComponent(next)}`, "cache-control": "no-store" },
+        });
+      }
+      stepUp = { at: Math.floor(mfaAtMs / 1000), sa: STEPUP_ACTION };
+    }
+
+    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, now(), username, stepUp);
     // Log the jti only — never the token (INT-PLATFORM-SSO fragment hygiene).
-    console.log(JSON.stringify({ event: "platform_launch", app: slug, jti: nonce }));
+    console.log(JSON.stringify({ event: "platform_launch", app: slug, jti: nonce, ...(stepUp ? { sa: stepUp.sa } : {}) }));
     return new Response(null, {
       status: 302,
       headers: { location: ssoBuilder(target, token), "cache-control": "no-store", "referrer-policy": "no-referrer" },
