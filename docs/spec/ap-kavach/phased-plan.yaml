@@ -888,3 +888,6 @@ amendments:
     text: "TC-020 / TC-035: runtime login expects 42501 for statements it has no privilege for; trigger codes are asserted as the owner."
   - id: AM-P02-D
     text: "TC-073 in domain DBs: legacy DO INSTEAD NOTHING rules return 0 rows instead of 42501 — accepted (row unchanged + no privilege). Caveat CAV-P02-D: P12 replaces the rules with a raising trigger (additive DDL, no data change) and re-asserts 42501/AUDIT_APPEND_ONLY."
+  - id: AM-P05-M2
+    text: "Operator decision 2026-12-02: the domain UIs' session token in localStorage (P05 security review MEDIUM 2) is accepted until P12. P12 adds a same-origin proxy for each domain UI's /api (nginx + dev server), makes sessions cookie-only (HttpOnly, Secure, SameSite=Strict), removes the token from the platform-sso JSON response and from localStorage, and amends LLD FR-015 §2.3 and the contract accordingly. P12's exit check must assert no token in the JSON body and no token in localStorage (Playwright)."
+    moves: {from: P05, to: P12}

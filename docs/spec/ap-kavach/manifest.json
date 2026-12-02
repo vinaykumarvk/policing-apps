@@ -282,6 +282,11 @@
       "id": "CAV-P02-D",
       "text": "replace legacy DO INSTEAD NOTHING audit rules with a raising trigger; re-assert TC-073 42501",
       "discharge_by": "P12"
+    },
+    {
+      "id": "CAV-P05-M2",
+      "text": "domain UI session token in localStorage; same-origin proxy + cookie-only sessions",
+      "discharge_by": "P12"
     }
   ],
   "quarantined": [],
