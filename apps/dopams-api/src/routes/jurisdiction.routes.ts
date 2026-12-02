@@ -24,10 +24,10 @@ export async function registerJurisdictionRoutes(app: FastifyInstance): Promise<
         return { units: tree };
       }
       const result = await query(
-        `SELECT unit_id, unit_name, parent_id, unit_type, level, path, is_active
+        `SELECT unit_id, code, name AS unit_name, parent_unit_id AS parent_id, unit_type, level, path, is_active
          FROM organization_unit
          WHERE ($1::text IS NULL OR unit_type = $1)
-         ORDER BY COALESCE(path, unit_name)`,
+         ORDER BY COALESCE(path, name)`,
         [unit_type || null],
       );
       return { units: result.rows };
@@ -68,9 +68,9 @@ export async function registerJurisdictionRoutes(app: FastifyInstance): Promise<
       }
 
       const result = await query(
-        `INSERT INTO organization_unit (unit_name, unit_type, parent_id, level, path)
+        `INSERT INTO organization_unit (name, unit_type, parent_unit_id, level, path)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING unit_id, unit_name, unit_type, parent_id, level, path, created_at`,
+         RETURNING unit_id, code, name AS unit_name, unit_type, parent_unit_id AS parent_id, level, path, created_at`,
         [unitName, unitType, parentId || null, level, path],
       );
 

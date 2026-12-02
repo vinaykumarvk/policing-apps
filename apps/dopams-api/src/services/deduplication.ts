@@ -31,7 +31,8 @@ export async function findDuplicates(minSimilarity = 0.5): Promise<number> {
        a.subject_id,
        b.subject_id,
        similarity(a.full_name, b.full_name),
-       jsonb_build_array(
+       -- Drop null elements (LLD FR-001 FX-11; "jsonb - jsonb" is not a valid operator).
+       jsonb_path_query_array(jsonb_build_array(
          CASE WHEN similarity(a.full_name, b.full_name) >= $1 THEN 'name_similarity' END,
          CASE
            WHEN (a.identifiers != '{}' AND b.identifiers != '{}'
@@ -47,7 +48,7 @@ export async function findDuplicates(minSimilarity = 0.5): Promise<number> {
                 )
            THEN 'identifier_match'
          END
-       ) - 'null'::jsonb
+       ), '$[*] ? (@ != null)')
      FROM subject_profile a
      JOIN subject_profile b ON b.subject_id > a.subject_id
      WHERE a.is_merged = FALSE

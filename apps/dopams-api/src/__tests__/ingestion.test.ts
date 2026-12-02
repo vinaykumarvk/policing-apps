@@ -45,8 +45,8 @@ describe("Ingestion Routes", () => {
 
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body);
-    expect(body).toHaveProperty("entries");
-    expect(Array.isArray(body.entries)).toBe(true);
+    expect(body).toHaveProperty("items");
+    expect(Array.isArray(body.items)).toBe(true);
   });
 
   it.skipIf(!DB_READY)("GET /api/v1/ingestion/connectors returns connectors array", async () => {

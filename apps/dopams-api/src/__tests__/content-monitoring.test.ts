@@ -5,6 +5,7 @@ import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
+let analystToken: string;
 let dbReady = false;
 
 beforeAll(async () => {
@@ -12,6 +13,7 @@ beforeAll(async () => {
   dbReady = await isDatabaseReady(app);
   if (dbReady) {
     token = await getAuthToken(app, "officer1", "password");
+    analystToken = await getAuthToken(app, "analyst1", "password");
   }
 });
 
@@ -94,7 +96,7 @@ describe("Content Monitoring — FR-19", () => {
 
   it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition transitions NEW → REVIEWING", async () => {
     if (!createdContentId) return;
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: `/api/v1/content/${createdContentId}/transition`,
       payload: { targetState: "REVIEWING" },
@@ -108,7 +110,7 @@ describe("Content Monitoring — FR-19", () => {
 
   it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition transitions REVIEWING → ESCALATED", async () => {
     if (!createdContentId) return;
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: `/api/v1/content/${createdContentId}/transition`,
       payload: { targetState: "ESCALATED" },
@@ -123,7 +125,7 @@ describe("Content Monitoring — FR-19", () => {
   it.skipIf(!DB_READY)("POST /api/v1/content/:id/transition rejects invalid transition", async () => {
     if (!createdContentId) return;
     // ESCALATED → NEW is not allowed
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: `/api/v1/content/${createdContentId}/transition`,
       payload: { targetState: "NEW" },
@@ -161,7 +163,7 @@ describe("Monitoring Rules — FR-19", () => {
   let createdRuleId: string;
 
   it.skipIf(!DB_READY)("POST /api/v1/content/rules creates monitoring rule", async () => {
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/content/rules",
       payload: {
@@ -191,7 +193,7 @@ describe("Monitoring Rules — FR-19", () => {
 
   it.skipIf(!DB_READY)("DELETE /api/v1/content/rules/:id deactivates rule", async () => {
     if (!createdRuleId) return;
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "DELETE",
       url: `/api/v1/content/rules/${createdRuleId}`,
     });

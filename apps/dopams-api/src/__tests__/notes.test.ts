@@ -14,8 +14,9 @@ beforeAll(async () => {
   if (dbReady) {
     token = await getAuthToken(app, "officer1", "password");
 
-    // Create a lead to attach notes to
-    const res = await authInject(app, token, {
+    // Create a lead to attach notes to (leads are raised by analysts — LLD FR-001 D-5)
+    const analystToken = await getAuthToken(app, "analyst1", "password");
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/leads",
       payload: { sourceType: "HUMINT", summary: "Lead for notes test" },

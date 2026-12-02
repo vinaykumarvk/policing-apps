@@ -84,3 +84,20 @@ describe("Config Governance Routes", () => {
     expect(body.error).toBe("VERSION_NOT_FOUND");
   });
 });
+
+describe("Config roles shape (TC-026, LLD FR-001 FX-05)", () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/roles maps display_name to role_label and is_active true", async () => {
+    const { query } = await import("../db");
+    const res = await authInject(app, token, { method: "GET", url: "/api/v1/config/roles" });
+    expect(res.statusCode).toBe(200);
+    const roles = JSON.parse(res.body).roles;
+    expect(roles.length).toBeGreaterThan(0);
+    const db = await query(`SELECT role_key, display_name FROM role`);
+    const byKey = new Map(db.rows.map((r: any) => [r.role_key, r.display_name]));
+    for (const r of roles) {
+      expect(r.role_key).toBeTruthy();
+      expect(r.role_label).toBe(byKey.get(r.role_key));
+      expect(r.is_active).toBe(true);
+    }
+  });
+});

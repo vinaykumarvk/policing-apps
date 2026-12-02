@@ -5,6 +5,7 @@ import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string;
+let analystToken: string;
 let dbReady = false;
 
 beforeAll(async () => {
@@ -12,6 +13,7 @@ beforeAll(async () => {
   dbReady = await isDatabaseReady(app);
   if (dbReady) {
     token = await getAuthToken(app, "officer1", "password");
+    analystToken = await getAuthToken(app, "analyst1", "password");
   }
 });
 
@@ -69,7 +71,7 @@ describe("Leads CRUD", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/leads creates a new lead", async () => {
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/leads",
       payload: { sourceType: "HUMINT", summary: "Test lead from integration test" },
@@ -109,7 +111,7 @@ describe("Cases CRUD", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/cases creates a new case", async () => {
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/cases",
       payload: { title: "Integration test case" },
@@ -149,7 +151,7 @@ describe("Subjects CRUD", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/subjects creates a new subject", async () => {
-    const res = await authInject(app, token, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/subjects",
       payload: { fullName: "Test Subject", aliases: ["TS"] },

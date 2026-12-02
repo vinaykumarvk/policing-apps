@@ -341,14 +341,14 @@ export async function registerInterrogationRoutes(app: FastifyInstance): Promise
     try {
       const { id } = request.params as { id: string };
       const result = await query(
-        `SELECT report_id, subject_id, case_id, template_id, title, content_jsonb, state_id,
-                conducted_by, conducted_at, location, duration_minutes, created_by, created_at
+        `SELECT report_id, report_ref, subject_id, case_id, template_id, state_id,
+                officer_id AS conducted_by, interrogation_date AS conducted_at, location,
+                questions_answers, summary, created_at
          FROM interrogation_report WHERE report_id = $1`,
         [id],
       );
       if (result.rows.length === 0) return send404(reply, "REPORT_NOT_FOUND", "Interrogation report not found");
       const report = result.rows[0];
-      const content = report.content_jsonb || {};
 
       const sections: Array<{ type: "text" | "keyValue"; title?: string; content?: string; entries?: Array<{ label: string; value: string }> }> = [];
       sections.push({
@@ -362,26 +362,22 @@ export async function registerInterrogationRoutes(app: FastifyInstance): Promise
           { label: "Conducted By", value: report.conducted_by || "N/A" },
           { label: "Conducted At", value: report.conducted_at ? String(report.conducted_at) : "N/A" },
           { label: "Location", value: report.location || "N/A" },
-          { label: "Duration (min)", value: report.duration_minutes ? String(report.duration_minutes) : "N/A" },
         ],
       });
-      if (content.questions) {
-        sections.push({ type: "text" as const, title: "Questions & Answers", content: JSON.stringify(content.questions, null, 2) });
+      if (Array.isArray(report.questions_answers) && report.questions_answers.length > 0) {
+        sections.push({ type: "text" as const, title: "Questions & Answers", content: JSON.stringify(report.questions_answers, null, 2) });
       }
-      if (content.observations) {
-        sections.push({ type: "text" as const, title: "Observations", content: content.observations });
-      }
-      if (content.conclusion) {
-        sections.push({ type: "text" as const, title: "Conclusion", content: content.conclusion });
+      if (report.summary) {
+        sections.push({ type: "text" as const, title: "Summary", content: report.summary });
       }
 
       const template = {
         header: {
-          title: report.title || "Interrogation Report",
+          title: report.report_ref ? `Interrogation Report ${report.report_ref}` : "Interrogation Report",
           subtitle: `DOPAMS Interrogation Report — ${report.report_id}`,
           department: "Drug Operations Planning & Analysis",
           generatedAt: new Date().toISOString(),
-          generatedBy: report.created_by,
+          generatedBy: report.conducted_by,
         },
         sections,
         footer: {

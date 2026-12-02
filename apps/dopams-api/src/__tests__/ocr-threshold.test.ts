@@ -46,6 +46,16 @@ describe("OCR Threshold Tiers (FR-03 AC-03/05)", () => {
     expect([201, 404, 500]).toContain(res.statusCode);
   });
 
+  it.skipIf(!DB_READY)("TC-036 POST /api/v1/ocr/submit rejects lowThreshold above highThreshold", async () => {
+    const res = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/ocr/submit",
+      payload: { evidenceId: "00000000-0000-0000-0000-000000000001", highThreshold: 0.5, lowThreshold: 0.9 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toBe("VALIDATION_ERROR");
+  });
+
   it.skipIf(!DB_READY)("GET /api/v1/ocr/assertions/:evidenceId returns assertions array", async () => {
     const evidenceId = "00000000-0000-0000-0000-000000000001";
     const res = await authInject(app, token, {

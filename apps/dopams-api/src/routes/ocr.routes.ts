@@ -19,21 +19,29 @@ export async function registerOcrRoutes(app: FastifyInstance): Promise<void> {
           evidenceId: { type: "string", format: "uuid" },
           language: { type: "string", enum: ["en", "hi", "te"], default: "en" },
           confidenceThreshold: { type: "number", minimum: 0, maximum: 1, default: 0.7 },
+          // FR-03 AC-03 tier thresholds (LLD FR-001 FX-14)
+          highThreshold: { type: "number", minimum: 0, maximum: 1 },
+          lowThreshold: { type: "number", minimum: 0, maximum: 1 },
         },
       },
     },
   }, async (request, reply) => {
     if (!requireOcrSubmit(request, reply)) return;
     try {
-      const { evidenceId, language, confidenceThreshold } =
-        request.body as { evidenceId: string; language?: string; confidenceThreshold?: number };
+      const { evidenceId, language, confidenceThreshold, highThreshold, lowThreshold } =
+        request.body as { evidenceId: string; language?: string; confidenceThreshold?: number; highThreshold?: number; lowThreshold?: number };
       if (!evidenceId) {
         return send400(reply, "VALIDATION_ERROR", "evidenceId is required");
+      }
+      const high = highThreshold ?? confidenceThreshold ?? 0.7;
+      if (lowThreshold !== undefined && lowThreshold > high) {
+        return send400(reply, "VALIDATION_ERROR", "lowThreshold must not exceed highThreshold");
       }
       const userId = request.authUser?.userId || "";
       const result = await submitOcrJob(evidenceId, userId, {
         language: language || "en",
-        confidenceThreshold: confidenceThreshold ?? 0.7,
+        confidenceThreshold: high,
+        lowThreshold,
       });
       reply.code(201);
       return result;

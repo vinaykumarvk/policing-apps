@@ -51,6 +51,7 @@ describe("Watchlist Priority & Alert Suppression (FR-13)", () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/watchlists/00000000-0000-0000-0000-000000000000/check-alert",
+      payload: { subjectId: "00000000-0000-0000-0000-000000000001" },
     });
     expect([404, 500]).toContain(res.statusCode);
   });

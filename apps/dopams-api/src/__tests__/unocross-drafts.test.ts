@@ -152,3 +152,35 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     }
   });
 });
+
+describe("Unocross draft does not copy identifiers (TC-035, LLD FR-001 FX-10)", () => {
+  it.skipIf(!DB_READY)("stores subject_ref and no identifiers in the draft content", async () => {
+    const analystToken = await getAuthToken(app, "analyst1", "password");
+    const subj = await authInject(app, analystToken, {
+      method: "POST",
+      url: "/api/v1/subjects",
+      payload: { fullName: "TC-035 Subject", identifiers: { aadhaar: "999988887777", pan: "ABCDE1234F" } },
+    });
+    expect(subj.statusCode).toBe(201);
+    const subject = JSON.parse(subj.body).subject;
+    const tmpl = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/unocross/templates",
+      payload: { templateName: `TC-035 Template ${Date.now()}`, templateType: "HAWALA", queryTemplate: "SELECT 1" },
+    });
+    expect(tmpl.statusCode).toBe(201);
+    const res = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/unocross/drafts",
+      payload: { templateId: JSON.parse(tmpl.body).template.template_id, subjectIds: [subject.subject_id] },
+    });
+    expect(res.statusCode).toBe(201);
+    const draft = JSON.parse(res.body).draft;
+    const content = typeof draft.content_jsonb === "string" ? JSON.parse(draft.content_jsonb) : draft.content_jsonb;
+    const first = content.subjects[0];
+    expect(first.subject_ref).toBe(subject.subject_ref);
+    expect(first).not.toHaveProperty("identifiers");
+    expect(first).not.toHaveProperty("aadhaar");
+    expect(JSON.stringify(content)).not.toContain("999988887777");
+  });
+});

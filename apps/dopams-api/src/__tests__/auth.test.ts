@@ -28,7 +28,7 @@ describe("Auth – POST /api/v1/auth/login", () => {
     expect(body).toHaveProperty("token");
     expect(body).toHaveProperty("user");
     expect(body.user.username).toBe("admin");
-    expect(body.user.user_type).toBe("ADMINISTRATOR");
+    expect(body.user.roles).toContain("ADMINISTRATOR");
   });
 
   it.skipIf(!DB_READY)("returns user and token for officer1", async () => {

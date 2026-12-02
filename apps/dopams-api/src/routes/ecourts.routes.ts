@@ -3,6 +3,15 @@ import { query } from "../db";
 import { send400, send404, sendError } from "../errors";
 import { syncCourtCase } from "../services/ecourts-poller";
 
+/** NUMERIC comes back from pg as a string; the API contract and UI type declare a number (LLD FR-001 FX-08). */
+function toCourtCase<T extends { confidence_score?: unknown }>(row: T): T {
+  return {
+    ...row,
+    confidence_score:
+      row.confidence_score === null || row.confidence_score === undefined ? row.confidence_score : Number(row.confidence_score),
+  };
+}
+
 export async function registerEcourtsRoutes(
   app: FastifyInstance,
 ): Promise<void> {
@@ -63,7 +72,7 @@ export async function registerEcourtsRoutes(
           : 0;
 
       return {
-        courtCases: result.rows.map(({ total_count: _, ...r }) => r),
+        courtCases: result.rows.map(({ total_count: _, ...r }) => toCourtCase(r)),
         total,
         limit,
         offset,
@@ -93,7 +102,7 @@ export async function registerEcourtsRoutes(
       const { id } = request.params as { id: string };
 
       const result = await query(
-        `SELECT cc.*, sp.name AS subject_name, dc.case_number AS linked_case_number
+        `SELECT cc.*, sp.full_name AS subject_name, dc.case_number AS linked_case_number
          FROM court_case cc
          LEFT JOIN subject_profile sp ON sp.subject_id = cc.subject_id
          LEFT JOIN dopams_case dc ON dc.case_id = cc.case_id
@@ -105,7 +114,7 @@ export async function registerEcourtsRoutes(
         return send404(reply, "COURT_CASE_NOT_FOUND", "Court case not found");
       }
 
-      return { courtCase: result.rows[0] };
+      return { courtCase: toCourtCase(result.rows[0]) };
     },
   );
 
@@ -183,7 +192,7 @@ export async function registerEcourtsRoutes(
         );
 
         reply.code(201);
-        return { courtCase: result.rows[0] };
+        return { courtCase: toCourtCase(result.rows[0]) };
       } catch (err: unknown) {
         const errMsg = err instanceof Error ? err.message : String(err);
         if (errMsg.includes("unique") || errMsg.includes("duplicate")) {

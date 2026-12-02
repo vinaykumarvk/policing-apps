@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
+import { query } from "../db";
 
 let app: FastifyInstance;
 let token: string;
@@ -63,5 +64,30 @@ describe("Task Routes", () => {
     expect(res.statusCode).toBe(404);
     const body = JSON.parse(res.body);
     expect(body.error).toBe("TASK_NOT_FOUND");
+  });
+});
+
+describe("Task action on an existing task (TC-027, LLD FR-001 FX-04)", () => {
+  it.skipIf(!DB_READY)("reaches the workflow engine (409), not a 500 on assigned_to", async () => {
+    const analystToken = await getAuthToken(app, "analyst1", "password");
+    const leadRes = await authInject(app, analystToken, {
+      method: "POST",
+      url: "/api/v1/leads",
+      payload: { sourceType: "HUMINT", summary: "TC-027 task action lead" },
+    });
+    expect(leadRes.statusCode).toBe(201);
+    const lead = JSON.parse(leadRes.body).lead;
+    const ins = await query(
+      `INSERT INTO task (entity_type, entity_id, state_id, role_id, status)
+       VALUES ('dopams_lead', $1, $2, 'INTELLIGENCE_ANALYST', 'PENDING') RETURNING task_id`,
+      [lead.lead_id, lead.state_id],
+    );
+    const taskId = ins.rows[0].task_id;
+    const res = await authInject(app, analystToken, {
+      method: "POST",
+      url: `/api/v1/tasks/${taskId}/action`,
+      payload: { action: "NO_SUCH_ACTION" },
+    });
+    expect(res.statusCode).toBe(409);
   });
 });

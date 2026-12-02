@@ -101,3 +101,29 @@ describe("Interrogation Report Routes", () => {
     expect(body.error).toBe("REPORT_NOT_FOUND");
   });
 });
+
+describe("Interrogation PDF for an existing report (TC-033, LLD FR-001 FX-12)", () => {
+  it.skipIf(!DB_READY)("returns a PDF", async () => {
+    const analystToken = await getAuthToken(app, "analyst1", "password");
+    const subj = await authInject(app, analystToken, { method: "POST", url: "/api/v1/subjects", payload: { fullName: "TC-033 Subject" } });
+    expect(subj.statusCode).toBe(201);
+    const cse = await authInject(app, analystToken, { method: "POST", url: "/api/v1/cases", payload: { title: "TC-033 Case" } });
+    expect(cse.statusCode).toBe(201);
+    const rep = await authInject(app, analystToken, {
+      method: "POST",
+      url: "/api/v1/interrogation-reports",
+      payload: {
+        subjectId: JSON.parse(subj.body).subject.subject_id,
+        caseId: JSON.parse(cse.body).case.case_id,
+        interrogationDate: new Date().toISOString(),
+        questionsAnswers: [{ question: "Where were you?", answer: "At home", sequence: 1 }],
+      },
+    });
+    expect(rep.statusCode).toBe(201);
+    const reportId = JSON.parse(rep.body).report.report_id;
+    const res = await authInject(app, analystToken, { method: "GET", url: `/api/v1/interrogation-reports/${reportId}/pdf` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("application/pdf");
+    expect(res.rawPayload.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});

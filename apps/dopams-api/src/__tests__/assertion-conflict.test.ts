@@ -59,7 +59,7 @@ describe("Assertion Conflict Routes (FR-04 AC-05)", () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: "/api/v1/subjects/conflicts/00000000-0000-0000-0000-000000000000/resolve",
-      payload: { resolution: "ACCEPT_A" },
+      payload: { resolvedSource: "SOURCE_A" },
     });
     expect([404, 500]).toContain(res.statusCode);
   });

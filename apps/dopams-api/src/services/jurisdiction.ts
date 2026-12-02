@@ -43,11 +43,11 @@ export async function getUnitTree(rootUnitId?: string): Promise<Record<string, u
   if (rootUnitId) {
     const result = await query(
       `WITH RECURSIVE tree AS (
-        SELECT unit_id, unit_name, parent_id, unit_type, level, 0 AS depth
+        SELECT unit_id, name AS unit_name, parent_unit_id AS parent_id, unit_type, level, 0 AS depth
         FROM organization_unit WHERE unit_id = $1
         UNION ALL
-        SELECT o.unit_id, o.unit_name, o.parent_id, o.unit_type, o.level, t.depth + 1
-        FROM organization_unit o JOIN tree t ON o.parent_id = t.unit_id
+        SELECT o.unit_id, o.name AS unit_name, o.parent_unit_id AS parent_id, o.unit_type, o.level, t.depth + 1
+        FROM organization_unit o JOIN tree t ON o.parent_unit_id = t.unit_id
         WHERE t.depth < 10
       ) SELECT * FROM tree ORDER BY depth, unit_name`,
       [rootUnitId],
@@ -56,8 +56,8 @@ export async function getUnitTree(rootUnitId?: string): Promise<Record<string, u
   }
 
   const result = await query(
-    `SELECT unit_id, unit_name, parent_id, unit_type, level, path
-     FROM organization_unit ORDER BY COALESCE(path, unit_name)`,
+    `SELECT unit_id, code, name AS unit_name, parent_unit_id AS parent_id, unit_type, level, path
+     FROM organization_unit ORDER BY COALESCE(path, name)`,
   );
   return result.rows;
 }

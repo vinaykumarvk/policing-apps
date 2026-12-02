@@ -6,6 +6,7 @@ import { DB_READY } from "../test-db-ready";
 let app: FastifyInstance;
 let officerToken: string;
 let supervisorToken: string;
+let analystToken: string;
 let dbReady = false;
 
 beforeAll(async () => {
@@ -14,6 +15,7 @@ beforeAll(async () => {
   if (dbReady) {
     officerToken = await getAuthToken(app, "officer1", "password");
     supervisorToken = await getAuthToken(app, "supervisor1", "password");
+    analystToken = await getAuthToken(app, "analyst1", "password");
   }
 });
 
@@ -63,14 +65,14 @@ describe("Alert transitions", () => {
 describe("Lead transitions", () => {
   it.skipIf(!DB_READY)("GET /api/v1/leads/:id/transitions returns transitions for a lead", async () => {
     // Create a lead first so we always have one
-    const createRes = await authInject(app, officerToken, {
+    const createRes = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/leads",
       payload: { sourceType: "HUMINT", summary: "Workflow test lead" },
     });
     const lead = JSON.parse(createRes.body).lead;
 
-    const res = await authInject(app, officerToken, {
+    const res = await authInject(app, analystToken, {
       method: "GET",
       url: `/api/v1/leads/${lead.lead_id}/transitions`,
     });
@@ -85,14 +87,14 @@ describe("Lead transitions", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/leads/:id/transition returns 409 for invalid transition", async () => {
-    const createRes = await authInject(app, officerToken, {
+    const createRes = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/leads",
       payload: { sourceType: "SIGINT", summary: "Bad transition test" },
     });
     const lead = JSON.parse(createRes.body).lead;
 
-    const res = await authInject(app, officerToken, {
+    const res = await authInject(app, analystToken, {
       method: "POST",
       url: `/api/v1/leads/${lead.lead_id}/transition`,
       payload: { transitionId: "CLOSE_LEAD" }, // not valid from NEW state
@@ -106,14 +108,14 @@ describe("Lead transitions", () => {
 
 describe("Case transitions", () => {
   it.skipIf(!DB_READY)("GET /api/v1/cases/:id/transitions returns transitions for an OPEN case", async () => {
-    const createRes = await authInject(app, officerToken, {
+    const createRes = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/cases",
       payload: { title: "Workflow transition test case" },
     });
     const caseData = JSON.parse(createRes.body).case;
 
-    const res = await authInject(app, officerToken, {
+    const res = await authInject(app, analystToken, {
       method: "GET",
       url: `/api/v1/cases/${caseData.case_id}/transitions`,
     });
@@ -127,7 +129,7 @@ describe("Case transitions", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/cases/:id/transition returns 409 for invalid transition on OPEN case", async () => {
-    const createRes = await authInject(app, officerToken, {
+    const createRes = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/cases",
       payload: { title: "Invalid transition test" },
@@ -144,7 +146,7 @@ describe("Case transitions", () => {
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/cases/:id/transition succeeds for START_INVESTIGATION with supervisor role", async () => {
-    const createRes = await authInject(app, officerToken, {
+    const createRes = await authInject(app, analystToken, {
       method: "POST",
       url: "/api/v1/cases",
       payload: { title: "Case to start investigation" },

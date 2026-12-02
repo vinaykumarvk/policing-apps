@@ -45,6 +45,7 @@ async function seed() {
     { username: "admin", password: "password", fullName: "Admin User", userType: "OFFICER", roleMappings: ["ADMINISTRATOR"] },
     { username: "officer1", password: "password", fullName: "Officer One", userType: "OFFICER", roleMappings: ["INVESTIGATING_OFFICER"] },
     { username: "supervisor1", password: "password", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISORY_OFFICER"] },
+    { username: "analyst1", password: "password", fullName: "Analyst One", userType: "OFFICER", roleMappings: ["INTELLIGENCE_ANALYST"] },
   ];
 
   // Platform SSO landing identity: matches the platform persona username so

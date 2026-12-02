@@ -384,11 +384,12 @@ export async function registerUnocrossRoutes(
           return send404(reply, "TEMPLATE_NOT_FOUND", "Unocross template not found or inactive");
         }
 
-        // Build draft content from template + subjects
+        // Build draft content from template + subjects. Identifiers (Aadhaar/PAN) are field-encrypted
+        // PII (AC-015-4) and are never copied into draft JSON (LLD FR-001 FX-10).
         const subjectData: any[] = [];
         for (const sid of subjectIds) {
           const s = await query(
-            `SELECT subject_id, full_name, aliases, id_number, profile_data FROM subject_profile WHERE subject_id = $1`,
+            `SELECT subject_id, subject_ref, full_name, aliases FROM subject_profile WHERE subject_id = $1`,
             [sid],
           );
           if (s.rows.length > 0) subjectData.push(s.rows[0]);
@@ -588,7 +589,7 @@ export async function registerUnocrossRoutes(
 
         const subjectEntries = (content.subjects || []).map((s: any) => ({
           label: s.full_name || s.subject_id,
-          value: `ID: ${s.id_number || "N/A"}, Aliases: ${(s.aliases || []).join(", ") || "None"}`,
+          value: `ID: ${s.subject_ref || "N/A"}, Aliases: ${(s.aliases || []).join(", ") || "None"}`,
         }));
 
         const pdfGen = createPdfGenerator();

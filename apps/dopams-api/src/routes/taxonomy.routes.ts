@@ -2,6 +2,15 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { send400, send404, sendError } from "../errors";
 
+/** NUMERIC comes back from pg as a string; return numbers (LLD FR-001 FX-09). */
+function toThreshold<T extends { min_score?: unknown; max_score?: unknown }>(r: T): T {
+  return {
+    ...r,
+    min_score: r.min_score === null || r.min_score === undefined ? r.min_score : Number(r.min_score),
+    max_score: r.max_score === null || r.max_score === undefined ? r.max_score : Number(r.max_score),
+  };
+}
+
 export async function registerTaxonomyRoutes(app: FastifyInstance): Promise<void> {
   // GET /api/v1/taxonomy — List categories (tree structure)
   app.get("/api/v1/taxonomy", {
@@ -98,7 +107,7 @@ export async function registerTaxonomyRoutes(app: FastifyInstance): Promise<void
          WHERE t.is_active = TRUE
          ORDER BY c.category_name, t.min_score`,
       );
-      return { thresholds: result.rows };
+      return { thresholds: result.rows.map(toThreshold) };
     } catch (err) {
       request.log.error(err, "Failed to list classification thresholds");
       reply.code(500).send({ error: "INTERNAL_ERROR", message: "Failed to list classification thresholds" });
@@ -133,7 +142,7 @@ export async function registerTaxonomyRoutes(app: FastifyInstance): Promise<void
         [categoryId || null, minScore, maxScore, action],
       );
       reply.code(201);
-      return { threshold: result.rows[0] };
+      return { threshold: toThreshold(result.rows[0]) };
     } catch (err: unknown) {
       request.log.error(err, "Failed to create threshold");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");

@@ -69,3 +69,29 @@ describe("eCourts Routes", () => {
     expect(body.error).toBe("COURT_CASE_NOT_FOUND");
   });
 });
+
+describe("eCourts read types (TC-032, LLD FR-001 FX-08)", () => {
+  it.skipIf(!DB_READY)("returns confidence_score as a number on GET by id and in the list", async () => {
+    const cnr = `CNR-TC032-${Date.now()}`;
+    const createRes = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/court-cases",
+      payload: { cnrNumber: cnr, caseNumber: "CC/2026/032", courtName: "District Court, TC-032", confidenceScore: 0.35 },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const created = JSON.parse(createRes.body).courtCase;
+    expect(created.confidence_score).toBe(0.35);
+
+    const getRes = await authInject(app, token, { method: "GET", url: `/api/v1/court-cases/${created.court_case_id}` });
+    expect(getRes.statusCode).toBe(200);
+    const one = JSON.parse(getRes.body).courtCase;
+    expect(one.confidence_score).toBe(0.35);
+    expect(one.subject_name).toBeNull();
+
+    const listRes = await authInject(app, token, { method: "GET", url: "/api/v1/court-cases?limit=200" });
+    expect(listRes.statusCode).toBe(200);
+    const row = JSON.parse(listRes.body).courtCases.find((c: any) => c.court_case_id === created.court_case_id);
+    expect(row).toBeDefined();
+    expect(row.confidence_score).toBe(0.35);
+  });
+});

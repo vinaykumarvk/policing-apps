@@ -28,8 +28,8 @@ describe("Evidence Chain of Custody — FR-22", () => {
       method: "POST",
       url: "/api/v1/evidence",
       payload: {
-        fileName: "test-evidence.txt",
-        mimeType: "text/plain",
+        fileName: "test-evidence.pdf",
+        mimeType: "application/pdf",
         fileContent,
       },
     });
@@ -39,7 +39,7 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.evidence).toBeDefined();
     expect(body.evidence.evidence_id).toBeDefined();
     expect(body.evidence.hash_sha256).toBeTruthy();
-    expect(body.evidence.file_name).toBe("test-evidence.txt");
+    expect(body.evidence.file_name).toBe("test-evidence.pdf");
     expect(body.evidence.integrity_status).toBe("PENDING");
     createdEvidenceId = body.evidence.evidence_id;
   });
@@ -111,6 +111,21 @@ describe("Evidence Chain of Custody — FR-22", () => {
     expect(body.events.length).toBeGreaterThan(0);
     // Should have CREATED event at minimum
     expect(body.events.some((e: any) => e.action === "CREATED")).toBe(true);
+  });
+
+  it.skipIf(!DB_READY)("TC-037 CREATED custody event carries the evidence hash (LLD FR-001 FX-02)", async () => {
+    const createRes = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/evidence",
+      payload: { fileName: "tc037.pdf", mimeType: "application/pdf", fileContent: Buffer.from("tc037").toString("base64") },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const evidence = JSON.parse(createRes.body).evidence;
+    const res = await authInject(app, token, { method: "GET", url: `/api/v1/evidence/${evidence.evidence_id}/custody-chain` });
+    expect(res.statusCode).toBe(200);
+    const created = JSON.parse(res.body).events.find((e: any) => e.action === "CREATED");
+    expect(created).toBeDefined();
+    expect(created.hash_after).toBe(evidence.hash_sha256);
   });
 
   it.skipIf(!DB_READY)("POST /api/v1/evidence/:id/legal-hold toggles legal hold", async () => {
