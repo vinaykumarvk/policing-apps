@@ -26,22 +26,39 @@ export interface PlatformSsoUser {
   unit_id: string | null;
 }
 
+type GenerateTokenInput = Parameters<AuthMiddleware["generateToken"]>[0];
+
 export interface PlatformSsoOptions {
   appId: "dopams" | "forensic" | "social-media" | "kavach";
-  /** from createAuthMiddleware: generateToken, setAuthCookie */
-  auth: Pick<AuthMiddleware, "generateToken" | "setAuthCookie">;
+  /** from createAuthMiddleware: generateToken, setAuthCookie (kavach: its own session module; generateToken may be async) */
+  auth: {
+    generateToken: (user: GenerateTokenInput) => string | Promise<string>;
+    setAuthCookie: AuthMiddleware["setAuthCookie"];
+  };
   queryFn: QueryFn;
   jwks: JwksResolver | null;
   /** kavach only (FR-012 verifies it in onVerified). */
   bodyExtra?: "delegationToken";
-  /** Throws a mapped error to abort (kavach). */
-  onVerified?: (claims: LaunchClaims, body: Record<string, unknown>) => Promise<void>;
+  /**
+   * Throws a mapped error (`statusCode` + `code`) to abort (kavach). Its result is the "verified context" handed to
+   * findUser / findRoles / onIssued / responseUser (kavach: the verified delegation principal).
+   */
+  onVerified?: (claims: LaunchClaims, body: Record<string, unknown>) => Promise<unknown>;
   /** Forensic step-up (WP-5). */
   onSession?: (user: { user_id: string }, claims: LaunchClaims) => Promise<void>;
-  /** Override the user lookup (kavach has its own user table). */
-  findUser?: (username: string) => Promise<PlatformSsoUser | null>;
+  /** Override the user lookup (kavach has no local user table: the platform claims are the identity). */
+  findUser?: (username: string, claims: LaunchClaims, verified: unknown) => Promise<PlatformSsoUser | null>;
   /** Override the role lookup. */
-  findRoles?: (userId: string) => Promise<string[]>;
+  findRoles?: (userId: string, claims: LaunchClaims, verified: unknown) => Promise<string[]>;
+  /**
+   * Override the single-use nonce (D-4): resolves true when this call consumed the nonce, false on a replay. Default:
+   * the app DB's sso_launch_nonce table (the kavach DB has none; kavach-api supplies its own).
+   */
+  consumeNonce?: (claims: LaunchClaims) => Promise<boolean>;
+  /** After the session token is minted, before the cookie is set (kavach: keep the delegation token server-side). */
+  onIssued?: (issued: { token: string; user: PlatformSsoUser; roles: string[] }, claims: LaunchClaims, verified: unknown) => Promise<void>;
+  /** Shape of `user` in the 200 response (kavach: contract SessionUser). Default: the local user row plus roles. */
+  responseUser?: (user: PlatformSsoUser, roles: string[], claims: LaunchClaims, verified: unknown) => Record<string, unknown>;
   /** Clock (tests). */
   now?: () => Date;
 }
@@ -136,31 +153,35 @@ export function registerPlatformSsoRoute(app: FastifyInstance, o: PlatformSsoOpt
         return refuse(request, reply, 401, "PLATFORM_SSO_TOKEN_INVALID");
       }
 
-      // 3. App-specific checks (kavach delegation token).
-      if (o.onVerified) await o.onVerified(claims, body);
+      // 3. App-specific checks (kavach: scope + delegation token).
+      const verified = o.onVerified ? await o.onVerified(claims, body) : undefined;
 
       // 4. Single-use nonce, consumed BEFORE user mapping (D-4): replays of tokens for unmapped users fail too.
-      const exp = Math.ceil(claims.e / 1000);
-      const consumed = await o.queryFn(
-        `INSERT INTO sso_launch_nonce (nonce, expires_at)
+      if (o.consumeNonce) {
+        if (!(await o.consumeNonce(claims))) return refuse(request, reply, 401, "PLATFORM_SSO_TOKEN_REPLAYED", claims.n);
+      } else {
+        const exp = Math.ceil(claims.e / 1000);
+        const consumed = await o.queryFn(
+          `INSERT INTO sso_launch_nonce (nonce, expires_at)
          VALUES ($1, to_timestamp($2))
          ON CONFLICT (nonce) DO NOTHING
          RETURNING nonce`,
-        [claims.n, exp],
-      );
-      if (!consumed.rowCount) return refuse(request, reply, 401, "PLATFORM_SSO_TOKEN_REPLAYED", claims.n);
-      await o.queryFn(`DELETE FROM sso_launch_nonce WHERE expires_at < now() - interval '1 hour'`);
+          [claims.n, exp],
+        );
+        if (!consumed.rowCount) return refuse(request, reply, 401, "PLATFORM_SSO_TOKEN_REPLAYED", claims.n);
+        await o.queryFn(`DELETE FROM sso_launch_nonce WHERE expires_at < now() - interval '1 hour'`);
+      }
 
       // 5. Exact-username mapping; no fallback account.
-      const user = await findUser(claims.u);
+      const user = await findUser(claims.u, claims, verified);
       if (!user) return refuse(request, reply, 403, "PLATFORM_SSO_NO_LOCAL_USER", claims.n);
-      const roles = await findRoles(user.user_id);
+      const roles = await findRoles(user.user_id, claims, verified);
 
       // 6. App hook (forensic step-up).
       if (o.onSession) await o.onSession({ user_id: user.user_id }, claims);
 
       // 7. App session (iss = aud = appId, ≤ 15 min) carrying the launch scope.
-      const token = o.auth.generateToken({
+      const token = await o.auth.generateToken({
         user_id: user.user_id,
         user_type: user.user_type,
         roles,
@@ -169,9 +190,11 @@ export function registerPlatformSsoRoute(app: FastifyInstance, o: PlatformSsoOpt
         postings: claims.postings,
         tenant: claims.t,
       });
+      if (o.onIssued) await o.onIssued({ token, user, roles }, claims, verified);
       o.auth.setAuthCookie(reply, token);
       request.log.info({ event: "platform_sso", app: o.appId, jti: claims.n, u: claims.u, outcome: "OK" }, "platform SSO login");
-      return { user: { ...user, roles }, token };
+      const responseUser = o.responseUser ? o.responseUser(user, roles, claims, verified) : { ...user, roles };
+      return { user: responseUser, token };
     },
   );
 }

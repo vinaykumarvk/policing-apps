@@ -10,13 +10,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fastify/compress": "^8.3.1",
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^12.0.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/swagger": "^9.6.0",
-    "@fastify/swagger-ui": "^5.2.2",
     "@policing-platform/authz": "^0.1.0",
     "argon2": "^0.44.0",
     "jose": "^6.0.11",
@@ -27,6 +25,8 @@
     "pg": "^8.11.0"
   },
   "devDependencies": {
+    "@fastify/compress": "^8.3.1",
+    "@fastify/swagger-ui": "^5.2.2",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.10.9",
