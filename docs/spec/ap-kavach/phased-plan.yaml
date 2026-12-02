@@ -891,3 +891,5 @@ amendments:
   - id: AM-P05-M2
     text: "Operator decision 2026-12-02: the domain UIs' session token in localStorage (P05 security review MEDIUM 2) is accepted until P12. P12 adds a same-origin proxy for each domain UI's /api (nginx + dev server), makes sessions cookie-only (HttpOnly, Secure, SameSite=Strict), removes the token from the platform-sso JSON response and from localStorage, and amends LLD FR-015 §2.3 and the contract accordingly. P12's exit check must assert no token in the JSON body and no token in localStorage (Playwright)."
     moves: {from: P05, to: P12}
+  - id: AM-P07-NL
+    text: "P07 found dopams/forensic NL query and forensic search have never applied a unit filter (not hierarchy-scoped). P13 (FR-004 runNlQuery) must route the domain apps' NL query through the scoped pipeline or add the hierarchy path filter, and forensic search gets the path filter in P12; both exit checks assert out-of-scope rows are never returned."
