@@ -688,6 +688,43 @@
       },
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P01-evidence.md"
+    },
+    "P02": {
+      "name": "Gate DDL foundation + DB role split for domain DBs (FR-012 mig 001/003, FR-015 WP-6, CAV-B05)",
+      "branch": "ap-kavach-p02",
+      "base": "1f10ff6",
+      "commits": [
+        "95624ac",
+        "a6cce12",
+        "564f221",
+        "add726f"
+      ],
+      "executor_verdict": "ESCALATED: implementation committed; checks/p02.sh RED on P02-X2 and P02-X3 only, every failure traced to oracle contradictions A-D (docs/reviews/P02-escalation.md); awaiting operator decision and human gate",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p02.sh",
+        "exit": 1,
+        "run_at": "2026-12-02 14:26",
+        "criteria": {
+          "P02-X1": "ok (233 passed, 0 failed x2)",
+          "P02-X2": "RED (21 failed / 25 passed; findings A, B, C, D)",
+          "P02-X3": "RED (39 ok / 9 RED; findings B, D)",
+          "P02-X4": "ok",
+          "P02-X5": "ok (dopams 388+3 skipped/391, forensic 393/393, social-media 549/549; DB_READY x3)",
+          "P02-G": "ok (validate.py, error closure, licences)"
+        }
+      },
+      "operator_inputs": {
+        "before_exit": {
+          "decide escalation findings A-D (P02-escalation.md)": "pending"
+        },
+        "release": {
+          "DBA bootstrap.sql per DB + migrate jobs to <app>_migrator (FR-015 O-4, R2)": "blocked by finding A",
+          "confirm deployed DB login has CREATEROLE before R1 (risk R-A')": "operator item"
+        }
+      },
+      "escalated": true,
+      "escalation": "docs/reviews/P02-escalation.md",
+      "evidence": "docs/reviews/ap-kavach-P02-evidence.md"
     }
   },
   "requirements": {
@@ -699,6 +736,26 @@
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback",
         "note": "no per-phase token budget in phased-plan.yaml; ~120 tool turns, estimate of total tokens processed"
+      }
+    },
+    "FR-012": {
+      "tokens": {
+        "budget": null,
+        "actual": 400000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P02 (FR-012 data layer + FR-015 WP-6); no per-phase budget in phased-plan.yaml; ~110 tool turns"
+      }
+    },
+    "FR-015": {
+      "tokens": {
+        "budget": null,
+        "actual": 400000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P02 (FR-012 data layer + FR-015 WP-6); no per-phase budget in phased-plan.yaml; ~110 tool turns"
       }
     }
   }
