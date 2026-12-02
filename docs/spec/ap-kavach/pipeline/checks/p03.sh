@@ -31,7 +31,7 @@ srv_log="$CHECK_LOG_DIR/sim-server.log"
 npm --workspace apps/cctns-simulator run start >"$srv_log" 2>&1 &
 srv=$!
 trap 'pkill -P $srv 2>/dev/null; kill $srv 2>/dev/null' EXIT
-for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:8090/cctns/v1/health 2>/dev/null && break; sleep 1; done
+for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:8090/health 2>/dev/null && break; sleep 1; done
 run_ok P03-X4 "contract test (CCTNS_SIM_BASE_URL=http://localhost:8090/cctns/v1)" \
   "CCTNS_SIM_BASE_URL=http://localhost:8090/cctns/v1 npm --workspace apps/cctns-simulator run test:contract"
 pkill -P $srv 2>/dev/null; kill $srv 2>/dev/null; trap - EXIT

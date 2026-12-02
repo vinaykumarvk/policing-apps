@@ -145,13 +145,13 @@ paths:
     servers: [{url: http://cctns-simulator:8090/cctns/v1}]
     get:
       operationId: cctnsGetFir
-      summary: FIR detail with IIF-2 … IIF-7 children (current record_version)
+      summary: FIR detail with IIF-2 … IIF-7 children (current record_version); a non-integer firId (e.g. abc) → 400 VALIDATION_ERROR (LLD FR-003 §4.4/§8)
       tags: [cctns]
       security: [{cctnsOAuth: [cctns.fir.read]}]
       x-service: cctns-simulator
       x-auth: service
-      x-contract: {id: API-CCTNS-003, version: 1, source_requirement: [AC-003-1, AC-002-1, AC-009-3], depends_on: [API-CCTNS-001], status: active}
-      x-error-codes: [CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, CCTNS_NOT_FOUND, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
+      x-contract: {id: API-CCTNS-003, version: 2, source_requirement: [AC-003-1, AC-002-1, AC-009-3], depends_on: [API-CCTNS-001], status: active}
+      x-error-codes: [VALIDATION_ERROR, CCTNS_AUTH_REQUIRED, CCTNS_TOKEN_INVALID, CCTNS_SCOPE_INSUFFICIENT, CCTNS_NOT_FOUND, RATE_LIMITED, INTERNAL_ERROR, CCTNS_UNAVAILABLE]
       parameters:
         - {name: firId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
       responses:
@@ -162,6 +162,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/CctnsFirDetail"}
+        "400": {$ref: "#/components/responses/E400"}
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
@@ -497,7 +498,6 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [modelVersionId, areas]
                 required: [modelVersionId, areas, stations]
                 properties:
                   modelVersionId: {type: string, format: uuid}

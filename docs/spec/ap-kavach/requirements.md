@@ -1,7 +1,7 @@
 # Requirements — AP KAVACH Phase 0 + Phase 1
 
-Version 1.9 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
-v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.9: §9.1 resolves acceptance interpretations R-01..R-06. v1.8: resolves the 30 acceptance-oracle ambiguities (§9). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
+Version 1.10 · 2026-12-02 · Source: `docs/requirements/ap-kavach-phase-0-1.md` · Gap IDs from the AP KAVACH comparison.
+v1.1 remediates Gate A attempt 1 (findings F-001 … F-019). v1.2 applies accepted insights AIC-001 … AIC-010 (`docs/agent-insights/ap-kavach.md`). v1.3 remediates Gate A attempt 2 (findings F-001 … F-020). v1.4 remediates Gate A attempt 3 (F-001, F-003 … F-011). v1.5 records the user's image decision (attempt 3 F-002). v1.6 resolves Gate A attempt 4 conditionals (CONDITIONAL verdict). v1.10: §9.2 amends AMB-02/04 and FR-002 acceptance details to the generator design (P03). v1.9: §9.1 resolves acceptance interpretations R-01..R-06. v1.8: resolves the 30 acceptance-oracle ambiguities (§9). v1.7: amendments from contracts (AC-015-2 removes the shared demo TOTP code; CAV-005 discharged).
 
 Conventions: FR = functional requirement, AC = acceptance criterion (each testable), BR = business rule. "Synthetic" = generated or public data; no department data exists.
 
@@ -355,3 +355,11 @@ The acceptance generator (docs/spec/ap-kavach/acceptance/) found 30 places where
 | R-04 | Patrol plans are requested only by the worker scheduler or a district crime analyst; SP/CP and above do not request plans (they sign them). |
 | R-05 | UX: the district analyst gets the Recommendations screen with "Generate plan"; the SP sees the plan in the sign-off queue and on Recommendations read-only with Sign. (UX handoff amended.) |
 | R-06 | Yes: any officer or analyst whose posting covers the uploader's node at upload time can read the image, including a second analyst at the same node. |
+
+### 9.2 FR-002 generator details (v1.10, P03 escalation)
+
+| ID | Amendment |
+|---|---|
+| AMB-02 | Synthetic mobile numbers start with `5` (never allocated to Indian mobiles) instead of the `+91 90000 0xxxx` block; PAN, vehicle and bank identifiers are not generated (no such columns in the simulator) — their rules apply if such columns are added. |
+| AMB-04 | Occurrence points lie within the station's recorded `radius_km` (2–6 km), except planted hotspot scatter; about 1 % of stations have `coords_withheld` and are counted on the data-quality panel. |
+| AC-002 run size | `--firs` valid range is 1 000..2 000 000; smaller values exit 2. |
