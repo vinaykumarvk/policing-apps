@@ -10,7 +10,7 @@ export type {
 } from "./types";
 
 // Errors
-export { sendError, send400, send401, send403, send404, validateFilePath } from "./errors";
+export { sendError, sendApiError, send400, send401, send403, send404, validateFilePath } from "./errors";
 
 // Logging
 export { logInfo, logWarn, logError } from "./logging/logger";
@@ -61,8 +61,14 @@ export { createOidcRoutes } from "./routes/oidc-routes";
 export type { OidcRouteDeps } from "./routes/oidc-routes";
 export { createConfigGovernanceRoutes } from "./routes/config-governance-routes";
 export type { ConfigGovernanceRouteDeps } from "./routes/config-governance-routes";
-export { createNlQueryRoutes } from "./routes/nl-query-routes";
-export type { NlQueryRouteDeps, NlQueryPattern } from "./routes/nl-query-routes";
+export {
+  createNlQueryRoutes, runNlQuery, detectLanguage, isPipelineMode, NlQueryRejectedError, QUERY_REJECTED_MESSAGES,
+} from "./routes/nl-query-routes";
+export type {
+  NlQueryRouteDeps, NlQueryPattern, NlPrincipal, NlQueryInput, NlQueryOutcome, NlQueryResponse, NlQueryLogEntry,
+  NlDictionary, NlMaskingHooks, NlSqlValidation, NlScopedResult, NlAuditEntry, NlLanguage, NlRoute, NlRequestedRoute,
+  SqlRejectReasonAll, TraceStep,
+} from "./routes/nl-query-routes";
 export { createPageAgentRoutes } from "./routes/page-agent-routes";
 export type { PageAgentRouteDeps } from "./routes/page-agent-routes";
 export { createFeatureToggleRoutes } from "./routes/feature-toggle-routes";
@@ -71,7 +77,7 @@ export { createLlmConfigRoutes } from "./routes/llm-config-routes";
 export type { LlmConfigRouteDeps } from "./routes/llm-config-routes";
 
 // LLM
-export { createLlmProvider } from "./llm/llm-provider";
+export { createLlmProvider, textOf } from "./llm/llm-provider";
 export type {
   LlmProvider,
   LlmProviderDeps,
@@ -81,7 +87,24 @@ export type {
   LlmCompletionRequest,
   LlmCompletionResponse,
   JsonFieldSpec,
+  PartSource,
+  LlmTextPart,
+  LlmImagePart,
 } from "./llm/llm-provider";
+// LLM gateway route layer (AP KAVACH: SU-GATEWAY-ROUTES, SU-PII-MASKER, SU-GATEWAY-EMBED, SU-GATEWAY-VISION)
+export { LlmUnavailableError, isLlmUnavailableError } from "./llm/errors";
+export type { LlmUnavailableCause } from "./llm/errors";
+export { renderPrompt, JSON_INSTRUCTION, REPAIR_PROMPT } from "./llm/route-call";
+export type { RouteCallRequest, RouteCallResult, JsonSchemaLite, JsonFieldType } from "./llm/route-call";
+export {
+  createMaskContext, maskWithContext, maskRows, unmaskForCaller, maskText, addKnownValue, isWithinScope,
+} from "./llm/pii-masker";
+export type { MaskContext, MaskEntry, MaskHints, MaskOrigin, MaskResult, KnownValue, PiiKind } from "./llm/pii-masker";
+export { COMMON_WORDS } from "./llm/gazetteer-common";
+export { EMBEDDING_DIMENSIONS, MAX_EMBED_BATCH, EMBEDDING_PROMPT_VERSION } from "./llm/embed";
+export type { EmbedRequest, EmbedResult } from "./llm/embed";
+export { normaliseVision } from "./llm/vision";
+export type { VisionRequest, VisionResult, VisionObject, VisionCategory, VisionMime } from "./llm/vision";
 
 // App builder
 export { createApp } from "./app-builder";

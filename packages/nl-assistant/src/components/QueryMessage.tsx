@@ -6,9 +6,11 @@ interface Props {
   message: QueryMessageType;
   t: (key: string, opts?: Record<string, unknown>) => string;
   onCitationClick?: (type: string, id: string) => void;
+  /** caption for the result table (KAVACH); omitted for PUDA */
+  tableCaption?: string;
 }
 
-export function QueryMessage({ message, t, onCitationClick }: Props) {
+export function QueryMessage({ message, t, onCitationClick, tableCaption }: Props) {
   const isUser = message.role === "user";
 
   return (
@@ -16,7 +18,7 @@ export function QueryMessage({ message, t, onCitationClick }: Props) {
       <div>{message.content}</div>
 
       {!isUser && message.data && message.data.length > 0 && (
-        <QueryResultTable data={message.data} />
+        <QueryResultTable data={message.data} caption={tableCaption} />
       )}
 
       {!isUser && message.citations && message.citations.length > 0 && (

@@ -790,6 +790,41 @@
       ],
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P04-evidence.md"
+    },
+    "P08": {
+      "name": "LLM gateway route layer, PII masker, embed + vision, NL-query opt-in hooks (api-core; C-01..C-04)",
+      "branch": "ap-kavach-p08",
+      "base": "1f10ff6",
+      "commits": [
+        "81d1e62",
+        "5abfd62",
+        "ee3ce98",
+        "9bebf5f",
+        "79447a0"
+      ],
+      "executor_verdict": "implementation complete; checks/p08.sh RED on P08-X2 only (pre-existing on base 1f10ff6, identical 11 failures) - escalated",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p08.sh",
+        "exit": 1,
+        "criteria": {
+          "P08-X1": "ok (66/66)",
+          "P08-X2": "RED (11 failed / 821 passed; identical on base)",
+          "P08-X3": "ok (0)",
+          "P08-X4": "ok (391/393/549, DB_READY x3)",
+          "P08-V": "ok"
+        }
+      },
+      "tokens": {
+        "budget": null,
+        "actual": 300000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback"
+      },
+      "escalated": true,
+      "escalation": "docs/reviews/P08-escalation.md",
+      "escalation_decision": "P08-X2 becomes no new PUDA failures versus base 1f10ff6 (docs/reviews/P08-puda-known-failures.txt); fr001-verify.sh shared count follows shared/ (amended on feat/ap-kavach-p01, merged)",
+      "evidence": "docs/reviews/ap-kavach-P08-evidence.md"
     }
   },
   "requirements": {

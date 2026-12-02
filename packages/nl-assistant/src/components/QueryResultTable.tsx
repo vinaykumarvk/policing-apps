@@ -1,8 +1,10 @@
 interface Props {
   data: Record<string, unknown>[];
+  /** accessible table caption (KAVACH); omitted → no caption (PUDA default) */
+  caption?: string;
 }
 
-export function QueryResultTable({ data }: Props) {
+export function QueryResultTable({ data, caption }: Props) {
   if (!data.length) return null;
 
   const columns = Object.keys(data[0]);
@@ -10,10 +12,11 @@ export function QueryResultTable({ data }: Props) {
   return (
     <div className="assistant-table-wrap">
       <table className="assistant-table">
+        {caption && <caption>{caption}</caption>}
         <thead>
           <tr>
             {columns.map((col) => (
-              <th key={col}>{col}</th>
+              <th key={col} scope="col">{col}</th>
             ))}
           </tr>
         </thead>

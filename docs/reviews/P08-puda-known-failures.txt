@@ -1,0 +1,22 @@
+# PUDA apps/api tests that FAIL on base 1f10ff6 (known failures for P08-X2 "no new PUDA failures versus base").
+# Produced by: packages/api-core + packages/nl-assistant checked out from commit 1f10ff6 (P08-only new files moved out of the tree),
+#   `npm run build:api-core`; apps/api is unchanged by P08 (= 1f10ff6). Command:
+#   cd apps/api && npx vitest run --reporter=json --outputFile=api-base.json   (vitest 2.1.9, 2026-12-02)
+# DB env: throwaway container p08-db (kavach-db:dev, localhost:56810); DB puda freshly migrated + seeded
+#   (npm --workspace apps/api run migrate && npm --workspace apps/api run seed), restored from a template before the run;
+#   DATABASE_URL=DATABASE_URL_TEST=postgres://postgres:<test-password>@localhost:56810/puda NODE_ENV=test VITEST=true
+#   JWT_SECRET=<test> ALLOWED_ORIGINS=http://localhost:5173 RATE_LIMIT_MAX=10000 AADHAR_OTP_DEV_BYPASS=false
+# Totals in the JSON: numFailedTests=11 numPassedTests=821 numPendingTests=151
+# Line format: <testResults[].name relative to repo root> › <assertionResults[].ancestorTitles, " › "-joined> › <assertionResults[].title>
+#   (vitest's assertionResults[].fullName is ancestorTitles + title joined by a single space)
+apps/api/src/ai.contract.test.ts › AI summarize-timeline contract › rejects empty arn string
+apps/api/src/ai.contract.test.ts › AI summarize-timeline contract › rejects invalid payload (missing required fields)
+apps/api/src/ai.contract.test.ts › AI summarize-timeline contract › rejects mixed payload (arn + timeline together)
+apps/api/src/api.test.ts › PUDA Workflow Engine API › 11. Error cases › GET /api/v1/applications/:arn with invalid ARN returns 404
+apps/api/src/api.test.ts › PUDA Workflow Engine API › 11. Error cases › POST /api/v1/applications with invalid service returns 400
+apps/api/src/api.test.ts › PUDA Workflow Engine API › 11. Error cases › POST /api/v1/tasks/:taskId/assign with invalid taskId returns 400 or 403
+apps/api/src/api.test.ts › PUDA Workflow Engine API › 2. Auth › POST /api/v1/auth/login with valid citizen credentials returns user + JWT token
+apps/api/src/api.test.ts › PUDA Workflow Engine API › 2. Auth › POST /api/v1/auth/login with valid officer credentials returns user + JWT token
+apps/api/src/profile.read-schema.test.ts › Profile read schema › rejects unknown query parameters on /api/v1/profile/me
+apps/api/src/submission.validation.integration.test.ts › Submission validation integration › allows no-property service submit without submit-validation warning noise
+apps/api/src/submission.validation.integration.test.ts › Submission validation integration › blocks submit for services configured with enforce mode when validation fails

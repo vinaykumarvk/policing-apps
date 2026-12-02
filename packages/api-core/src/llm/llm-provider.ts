@@ -8,10 +8,23 @@
  * - Fire-and-forget prediction logging
  *
  * Dependency-injected queryFn instead of direct DB import.
+ *
+ * AP KAVACH additions (LLD FR-004 §5, FR-005 §4.1, FR-006 §4.3; gap C-01..C-04, X-06) — all additive:
+ * - content parts on LlmMessage (text parts with a `source`, image parts)
+ * - llmRoute (route-call.ts): versioned prompts, PII masking before every provider call, typed LlmUnavailableError,
+ *   prediction log with prompt_version + input_sha256
+ * - getSystemPromptVersioned, embed (embed.ts), vision (vision.ts)
+ * The legacy llmComplete / llmCompleteJson keep their behaviour (null on failure) for PUDA and existing callers.
  */
 
+import { createHash } from "node:crypto";
 import { logInfo, logWarn, logError } from "../logging/logger";
 import type { QueryFn } from "../types";
+import {
+  JSON_INSTRUCTION, REPAIR_PROMPT, llmRouteImpl, type GatewayInternals, type RouteCallRequest, type RouteCallResult,
+} from "./route-call";
+import { embedImpl, type EmbedRequest, type EmbedResult } from "./embed";
+import { visionImpl, type VisionRequest, type VisionResult } from "./vision";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,11 +38,24 @@ export type LlmUseCase =
   | "LEGAL_REFERENCES"
   | "FINAL_SUBMISSION"
   | "NL_QUERY"
-  | "PAGE_AGENT";
+  | "PAGE_AGENT"
+  // AP KAVACH (SU-GATEWAY-ROUTES v2)
+  | "NL_TO_SQL"
+  | "ANSWER_RATIONALE"
+  | "HYBRID_ROUTER"
+  | "DOCS_ANSWER"
+  | "VISION_ANALYSIS"
+  | "EMBEDDING";
+
+/** Where a text part came from: template/catalog parts skip name heuristics; user/data parts get them. */
+export type PartSource = "template" | "catalog" | "user" | "data";
+export interface LlmTextPart { type: "text"; text: string; source: PartSource }
+export interface LlmImagePart { type: "image"; bytes: Buffer; mimeType: "image/jpeg" | "image/png" | "image/webp"; sha256: string }
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  /** string for every existing caller; arrays are produced only by llmRoute / vision */
+  content: string | Array<LlmTextPart | LlmImagePart>;
 }
 
 export interface LlmCompletionRequest {
@@ -41,6 +67,8 @@ export interface LlmCompletionRequest {
   entityId?: string;
   /** When true, inject JSON-output instruction into messages */
   jsonMode?: boolean;
+  /** '<USE_CASE>@<n>' when the caller knows it (echoed in the response) */
+  promptVersion?: string;
 }
 
 export interface LlmCompletionResponse {
@@ -51,6 +79,10 @@ export interface LlmCompletionResponse {
   outputTokens?: number;
   latencyMs: number;
   fallbackUsed: boolean;
+  /** '<USE_CASE>@<n>' when known (request.promptVersion) */
+  promptVersion?: string;
+  /** sha256 of the final provider messages */
+  inputSha256?: string;
 }
 
 export interface LlmProviderConfig {
@@ -76,7 +108,7 @@ export type JsonFieldSpec = {
 
 // ── Provider Adapters ────────────────────────────────────────────────────────
 
-interface LlmProviderAdapter {
+export interface LlmProviderAdapter {
   buildRequest(
     config: LlmProviderConfig,
     messages: LlmMessage[],
@@ -94,11 +126,21 @@ interface LlmProviderAdapter {
   testPayload(): { messages: LlmMessage[]; maxTokens: number; temperature: number };
 }
 
-const JSON_INSTRUCTION =
-  "IMPORTANT: You MUST respond with valid JSON only. No markdown fences, no explanation, no text outside the JSON object.";
+/** Text of a message; array content is flattened (text parts joined by a blank line; image parts dropped). */
+export function textOf(content: LlmMessage["content"]): string {
+  if (typeof content === "string") return content;
+  return content.filter((p): p is LlmTextPart => p.type === "text").map((p) => p.text).join("\n\n");
+}
 
-function injectJsonInstruction(messages: LlmMessage[]): LlmMessage[] {
-  const result = [...messages];
+type TextMessage = { role: LlmMessage["role"]; content: string };
+
+/** Text adapters send string content only. String-content messages pass through unchanged (PUDA bodies identical). */
+function flattenMessages(messages: LlmMessage[]): TextMessage[] {
+  return messages.map((m) => (typeof m.content === "string" ? (m as TextMessage) : { role: m.role, content: textOf(m.content) }));
+}
+
+function injectJsonInstruction(messages: LlmMessage[]): TextMessage[] {
+  const result = flattenMessages(messages);
   const sysIdx = result.findIndex((m) => m.role === "system");
   if (sysIdx >= 0) {
     result[sysIdx] = { ...result[sysIdx], content: `${result[sysIdx].content}\n\n${JSON_INSTRUCTION}` };
@@ -110,7 +152,7 @@ function injectJsonInstruction(messages: LlmMessage[]): LlmMessage[] {
 
 const OpenAiAdapter: LlmProviderAdapter = {
   buildRequest(config, messages, maxTokens, temperature, options) {
-    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : messages;
+    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : flattenMessages(messages);
     return {
       url: `${config.api_base_url}/chat/completions`,
       headers: {
@@ -143,7 +185,7 @@ const OpenAiAdapter: LlmProviderAdapter = {
 
 const ClaudeAdapter: LlmProviderAdapter = {
   buildRequest(config, messages, maxTokens, temperature, options) {
-    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : messages;
+    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : flattenMessages(messages);
     const systemMsg = finalMessages.find((m) => m.role === "system");
     const nonSystem = finalMessages.filter((m) => m.role !== "system");
     return {
@@ -179,7 +221,7 @@ const ClaudeAdapter: LlmProviderAdapter = {
 
 const GeminiAdapter: LlmProviderAdapter = {
   buildRequest(config, messages, maxTokens, temperature, options) {
-    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : messages;
+    const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : flattenMessages(messages);
     const systemMsg = finalMessages.find((m) => m.role === "system");
     const nonSystem = finalMessages.filter((m) => m.role !== "system");
     const url = `${config.api_base_url}/models/${config.model_id}:generateContent?key=${config.api_key_enc}`;
@@ -218,7 +260,7 @@ const OllamaAdapter: LlmProviderAdapter = {
     return {
       url: `${config.api_base_url}/api/chat`,
       headers: { "Content-Type": "application/json" },
-      body: { model: config.model_id, messages, stream: false, options: { num_predict: maxTokens, temperature } },
+      body: { model: config.model_id, messages: flattenMessages(messages), stream: false, options: { num_predict: maxTokens, temperature } },
     };
   },
   parseResponse(json: unknown) {
@@ -252,7 +294,9 @@ function isCircuitOpen(host: string): boolean {
   const s = circuitState[host];
   if (!s) return false;
   if (s.failures >= CB_THRESHOLD && Date.now() < s.openUntil) return true;
-  if (Date.now() >= s.openUntil) s.failures = 0;
+  // Reset only when a cooldown has elapsed. (Before P08 this reset ran whenever openUntil was 0, i.e. before every
+  // call, so consecutive failures never accumulated and the breaker could not open.)
+  if (s.openUntil > 0 && Date.now() >= s.openUntil) { s.failures = 0; s.openUntil = 0; }
   return false;
 }
 
@@ -311,6 +355,12 @@ async function resilientFetch(
 
 export interface LlmProviderDeps {
   queryFn: QueryFn;
+  /** test seam for llmRoute / embed / vision (default: global fetch). Unit tests pass a stub — no live API calls. */
+  fetchFn?: typeof fetch;
+  /** test seam for retry backoff (default: setTimeout) */
+  sleep?: (ms: number) => Promise<void>;
+  /** environment (default: process.env) — LLM_VISION_MODEL, LLM_EMBEDDING_MODEL, embedding key fallbacks */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface LlmProvider {
@@ -324,6 +374,12 @@ export interface LlmProvider {
   testProvider(config: LlmProviderConfig): Promise<{ success: boolean; latencyMs: number; error?: string }>;
   getSystemPrompt(useCase: LlmUseCase): Promise<string | null>;
   invalidateProviderCache(): void;
+  // ── AP KAVACH gateway routes (typed failures: LlmUnavailableError, never null) ──
+  /** highest active version of the use case's prompt (cache 60 s) */
+  getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null>;
+  llmRoute<T>(req: RouteCallRequest<T>): Promise<RouteCallResult<T>>;
+  embed(req: EmbedRequest): Promise<EmbedResult>;
+  vision(req: VisionRequest): Promise<VisionResult>;
 }
 
 export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
@@ -423,6 +479,27 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
     return null;
   }
 
+  const versionedCache: Record<string, { value: { text: string; version: number }; expiry: number }> = {};
+
+  async function getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null> {
+    const cached = versionedCache[useCase];
+    if (cached && Date.now() < cached.expiry) return cached.value;
+    try {
+      const res = await queryFn(
+        `SELECT prompt_text, version FROM llm_system_prompt WHERE use_case = $1 AND is_active = TRUE ORDER BY version DESC LIMIT 1`,
+        [useCase],
+      );
+      if (res.rows.length > 0) {
+        const value = { text: res.rows[0].prompt_text as string, version: Number(res.rows[0].version) };
+        versionedCache[useCase] = { value, expiry: Date.now() + CACHE_TTL_MS };
+        return value;
+      }
+    } catch {
+      // Table may not exist
+    }
+    return null;
+  }
+
   // ── Prediction Logging ───────────────────────────────────────────────────
   function logPrediction(response: LlmCompletionResponse, request: LlmCompletionRequest) {
     queryFn(
@@ -479,6 +556,8 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
         content: parsed.content, provider: config.provider, model: config.model_id,
         promptTokens: parsed.promptTokens, outputTokens: parsed.outputTokens,
         latencyMs: Date.now() - start, fallbackUsed: false,
+        ...(request.promptVersion ? { promptVersion: request.promptVersion } : {}),
+        inputSha256: createHash("sha256").update(JSON.stringify(flattenMessages(messages))).digest("hex"),
       };
       logPrediction(response, request);
       logInfo("LLM completion success", { provider: config.provider, model: config.model_id, useCase: request.useCase, latencyMs: response.latencyMs });
@@ -528,7 +607,7 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
     logInfo("LLM JSON retry with repair prompt", { useCase: request.useCase });
     const repairMessages: LlmMessage[] = [
       ...jsonRequest.messages,
-      { role: "user", content: "Your previous output did not match the required JSON schema. Return ONLY corrected JSON. Do not omit required fields. Do not add markdown." },
+      { role: "user", content: REPAIR_PROMPT },
     ];
     return attempt({ ...jsonRequest, messages: repairMessages });
   }
@@ -568,5 +647,23 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
     }
   }
 
-  return { llmComplete, llmCompleteJson, isLlmAvailable, getActiveProvider, testProvider, getSystemPrompt, invalidateProviderCache };
+  // ── AP KAVACH gateway routes ─────────────────────────────────────────────
+  const internals: GatewayInternals = {
+    queryFn,
+    fetchFn: deps.fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args)),
+    sleep: deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))),
+    env: deps.env ?? process.env,
+    loadDefaultConfig,
+    getSystemPromptVersioned,
+    adapters: ADAPTERS,
+    circuit: { isOpen: isCircuitOpen, failure: recordFailure, success: recordSuccess },
+  };
+
+  return {
+    llmComplete, llmCompleteJson, isLlmAvailable, getActiveProvider, testProvider, getSystemPrompt, invalidateProviderCache,
+    getSystemPromptVersioned,
+    llmRoute: <T>(req: RouteCallRequest<T>) => llmRouteImpl<T>(internals, req),
+    embed: (req: EmbedRequest) => embedImpl(internals, req),
+    vision: (req: VisionRequest) => visionImpl(internals, req),
+  };
 }

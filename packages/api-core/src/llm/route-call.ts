@@ -1,0 +1,280 @@
+/**
+ * Gateway route layer — llmRoute (LLD FR-004 §5.4, SU-GATEWAY-ROUTES v2, A-6).
+ *
+ * One call path for every KAVACH text route: versioned prompt → render → PII mask (every part, before any
+ * provider call) → input hash → provider (JSON mode, one repair round) → typed failure or typed result →
+ * prediction log with prompt_version + input_sha256 (shared/011). Never returns null.
+ *
+ * Only masked text leaves the process; ctx.map is never logged or persisted.
+ */
+import type {
+  LlmUseCase, LlmMessage, LlmTextPart, LlmProviderConfig, LlmProviderAdapter,
+} from "./llm-provider";
+import type { QueryFn } from "../types";
+import { LlmUnavailableError, type LlmUnavailableCause } from "./errors";
+import { maskWithContext, sha256Hex, type MaskContext } from "./pii-masker";
+import { logInfo, logWarn } from "../logging/logger";
+
+// ── shared constants (also used by llm-provider.ts and vision.ts) ───────────
+
+export const JSON_INSTRUCTION =
+  "IMPORTANT: You MUST respond with valid JSON only. No markdown fences, no explanation, no text outside the JSON object.";
+
+export const REPAIR_PROMPT =
+  "Your previous output did not match the required JSON schema. Return ONLY corrected JSON. Do not omit required fields. Do not add markdown.";
+
+// ── types ───────────────────────────────────────────────────────────────────
+
+export type JsonFieldType = "string" | "number" | "array" | "object" | "boolean" | "string|null";
+export interface JsonSchemaLite { required: string[]; types: Record<string, JsonFieldType> }
+
+export interface RouteCallRequest<T = unknown> {
+  /** not EMBEDDING / VISION_ANALYSIS (own methods) */
+  useCase: LlmUseCase;
+  /** template variables, e.g. { language_name: "English" } */
+  vars?: Record<string, string>;
+  /** user message parts in order */
+  parts: LlmTextPart[];
+  schema: JsonSchemaLite;
+  maskContext: MaskContext;
+  temperature: number;
+  maxTokens: number;
+  timeoutMs: number;
+  entityType?: string;
+  entityId?: string;
+  /** phantom for T */
+  readonly __t?: T;
+}
+
+export interface RouteCallResult<T> {
+  data: T;
+  promptVersion: string;
+  provider: string;
+  model: string;
+  latencyMs: number;
+  inputSha256: string;
+}
+
+export interface PredictionRow {
+  provider: string;
+  model: string;
+  promptTokens?: number;
+  outputTokens?: number;
+  useCase: LlmUseCase;
+  entityType?: string;
+  entityId?: string;
+  prediction: Record<string, unknown>;
+  latencyMs: number;
+  fallbackUsed: boolean;
+  promptVersion: string;
+  inputSha256: string;
+}
+
+/** What llm-provider.ts hands to the route layer, embed and vision (one gateway, shared config/circuit/logging). */
+export interface GatewayInternals {
+  queryFn: QueryFn;
+  fetchFn: typeof fetch;
+  sleep: (ms: number) => Promise<void>;
+  env: NodeJS.ProcessEnv;
+  loadDefaultConfig(): Promise<LlmProviderConfig | null>;
+  getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null>;
+  adapters: Record<string, LlmProviderAdapter>;
+  circuit: { isOpen(host: string): boolean; failure(host: string): void; success(host: string): void };
+}
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+/** Replace {{name}} tokens; an unset token is a programming error (→ 500). */
+export function renderPrompt(text: string, vars: Record<string, string> = {}): string {
+  return text.replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (_m, name: string) => {
+    if (!Object.prototype.hasOwnProperty.call(vars, name)) throw new Error(`PROMPT_VAR_UNSET:${name}`);
+    return vars[name];
+  });
+}
+
+/** Parse model JSON output (strips ``` fences). undefined when not JSON. */
+export function parseJsonContent(content: string): unknown {
+  let c = (content ?? "").trim();
+  if (c.startsWith("```")) c = c.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
+  try { return JSON.parse(c); } catch { return undefined; }
+}
+
+export function matchesSchema(value: unknown, schema: JsonSchemaLite): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  for (const field of schema.required) {
+    if (!(field in obj)) return false;
+    const t = schema.types[field];
+    const v = obj[field];
+    if (!t) { if (v === undefined) return false; continue; }
+    if (t === "string|null") { if (v !== null && typeof v !== "string") return false; continue; }
+    if (v === undefined || v === null) return false;
+    if (t === "array") { if (!Array.isArray(v)) return false; continue; }
+    if (t === "object") { if (typeof v !== "object" || Array.isArray(v)) return false; continue; }
+    if (typeof v !== t) return false;
+  }
+  return true;
+}
+
+export function hostOf(baseUrl: string): string {
+  try { return new URL(baseUrl).host; } catch { return baseUrl; }
+}
+
+/** Network-level failure after retries. */
+export class UpstreamFailure extends Error {
+  constructor(readonly kind: "TIMEOUT" | "UPSTREAM_STATUS", message: string) { super(message); }
+}
+
+/**
+ * POST with timeout and retries; returns parsed JSON or throws UpstreamFailure.
+ * abort / network error → TIMEOUT; non-2xx or non-JSON body → UPSTREAM_STATUS (the last attempt decides).
+ */
+export async function typedFetch(
+  g: Pick<GatewayInternals, "fetchFn" | "sleep">,
+  url: string, headers: Record<string, string>, body: unknown, timeoutMs: number, maxRetries: number,
+): Promise<unknown> {
+  let last: UpstreamFailure = new UpstreamFailure("TIMEOUT", "no attempt");
+  const retries = Math.max(0, Number(maxRetries) || 0);
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
+    try {
+      const res = await g.fetchFn(url, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
+      if (!res.ok) {
+        last = new UpstreamFailure("UPSTREAM_STATUS", `status ${res.status}`);
+      } else {
+        try { return await res.json(); } catch { last = new UpstreamFailure("UPSTREAM_STATUS", "response body is not JSON"); }
+      }
+    } catch (err) {
+      last = new UpstreamFailure("TIMEOUT", err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < retries) await g.sleep(Math.min(1000 * 2 ** attempt, 8000));
+  }
+  throw last;
+}
+
+/** model_prediction_log insert with prompt_version + input_sha256 (fire-and-forget; never raw input text). */
+export function logRoutePrediction(queryFn: QueryFn, row: PredictionRow): void {
+  try {
+    queryFn(
+      `INSERT INTO model_prediction_log
+         (provider, model_name, prompt_tokens, output_tokens, use_case, entity_type, entity_id, prediction,
+          latency_ms, fallback_used, prompt_version, input_sha256, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())`,
+      [
+        row.provider, row.model, row.promptTokens ?? null, row.outputTokens ?? null, row.useCase,
+        row.entityType ?? null, row.entityId ?? null, JSON.stringify(row.prediction), row.latencyMs,
+        row.fallbackUsed, row.promptVersion, row.inputSha256,
+      ],
+    ).catch((err) => logWarn("Prediction log write failed", { error: String(err), useCase: row.useCase }));
+  } catch (err) {
+    logWarn("Prediction log write failed", { error: String(err), useCase: row.useCase });
+  }
+}
+
+/** Mask model output for the log without touching the request context's numbering. */
+export function maskForLog(text: string, ctx: MaskContext): string {
+  const scratch: MaskContext = {
+    requestId: ctx.requestId,
+    map: new Map(ctx.map),
+    allowTerms: ctx.allowTerms,
+    knownValues: new Map(ctx.knownValues ?? []),
+  };
+  return maskWithContext(text, scratch, { heuristics: false });
+}
+
+// ── llmRoute ────────────────────────────────────────────────────────────────
+
+export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest<T>): Promise<RouteCallResult<T>> {
+  const { useCase, maskContext: ctx } = req;
+  if (useCase === "EMBEDDING" || useCase === "VISION_ANALYSIS") throw new Error(`llmRoute does not serve ${useCase}`);
+
+  // 1. versioned prompt
+  const prompt = await g.getSystemPromptVersioned(useCase);
+  if (!prompt) {
+    logInfo("llm_call", { useCase, promptVersion: "none", ok: false, cause: "NO_PROMPT" });
+    throw new LlmUnavailableError(useCase, "none", "none", "none", "NO_PROMPT");
+  }
+  const promptVersion = `${useCase}@${prompt.version}`;
+
+  // 2. render; 3. mask every part BEFORE any provider call
+  const system = renderPrompt(prompt.text, req.vars);
+  const maskedSystem = maskWithContext(system, ctx, { heuristics: false });
+  const maskedParts = req.parts.map((p) =>
+    maskWithContext(p.text, ctx, { heuristics: p.source === "user" || p.source === "data" }),
+  );
+  const maskedUser = maskedParts.join("\n\n");
+
+  // 4. input hash
+  const inputSha256 = sha256Hex(`${maskedSystem}\u0000${maskedUser}`);
+
+  // 5. provider
+  const config = await g.loadDefaultConfig();
+  const adapter = config ? g.adapters[config.provider] : undefined;
+  if (!config || !adapter) {
+    logInfo("llm_call", { useCase, promptVersion, ok: false, cause: "NO_PROVIDER" });
+    throw new LlmUnavailableError(useCase, promptVersion, config?.provider ?? "none", config?.model_id ?? "none", "NO_PROVIDER");
+  }
+  const provider = config.provider;
+  const model = config.model_id;
+  const host = hostOf(config.api_base_url);
+  if (g.circuit.isOpen(host)) {
+    logInfo("llm_call", { useCase, promptVersion, provider, model, ok: false, cause: "CIRCUIT_OPEN" });
+    throw new LlmUnavailableError(useCase, promptVersion, provider, model, "CIRCUIT_OPEN");
+  }
+  const timeoutMs = Math.min(Number(config.timeout_ms) || req.timeoutMs, req.timeoutMs);
+  const maxRetries = Number(config.max_retries) || 0;
+
+  const baseMessages: LlmMessage[] = [
+    { role: "system", content: maskedSystem },
+    { role: "user", content: maskedUser },
+  ];
+
+  const start = Date.now();
+  let promptTokens = 0;
+  let outputTokens = 0;
+  let lastContent = "";
+  let failCause: LlmUnavailableCause | null = null;
+  let data: T | undefined;
+
+  for (let round = 0; round < 2; round++) {
+    const messages: LlmMessage[] = round === 0 ? baseMessages : [...baseMessages, { role: "user", content: REPAIR_PROMPT }];
+    const { url, headers, body } = adapter.buildRequest(config, messages, req.maxTokens, req.temperature, { jsonMode: true });
+    let json: unknown;
+    try {
+      json = await typedFetch(g, url, headers, body, timeoutMs, maxRetries);
+    } catch (err) {
+      g.circuit.failure(host);
+      failCause = err instanceof UpstreamFailure ? err.kind : "TIMEOUT";
+      break;
+    }
+    g.circuit.success(host);
+    const parsed = adapter.parseResponse(json);
+    promptTokens += parsed.promptTokens ?? 0;
+    outputTokens += parsed.outputTokens ?? 0;
+    lastContent = parsed.content ?? "";
+    const value = parseJsonContent(lastContent);
+    if (value === undefined) { failCause = "PARSE_FAILED"; continue; }
+    if (!matchesSchema(value, req.schema)) { failCause = "BAD_SHAPE"; continue; }
+    data = value as T;
+    failCause = null;
+    break;
+  }
+
+  const latencyMs = Date.now() - start;
+  // 7. prediction log — always, success or failure
+  logRoutePrediction(g.queryFn, {
+    provider, model, promptTokens: promptTokens || undefined, outputTokens: outputTokens || undefined, useCase,
+    entityType: req.entityType, entityId: req.entityId,
+    prediction: { content: maskForLog(lastContent, ctx).slice(0, 2000) },
+    latencyMs, fallbackUsed: failCause !== null, promptVersion, inputSha256,
+  });
+  logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, ok: failCause === null, cause: failCause ?? undefined });
+
+  if (failCause !== null || data === undefined) {
+    throw new LlmUnavailableError(useCase, promptVersion, provider, model, failCause ?? "BAD_SHAPE");
+  }
+  return { data, promptVersion, provider, model, latencyMs, inputSha256 };
+}
