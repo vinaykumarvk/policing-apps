@@ -89,14 +89,17 @@ async function insertFir(c: pg.Client, rng: Rng): Promise<{ firId: number; regNu
 }
 
 export async function runInject(url: string, o: InjectOptions, out: (line: string) => void = console.log): Promise<void> {
-  const rng = stream(o.seed, "inject", "inject");
+  // one stream decides the kind of each tick, another draws the content, so the commit/update/rollback mix
+  // depends only on --seed and the ratios
+  const decide = stream(o.seed, "inject", "inject");
+  const rng = stream(o.seed, "inject", "records");
   const c = new pg.Client({ connectionString: url, ssl: resolveSslConfig(url) });
   await c.connect();
   const gap = 60000 / o.perMinute;
   try {
     for (let i = 0; i < o.count; i++) {
       const t0 = Date.now();
-      const u = rng.uniform();
+      const u = decide.uniform();
       await c.query("BEGIN");
       try {
         if (u < o.rollbackRatio) {

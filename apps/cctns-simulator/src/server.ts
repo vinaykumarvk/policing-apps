@@ -10,7 +10,7 @@ import { loadConfig, SimConfig } from "./config";
 import { createPool } from "./db";
 import { cctnsError, isDbDown } from "./errors";
 import { describeFaults, faultHook } from "./faults";
-import { activeCache, seedClients } from "./oauth/client-store";
+import { activeCache, getDummyHash, seedClients } from "./oauth/client-store";
 import { RateLimiter, requireScope } from "./oauth/require-scope";
 import { tokenRoutes } from "./oauth/routes";
 import { changeRoutes } from "./routes/changes";
@@ -68,6 +68,7 @@ export async function buildServer(deps: ServerDeps): Promise<FastifyInstance> {
   });
   app.setNotFoundHandler((_req, reply) => cctnsError(reply, 404, "NOT_FOUND", "Route not found"));
 
+  await getDummyHash(); // unknown clients pay exactly one scrypt verification, like known ones (TC-004)
   const limiter = new RateLimiter(deps.rateLimitMax ?? 600);
   const isActive = activeCache(pool, deps.activeCacheTtlMs ?? 30000);
   const guardDeps = { secret: cfg.tokenSecret, isActive, limiter };

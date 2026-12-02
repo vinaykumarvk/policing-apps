@@ -18,7 +18,6 @@ export interface TokenClaims {
 export function issueToken(secret: string, clientId: string, scopes: string[], ttlSeconds: number, nowS = Math.floor(Date.now() / 1000)): string {
   return jwt.sign({ iss: ISSUER, aud: AUDIENCE, sub: clientId, scope: scopes.join(" "), iat: nowS, exp: nowS + ttlSeconds, jti: randomUUID() }, secret, {
     algorithm: "HS256",
-    noTimestamp: true,
   });
 }
 
