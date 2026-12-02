@@ -149,6 +149,9 @@ export P02_PROBE_FORENSIC_URL='postgres://forensic_api:$login_pw$pr/forensic'
 export P02_PROBE_SM_URL='postgres://sm_api:$login_pw$pr/social_media'
 export PII_ENCRYPTION_KEY='$pii'
 export PUDA_TEST_DATABASE_URL='$base/puda'
+export P07_PROBE_DOPAMS_URL='$base/dopams'
+export P07_PROBE_FORENSIC_URL='$base/forensic'
+export P07_PROBE_SM_URL='$base/social_media'
 EOF
 }
 
