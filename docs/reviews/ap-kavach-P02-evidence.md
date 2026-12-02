@@ -162,3 +162,14 @@ exit 0
 ## 9. Token accounting
 
 No per-phase budget in `phased-plan.yaml`; estimate recorded in `docs/spec/ap-kavach/manifest.json` (`phase_runs.P02`, `requirements.FR-012/FR-015` tokens, method turn-count-fallback).
+
+## 10. Independent reproduction (coordinator request): `checks/lib/test-env.sh`
+
+`docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh` (explicit coordinator exception to the pipeline/ rule, this file only) builds the same environment on throwaway `kv-env-apps` (:56501) and `kv-env-probe` (:56502) containers with run-time random passwords and `PII_ENCRYPTION_KEY`, and prints only `export` lines:
+
+```bash
+eval "$(bash docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh up)" && bash docs/spec/ap-kavach/pipeline/checks/p02.sh; bash docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh down
+```
+
+End-to-end run 2026-12-02 14:45 under macOS `/bin/bash` 3.2.57 (`bash -n` clean): `== GREEN — P02 exit-criteria met ==`, exit 0 (logs `p02-20261202-144526/`): X2 43/43; X3 39 ok; X5 dopams **391/391** (the PII key now enables the 3 pii-encryption tests), forensic 393/393, social-media 549/549; `down` removed both containers and is a no-op when re-run. Refusals verified: `KV_ENV_HOST=10.0.0.5 … up` and `DOCKER_HOST=tcp://1.2.3.4:2375 … down` exit 1.
+Note: `data-model/verify.sh` uses fixed container names `kv-verify-*` and ports 55445/55446; two earlier runs went RED on P02-X1 only (connection refused / deadlock / password failures) while another executor's verify.sh shared those names. A standalone re-run gave 233/0. Run phase checks one at a time per host.
