@@ -29,7 +29,7 @@ run_ok P08-X1 "api-core nl-query-routes.puda + llm + pii-masker" "npm --workspac
 # P08-X2 (amended 2026-12-02, P08 escalation): PUDA must show NO NEW failures versus base 1f10ff6.
 # Known base failures: docs/reviews/P08-puda-known-failures.txt (PUDA login returns its token only as a cookie).
 if [ -z "${PUDA_TEST_DATABASE_URL:-}" ]; then red "P08-X2 PUDA_TEST_DATABASE_URL not set (use checks/lib/test-env.sh up)"; else
-  pj="$CHECK_LOG_DIR/P08-X2.json"
+  pj="$(cd "$CHECK_LOG_DIR" && pwd)/P08-X2.json"
   ( cd apps/api && env DATABASE_URL="$PUDA_TEST_DATABASE_URL" DATABASE_URL_TEST="$PUDA_TEST_DATABASE_URL" DATABASE_SSL=false NODE_ENV=test VITEST=true \
       JWT_SECRET="p08-x2-test-$$" ALLOWED_ORIGINS=http://localhost:5173 RATE_LIMIT_MAX=10000 AADHAR_OTP_DEV_BYPASS=false \
       npx vitest run --reporter=json --outputFile="$pj" ) >"$CHECK_LOG_DIR/P08-X2.log" 2>&1
