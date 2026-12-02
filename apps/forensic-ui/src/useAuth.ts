@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { AuthState, apiBaseUrl } from "./types";
+import { readSsoToken, scrubSsoToken } from "./sso";
 
 const STORAGE_USER = "forensic_auth_user";
 
@@ -11,27 +12,6 @@ function getStoredAuth(): AuthState | null {
   return null;
 }
 
-/** Platform launch token: #sso=<token> (current) or ?sso=<token> (older links). */
-function readSsoToken(): string | null {
-  try {
-    const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("sso");
-    return fromHash ?? new URLSearchParams(window.location.search).get("sso");
-  } catch {
-    return null;
-  }
-}
-
-/** Remove the launch token from the address bar and browser history. */
-function scrubSsoToken(): void {
-  const search = new URLSearchParams(window.location.search);
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-  search.delete("sso");
-  hash.delete("sso");
-  const q = search.toString();
-  const h = hash.toString();
-  window.history.replaceState(null, "", `${window.location.pathname}${q ? `?${q}` : ""}${h ? `#${h}` : ""}`);
-}
-
 export function useAuth() {
   const [auth, setAuth] = useState<AuthState | null>(getStoredAuth);
   const [ssoStatus, setSsoStatus] = useState<"exchanging" | "failed" | null>(() => {
@@ -41,6 +21,8 @@ export function useAuth() {
       return null;
     }
   });
+
+  const [ssoErrorCode, setSsoErrorCode] = useState<string | null>(null);
 
   // Platform SSO: when launched from the policing platform with #sso=<token>,
   // exchange the launch token for a local Forensic session (sets the auth cookie).
@@ -59,8 +41,8 @@ export function useAuth() {
       body: JSON.stringify({ token: ssoToken }),
     })
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.error || "SSO failed");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) throw new Error(typeof data.error === "string" ? data.error : "PLATFORM_SSO_TOKEN_INVALID");
         const newAuth: AuthState = { user: data.user };
         setAuth(newAuth);
         localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
@@ -68,6 +50,7 @@ export function useAuth() {
       })
       .catch((err) => {
         console.warn("Platform SSO failed:", err instanceof Error ? err.message : "unknown");
+        setSsoErrorCode(err instanceof Error && /^[A-Z_]+$/.test(err.message) ? err.message : "PLATFORM_SSO_TOKEN_INVALID");
         setSsoStatus("failed");
       });
   }, [ssoStatus]);
@@ -116,5 +99,5 @@ export function useAuth() {
   const clearSsoStatus = useCallback(() => setSsoStatus(null), []);
 
   const roles: string[] = auth?.user.roles || [];
-  return { auth, login, logout, authHeaders, roles, ssoStatus, clearSsoStatus };
+  return { auth, login, logout, authHeaders, roles, ssoStatus, ssoErrorCode, clearSsoStatus };
 }

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Field, Input, PasswordInput } from "@puda/shared";
 import { useTheme } from "./theme";
 import { CUSTOM_THEMES } from "./theme";
 import type { ThemePreference } from "./theme";
+import { fetchAuthConfig, goToPlatform, usePreAuthT } from "./sso";
 import "./login.css";
 
 interface LoginProps {
@@ -18,7 +19,118 @@ const THEME_LABELS: Record<string, string> = {
   rosepine: "Rose Pine", ayu: "Ayu", github: "GitHub Dark", sunset: "Sunset",
 };
 
+type LoginState =
+  | { kind: "loading" }
+  | { kind: "offline" }
+  | { kind: "redirect"; platformLoginUrl: string; auto: boolean; notice?: string }
+  | { kind: "config_failed" }
+  | { kind: "direct"; platformLoginUrl: string };
+
+/**
+ * SCR-016 (LLD FR-015 WP-4): direct sign-in is off unless the API reports directLogin (local
+ * development only). Otherwise this screen is a redirect card to the platform sign-in (password +
+ * authenticator code) — no credential form is rendered.
+ */
 export default function Login({ onLogin }: LoginProps) {
+  const { t, lang } = usePreAuthT();
+  const [state, setState] = useState<LoginState>({ kind: "loading" });
+  const redirected = useRef(false);
+
+  const load = useCallback(() => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setState({ kind: "offline" });
+      return;
+    }
+    setState({ kind: "loading" });
+    fetchAuthConfig()
+      .then((config) =>
+        setState(
+          config.directLogin
+            ? { kind: "direct", platformLoginUrl: config.platformLoginUrl }
+            : { kind: "redirect", platformLoginUrl: config.platformLoginUrl, auto: true },
+        ),
+      )
+      .catch(() => setState({ kind: "config_failed" }));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (state.kind === "redirect" && state.auto && !redirected.current) {
+      redirected.current = true;
+      goToPlatform(state.platformLoginUrl);
+    }
+  }, [state]);
+
+  if (state.kind === "direct") {
+    return (
+      <DirectLoginForm
+        onLogin={onLogin}
+        onDirectLoginDisabled={() =>
+          setState({ kind: "redirect", platformLoginUrl: state.platformLoginUrl, auto: false, notice: "errors.direct_login_disabled" })
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="login-page" lang={lang}>
+      <main className="login-container platform-redirect" aria-busy={state.kind === "loading"}>
+        <header className="login-header">
+          <div className="login-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+          </div>
+          <p className="platform-redirect__brand">{t("app.brand")}</p>
+        </header>
+        {state.kind === "loading" ? (
+          <div className="platform-redirect__skeleton" role="status" aria-label={t("common.loading")}>
+            <span />
+            <span />
+            <span />
+          </div>
+        ) : state.kind === "offline" ? (
+          <div className="platform-redirect__body">
+            <Alert variant="warning">{t("login.offline")}</Alert>
+            <button type="button" className="platform-redirect__continue" onClick={load}>
+              {t("common.retry")}
+            </button>
+          </div>
+        ) : (
+          <div className="platform-redirect__body">
+            <h1>{t("login.platform_title")}</h1>
+            {state.kind === "redirect" && state.notice ? <Alert variant="warning">{t(state.notice)}</Alert> : null}
+            <p>{t("login.platform_body", { app: t("app.brand") })}</p>
+            <button
+              type="button"
+              className="platform-redirect__continue"
+              disabled={state.kind === "config_failed"}
+              onClick={() => state.kind === "redirect" && goToPlatform(state.platformLoginUrl)}
+            >
+              {t("login.platform_continue")}
+            </button>
+            {state.kind === "config_failed" ? (
+              <button type="button" className="platform-redirect__retry" onClick={load}>
+                {t("common.retry")}
+              </button>
+            ) : null}
+            <p className="platform-redirect__why">{t("login.platform_why")}</p>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+interface DirectLoginFormProps extends LoginProps {
+  onDirectLoginDisabled: () => void;
+}
+
+/** Local development only (AUTH_DIRECT_LOGIN=true with NODE_ENV development/test): the legacy form. */
+function DirectLoginForm({ onLogin, onDirectLoginDisabled }: DirectLoginFormProps) {
   const { theme, setTheme } = useTheme("forensic_theme");
   const { t } = useTranslation();
   const [username, setUsername] = useState("");
@@ -44,6 +156,10 @@ export default function Login({ onLogin }: LoginProps) {
       window.location.hash = "";
       await onLogin(username, password);
     } catch (err) {
+      if (err instanceof Error && err.message === "DIRECT_LOGIN_DISABLED") {
+        onDirectLoginDisabled();
+        return;
+      }
       setError(err instanceof Error ? err.message : t("login.failed"));
     } finally {
       setLoading(false);
@@ -96,6 +212,7 @@ export default function Login({ onLogin }: LoginProps) {
         </header>
 
         <main id="forensic-login-form" role="main">
+          <Alert variant="warning">{t("login.dev_mode")}</Alert>
           {showForgot ? (
             <div className="forgot-panel">
               <button type="button" className="forgot-panel__back" onClick={() => { setShowForgot(false); setForgotSent(false); setForgotEmail(""); }}>
