@@ -1,7 +1,8 @@
 import { FastifyInstance } from "fastify";
-import { createJwksResolver } from "@policing-platform/authz";
+import { createJwksResolver, type LaunchClaims } from "@policing-platform/authz";
 import { createAuthRoutes, createAuthMiddleware, registerAuthConfigRoute, registerPlatformSsoRoute } from "@puda/api-core";
 import { query } from "../db";
+import { createStepUpSession } from "../middleware/auth";
 
 const auth = createAuthMiddleware({
   cookieName: "forensic_auth",
@@ -11,6 +12,21 @@ const auth = createAuthMiddleware({
 });
 
 const baseAuthRoutes = createAuthRoutes({ queryFn: query, auth });
+
+/** FR-015 WP-5 (D-9): a launch token's `at` (last platform TOTP, epoch s) must be at most this old. */
+const STEPUP_MAX_TOTP_AGE_SECONDS = 300;
+
+/**
+ * FR-015 WP-5 onSession hook: a launch token carrying `sa: 'report_publish'` and a TOTP time `at` no older than
+ * 300 s creates the 15-minute `stepup_session` row (existing createStepUpSession) that one PUBLISH consumes.
+ * Anything else creates nothing. Runs after the nonce was consumed and the local user was mapped.
+ */
+export async function createReportPublishStepUp(user: { user_id: string }, claims: LaunchClaims): Promise<void> {
+  if (claims.sa !== "report_publish" || typeof claims.at !== "number") return;
+  const ageSeconds = Date.now() / 1000 - claims.at;
+  if (ageSeconds < -5 || ageSeconds > STEPUP_MAX_TOTP_AGE_SECONDS) return; // 5 s clock tolerance, as for launch tokens
+  await createStepUpSession(user.user_id, "report_publish");
+}
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   await baseAuthRoutes(app);
@@ -30,6 +46,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       jwksUrl: process.env.PLATFORM_TOKEN_JWKS_URL,
       cacheSeconds: Number(process.env.PLATFORM_TOKEN_JWKS_CACHE_SECONDS ?? 300),
     }),
+    onSession: createReportPublishStepUp,
   });
 
   // FR-14 AC-01 — SAML metadata endpoint stub

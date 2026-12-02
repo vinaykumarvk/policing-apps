@@ -43,3 +43,10 @@ export function getAvailableTransitions(entityType: string, currentStateId: stri
       label: t.transitionId.replace(/_/g, " "),
     }));
 }
+
+/** Whether `transitionId` can lead to `toStateId` from any state of the definition (independent of current state). */
+export function transitionCanReach(entityType: string, transitionId: string, toStateId: string): boolean {
+  const def = loadDef(entityType);
+  if (!def) return false;
+  return def.transitions.some((t) => t.transitionId === transitionId && t.toStateId === toStateId);
+}
