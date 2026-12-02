@@ -640,5 +640,66 @@
     "NCRB 2022 share confirmation",
     "org-unit mapping review"
   ],
-  "status": "specification complete; implementation not started"
+  "status": "specification complete; implementation not started",
+  "phase_runs": {
+    "P01": {
+      "name": "Green test baseline (FR-001)",
+      "branch": "feat/ap-kavach-p01",
+      "base": "6d6e57d",
+      "commits": [
+        "8074b6c",
+        "598ca51",
+        "33cae11",
+        "ea75cdd",
+        "cbe7c1a"
+      ],
+      "executor_verdict": "implementation complete; checks/p01.sh GREEN locally (2026-12-02 13:12); awaiting conductor re-run and human gate",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p01.sh",
+        "exit": 0,
+        "criteria": {
+          "P01-X1": "ok",
+          "P01-X2": "ok (exit 0; see evidence \u00a78 for DB_READY in the default env)",
+          "P01-X3": "ok",
+          "P01-X4": "ok",
+          "P01-X5": "ok"
+        }
+      },
+      "suites": {
+        "dopams-api": "391/391",
+        "forensic-api": "393/393",
+        "social-media-api": "549/549",
+        "failed": 0,
+        "skipped": 0
+      },
+      "oracle_corrections": [
+        "OD-1",
+        "OD-2",
+        "OD-3",
+        "OD-4"
+      ],
+      "operator_inputs": {
+        "before_exit": {
+          "UI smoke pass sign-off (Q-1)": "pending"
+        },
+        "release": {
+          "accept release hold C-2 for forensic-api": "operator item"
+        }
+      },
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P01-evidence.md"
+    }
+  },
+  "requirements": {
+    "FR-001": {
+      "tokens": {
+        "budget": null,
+        "actual": 450000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "no per-phase token budget in phased-plan.yaml; ~120 tool turns, estimate of total tokens processed"
+      }
+    }
+  }
 }
