@@ -16,8 +16,11 @@
 --                 one run per login password: -v logins=kavach_api / kavach_worker / kavach_analytics
 --
 -- Logins are INHERIT so the group privileges granted by the migrations apply. The group roles
--- (ai_signoff_runtime, <prefix>_runtime, kavach_*_runtime) are created by the migrations / migrations-grants,
--- not here. Extension-owned objects are skipped (deptype 'e'); TimescaleDB chunks stay with the extension.
+-- (ai_signoff_runtime, <prefix>_runtime; kavach: kavach_api/worker/analytics_runtime) are PRE-CREATED here
+-- (NOLOGIN, idempotent) and granted to the migrator WITH ADMIN OPTION, so the migrator (NOCREATEROLE) can run
+-- FR-012 migration 003 and migrations-grants/grants.sql (amendment AM-P02-A, lld/FR-015.md WP-6). The migrations
+-- keep their CREATE ROLE … IF NOT EXISTS guards. Group set derived from the migrator name (<prefix>_migrator).
+-- Extension-owned objects are skipped (deptype 'e'); TimescaleDB chunks stay with the extension.
 -- Afterwards: migrate jobs use <PREFIX>_MIGRATOR_DATABASE_URL (= migrator), services use the runtime logins.
 
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT', :'migrator', :'migrator_password')
@@ -34,3 +37,13 @@ SELECT format('ALTER ROUTINE %s OWNER TO %I', p.oid::regprocedure, :'migrator') 
  WHERE n.nspname = ANY(string_to_array(:'schemas', ',')) AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') \gexec
 SELECT format('ALTER TYPE %I.%I OWNER TO %I', n.nspname, t.typname, :'migrator') FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
  WHERE n.nspname = ANY(string_to_array(:'schemas', ',')) AND t.typtype IN ('e','d') \gexec
+-- group roles (AM-P02-A): pre-created NOLOGIN, the migrator administers them (can GRANT them to the logins)
+SELECT format('CREATE ROLE %I NOLOGIN', g)
+  FROM unnest(CASE replace(:'migrator', '_migrator', '')
+                WHEN 'kavach' THEN ARRAY['ai_signoff_runtime','kavach_api_runtime','kavach_worker_runtime','kavach_analytics_runtime']
+                ELSE ARRAY['ai_signoff_runtime', replace(:'migrator', '_migrator', '') || '_runtime'] END) g
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = g) \gexec
+SELECT format('GRANT %I TO %I WITH ADMIN OPTION', g, :'migrator')
+  FROM unnest(CASE replace(:'migrator', '_migrator', '')
+                WHEN 'kavach' THEN ARRAY['ai_signoff_runtime','kavach_api_runtime','kavach_worker_runtime','kavach_analytics_runtime']
+                ELSE ARRAY['ai_signoff_runtime', replace(:'migrator', '_migrator', '') || '_runtime'] END) g \gexec

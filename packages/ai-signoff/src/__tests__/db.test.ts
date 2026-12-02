@@ -1,7 +1,9 @@
 /**
  * DB-level cases for the gate DDL and the CAV-B05 role split on the domain databases (phase P02).
  *
- *   LLD FR-015-tests.md  "Database roles (WP-6)"  TC-070..TC-074, TC-076, TC-078
+ *   LLD FR-015-tests.md  "Database roles (WP-6)"  TC-070..TC-073, TC-076, TC-078
+ *                        (TC-074 and the ai_output_use clause of TC-053 moved to P12, AM-P02-B:
+ *                         ai-output-use.p12-pending.ts, not collected in P02)
  *                        (TC-075 = the app suites as the runtime login; TC-077 = startup guard, P05; TC-079 = kavach, P09)
  *   LLD FR-012-tests.md  TC-020 (immutability), TC-035 (type audit append-only), TC-053 (runtime has no destructive privilege)
  *   acceptance           AT-FR015-21 (audit trail append-only for the app role)
@@ -13,135 +15,12 @@
  */
 import { describe, it, expect, inject } from "vitest";
 import { readFileSync } from "fs";
-import { randomBytes } from "crypto";
 import path from "path";
 import pg from "pg";
 import type { AppDb } from "../test-global-setup";
+import { REPO_ROOT, attempt, asRuntime, auditTable, bootstrapVars, expectCode, expectDenied, grantsSql, inBootstrappedTx, raiseOutput, runBootstrap, signOff } from "./db-helpers";
 
-const REPO_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
-const BOOTSTRAP = readFileSync(path.join(REPO_ROOT, "deploy/db-roles/bootstrap.sql"), "utf8");
 const dbs = inject("gateDbs");
-
-interface SqlOutcome {
-  ok: boolean;
-  code?: string; // SQLSTATE
-  message?: string;
-  rows?: any[];
-}
-
-/** psql `-v name=value` + `\gexec`: run each SELECT, then execute every value it returns (bootstrap.sql). */
-async function runBootstrap(c: pg.Client, vars: Record<string, string>): Promise<void> {
-  const body = BOOTSTRAP.split("\n")
-    .filter((l) => !l.trim().startsWith("--"))
-    .join("\n");
-  for (const chunk of body.split("\\gexec")) {
-    const sql = chunk.trim();
-    if (!sql) continue;
-    const bound = sql.replace(/:'(\w+)'/g, (_, n: string) => {
-      if (!(n in vars)) throw new Error(`bootstrap.sql uses psql variable ${n} that the test did not set`);
-      return pg.escapeLiteral(vars[n]);
-    });
-    const gen = await c.query({ text: bound, rowMode: "array" });
-    for (const row of gen.rows) await c.query(String(row[0]));
-  }
-}
-
-function bootstrapVars(a: AppDb): Record<string, string> {
-  const pw = randomBytes(12).toString("hex"); // rolled back with the transaction
-  return {
-    db: a.db,
-    migrator: `${a.rolePrefix}_migrator`,
-    logins: `${a.rolePrefix}_api,${a.rolePrefix}_worker`,
-    schemas: "public",
-    migrator_password: pw,
-    login_password: pw,
-  };
-}
-
-function grantsSql(a: AppDb): string {
-  return readFileSync(path.join(REPO_ROOT, "apps", `${a.app}-api`, "migrations-grants", "grants.sql"), "utf8");
-}
-
-/**
- * One rolled-back transaction: bootstrap (DBA) → grants.sql (as the owner/DBA, so the new logins join the groups)
- * → fn. `fn` switches role itself with SET LOCAL ROLE.
- */
-async function inBootstrappedTx<T>(a: AppDb, fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const c = new pg.Client({ connectionString: a.url });
-  await c.connect();
-  try {
-    await c.query("BEGIN");
-    await runBootstrap(c, bootstrapVars(a));
-    await c.query(grantsSql(a));
-    return await fn(c);
-  } finally {
-    await c.query("ROLLBACK").catch(() => undefined);
-    await c.end();
-  }
-}
-
-async function asRuntime<T>(a: AppDb, fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  return inBootstrappedTx(a, async (c) => {
-    await c.query(`SET LOCAL ROLE ${a.rolePrefix}_api`);
-    return fn(c);
-  });
-}
-
-let sp = 0;
-async function attempt(c: pg.Client, sql: string, params: unknown[] = []): Promise<SqlOutcome> {
-  const name = `p${++sp}`;
-  await c.query(`SAVEPOINT ${name}`);
-  try {
-    const r = await c.query(sql, params);
-    await c.query(`RELEASE SAVEPOINT ${name}`);
-    return { ok: true, rows: r.rows };
-  } catch (e: any) {
-    await c.query(`ROLLBACK TO SAVEPOINT ${name}`);
-    return { ok: false, code: e.code, message: String(e.message) };
-  }
-}
-
-/** Refused with SQLSTATE 42501 (insufficient privilege / must be owner). */
-function expectDenied(o: SqlOutcome, what: string): void {
-  expect(o.ok, `${what} unexpectedly succeeded`).toBe(false);
-  expect(o.code, `${what}: ${o.message}`).toBe("42501");
-}
-
-/** Refused by a gate trigger with the exact error code (P0001, message starts with the code). */
-function expectCode(o: SqlOutcome, code: string, what: string): void {
-  expect(o.ok, `${what} unexpectedly succeeded`).toBe(false);
-  expect(o.message ?? "", `${what}: SQLSTATE ${o.code} ${o.message}`).toMatch(new RegExp(`^${code}\\b`));
-}
-
-const BASIS = "Reviewed the linked evidence and concur with this assessment";
-
-async function raiseOutput(c: pg.Client, opts: { type?: string; expires?: string } = {}): Promise<string> {
-  const r = await c.query(
-    `INSERT INTO ai_output (app, output_type, subject_ref, node_path, payload, model_ref, requested_by, expires_at)
-     VALUES ('dopams', $1, 'p02:subject', 'ap.r1.d1', '{"k":1}', 'stub@1', 'analyst.one', $2::timestamptz)
-     RETURNING output_id`,
-    [opts.type ?? "RISK_FLAG", opts.expires ?? null],
-  );
-  return r.rows[0].output_id;
-}
-
-async function signOff(c: pg.Client, outputId: string): Promise<SqlOutcome> {
-  return attempt(
-    c,
-    `INSERT INTO ai_signoff (output_id, signer_user_id, signer_rank, signer_rank_level, signer_designation, signer_node_path, decision, basis)
-     VALUES ($1, 'sp.district', 'SP', 4, 'Superintendent of Police', 'ap.r1', 'CONCUR', $2)`,
-    [outputId, BASIS],
-  );
-}
-
-async function auditTable(c: pg.Client): Promise<{ table: string; column: string }> {
-  const r = await c.query(
-    `SELECT c.relname AS table, (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = 1) AS column
-       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname IN ('audit_event','audit_log') ORDER BY 1 LIMIT 1`,
-  );
-  return r.rows[0];
-}
 
 function appCases(a: AppDb): void {
   const READY = a.ready;
@@ -250,21 +129,24 @@ function appCases(a: AppDb): void {
       });
     });
 
-    it.skipIf(!READY)("TC-073 / AT-FR015-21 audit trail append-only: UPDATE and DELETE an audit row → 42501", async () => {
+    it.skipIf(!READY)("TC-073 / AT-FR015-21 audit append-only: UPDATE/DELETE change no row (42501, or 0 rows via the legacy rules) and no privilege", async () => {
       await asRuntime(a, async (c) => {
         const { table, column } = await auditTable(c);
-        expectDenied(await attempt(c, `UPDATE ${table} SET ${column} = ${column}`), `UPDATE ${table}`);
-        expectDenied(await attempt(c, `DELETE FROM ${table}`), `DELETE FROM ${table}`);
-      });
-    });
-
-    it.skipIf(!READY)("TC-074 gate ledger hidden: INSERT INTO / SELECT FROM ai_output_use → 42501", async () => {
-      await asRuntime(a, async (c) => {
-        expectDenied(
-          await attempt(c, "INSERT INTO ai_output_use (output_id, subject_ref) VALUES (gen_random_uuid(), 'p02-probe')"),
-          "INSERT INTO ai_output_use",
+        const snapshot = async () =>
+          (await c.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h FROM ${table} t`)).rows[0];
+        const before = await snapshot();
+        for (const sql of [`UPDATE ${table} SET ${column} = ${column}`, `DELETE FROM ${table}`]) {
+          const o = await attempt(c, sql);
+          // amended TC-073 (AM-P02-D): 42501, or (domain DBs with the legacy DO INSTEAD NOTHING rules) 0 rows affected
+          if (o.ok) expect(o.rowCount, `${sql}: rows affected`).toBe(0);
+          else expectDenied(o, sql);
+          expect(await snapshot(), `${sql}: audit rows unchanged`).toEqual(before);
+        }
+        const priv = await c.query(
+          `SELECT has_table_privilege(current_user, $1, 'UPDATE') AS u, has_table_privilege(current_user, $1, 'DELETE') AS d`,
+          [table],
         );
-        expectDenied(await attempt(c, "SELECT count(*) FROM ai_output_use"), "SELECT FROM ai_output_use");
+        expect(priv.rows[0]).toEqual({ u: false, d: false });
       });
     });
 
@@ -297,7 +179,7 @@ function appCases(a: AppDb): void {
       });
     });
 
-    it.skipIf(!READY)("TC-053 runtime has no destructive privilege: DELETE ai_output, TRUNCATE ai_signoff, CREATE TRIGGER, INSERT ai_output_use", async () => {
+    it.skipIf(!READY)("TC-053 runtime has no destructive privilege: DELETE ai_output, TRUNCATE ai_signoff, CREATE TRIGGER (ai_output_use clause: P12)", async () => {
       await asRuntime(a, async (c) => {
         expectDenied(await attempt(c, "DELETE FROM ai_output"), "DELETE FROM ai_output");
         const t = await attempt(c, "TRUNCATE ai_signoff");
@@ -306,10 +188,6 @@ function appCases(a: AppDb): void {
         expectDenied(
           await attempt(c, "CREATE TRIGGER p02_x BEFORE INSERT ON ai_output FOR EACH ROW EXECUTE FUNCTION ai_output_insert_fn()"),
           "CREATE TRIGGER on ai_output",
-        );
-        expectDenied(
-          await attempt(c, "INSERT INTO ai_output_use (output_id, subject_ref) VALUES (gen_random_uuid(), 'p02-probe')"),
-          "INSERT INTO ai_output_use",
         );
       });
     });
@@ -333,19 +211,19 @@ function appCases(a: AppDb): void {
       });
     });
 
-    it.skipIf(!READY)("TC-020 immutability as the runtime login: UPDATE/DELETE ai_signoff → AI_SIGNOFF_IMMUTABLE, payload/DELETE ai_output → AI_OUTPUT_IMMUTABLE", async () => {
+    it.skipIf(!READY)("TC-020 immutability as the runtime login: UPDATE/DELETE ai_signoff, UPDATE payload, DELETE ai_output → 42501 (codes asserted as owner)", async () => {
       await asRuntime(a, async (c) => {
         const signed = await raiseOutput(c);
         expect((await signOff(c, signed)).ok).toBe(true);
         const fresh = await raiseOutput(c);
-        expectCode(await attempt(c, "UPDATE ai_signoff SET basis = basis WHERE output_id = $1", [signed]), "AI_SIGNOFF_IMMUTABLE", "UPDATE ai_signoff");
-        expectCode(await attempt(c, "DELETE FROM ai_signoff WHERE output_id = $1", [signed]), "AI_SIGNOFF_IMMUTABLE", "DELETE ai_signoff");
-        expectCode(await attempt(c, `UPDATE ai_output SET payload = '{"k":2}' WHERE output_id = $1`, [fresh]), "AI_OUTPUT_IMMUTABLE", "UPDATE ai_output.payload");
-        expectCode(await attempt(c, "DELETE FROM ai_output WHERE output_id = $1", [fresh]), "AI_OUTPUT_IMMUTABLE", "DELETE ai_output");
+        expectDenied(await attempt(c, "UPDATE ai_signoff SET basis = basis WHERE output_id = $1", [signed]), "UPDATE ai_signoff");
+        expectDenied(await attempt(c, "DELETE FROM ai_signoff WHERE output_id = $1", [signed]), "DELETE ai_signoff");
+        expectDenied(await attempt(c, `UPDATE ai_output SET payload = '{"k":2}' WHERE output_id = $1`, [fresh]), "UPDATE ai_output.payload");
+        expectDenied(await attempt(c, "DELETE FROM ai_output WHERE output_id = $1", [fresh]), "DELETE ai_output");
       });
     });
 
-    it.skipIf(!READY)("TC-020 trigger layer as the owner (migrator): the same statements raise the gate codes", async () => {
+    it.skipIf(!READY)("TC-020 / TC-035 trigger layer as the owner (migrator): the same statements raise the gate codes", async () => {
       await inBootstrappedTx(a, async (c) => {
         await c.query(`SET LOCAL ROLE ${migrator}`);
         const signed = await raiseOutput(c);
@@ -367,12 +245,12 @@ function appCases(a: AppDb): void {
       });
     });
 
-    it.skipIf(!READY)("TC-035 type audit append-only as the runtime login: UPDATE/DELETE ai_output_type_audit → AUDIT_APPEND_ONLY", async () => {
+    it.skipIf(!READY)("TC-035 type audit append-only as the runtime login: UPDATE/DELETE ai_output_type_audit → 42501 (AUDIT_APPEND_ONLY as owner)", async () => {
       await asRuntime(a, async (c) => {
         const u = await attempt(c, "UPDATE ai_output_type SET min_rank_level = 2 WHERE output_type = 'TRANSLATION'");
         expect(u.ok, u.message).toBe(true); // permitted column update → one audit row
-        expectCode(await attempt(c, "UPDATE ai_output_type_audit SET app_user_id = 'x'"), "AUDIT_APPEND_ONLY", "UPDATE ai_output_type_audit");
-        expectCode(await attempt(c, "DELETE FROM ai_output_type_audit"), "AUDIT_APPEND_ONLY", "DELETE ai_output_type_audit");
+        expectDenied(await attempt(c, "UPDATE ai_output_type_audit SET app_user_id = 'x'"), "UPDATE ai_output_type_audit");
+        expectDenied(await attempt(c, "DELETE FROM ai_output_type_audit"), "DELETE ai_output_type_audit");
       });
     });
   });
