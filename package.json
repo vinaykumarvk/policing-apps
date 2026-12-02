@@ -39,6 +39,8 @@
     "check:repo-layout": "node scripts/check-repo-layout.mjs",
     "check:error-codes": "node scripts/check-error-codes.mjs",
     "check:licences": "node scripts/check-licences.mjs",
+    "check:locales": "node scripts/check-locales.mjs",
+    "check:i18n-usage": "node scripts/check-i18n-usage.mjs",
     "build:platform": "node scripts/run-workspace-script-if-present.mjs build apps/platform-api apps/platform-web",
     "typecheck:platform": "node scripts/run-workspace-script-if-present.mjs typecheck apps/platform-api apps/platform-web",
     "build:domains": "node scripts/run-workspace-script-if-present.mjs build domains/*/* domains/*/packages/*",

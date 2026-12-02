@@ -975,6 +975,14 @@ const en: Record<string, string> = {
   "osint.case_reference": "Case Reference",
   "osint.case_reference_placeholder": "Enter case ID (optional)",
   "osint.export_description": "This will generate a court-ready evidence package with chain-of-custody documentation, hash verification, and officer certification.",
+  "sso.signing_in": "Signing you in…",
+  "sso.completing": "Completing single sign-on from the Integrated Policing Platform.",
+  "sso.failed_title": "Single sign-on didn’t complete",
+  "sso.failed_body": "The platform launch link may have expired, or your platform account is not provisioned in this application yet. Sign in with your local credentials, or return to the platform and launch again.",
+  "sso.continue": "Continue to sign in",
+  "login.test_credential_admin": "admin = Administrator (full access)",
+  "login.test_credential_analyst": "analyst1 = Analyst (alerts, leads)",
+  "login.test_credential_investigator": "investigator1 = Investigator (cases, subjects)",
 };
 
 export default en;

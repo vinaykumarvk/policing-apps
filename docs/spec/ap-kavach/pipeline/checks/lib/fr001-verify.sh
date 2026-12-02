@@ -25,7 +25,8 @@ for pair in $APPS; do IFS=: read -r app db pfx <<<"$pair"; E=$(envfor "$app" "$d
   (cd "$ROOT/apps/$app" && env $E npx tsx scripts/migrate.ts >"$OUT/mig2-$db.log" 2>&1)
   grep -q "Applied 0 new migration" "$OUT/mig2-$db.log" && ! grep -q "Applied:" "$OUT/mig2-$db.log" && ok "migrate #2 no-op $db" || bad "migrate #2 no-op $db" "$(grep -m1 'Applied' "$OUT/mig2-$db.log")"
   for n in 1 2; do (cd "$ROOT/apps/$app" && env $E npx tsx scripts/seed.ts >"$OUT/seed$n-$db.log" 2>&1) && ok "seed #$n $db" || bad "seed #$n $db" "$(tail -1 "$OUT/seed$n-$db.log")"; done
-  v=$(q "$db" "select count(*) from _migrations where filename like 'shared/%'"); [ "$v" = 4 ] && ok "4 shared migrations recorded $db" || bad "shared recorded $db" "$v"
+  n_shared=$(ls "$ROOT"/packages/api-core/src/migrations/shared/*.sql | wc -l | tr -d ' ')
+  v=$(q "$db" "select count(*) from _migrations where filename like 'shared/%'"); [ "$v" = "$n_shared" ] && ok "$n_shared shared migrations recorded $db" || bad "shared recorded $db" "$v (expected $n_shared)"
   v=$(q "$db" "select count(*) from (values ('config_governance'),('idempotency_cache'),('page_agent_audit_log'),('feature_flag'),('llm_provider_config'),('llm_system_prompt'),('connector_dead_letter')) t(n) where to_regclass(n) is null")
   [ "$v" = 0 ] && ok "shared tables present $db" || bad "shared tables present $db" "$v missing"
   v=$(q "$db" "select count(*) from information_schema.columns where table_schema='public' and ((table_name='nl_query_log' and column_name in ('query_text','status')) or (table_name='model_prediction_log' and column_name in ('model_id','input_hash')))")

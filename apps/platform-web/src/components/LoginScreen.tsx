@@ -1,19 +1,26 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { errorMessage } from "../i18n";
 import { fetchAuthConfig, platformLogin, type PlatformSessionUser } from "../platform-api";
 import { GovBanner, OfficialsRow, StateEmblem } from "./GovBranding";
 
-const ERROR_MESSAGES: Record<string, string> = {
-  LOGIN_FAILED: "Invalid username, password, or authenticator code.",
-  LOGIN_LOCKED: "Too many failed attempts. Try again in a few minutes.",
-  LOGIN_FIELDS_REQUIRED: "Enter your username, password, and authenticator code.",
-};
+/** i18n keys of the integrated applications listed on the login screen. */
+const MODULE_KEYS = [
+  "login.module_dopams",
+  "login.module_iqw",
+  "login.module_forensic",
+  "login.module_social_media",
+  "login.module_knowledge",
+];
 
-const MODULES = [
-  "DOPAMS",
-  "IQW Complaints",
-  "Forensic Lab",
-  "Social Media Intelligence",
-  "Knowledge Base",
+/** Local-dev demo credentials shown only in `vite dev` (import.meta.env.DEV). */
+const DEV_PASSWORD = "password123";
+const DEV_TOTP = "000000";
+const DEV_PERSONA_KEYS = [
+  "login.test_persona_admin",
+  "login.test_persona_forensic",
+  "login.test_persona_intel",
+  "login.test_persona_dopams",
 ];
 
 export function LoginScreen({
@@ -21,11 +28,12 @@ export function LoginScreen({
 }: {
   onSignedIn: (user: PlatformSessionUser) => void;
 }): JSX.Element {
+  const { t } = useTranslation();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [passwordOnly, setPasswordOnly] = useState(false);
 
   useEffect(() => {
@@ -37,13 +45,12 @@ export function LoginScreen({
   const handleSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     setSubmitting(true);
-    setError(null);
+    setErrorCode(null);
     try {
       const user = await platformLogin({ username, password, totp });
       onSignedIn(user);
     } catch (cause) {
-      const code = cause instanceof Error ? cause.message : "LOGIN_FAILED";
-      setError(ERROR_MESSAGES[code] ?? "Sign-in failed. Try again.");
+      setErrorCode(cause instanceof Error ? cause.message : "LOGIN_FAILED");
       setSubmitting(false);
     }
   };
@@ -53,21 +60,18 @@ export function LoginScreen({
       <GovBanner />
 
       <div className="gov-login-body">
-        <section className="gov-login-brand" aria-label="About this platform">
+        <section className="gov-login-brand" aria-label={t("login.about")}>
           <div className="gov-login-brand-head">
-            <h1>Integrated Policing Platform</h1>
+            <h1>{t("login.title")}</h1>
             <p className="gov-login-title-ml" lang="ml">
               സംയോജിത പോലീസിംഗ് പ്ലാറ്റ്ഫോം
             </p>
-            <p className="gov-login-tagline">
-              One secure sign-in for the state&rsquo;s investigation, intelligence, and monitoring
-              systems — with every access decision recorded in the authorization ledger.
-            </p>
+            <p className="gov-login-tagline">{t("login.tagline")}</p>
           </div>
 
-          <ul className="gov-login-modules" aria-label="Integrated applications">
-            {MODULES.map((label) => (
-              <li key={label}>{label}</li>
+          <ul className="gov-login-modules" aria-label={t("login.integrated_apps")}>
+            {MODULE_KEYS.map((key) => (
+              <li key={key}>{t(key)}</li>
             ))}
           </ul>
 
@@ -75,14 +79,14 @@ export function LoginScreen({
         </section>
 
         <div className="gov-login-card-col">
-          <form className="gov-login-card" onSubmit={handleSubmit} aria-label="Platform sign in">
+          <form className="gov-login-card" onSubmit={handleSubmit} aria-label={t("login.form_label")}>
             <div className="gov-login-card-head">
               <StateEmblem size={56} />
-              <h2>Sign in</h2>
-              <p>Authorised Kerala Police personnel only</p>
+              <h2>{t("login.sign_in")}</h2>
+              <p>{t("login.authorised_only")}</p>
             </div>
 
-            <label htmlFor="login-username">Username</label>
+            <label htmlFor="login-username">{t("login.username")}</label>
             <input
               id="login-username"
               name="username"
@@ -91,7 +95,7 @@ export function LoginScreen({
               onChange={(event) => setUsername(event.target.value)}
               required
             />
-            <label htmlFor="login-password">Password</label>
+            <label htmlFor="login-password">{t("login.password")}</label>
             <input
               id="login-password"
               name="password"
@@ -103,7 +107,7 @@ export function LoginScreen({
             />
             {passwordOnly ? null : (
               <>
-                <label htmlFor="login-totp">Authenticator code</label>
+                <label htmlFor="login-totp">{t("login.totp")}</label>
                 <input
                   id="login-totp"
                   name="totp"
@@ -117,44 +121,36 @@ export function LoginScreen({
                 />
               </>
             )}
-            {error ? (
+            {errorCode ? (
               <p className="login-error" role="alert">
-                {error}
+                {errorMessage(errorCode, "login.failed")}
               </p>
             ) : null}
             <button type="submit" disabled={submitting}>
               {submitting ? <span className="gov-login-spinner" aria-hidden="true" /> : null}
-              {submitting ? "Signing in…" : "Sign in"}
+              {submitting ? t("login.signing_in") : t("login.sign_in")}
             </button>
-            <p className="gov-login-restricted">
-              Restricted system — all access is logged and audited. Unauthorised access is an
-              offence under the Information Technology Act, 2000.
-            </p>
+            <p className="gov-login-restricted">{t("login.restricted")}</p>
             {import.meta.env.DEV ? (
               <div className="test-credentials">
                 <p className="test-credentials__title">
-                  Test credentials — password: <code>password123</code>, code: <code>000000</code>
+                  {t("login.test_credentials")} — {t("login.test_password")} <code>{DEV_PASSWORD}</code>,{" "}
+                  {t("login.test_code")} <code>{DEV_TOTP}</code>
                 </p>
-                <p>admin — Platform Admin (DOPAMS · IQW · Knowledge)</p>
-                <p>forensic.analyst — opens Forensic Lab</p>
-                <p>intel.analyst — opens Social Media Intelligence</p>
-                <p>dopams.operator — opens DOPAMS · IQW</p>
-                <p className="test-credentials__note">
-                  Each persona is scoped to its own apps (real entitlement check).
-                </p>
+                {DEV_PERSONA_KEYS.map((key) => (
+                  <p key={key}>{t(key)}</p>
+                ))}
+                <p className="test-credentials__note">{t("login.test_note")}</p>
               </div>
             ) : null}
-            <p className="gov-login-help">
-              Trouble signing in? Contact the State Police IT Cell, Police Headquarters,
-              Thiruvananthapuram.
-            </p>
+            <p className="gov-login-help">{t("login.help")}</p>
           </form>
         </div>
       </div>
 
       <footer className="gov-login-footer">
-        <span>© Government of Kerala · Kerala Police</span>
-        <span>Content owned by the Home Department, Government of Kerala.</span>
+        <span>{t("login.footer_copyright")}</span>
+        <span>{t("login.footer_owner")}</span>
       </footer>
     </main>
   );

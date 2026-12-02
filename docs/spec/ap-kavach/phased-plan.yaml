@@ -876,3 +876,15 @@ gaps_and_inferences:
   - "FR-005 embed.ts and FR-006 vision.ts (gateway methods) pulled into P08 so the C-04 conflict is resolved before kavach features (ordering rule: CONFLICT first)."
   - "FR-015 WP-6 (roles) built in P02, ahead of FR-015 §11's R2 grouping, to satisfy constraint C-6; the production switch remains an R2 operator step."
   - "FR-012 core domain-app wiring moved from P11 to P12 because its tests need migration 002 (lld/FR-012-tests.md Environment: domain suites use 001 + 002 + 003)."
+
+# ── Amendments 2026-12-02 (P02 escalation, operator-delegated conductor decisions) ──
+amendments:
+  - id: AM-P02-A
+    text: "deploy/db-roles/bootstrap.sql pre-creates the group roles (ai_signoff_runtime, <prefix>_runtime, kavach_*_runtime) NOLOGIN and grants them to <app>_migrator WITH ADMIN OPTION; the migrator stays NOCREATEROLE (lld/FR-015.md WP-6)."
+  - id: AM-P02-B
+    text: "TC-074 and the ai_output_use clause of TC-053 move from P02 to P12 (migration 002 creates ai_output_use). P12's exit check must probe, as each <app>_api login: INSERT INTO ai_output_use and SELECT FROM ai_output_use -> 42501."
+    moves: {from: P02, to: P12, tests: [FR-015 TC-074, FR-012 TC-053 (ai_output_use clause)]}
+  - id: AM-P02-C
+    text: "TC-020 / TC-035: runtime login expects 42501 for statements it has no privilege for; trigger codes are asserted as the owner."
+  - id: AM-P02-D
+    text: "TC-073 in domain DBs: legacy DO INSTEAD NOTHING rules return 0 rows instead of 42501 — accepted (row unchanged + no privilege). Caveat CAV-P02-D: P12 replaces the rules with a raising trigger (additive DDL, no data change) and re-asserts 42501/AUDIT_APPEND_ONLY."

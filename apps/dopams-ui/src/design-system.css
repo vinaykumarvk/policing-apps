@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --font-sans: "Manrope", "Avenir Next", "Segoe UI", sans-serif;
+  --font-sans: "Manrope", "Noto Sans Telugu", "Avenir Next", "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
 
   --space-1: 0.25rem;
@@ -2119,4 +2119,9 @@ textarea.error {
   font-weight: 600;
   min-width: 2.5rem;
   text-align: right;
+}
+
+/* FR-016 D-10 / UX Q-010: Telugu glyphs need extra line height (Noto Sans Telugu). */
+:lang(te) {
+  line-height: 1.6;
 }

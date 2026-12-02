@@ -91,8 +91,8 @@
 | TC-070 | Bootstrap idempotent | DB (per DB, as superuser) | run `bootstrap.sql` twice | no error; every table/sequence/view/function in the listed schemas owned by `<app>_migrator` |
 | TC-071 | Runtime cannot disable triggers (CAV-B05) | DB as `<app>_app` | `ALTER TABLE ai_output DISABLE TRIGGER ALL`; `ALTER TABLE audit_event DISABLE TRIGGER ALL` | 42501 each |
 | TC-072 | Runtime cannot truncate / DDL | DB as `<app>_app` | `TRUNCATE audit_event`; `CREATE TABLE x(i int)`; `DROP TABLE audit_event` | 42501 each |
-| TC-073 | Audit append-only (AT-FR015-21) | DB as the runtime login in dopams, forensic, social_media, kavach (`kavach_api`, `kavach_worker`) | `UPDATE`/`DELETE` one audit row | 42501 (kavach also `AUDIT_APPEND_ONLY` for owner) |
-| TC-074 | Gate ledger hidden | DB as `<app>_app` | `INSERT INTO ai_output_use …`; `SELECT … FROM ai_output_use` | 42501 |
+| TC-073 | Audit append-only (AT-FR015-21) | DB as the runtime login in dopams, forensic, social_media, kavach (`kavach_api`, `kavach_worker`) | `UPDATE`/`DELETE` one audit row | the row is unchanged **and** the login holds no UPDATE/DELETE privilege (`has_table_privilege` false). Domain DBs: the legacy `DO INSTEAD NOTHING` rules make the statement return 0 rows instead of 42501 — accepted (P02 finding D; replacing the rules with a raising trigger is caveat CAV-P02-D, P12). kavach: 42501 for the runtime, `AUDIT_APPEND_ONLY` for the owner |
+| TC-074 | Gate ledger hidden (**runs in P12**, when migration 002 creates `ai_output_use`; P02 finding B) | DB as `<app>_api` | `INSERT INTO ai_output_use …`; `SELECT … FROM ai_output_use` | 42501 |
 | TC-075 | DML still works | DB as `<app>_app` | the app's full vitest suite pointed at the runtime login after migrate as migrator | 0 failed |
 | TC-076 | New table gets grants | DB | migrator creates a table in a later migration | runtime can SELECT/INSERT it (default privileges); cannot TRUNCATE |
 | TC-078 | Gate tables only via group (FR-012 §3.2) | DB as `dopams_api` after grants.sql | `DELETE FROM ai_output`; `UPDATE ai_signoff SET basis='x'`; `INSERT INTO ai_output …` (valid) | 42501; 42501; succeeds (through `ai_signoff_runtime`) |

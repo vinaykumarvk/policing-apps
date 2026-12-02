@@ -277,6 +277,11 @@
     {
       "id": "CAV-B11",
       "discharge_by": "accepted"
+    },
+    {
+      "id": "CAV-P02-D",
+      "text": "replace legacy DO INSTEAD NOTHING audit rules with a raising trigger; re-assert TC-073 42501",
+      "discharge_by": "P12"
     }
   ],
   "quarantined": [],
@@ -725,6 +730,49 @@
       "escalated": true,
       "escalation": "docs/reviews/P02-escalation.md",
       "evidence": "docs/reviews/ap-kavach-P02-evidence.md"
+    },
+    "P04": {
+      "name": "Telugu i18n infrastructure: platform-web, locale checks, fonts (FR-016 part 1)",
+      "branch": "ap-kavach-p04",
+      "base": "1f10ff6",
+      "commits": [
+        "0da43cf",
+        "215fac1",
+        "9060c91",
+        "fb45f83",
+        "378fb47"
+      ],
+      "executor_verdict": "implementation complete; checks/p04.sh GREEN locally (2026-12-02 14:23); awaiting conductor re-run and human gate",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p04.sh",
+        "exit": 0,
+        "criteria": {
+          "P04-X1": "ok (20 locale files, 0 errors; 16 files scanned, 0 findings)",
+          "P04-X2": "ok (21/21; negative fixtures exit 1 as designed)",
+          "P04-X3": "ok (18 passed, 0 serious/critical; platform-web en+te added)",
+          "P04-X4": "ok (0)"
+        }
+      },
+      "tests": {
+        "scripts/__tests__/check-locales.test.mjs": "21/21",
+        "apps/platform-web vitest": "13/13",
+        "e2e/playwright.platform.config.ts": "42/42 (x3 repeat: 126 passed)",
+        "test:e2e:a11y": "18/18"
+      },
+      "verification_gaps": [
+        "unit tests in node env (no jsdom in dependency register); TC-020..022 in Playwright",
+        "domain API suites run without DB (DB-backed tests skipped); no API code changed"
+      ],
+      "operator_inputs": {
+        "release": {
+          "Telugu native review of platform-web strings (FR-016 O-1)": "pending"
+        }
+      },
+      "reviewer_notes": [
+        "review criterion 'aria-pressed per option' vs LLD \u00a74.2/TC-021 menuitemradio aria-checked: implemented per LLD"
+      ],
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P04-evidence.md"
     }
   },
   "requirements": {
@@ -756,6 +804,19 @@
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback",
         "note": "P02 (FR-012 data layer + FR-015 WP-6); no per-phase budget in phased-plan.yaml; ~110 tool turns"
+      }
+    },
+    "FR-016": {
+      "tokens": {
+        "budget": null,
+        "actual": 300000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback"
+      },
+      "phases": {
+        "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
+        "P09": "kavach-ui part \u2014 pending"
       }
     }
   }
