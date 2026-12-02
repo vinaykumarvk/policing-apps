@@ -6,6 +6,8 @@ import {
   TestApp,
   SEED_USERS,
 } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
+import { query } from "../db";
 
 let app: TestApp;
 let token: string;
@@ -146,5 +148,21 @@ describe("Config — GET /api/v1/config/sla", () => {
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);
     expect(body.slaConfig).toBeInstanceOf(Array);
+  });
+});
+
+describe("Config roles shape (TC-026, LLD FR-001 FX-05)", () => {
+  it.skipIf(!DB_READY)("GET /api/v1/config/roles maps display_name to role_label and is_active true", async () => {
+    const res = await authInject(app, token, "GET", "/api/v1/config/roles");
+    expect(res.statusCode).toBe(200);
+    const roles = JSON.parse(res.payload).roles;
+    expect(roles.length).toBeGreaterThan(0);
+    const db = await query(`SELECT role_key, display_name FROM role`);
+    const byKey = new Map(db.rows.map((r: any) => [r.role_key, r.display_name]));
+    for (const r of roles) {
+      expect(r.role_key).toBeTruthy();
+      expect(r.role_label).toBe(byKey.get(r.role_key));
+      expect(r.is_active).toBe(true);
+    }
   });
 });

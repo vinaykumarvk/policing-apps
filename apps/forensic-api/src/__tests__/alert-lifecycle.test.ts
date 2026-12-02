@@ -60,3 +60,36 @@ describe("Alert Lifecycle — POST /api/v1/alerts/:id/assign", () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe("Alert rule RBAC and validation (TC-038, LLD FR-001 FX-20)", () => {
+  it.skipIf(!DB_READY)("examiner (FORENSIC_ANALYST) cannot create; admin severity is validated; admin list contains the rule", async () => {
+    const examinerToken = await getAuthToken(app, "examiner1", "password");
+    const denied = await authInject(app, examinerToken!, {
+      method: "POST",
+      url: "/api/v1/alert-rules",
+      payload: { ruleName: "TC-038 denied", entityType: "forensic_case", eventType: "CREATED" },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(JSON.parse(denied.body).error).toBe("FORBIDDEN");
+
+    const invalid = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/alert-rules",
+      payload: { ruleName: "TC-038 invalid", entityType: "forensic_case", eventType: "CREATED", severity: "URGENT" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(JSON.parse(invalid.body).error).toBe("VALIDATION_ERROR");
+
+    const ruleName = `TC-038 rule ${Date.now()}`;
+    const created = await authInject(app, token, {
+      method: "POST",
+      url: "/api/v1/alert-rules",
+      payload: { ruleName, entityType: "forensic_case", eventType: "CREATED", severity: "HIGH" },
+    });
+    expect(created.statusCode).toBe(201);
+    const ruleId = JSON.parse(created.body).rule.rule_id;
+    const list = await authInject(app, token, { method: "GET", url: "/api/v1/alert-rules?limit=200" });
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.body).rules.map((r: any) => r.rule_id)).toContain(ruleId);
+  });
+});

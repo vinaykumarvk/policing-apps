@@ -107,7 +107,14 @@ export async function registerSearchRoutes(app: FastifyInstance): Promise<void> 
                 COUNT(*) OVER() AS total_count
          FROM evidence_source e
          JOIN forensic_case c ON c.case_id = e.case_id
-         LEFT JOIN artifact a ON a.case_id = e.case_id AND a.artifact_id = e.artifact_id
+         -- evidence -> artifact goes through import_job (LLD FR-001 FX-18; evidence_source has no artifact_id)
+         LEFT JOIN LATERAL (
+           SELECT ar.parser_version, ar.artifact_type
+           FROM import_job ij JOIN artifact ar ON ar.import_job_id = ij.import_job_id
+           WHERE ij.evidence_id = e.evidence_id
+           ORDER BY ar.created_at DESC
+           LIMIT 1
+         ) a ON TRUE
          ${whereClause}
          ORDER BY e.created_at DESC
          LIMIT $${idx++} OFFSET $${idx++}`,

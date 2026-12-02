@@ -138,6 +138,73 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
     if (result.rows.length === 0) return send404(reply, "PROFILE_NOT_FOUND", "Redaction profile not found");
     return { success: true };
   });
+  // ---------------------------------------------------------------------------
+  // GET /api/v1/reports and GET /api/v1/reports/:id — LLD FR-001 FX-21
+  // (API-FR001-002/003, AUTH-FR001-002/003, scope rule SR-LEGACY-UNIT).
+  // Exact-unit scoping: the caller's own unit only. No unit is not "all units".
+  // PLATFORM_ADMINISTRATOR is platform-wide and grants no data scope: denied.
+  // ---------------------------------------------------------------------------
+  app.get("/api/v1/reports", {
+    schema: {
+      querystring: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          state_id: { type: "string", maxLength: 100 },
+          limit: { type: "integer", minimum: 1, maximum: 200, default: 50 },
+          offset: { type: "integer", minimum: 0, default: 0 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { roles, unitId } = request.authUser!;
+    if (roles.includes("PLATFORM_ADMINISTRATOR")) return sendError(reply, 403, "FORBIDDEN", "Insufficient permissions");
+    if (!unitId) return { reports: [], total: 0 };
+    try {
+      const { state_id, limit = 50, offset = 0 } = request.query as { state_id?: string; limit?: number; offset?: number };
+      const result = await query(
+        `SELECT r.report_id, r.case_id, r.title, r.report_type, r.report_ref, r.state_id, r.version_number,
+                r.created_by, r.approved_by, r.published_at, r.created_at,
+                COUNT(*) OVER() AS total_count
+         FROM report r JOIN forensic_case c ON c.case_id = r.case_id
+         WHERE ($1::text IS NULL OR r.state_id = $1) AND c.unit_id = $2::uuid
+         ORDER BY r.created_at DESC, r.report_id DESC
+         LIMIT $3 OFFSET $4`,
+        [state_id || null, unitId, limit, offset],
+      );
+      const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
+      return { reports: result.rows.map(({ total_count, ...r }: any) => r), total };
+    } catch (err: unknown) {
+      request.log.error(err, "Failed to list reports");
+      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+    }
+  });
+
+  app.get("/api/v1/reports/:id", {
+    schema: {
+      params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+    },
+  }, async (request, reply) => {
+    const { roles, unitId } = request.authUser!;
+    if (roles.includes("PLATFORM_ADMINISTRATOR")) return sendError(reply, 403, "FORBIDDEN", "Insufficient permissions");
+    if (!unitId) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
+    try {
+      const { id } = request.params as { id: string };
+      const result = await query(
+        `SELECT r.report_id, r.case_id, r.title, r.report_type, r.report_ref, r.state_id, r.version_number,
+                r.created_by, r.approved_by, r.published_at, r.created_at, r.content_jsonb
+         FROM report r JOIN forensic_case c ON c.case_id = r.case_id
+         WHERE r.report_id = $1 AND c.unit_id = $2::uuid`,
+        [id, unitId],
+      );
+      if (result.rows.length === 0) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
+      return { report: result.rows[0] };
+    } catch (err: unknown) {
+      request.log.error(err, "Failed to get report");
+      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+    }
+  });
+
   app.get("/api/v1/cases/:caseId/reports", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["caseId"], properties: { caseId: { type: "string", format: "uuid" } } },

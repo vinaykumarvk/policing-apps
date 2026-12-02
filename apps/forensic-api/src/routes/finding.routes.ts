@@ -5,7 +5,7 @@ import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
 
-const requireFindingWrite = createRoleGuard(["EXAMINER", "REVIEWER", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
+const requireFindingWrite = createRoleGuard(["FORENSIC_ANALYST", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
 export async function registerFindingRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/cases/:caseId/findings", {
@@ -30,8 +30,8 @@ export async function registerFindingRoutes(app: FastifyInstance): Promise<void>
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
 
       const result = await query(
-        `SELECT finding_id, case_id, artifact_id, finding_type, severity, title,
-                description, analysis_source, state_id, created_at,
+        `SELECT finding_id, case_id, finding_type, severity, title,
+                description, evidence_refs, confidence, analysis_source, state_id, created_at,
                 COUNT(*) OVER() AS total_count
          FROM ai_finding
          WHERE case_id = $1

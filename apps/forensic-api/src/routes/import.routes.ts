@@ -5,7 +5,7 @@ import { executeImport } from "../services/import-executor";
 import { listParsers } from "../parsers/parser-registry";
 import { createRoleGuard } from "@puda/api-core";
 
-const requireImport = createRoleGuard(["EXAMINER", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
+const requireImport = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
 export async function registerImportRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/imports", {

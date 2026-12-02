@@ -7,6 +7,8 @@ import {
   SEED_USERS,
   NON_EXISTENT_UUID,
 } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
+import { query } from "../db";
 
 let app: TestApp;
 let token: string;
@@ -155,5 +157,25 @@ describe("Findings — POST /api/v1/findings/:id/transition", () => {
       {},
     );
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("Finding list fields (TC-043, LLD FR-001 FX-17)", () => {
+  it.skipIf(!DB_READY)("returns evidence_refs and confidence, no artifact_id", async () => {
+    const caseRes = await authInject(app, token, "POST", "/api/v1/cases", { title: "TC-043 finding case" });
+    expect(caseRes.statusCode).toBe(201);
+    const caseId = JSON.parse(caseRes.payload).case.case_id;
+    await query(
+      `INSERT INTO ai_finding (case_id, finding_type, severity, title, evidence_refs, confidence)
+       VALUES ($1, 'KEYWORD', 'HIGH', 'TC-043 finding', $2, 0.8)`,
+      [caseId, JSON.stringify(["ev-1"])],
+    );
+    const res = await authInject(app, token, "GET", `/api/v1/cases/${caseId}/findings`);
+    expect(res.statusCode).toBe(200);
+    const row = JSON.parse(res.payload).findings[0];
+    expect(row).toHaveProperty("evidence_refs");
+    expect(row.evidence_refs).toEqual(["ev-1"]);
+    expect(row).toHaveProperty("confidence");
+    expect(row).not.toHaveProperty("artifact_id");
   });
 });

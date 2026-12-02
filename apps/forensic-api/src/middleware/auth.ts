@@ -68,7 +68,8 @@ export async function createStepUpSession(
  */
 const MFA_REQUIRED_PATTERNS: Array<{ method: string; pattern: RegExp; actionType: string }> = [
   { method: "DELETE", pattern: /^\/api\/v1\/evidence\//, actionType: "evidence_delete" },
-  { method: "POST", pattern: /^\/api\/v1\/reports\/[^/]+\/transition$/, actionType: "report_publish" },
+  // LLD FR-001 FX-16: the blanket report-transition rule (every POST /reports/:id/transition) was removed.
+  // Report PUBLISH step-up moves to LLD FR-015 together with a step-up issuance endpoint (L-09).
   { method: "POST", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
   { method: "PUT", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
   { method: "PATCH", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },

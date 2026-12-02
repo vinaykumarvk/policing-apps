@@ -46,9 +46,12 @@ describe("Workflow — Case transitions", () => {
   it("creates a DRAFT case and activates it", async () => {
     if (!dbReady) return;
 
-    // Create a case (starts in DRAFT)
+    // Create a case (starts in DRAFT). AC-FR-01-02 needs case_type and an owner to activate (LLD FR-001 TX-10).
+    const me = JSON.parse((await authInject(app, examinerToken, "GET", "/api/v1/auth/me")).payload).user;
     const createRes = await authInject(app, examinerToken, "POST", "/api/v1/cases", {
       title: "Workflow Test Case",
+      caseType: "MOBILE_DEVICE",
+      assignedTo: me.userId,
     });
     expect(createRes.statusCode).toBe(201);
     caseId = JSON.parse(createRes.payload).case.case_id;

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import {
   buildTestApp,
   getAuthToken,
@@ -128,7 +129,8 @@ describe("Activity — GET /api/v1/:entityType/:entityId/activity", () => {
       app,
       token,
       "GET",
-      `/api/v1/forensic_case/${NON_EXISTENT_UUID}/activity`,
+      // A random UUID, not the nil UUID: the audit logger records id-less requests under the nil UUID (LLD FR-001 D-6).
+      `/api/v1/forensic_case/${randomUUID()}/activity`,
     );
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.payload);

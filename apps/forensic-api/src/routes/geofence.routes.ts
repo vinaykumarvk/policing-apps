@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import {
-  createGeofence, listGeofences, getGeofence, deleteGeofence,
+  toFenceRecord, createGeofence, listGeofences, getGeofence, deleteGeofence,
   checkPoint, getGeofenceEvents,
   createTowerDump, uploadTowerDumpRecords, getTowerDump, getTowerDumpRanked, listTowerDumps
 } from "../services/geofence";
@@ -39,7 +39,17 @@ export async function registerGeofenceRoutes(app: FastifyInstance): Promise<void
       const body = request.body as any;
       const userId = (request as any).authUser?.userId;
       const unitId = (request as any).authUser?.unitId;
-      const result = await createGeofence({ ...body, createdBy: userId, unitId });
+      const fence = toFenceRecord(body.geometry, body.radius);
+      if ("error" in fence) return sendError(reply, 400, "VALIDATION_ERROR", fence.error);
+      const result = await createGeofence({
+        name: body.name,
+        description: body.description,
+        fenceType: fence.fenceType,
+        coordinates: fence.coordinates,
+        isActive: body.active,
+        createdBy: userId,
+        unitId,
+      });
       return reply.code(201).send(result);
     } catch (err: unknown) {
       request.log.error(err, "Failed to create geofence");

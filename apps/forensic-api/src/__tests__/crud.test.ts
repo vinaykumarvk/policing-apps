@@ -7,6 +7,8 @@ import {
   SEED_USERS,
   NON_EXISTENT_UUID,
 } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
+import { randomUUID } from "node:crypto";
 
 let app: TestApp;
 let token: string;
@@ -267,5 +269,28 @@ describe("CRUD — Reports", () => {
     // DRAFT report should have SUBMIT transition
     const ids = body.transitions.map((t: { transitionId: string }) => t.transitionId);
     expect(ids).toContain("SUBMIT");
+  });
+});
+
+describe("Case owner validation and idempotency (TC-041/TC-044, LLD FR-001 FX-22, shared/005)", () => {
+  it.skipIf(!DB_READY)("TC-041 rejects an assignedTo that is not an active user", async () => {
+    const res = await authInject(app, token, "POST", "/api/v1/cases", { title: "TC-041 case", assignedTo: randomUUID() });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.payload).error).toBe("VALIDATION_ERROR");
+  });
+
+  it.skipIf(!DB_READY)("TC-044 replays the second POST with the same idempotency-key", async () => {
+    const key = `tc044-${randomUUID()}`;
+    const send = () => app.inject({
+      method: "POST",
+      url: "/api/v1/cases",
+      headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
+      payload: { title: "TC-044 idempotent case" },
+    });
+    const first = await send();
+    expect(first.statusCode).toBe(201);
+    const second = await send();
+    expect(second.headers["x-idempotent-replayed"]).toBe("true");
+    expect(JSON.parse(second.body).case.case_id).toBe(JSON.parse(first.body).case.case_id);
   });
 });

@@ -112,7 +112,9 @@ describe("Case Close — FR-07 unreviewed findings check", () => {
     expect(body.error).toBe("CASE_NOT_FOUND");
   });
 
-  it("returns 400 for invalid transition from current state", async () => {
+  // OD-4 (docs/reviews/fr-001-test-corrections-2026-12-02.md): the workflow engine is the single source of
+  // truth for transitions since dae019c; invalid transitions return 409 with the engine code.
+  it("returns 409 for invalid transition from current state", async () => {
     if (!dbReady) return;
 
     // Create a DRAFT case and try to close it directly (no CLOSE transition from DRAFT)
@@ -129,9 +131,9 @@ describe("Case Close — FR-07 unreviewed findings check", () => {
       `/api/v1/cases/${caseId}/transition`,
       { transitionId: "CLOSE_REVIEW" },
     );
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(409);
     const body = JSON.parse(res.payload);
-    expect(body.error).toBe("INVALID_TRANSITION");
+    expect(body.error).toBe("INVALID_STATE");
   });
 
   it("returns 401 without authentication", async () => {

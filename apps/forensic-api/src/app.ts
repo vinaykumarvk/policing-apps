@@ -31,6 +31,7 @@ import { registerTranslateRoutes } from "./routes/translate.routes";
 import { registerNlQueryRoutes } from "./routes/nl-query.routes";
 import { registerGraphRoutes } from "./routes/graph.routes";
 import { registerGeofenceRoutes } from "./routes/geofence.routes";
+import { registerAlertRuleRoutes } from "./routes/alert-rule.routes";
 import { registerDrugClassifyRoutes } from "./routes/drug-classify.routes";
 import { registerModelRoutes } from "./routes/model.routes";
 import { registerDashboardRoutes } from "./routes/dashboard.routes";
@@ -159,7 +160,9 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
       app.log.error(err);
       return reply.code(500).send({ error: "INTERNAL_ERROR", message: "An unexpected error occurred", statusCode: 500 });
     }
-    return reply.code(statusCode).send({ error: err.code || "ERROR", message: err.message, statusCode });
+    // Schema validation failures are VALIDATION_ERROR (error-taxonomy MAP strict_bodies, OI-10; LLD FR-001 §5).
+    const code = err.code === "FST_ERR_VALIDATION" ? "VALIDATION_ERROR" : err.code || "ERROR";
+    return reply.code(statusCode).send({ error: code, message: err.message, statusCode });
   });
 
   registerAuthMiddleware(app);
@@ -217,6 +220,7 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
   await registerNlQueryRoutes(app);
   await registerGraphRoutes(app);
   await registerGeofenceRoutes(app);
+  await registerAlertRuleRoutes(app);
   await registerDrugClassifyRoutes(app);
   await registerModelRoutes(app);
   await registerDashboardRoutes(app);

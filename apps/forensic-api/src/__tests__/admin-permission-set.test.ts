@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -31,7 +32,7 @@ describe("Admin Permission Set JSON (FR-14 AC-03)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady || !token)("PUT /api/v1/users/:id/role accepts permissionSetJson", async () => {
+  it.skipIf(!DB_READY)("PUT /api/v1/users/:id/role accepts permissionSetJson", async () => {
     const res = await authInject(app, token!, "PUT", `/api/v1/users/${NON_EXISTENT_UUID}/role`, {
       roleId: "EXAMINER",
       permissionSetJson: { canExportPdf: true, canViewRedacted: false },
@@ -40,7 +41,7 @@ describe("Admin Permission Set JSON (FR-14 AC-03)", () => {
     expect([200, 404, 403, 500]).toContain(res.statusCode);
   });
 
-  it.skipIf(!dbReady || !token)("PUT /api/v1/users/:id/role rejects self role change", async () => {
+  it.skipIf(!DB_READY)("PUT /api/v1/users/:id/role rejects self role change", async () => {
     // Get current user ID from /me
     const meRes = await authInject(app, token!, "GET", "/api/v1/auth/me");
     if (meRes.statusCode !== 200) return;

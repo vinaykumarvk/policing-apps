@@ -6,7 +6,7 @@ import { sendError, send403, send404 } from "../errors";
 import { validateFilePath, createRoleGuard } from "@puda/api-core";
 import { createEvidencePackager, createPdfGenerator } from "@puda/api-integrations";
 
-const requireEvidenceUpload = createRoleGuard(["EXAMINER", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
+const requireEvidenceUpload = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 const requireEvidenceDelete = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
 const EVIDENCE_BASE_DIR = process.env.EVIDENCE_STORAGE_DIR || "/data/evidence";

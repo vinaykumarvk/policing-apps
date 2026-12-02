@@ -7,6 +7,9 @@ import {
   SEED_USERS,
   NON_EXISTENT_UUID,
 } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
+import { randomUUID } from "node:crypto";
+import { checkPoint } from "../services/geofence";
 
 let app: TestApp;
 let token: string;
@@ -244,5 +247,28 @@ describe("Tower Dumps — GET /api/v1/tower-dumps/:dumpId", () => {
     expect(res.statusCode).toBe(404);
     const body = JSON.parse(res.payload);
     expect(body.error).toBe("NOT_FOUND");
+  });
+});
+
+describe("Geofence create persists a usable fence (TC-023/TC-024, LLD FR-001 FX-19)", () => {
+  it.skipIf(!DB_READY)("TC-023 a created Point fence is found by checkPoint", async () => {
+    const name = `TC-023 fence ${randomUUID()}`;
+    const res = await authInject(app, token, "POST", "/api/v1/geofences", {
+      name,
+      geometry: { type: "Point", coordinates: [78.4867, 17.385] },
+      radius: 500,
+    });
+    expect(res.statusCode).toBe(201);
+    const triggers = await checkPoint(17.385, 78.4867);
+    expect(triggers.map((t) => t.fence)).toContain(name);
+  });
+
+  it.skipIf(!DB_READY)("TC-024 a Point without radius is rejected with 400 VALIDATION_ERROR", async () => {
+    const res = await authInject(app, token, "POST", "/api/v1/geofences", {
+      name: "TC-024 fence",
+      geometry: { type: "Point", coordinates: [78.4867, 17.385] },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.payload).error).toBe("VALIDATION_ERROR");
   });
 });

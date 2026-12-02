@@ -5,7 +5,7 @@ import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
 
-const requireCaseCreate = createRoleGuard(["EXAMINER", "REVIEWER", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
+const requireCaseCreate = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 const requireCaseDelete = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
 export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
@@ -38,7 +38,7 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
          AND ($2::text IS NULL OR priority = $2)
          AND ($3::text IS NULL OR case_type = $3)
          AND (unit_id = $6::uuid)
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, case_id DESC
        LIMIT $4 OFFSET $5`,
       [state_id || null, priority || null, case_type || null, limit, offset, unitId],
     );
@@ -57,17 +57,22 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post("/api/v1/cases", {
-    schema: { body: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, description: { type: "string" }, caseType: { type: "string" } } } },
+    schema: { body: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, description: { type: "string" }, caseType: { type: "string" }, assignedTo: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
     if (!requireCaseCreate(request, reply)) return;
-    const { title, description, caseType } = request.body as { title: string; description?: string; caseType?: string };
+    const { title, description, caseType, assignedTo } = request.body as { title: string; description?: string; caseType?: string; assignedTo?: string };
     const { userId, unitId } = request.authUser!;
+    // LLD FR-001 FX-22: the case owner can be set at creation (AC-FR-01-02 needs an owner to activate).
+    if (assignedTo) {
+      const owner = await query(`SELECT 1 FROM user_account WHERE user_id = $1 AND is_active = TRUE`, [assignedTo]);
+      if (owner.rows.length === 0) return sendError(reply, 400, "VALIDATION_ERROR", "assignedTo is not an active user");
+    }
     const refResult = await query(`SELECT 'EF-CASE-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('forensic_case_ref_seq')::text, 6, '0') AS ref`);
     const caseNumber = refResult.rows[0].ref;
     const result = await query(
-      `INSERT INTO forensic_case (title, description, case_type, case_number, created_by, unit_id) VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING case_id, case_number, title, description, case_type, priority, state_id, created_by, unit_id, created_at`,
-      [title, description || null, caseType || null, caseNumber, userId, unitId],
+      `INSERT INTO forensic_case (title, description, case_type, case_number, created_by, unit_id, assigned_to) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING case_id, case_number, title, description, case_type, priority, state_id, created_by, unit_id, assigned_to, created_at`,
+      [title, description || null, caseType || null, caseNumber, userId, unitId, assignedTo || null],
     );
     reply.code(201);
     return { case: result.rows[0] };

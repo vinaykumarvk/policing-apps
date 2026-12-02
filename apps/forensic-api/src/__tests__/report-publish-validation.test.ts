@@ -71,15 +71,16 @@ describe("Report publish validation — FR-11 AC-04", () => {
     expect(reportRes.statusCode).toBe(201);
     const reportId = JSON.parse(reportRes.body).report.report_id;
 
-    // PUBLISH directly from DRAFT should fail
+    // PUBLISH directly from DRAFT should fail.
+    // OD-4 (docs/reviews/fr-001-test-corrections-2026-12-02.md): engine-owned transitions return 409 INVALID_STATE.
     const transRes = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/reports/${reportId}/transition`,
       payload: { transitionId: "PUBLISH" },
     });
-    expect(transRes.statusCode).toBe(400);
+    expect(transRes.statusCode).toBe(409);
     const body = JSON.parse(transRes.body);
-    expect(body.error).toBe("INVALID_TRANSITION");
+    expect(body.error).toBe("INVALID_STATE");
   });
 
   it.skipIf(!DB_READY)("rejects request with extra properties in body", async () => {
@@ -98,5 +99,31 @@ describe("Report publish validation — FR-11 AC-04", () => {
       payload: { transitionId: "SUBMIT" },
     });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("Report transitions are not blocked by MFA (TC-039, LLD FR-001 FX-16)", () => {
+  it.skipIf(!DB_READY)("SUBMIT (examiner1) -> APPROVE (supervisor1) -> PUBLISH (supervisor1) all return 200", async () => {
+    const examinerToken = (await getAuthToken(app, "examiner1", "password"))!;
+    const supervisorToken = (await getAuthToken(app, "supervisor1", "password"))!;
+    const me = JSON.parse((await authInject(app, examinerToken, "GET", "/api/v1/auth/me")).payload).user;
+    const caseRes = await authInject(app, examinerToken, "POST", "/api/v1/cases", {
+      title: "TC-039 case", caseType: "MOBILE_DEVICE", assignedTo: me.userId,
+    });
+    expect(caseRes.statusCode).toBe(201);
+    const caseId = JSON.parse(caseRes.payload).case.case_id;
+    const reportRes = await authInject(app, examinerToken, "POST", "/api/v1/reports", { caseId, title: "TC-039 report" });
+    expect(reportRes.statusCode).toBe(201);
+    const reportId = JSON.parse(reportRes.payload).report.report_id;
+
+    for (const [tk, transitionId, state] of [
+      [examinerToken, "SUBMIT", "PENDING_APPROVAL"],
+      [supervisorToken, "APPROVE", "APPROVED"],
+      [supervisorToken, "PUBLISH", "PUBLISHED"],
+    ] as const) {
+      const res = await authInject(app, tk, "POST", `/api/v1/reports/${reportId}/transition`, { transitionId });
+      expect(res.statusCode, `${transitionId}: ${res.payload}`).toBe(200);
+      expect(JSON.parse(res.payload).newStateId).toBe(state);
+    }
   });
 });

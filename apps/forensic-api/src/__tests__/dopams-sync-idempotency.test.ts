@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -30,7 +31,7 @@ describe("DOPAMS Sync Idempotency (FR-12 AC-03)", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it.skipIf(!dbReady || !token)("POST /api/v1/dopams-sync/:caseId with nonexistent case returns error", async () => {
+  it.skipIf(!DB_READY)("POST /api/v1/dopams-sync/:caseId with nonexistent case returns error", async () => {
     const res = await authInject(app, token!, "POST", `/api/v1/dopams-sync/${NON_EXISTENT_UUID}`);
     expect([404, 409, 500]).toContain(res.statusCode);
   });
