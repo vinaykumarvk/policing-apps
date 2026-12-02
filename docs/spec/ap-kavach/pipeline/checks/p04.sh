@@ -20,7 +20,8 @@ preflight_gate P04
 run_ok P04-X1 "check-locales + check-i18n-usage (0 findings)" "node scripts/check-locales.mjs && node scripts/check-i18n-usage.mjs"
 # P04-X2
 run_ok P04-X2 "check-locales negative-fixture test" "node --test scripts/__tests__/check-locales.test.mjs"
-# P04-X3
+# P04-X3 (the a11y suite serves citizen/officer via `vite preview`, which needs their dist builds)
+run_ok P04-X3-build "citizen + officer builds for the a11y web servers" "npm --workspace apps/citizen run build && npm --workspace apps/officer run build"
 run_ok P04-X3 "a11y (0 serious/critical)" "npm run test:e2e:a11y"
 # P04-X4  rg -n '@media[^{]*[0-9]+px|100vh' apps/platform-web/src -g '*.css' | wc -l == 0
 expect_zero P04-X4 "px breakpoints / 100vh in apps/platform-web/src/*.css" "$(count_re '@media[^{]*[0-9]+px|100vh' '*.css' apps/platform-web/src)"
