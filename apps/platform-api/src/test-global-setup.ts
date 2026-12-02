@@ -4,9 +4,9 @@
  * as a TEMPLATE — every DB test file clones its own database from it (CREATE DATABASE … TEMPLATE), so files never
  * share rows. The container is removed at teardown.
  *
- * Safety: local Docker engine only, 127.0.0.1 only; container `p07-platform-api-test` on port 56750 (overridable with
- * PLATFORM_TEST_DB_CONTAINER / PLATFORM_TEST_DB_PORT for parallel runs). The superuser password is generated per run
- * and lives only in the container and in this process; nothing is written to disk or logged.
+ * Safety: the docker CLI's own engine, published on 127.0.0.1 only; container `p07-platform-api-test` on port 56750
+ * (no environment variables are read: env-contract stays closed). The superuser password is generated per run and
+ * lives only in the container and in this process; nothing is written to disk or logged.
  * DB tests FAIL (never skip) when DB_READY is false. In CI DB_READY=false fails the job.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -15,17 +15,15 @@ import { resolve } from "node:path";
 import type { GlobalSetupContext } from "vitest/node";
 
 const IMAGE = "kavach-db:dev";
-const NAME = process.env.PLATFORM_TEST_DB_CONTAINER ?? "p07-platform-api-test";
-const PORT = Number(process.env.PLATFORM_TEST_DB_PORT ?? 56750);
+const NAME = "p07-platform-api-test";
+const PORT = 56750;
 export const TEMPLATE_DB = "policing_platform";
 
 function docker(args: string[]): string {
   return execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-function localDocker(): boolean {
-  const host = process.env.DOCKER_HOST ?? "";
-  if (host && !host.startsWith("unix://") && !host.startsWith("npipe://")) return false;
+function dockerAvailable(): boolean {
   return spawnSync("docker", ["version", "--format", "{{.Server.Version}}"], { encoding: "utf8" }).status === 0;
 }
 
@@ -61,7 +59,7 @@ export default async function setup({ provide }: GlobalSetupContext): Promise<()
   let ready = false;
   let detail = "";
   try {
-    if (!localDocker()) throw new Error("no local docker engine");
+    if (!dockerAvailable()) throw new Error("no docker engine");
     if (spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status !== 0) {
       execFileSync("docker", ["build", "-q", "-t", IMAGE, resolve(__dirname, "../../../deploy/kavach-db")], { stdio: "ignore" });
     }
