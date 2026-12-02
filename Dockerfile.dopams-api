@@ -46,7 +46,7 @@ COPY apps/dopams-api/tsconfig.json apps/dopams-api/
 COPY apps/dopams-api/src/ apps/dopams-api/src/
 
 # Build packages first, then the API
-RUN npm run build:shared && npm run build:workflow-engine && npm run build:api-core && npm run build:ai-signoff && npm run build:api-integrations && npm --workspace packages/authz run build && npm --workspace apps/dopams-api run build
+RUN npm run build:shared && npm run build:workflow-engine && npm --workspace packages/authz run build && npm run build:api-core && npm run build:ai-signoff && npm run build:api-integrations && npm --workspace apps/dopams-api run build
 
 # --- Stage 3: Production image ---
 FROM node:20-alpine AS production

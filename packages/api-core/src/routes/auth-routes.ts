@@ -10,10 +10,15 @@ export interface AuthRouteDeps {
   queryFn: QueryFn;
   auth: AuthMiddleware;
   ldapAuth?: LdapAuth;
+  /**
+   * Register only POST /api/v1/auth/ldap/login. The domain apps add LDAP on top of their already-registered base auth
+   * routes; registering login/logout/me a second time made the app fail to start whenever LDAP_URL was set.
+   */
+  ldapOnly?: boolean;
 }
 
 export function createAuthRoutes(deps: AuthRouteDeps) {
-  const { queryFn, auth, ldapAuth } = deps;
+  const { queryFn, auth, ldapAuth, ldapOnly } = deps;
 
   return async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     // LDAP login endpoint (only registered when ldapAuth is provided)
@@ -46,6 +51,7 @@ export function createAuthRoutes(deps: AuthRouteDeps) {
         return { user: { userId: dbUser.user_id, userType: dbUser.user_type, roles, unitId: dbUser.unit_id, displayName: result.displayName, email: result.email } };
       });
     }
+    if (ldapOnly) return;
 
     app.post("/api/v1/auth/login", {
       config: {

@@ -49,10 +49,10 @@ import { registerPlatformCooperationRoutes } from "./routes/platform-cooperation
 import { registerLlmRoutes } from "./routes/llm.routes";
 import { registerPipelineRoutes } from "./routes/pipeline.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes } from "@puda/api-core";
+import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate } from "@puda/api-core";
 import { query } from "./db";
 
-export async function buildApp(logger = true): Promise<FastifyInstance> {
+export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -174,6 +174,9 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
     return reply.code(statusCode).send({ error: code, message: err.message, statusCode });
   });
 
+  // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
+  // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
+  registerDirectLoginGate(app);
   registerAuthMiddleware(app);
   registerSocialMediaPlatformAuthMiddleware(app);
   registerAuditLogger(app);
@@ -264,8 +267,9 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
       cookieName: "sm_auth",
       defaultDevSecret: "sm-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      appId: "social-media",
     });
-    const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth });
+    const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
     await registerLdapAuthRoutes(app);
   }
 
@@ -275,6 +279,7 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
       cookieName: "sm_auth",
       defaultDevSecret: "sm-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      appId: "social-media",
     });
     const oidc = createOidcAuth({
       issuerUrl: process.env.OIDC_ISSUER_URL,

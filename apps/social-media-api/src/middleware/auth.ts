@@ -7,6 +7,7 @@ const auth = createAuthMiddleware({
   cookieName: "sm_auth",
   defaultDevSecret: "sm-dev-secret-DO-NOT-USE-IN-PRODUCTION",
   queryFn: query,
+  appId: "social-media",
 });
 
 export const verifyToken = auth.verifyToken;

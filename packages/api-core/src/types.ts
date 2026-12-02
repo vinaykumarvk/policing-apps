@@ -7,6 +7,12 @@ export interface AuthPayload {
   roles: string[];
   jti: string;
   unitId: string | null;
+  /** Launch-token `j` copied into the app session (FR-015 WP-1 step 7; FR-008 §9.1). Absent on direct-login sessions. */
+  scopePaths?: string[];
+  /** Launch-token `postings` (SU-DELEGATION-TOKEN PostingClaim shape). */
+  postings?: Array<{ path: string; rank: string | null; rank_level: number | null; designation: string | null; additionalCharge?: boolean }>;
+  /** Launch-token `t` (tenant). */
+  tenant?: string;
 }
 
 /** User record returned from authentication/creation. */

@@ -21,6 +21,7 @@ const auth = createAuthMiddleware({
   cookieName: "dopams_auth",
   defaultDevSecret: DEV_JWT_SECRET,
   queryFn: query,
+  appId: "dopams",
   publicRoutes: [
     "/health",
     "/ready",
@@ -29,6 +30,8 @@ const auth = createAuthMiddleware({
     "/api/v1/auth/logout",
     // Platform launch-token exchange (token is verified inside the handler)
     "/api/v1/auth/platform-sso",
+    // FR-015 API-DOM-AUTH-002: public auth configuration for the Login screen
+    "/api/v1/auth/config",
   ],
 });
 

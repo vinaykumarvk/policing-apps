@@ -39,10 +39,10 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes } from "@puda/api-core";
+import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate } from "@puda/api-core";
 import { query } from "./db";
 
-export async function buildApp(logger = true): Promise<FastifyInstance> {
+export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -165,6 +165,9 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
     return reply.code(statusCode).send({ error: code, message: err.message, statusCode });
   });
 
+  // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
+  // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
+  registerDirectLoginGate(app);
   registerAuthMiddleware(app);
   registerMfaEnforcement(app);
   registerForensicPlatformAuthMiddleware(app);
@@ -245,8 +248,9 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      appId: "forensic",
     });
-    const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth });
+    const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
     await registerLdapAuthRoutes(app);
   }
 
@@ -256,6 +260,7 @@ export async function buildApp(logger = true): Promise<FastifyInstance> {
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      appId: "forensic",
     });
     const oidc = createOidcAuth({
       issuerUrl: process.env.OIDC_ISSUER_URL,

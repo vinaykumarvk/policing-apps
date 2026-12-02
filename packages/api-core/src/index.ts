@@ -30,10 +30,38 @@ export type { OidcConfig } from "./auth/types";
 export { createOidcAuth } from "./auth/oidc-auth";
 export type { OidcAuth } from "./auth/oidc-auth";
 export { createLdapAuth } from "./auth/ldap-auth";
+// FR-015 (AP KAVACH P05): platform launch-token exchange, direct-login gate, startup guard, public auth config
+export { registerPlatformSsoRoute, PLATFORM_SSO_ROUTE, PLATFORM_SSO_RATE_LIMIT } from "./auth/platform-sso";
+export type { PlatformSsoOptions, PlatformSsoUser } from "./auth/platform-sso";
+export {
+  isDirectLoginEnabled,
+  isDirectLoginBlocked,
+  registerDirectLoginGate,
+  DIRECT_LOGIN_ALLOWED_ROUTES,
+  AUTH_ROUTE_PREFIX,
+} from "./auth/direct-login";
+export {
+  assertSecurityConfigAtStartup,
+  securityConfigProblems,
+  jwtSecretFingerprint,
+  FATAL_DIRECT_LOGIN,
+  FATAL_PLATFORM_LOGIN_URL,
+  FATAL_JWT_EXPIRES_IN,
+  FATAL_JWT_EXPIRES_IN_INVALID,
+  FATAL_DB_OWNER,
+} from "./auth/startup-guard";
+export type { StartupGuardOptions } from "./auth/startup-guard";
+export { registerAuthConfigRoute, DEFAULT_PLATFORM_LOGIN_URL } from "./routes/auth-config";
 export type { LdapAuth, LdapAuthConfig, LdapAuthResult } from "./auth/ldap-auth";
 
 // Middleware
-export { createAuthMiddleware } from "./middleware/auth-middleware";
+export {
+  createAuthMiddleware,
+  parseDurationSeconds,
+  sessionLifetimeSeconds,
+  MAX_SESSION_SECONDS,
+  DEFAULT_SESSION_DURATION,
+} from "./middleware/auth-middleware";
 export type { AuthMiddleware, AuthMiddlewareConfig } from "./middleware/auth-middleware";
 export { createAuditLogger } from "./middleware/audit-logger";
 export type { AuditLogger, AuditLoggerConfig } from "./middleware/audit-logger";
