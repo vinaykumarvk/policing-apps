@@ -1,6 +1,7 @@
 # AP KAVACH P03 — CCTNS simulator: schema, generator, REST (FR-002 + FR-003): phase-executor evidence
 
 *Branch `ap-kavach-p03` (sandbox, not pushed), based on `feat/ap-kavach-p01` @ `1047793`. Date 2026-12-02. Executor: phase-executor (Claude Opus 5.5).*
+*Update (round 3, 2026-12-02): after AM-002-1..8 the check is RED only on TC-026 (holdout precision 0.940, recall 0.613); see P03-escalation.md "Round 3". Original verdict below.*
 *Phase verdict from the executor: **ESCALATED. `checks/p03.sh` is RED on P03-X2 only**, with 2 of 115 test cases
 failing (TC-019 calibration, TC-026 learnability). Both are oracle conflicts inside LLD FR-002 / FR-010 and are set
 out in `docs/reviews/P03-escalation.md` (E-1, E-3). Every other criterion is ok. No oracle was edited and no

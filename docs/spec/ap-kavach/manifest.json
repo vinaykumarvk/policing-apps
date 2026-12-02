@@ -838,7 +838,9 @@
         "37e0cd1",
         "abe3fe0",
         "0c0fed4",
-        "ae0bcbc"
+        "ae0bcbc",
+        "c73558f",
+        "3d8fd73"
       ],
       "executor_verdict": "escalated: checks/p03.sh RED on P03-X2 only (TC-019 calibration, TC-026 learnability = oracle conflicts E-1, E-3); all other criteria ok",
       "check": {
@@ -857,7 +859,7 @@
       },
       "escalated": true,
       "escalation": "docs/reviews/P03-escalation.md",
-      "escalation_status": "round 2 open: careers_per_fir=0.26 (planted 0.6431 N), TC-019 PASS at 100k; AM-002-1 per-run guard trips at small N (seed42/1k, seed43/20k holdout) so golden/TC-026 blocked; holdout evaluation unspent",
+      "escalation_status": "round 3 re-opened: TC-026 holdout evaluated once -> precision 0.940, recall 0.613 (needs >= 0.75); all other tests pass",
       "evidence": "docs/reviews/ap-kavach-P03-evidence.md",
       "operator_inputs": {
         "release": {
@@ -901,6 +903,23 @@
           "P03-G"
         ],
         "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-162652/"
+      },
+      "check_round3": {
+        "run_at": "2026-12-02 16:30",
+        "exit": 1,
+        "red": [
+          "P03-X2 (114/115, TC-026)"
+        ],
+        "ok": [
+          "P03-X1",
+          "P03-X3 (15/15)",
+          "P03-X4 (27/27)",
+          "P03-X5 (17 s)",
+          "P03-X6 (233/0)",
+          "P03-G"
+        ],
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-163033/",
+        "containers": "p03-* removed after the run"
       }
     }
   },
