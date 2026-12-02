@@ -97,8 +97,9 @@ services:
       OPEN_AI_API_KEY: openai-api-key
       PII_ENCRYPTION_KEY: dopams-pii-encryption-key   # field-level encryption of Aadhaar/PAN/bank accounts; NEVER rotate without a re-encryption run
       OPEN_AI_MODEL: dopams-openai-model
-      PLATFORM_SSO_SECRET: platform-sso-secret
     env_vars:
+      PLATFORM_TOKEN_JWKS_URL: "https://police-case-history.adssoftek.com/api/v1/platform/.well-known/jwks.json"   # FR-015 O-2 (verify host at release)
+      PLATFORM_LOGIN_URL: "https://police-case-history.adssoftek.com/"   # domain Login redirect + startup guard (FR-015 D-8)
       NODE_ENV: production
       DATABASE_SSL: "false"
       ALLOWED_ORIGINS: "https://dopams-ui-809677427844.asia-southeast1.run.app,https://dopams-ui-ik2uvb7epq-as.a.run.app,https://police-dopams.adssoftek.com"
@@ -146,8 +147,9 @@ services:
     secrets:
       FORENSIC_DATABASE_URL: forensic-database-url
       JWT_SECRET: forensic-jwt-secret
-      PLATFORM_SSO_SECRET: platform-sso-secret
     env_vars:
+      PLATFORM_TOKEN_JWKS_URL: "https://police-case-history.adssoftek.com/api/v1/platform/.well-known/jwks.json"   # FR-015 O-2 (verify host at release)
+      PLATFORM_LOGIN_URL: "https://police-case-history.adssoftek.com/"   # domain Login redirect + startup guard (FR-015 D-8)
       NODE_ENV: production
       DATABASE_SSL: "false"
       ALLOWED_ORIGINS: "https://forensic-ui-ik2uvb7epq-as.a.run.app,https://forensic-ui-809677427844.asia-southeast1.run.app,https://police-forensic.adssoftek.com"
@@ -199,8 +201,9 @@ services:
       APIFY_API_TOKEN: sm-apify-api-key
       YOUTUBE_API_KEY: sm-youtube-api-key
       TWITTER_BEARER_TOKEN: sm-twitter-bearer-token
-      PLATFORM_SSO_SECRET: platform-sso-secret
     env_vars:
+      PLATFORM_TOKEN_JWKS_URL: "https://police-case-history.adssoftek.com/api/v1/platform/.well-known/jwks.json"   # FR-015 O-2 (verify host at release)
+      PLATFORM_LOGIN_URL: "https://police-case-history.adssoftek.com/"   # domain Login redirect + startup guard (FR-015 D-8)
       NODE_ENV: production
       DATABASE_SSL: "false"
       OPEN_AI_MODEL: gpt-4.1
@@ -247,19 +250,17 @@ services:
     min_instances: 0
     max_instances: 3
     migrations: on-startup                     # migrate-runner.js then server.js
-    login_endpoint: /api/v1/platform/auth/login   # username + password (+ TOTP unless demo mode)
+    login_endpoint: /api/v1/platform/auth/login   # username + password + TOTP (always; FR-015 AC-015-2)
     secrets:
       DATABASE_URL: platform-database-url
       PLATFORM_SESSION_SECRET: platform-session-secret
       PLATFORM_ADMIN_BOOTSTRAP_PASSWORD: platform-admin-bootstrap-password
       PLATFORM_ADMIN_TOTP_SECRET: platform-admin-totp-secret
-      PLATFORM_DEMO_ADMIN_PASSWORD: platform-demo-admin-password   # moved to Secret Manager 2026-12-01
-      PLATFORM_SSO_SECRET: platform-sso-secret
+      PLATFORM_TOKEN_SIGNING_KEY: platform-token-signing-key   # Ed25519 private JWK with kid (FR-015 O-2); platform-api ONLY
     env_vars: {}
     # Set out-of-band on the live service (names only). Image-only redeploys preserve them;
     # `--set-env-vars` would wipe them.
     env_vars_managed_out_of_band:
-      - PLATFORM_DEMO_ALLOW_PASSWORD_ONLY
       - PLATFORM_PROJECTION_TTL_SECONDS
     # Optional (code defaults to *.adssoftek.com targets): PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES
 
@@ -330,7 +331,7 @@ local:
     - app: apps/platform-web
       username: admin-kerala
       password_ref: "env PLATFORM_DEMO_ADMIN_PASSWORD (value in deploy/docker-compose/policing-platform.yml / header of scripts/dev-up.ps1)"
-      totp_ref: "env PLATFORM_DEMO_TOTP_CODE"
+      totp_ref: "authenticator app enrolled through platform-web Users > Reset authenticator (FR-015 O-1); no shared code exists"
       role: state admin (Kerala)
     - app: apps/dopams-api
       username: admin

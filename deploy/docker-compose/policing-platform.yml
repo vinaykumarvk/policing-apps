@@ -69,12 +69,13 @@ services:
       DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/policing_platform
       REDIS_URL: redis://redis-queue:6379/0
       OBJECT_STORAGE_ENDPOINT: http://object-storage:9000
-      # DEMO MODE ONLY — pilot-local secrets/credentials, never used against real data.
+      # Pilot-local only (never used against real data). Sign-in always needs the user's own TOTP (FR-015 AC-015-2).
       PLATFORM_SESSION_SECRET: platform-session-pilot-dev-secret-0001
-      PLATFORM_DEMO_TOTP_CODE: "000000"
       PLATFORM_DEMO_ADMIN_PASSWORD: password123
       PLATFORM_PROJECTION_TTL_SECONDS: "31536000"
-      PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
+      # FR-015 WP-1: Ed25519 private JWK with kid, generated per developer and never committed:
+      #   export PLATFORM_TOKEN_SIGNING_KEY="$(node scripts/generate-platform-signing-key.mjs)"
+      PLATFORM_TOKEN_SIGNING_KEY: ${PLATFORM_TOKEN_SIGNING_KEY:?set PLATFORM_TOKEN_SIGNING_KEY (node scripts/generate-platform-signing-key.mjs)}
       PLATFORM_LAUNCH_TARGETS: '{"dopams":"http://localhost:5175","forensic":"http://localhost:5178","social-media":"http://localhost:5177","knowledge":"https://police-case-history.adssoftek.com","iqw":"http://localhost:3013"}'
     command:
       - sh
@@ -146,7 +147,8 @@ services:
       DOPAMS_DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/dopams
       JWT_SECRET: dopams-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5175
-      PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
+      PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+      PLATFORM_LOGIN_URL: http://localhost:${POLICING_PLATFORM_PORT:-8088}/
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -211,7 +213,8 @@ services:
       FORENSIC_DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/forensic
       JWT_SECRET: forensic-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5178
-      PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
+      PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+      PLATFORM_LOGIN_URL: http://localhost:${POLICING_PLATFORM_PORT:-8088}/
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -276,7 +279,8 @@ services:
       SM_DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/social_media
       JWT_SECRET: sm-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5177
-      PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
+      PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+      PLATFORM_LOGIN_URL: http://localhost:${POLICING_PLATFORM_PORT:-8088}/
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace
@@ -489,7 +493,8 @@ services:
       DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/officer
       JWT_SECRET: officer-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5174
-      PLATFORM_SSO_SECRET: platform-sso-pilot-dev-secret-0001
+      # FR-015 D-3: the platform no longer mints shared-secret launch tokens; PUDA apps/api keeps its own
+      # legacy verifier (D-1) but is not a platform launch target, so no SSO secret is configured here.
       PLATFORM_SSO_IQW_UI_URL: http://localhost:5174/
     command: ["npx", "tsx", "src/index.ts"]
     volumes:

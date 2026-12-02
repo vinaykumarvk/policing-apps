@@ -45,11 +45,12 @@ bash scripts/smoke-platform-local.sh          # gateway at http://127.0.0.1:${PO
   ```bash
   # one terminal per service; take the env values from scripts/dev-up.ps1
   NODE_ENV=development DATABASE_SSL=false PORT=3011 ALLOWED_ORIGINS=http://localhost:5175 \
-  DOPAMS_DATABASE_URL=… JWT_SECRET=… PLATFORM_SSO_SECRET=$SSO \
+  DOPAMS_DATABASE_URL=… JWT_SECRET=… PLATFORM_TOKEN_JWKS_URL=http://localhost:8080/api/v1/platform/.well-known/jwks.json \
     node_modules/.bin/tsx apps/dopams-api/src/index.ts
   # forensic-api: PORT=3012, FORENSIC_DATABASE_URL, origin :5178
   # social-media-api: PORT=3004, SM_DATABASE_URL, origin :5177
-  # platform-api: PORT=8080 DATABASE_URL PLATFORM_SESSION_SECRET PLATFORM_DEMO_TOTP_CODE PLATFORM_PROJECTION_TTL_SECONDS
+  # platform-api: PORT=8080 DATABASE_URL PLATFORM_SESSION_SECRET PLATFORM_TOKEN_SIGNING_KEY PLATFORM_PROJECTION_TTL_SECONDS
+  #   PLATFORM_TOKEN_SIGNING_KEY="$(node scripts/generate-platform-signing-key.mjs)"  (per developer, never committed)
   #               + launch keys (section 4)  →  node_modules/.bin/tsx apps/platform-api/src/server.ts
   ```
 - UIs: `npm run dev --workspace=apps/<ui>`. Use the forensic exception in section 1.
@@ -67,7 +68,7 @@ bash scripts/smoke-platform-local.sh          # gateway at http://127.0.0.1:${PO
 
 ## 3. Build, migrate, seed
 
-- `tsx watch` does not see rebuilt workspace `dist/`. If you changed anything under `packages/*/src`, rebuild in this order before starting the APIs: `npm run build:packages && npm --workspace packages/authz run build`. `build:packages` omits authz, which the three policing APIs import.
+- `tsx watch` does not see rebuilt workspace `dist/`. If you changed anything under `packages/*/src`, rebuild before starting the APIs: `npm run build:packages` (it builds authz before api-core, which imports it since FR-015).
 - The usual symptom of a stale dist is `createXxx is not a function` at startup.
 - If you added a workspace package, run `npm install --package-lock-only`. Otherwise `npm ci` and the Docker builds fail.
 - Migrations: `npm --workspace apps/<dopams-api|forensic-api|social-media-api|api> run migrate`. For the platform: `npx tsx apps/platform-api/src/migrate-runner.ts`. Policing APIs track applied files in a `_migrations` table. Editing an already-applied migration file is inert; add a new one instead.
@@ -78,15 +79,16 @@ bash scripts/smoke-platform-local.sh          # gateway at http://127.0.0.1:${PO
 
 - Domain APIs: `POST /api/v1/auth/login {username,password}`, user `admin`, password from that app's `scripts/seed.ts`. `/api/v1/auth/ldap` is a 501 stub; ignore it.
 - PUDA: `{login,password}`, users `citizen1…`/`officer1`, password from `apps/api/scripts/seed.ts`. Auth is cookie-based, so every fetch needs `credentials: "include"`.
-- Platform shell (http://localhost:5176): user `admin-kerala`. The password is in `PLATFORM_DEMO_ADMIN_PASSWORD` and the TOTP code in `PLATFORM_DEMO_TOTP_CODE`.
+- Platform shell (http://localhost:5176): user `admin-kerala`. The password is in `PLATFORM_DEMO_ADMIN_PASSWORD`. Sign-in always needs the user's own TOTP code (FR-015): enrol the demo users once through the bootstrap admin (Users → Reset authenticator) and add the secret to an authenticator app. There is no shared demo code.
+- Domain apps have direct login **off**: their Login screen redirects to the platform. For API-only local work set `AUTH_DIRECT_LOGIN=true` with `NODE_ENV=development` (any other NODE_ENV refuses to start).
 - **Launch modes** (`dev-up.ps1 -LaunchMode`). The platform-api env decides them:
   - `production` (default): `PLATFORM_LAUNCH_TARGETS` points at the `*.adssoftek.com` cloud apps, and `PLATFORM_DEMO_ALLOW_ALL_LAUNCHES=true` makes every tile clickable. There is no SSO: the cloud apps ask for their own login.
-  - `local`: targets are `http://localhost:5175/5178/5177`, and `PLATFORM_SSO_SECRET` is set. Log in as the **scoped persona** for the app you are testing: `dopams.operator` → DOPAMS, `forensic.analyst` → Forensic, `intel.analyst` → Social Media. ABAC is an exact org match, so no single user can launch every app.
+  - `local`: targets are `http://localhost:5175/5178/5177`; platform-api signs launch tokens with `PLATFORM_TOKEN_SIGNING_KEY` and the APIs verify them through `PLATFORM_TOKEN_JWKS_URL`. Log in as the **scoped persona** for the app you are testing: `dopams.operator` → DOPAMS, `forensic.analyst` → Forensic, `intel.analyst` → Social Media. ABAC is an exact org match, so no single user can launch every app.
 - SSO round-trip to verify:
-  1. Log in to the shell, then open `/domains/<slug>` and expect a 302 to `<ui>?sso=<token>`.
+  1. Log in to the shell, then open `/domains/<slug>` and expect a 302 to `<ui>/#sso=<token>` (fragment only).
   2. The UI shows "Signing you in…" while it posts the token to `POST /api/v1/auth/platform-sso` on its API.
   3. Expect a JWT for the local user whose username equals the platform username.
-- **`PLATFORM_SSO_SECRET` must be identical on platform-api and every domain API**, or the exchange returns 401. A 403 means the domain DB has no local user with that username, so seed one (there is no fallback account).
+- A 503 `PLATFORM_SSO_NOT_CONFIGURED` means the API has neither `PLATFORM_TOKEN_JWKS_URL` nor `PLATFORM_TOKEN_PUBLIC_KEYS` (or cannot reach the JWKS); a 401 means the token is invalid/expired/replayed (or was signed by another key). A 403 means the domain DB has no local user with that username, so seed one (there is no fallback account).
 
 ## 5. Project-specific failure table (additions to the generic table)
 
