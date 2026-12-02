@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prestart": "tsc -p tsconfig.json",
-    "start": "node scripts/start-local.mjs",
+    "start": "node --import tsx scripts/start-local.ts",
     "start:server": "node dist/src/server.js",
     "migrate": "tsx scripts/migrate.ts",
     "generate": "node --max-old-space-size=6144 --import tsx scripts/generate.ts",
@@ -27,7 +27,6 @@
   },
   "dependencies": {
     "@fastify/helmet": "^12.0.0",
-    "@fastify/rate-limit": "^10.3.0",
     "fastify": "^5.7.4",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.11.5"
