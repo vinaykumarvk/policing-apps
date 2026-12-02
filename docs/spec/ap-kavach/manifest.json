@@ -825,6 +825,47 @@
       "escalation": "docs/reviews/P08-escalation.md",
       "escalation_decision": "P08-X2 becomes no new PUDA failures versus base 1f10ff6 (docs/reviews/P08-puda-known-failures.txt); fr001-verify.sh shared count follows shared/ (amended on feat/ap-kavach-p01, merged)",
       "evidence": "docs/reviews/ap-kavach-P08-evidence.md"
+    },
+    "P03": {
+      "name": "CCTNS simulator: schema, synthetic generator, REST interface (FR-002 + FR-003)",
+      "branch": "ap-kavach-p03",
+      "base": "1047793",
+      "commits": [
+        "359cb92",
+        "e5736e1",
+        "cef25e4",
+        "cce7702"
+      ],
+      "executor_verdict": "escalated: checks/p03.sh RED on P03-X2 only (TC-019 calibration, TC-026 learnability = oracle conflicts E-1, E-3); all other criteria ok",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p03.sh",
+        "exit": 1,
+        "run_at": "2026-12-02 16:18",
+        "criteria": {
+          "P03-X1": "ok",
+          "P03-X2": "RED (113/115; TC-019, TC-026)",
+          "P03-X3": "ok (15/15)",
+          "P03-X4": "ok (26/26)",
+          "P03-X5": "ok (18 s, laptop not 4 vCPU)",
+          "P03-X6": "ok (233 passed, 0 failed; validate.py PASS)",
+          "P03-G": "ok"
+        }
+      },
+      "escalated": true,
+      "escalation": "docs/reviews/P03-escalation.md",
+      "escalation_status": "open",
+      "evidence": "docs/reviews/ap-kavach-P03-evidence.md",
+      "operator_inputs": {
+        "release": {
+          "NCRB 2022 share confirmation (FR-002 O-3)": "operator item",
+          "Telugu native review of names/districts/heads (FR-002 O-2)": "operator item",
+          "monthly seasonality source or accept NOT_CALIBRATED (FR-002 O-1)": "operator item"
+        },
+        "before_exit": {
+          "decide E-1 (calibration vs LLD FR-002 5.9) and E-3 (learnability)": "open",
+          "ratify E-2 planted-volume scaling": "open"
+        }
+      }
     }
   },
   "requirements": {
@@ -869,6 +910,26 @@
       "phases": {
         "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
         "P09": "kavach-ui part \u2014 pending"
+      }
+    },
+    "FR-002": {
+      "tokens": {
+        "budget": null,
+        "actual": 350000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P03 shared by FR-002 + FR-003 (~170 tool turns); no per-phase budget in phased-plan.yaml"
+      }
+    },
+    "FR-003": {
+      "tokens": {
+        "budget": null,
+        "actual": 350000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback",
+        "note": "P03 shared by FR-002 + FR-003 (~170 tool turns); no per-phase budget in phased-plan.yaml"
       }
     }
   }
