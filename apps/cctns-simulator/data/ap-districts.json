@@ -1,0 +1,336 @@
+{
+  "version": 1,
+  "source": "LLD FR-002 §4.1 (2011 Census aggregated to the 2022 districts, approximate, relative weights only; HQ coordinates approximate public values)",
+  "ranges": [
+    {
+      "code": "rng_vskp",
+      "level": "RANGE",
+      "name_en": "Visakhapatnam Range",
+      "name_te": "విశాఖపట్నం రేంజ్"
+    },
+    {
+      "code": "cpt_vskp",
+      "level": "COMMISSIONERATE",
+      "name_en": "Visakhapatnam City Commissionerate",
+      "name_te": "విశాఖపట్నం నగర కమిషనరేట్"
+    },
+    {
+      "code": "rng_eluru",
+      "level": "RANGE",
+      "name_en": "Eluru Range",
+      "name_te": "ఏలూరు రేంజ్"
+    },
+    {
+      "code": "cpt_vjwd",
+      "level": "COMMISSIONERATE",
+      "name_en": "Vijayawada (NTR) Commissionerate",
+      "name_te": "విజయవాడ (ఎన్టీఆర్) కమిషనరేట్"
+    },
+    {
+      "code": "rng_guntur",
+      "level": "RANGE",
+      "name_en": "Guntur Range",
+      "name_te": "గుంటూరు రేంజ్"
+    },
+    {
+      "code": "rng_kurnool",
+      "level": "RANGE",
+      "name_en": "Kurnool Range",
+      "name_te": "కర్నూలు రేంజ్"
+    },
+    {
+      "code": "rng_ananth",
+      "level": "RANGE",
+      "name_en": "Anantapuramu Range",
+      "name_te": "అనంతపురం రేంజ్"
+    }
+  ],
+  "districts": [
+    {
+      "idx": 1,
+      "dist_cd": "2801",
+      "name_en": "Srikakulam",
+      "name_te": "శ్రీకాకుళం",
+      "hq_lat": 18.2949,
+      "hq_long": 83.8938,
+      "pop_lakh": 21.9,
+      "range": "rng_vskp",
+      "coastal": true
+    },
+    {
+      "idx": 2,
+      "dist_cd": "2802",
+      "name_en": "Parvathipuram Manyam",
+      "name_te": "పార్వతీపురం మన్యం",
+      "hq_lat": 18.7833,
+      "hq_long": 83.425,
+      "pop_lakh": 9.7,
+      "range": "rng_vskp",
+      "coastal": false
+    },
+    {
+      "idx": 3,
+      "dist_cd": "2803",
+      "name_en": "Vizianagaram",
+      "name_te": "విజయనగరం",
+      "hq_lat": 18.1067,
+      "hq_long": 83.3956,
+      "pop_lakh": 19.3,
+      "range": "rng_vskp",
+      "coastal": true
+    },
+    {
+      "idx": 4,
+      "dist_cd": "2804",
+      "name_en": "Visakhapatnam",
+      "name_te": "విశాఖపట్నం",
+      "hq_lat": 17.6868,
+      "hq_long": 83.2185,
+      "pop_lakh": 19.6,
+      "range": "cpt_vskp",
+      "coastal": true
+    },
+    {
+      "idx": 5,
+      "dist_cd": "2805",
+      "name_en": "Alluri Sitharama Raju",
+      "name_te": "అల్లూరి సీతారామరాజు",
+      "hq_lat": 18.0753,
+      "hq_long": 82.67,
+      "pop_lakh": 9.5,
+      "range": "rng_vskp",
+      "coastal": false
+    },
+    {
+      "idx": 6,
+      "dist_cd": "2806",
+      "name_en": "Anakapalli",
+      "name_te": "అనకాపల్లి",
+      "hq_lat": 17.6913,
+      "hq_long": 83.0039,
+      "pop_lakh": 17.3,
+      "range": "rng_vskp",
+      "coastal": true
+    },
+    {
+      "idx": 7,
+      "dist_cd": "2807",
+      "name_en": "Kakinada",
+      "name_te": "కాకినాడ",
+      "hq_lat": 16.9891,
+      "hq_long": 82.2475,
+      "pop_lakh": 20.9,
+      "range": "rng_eluru",
+      "coastal": true
+    },
+    {
+      "idx": 8,
+      "dist_cd": "2808",
+      "name_en": "Dr. B.R. Ambedkar Konaseema",
+      "name_te": "డా. బి.ఆర్. అంబేద్కర్ కోనసీమ",
+      "hq_lat": 16.5788,
+      "hq_long": 82.0061,
+      "pop_lakh": 17.2,
+      "range": "rng_eluru",
+      "coastal": true
+    },
+    {
+      "idx": 9,
+      "dist_cd": "2809",
+      "name_en": "East Godavari",
+      "name_te": "తూర్పు గోదావరి",
+      "hq_lat": 17.0005,
+      "hq_long": 81.804,
+      "pop_lakh": 18.3,
+      "range": "rng_eluru",
+      "coastal": false
+    },
+    {
+      "idx": 10,
+      "dist_cd": "2810",
+      "name_en": "West Godavari",
+      "name_te": "పశ్చిమ గోదావరి",
+      "hq_lat": 16.5449,
+      "hq_long": 81.5212,
+      "pop_lakh": 17.8,
+      "range": "rng_eluru",
+      "coastal": true
+    },
+    {
+      "idx": 11,
+      "dist_cd": "2811",
+      "name_en": "Eluru",
+      "name_te": "ఏలూరు",
+      "hq_lat": 16.7107,
+      "hq_long": 81.0952,
+      "pop_lakh": 20.7,
+      "range": "rng_eluru",
+      "coastal": false
+    },
+    {
+      "idx": 12,
+      "dist_cd": "2812",
+      "name_en": "Krishna",
+      "name_te": "కృష్ణా",
+      "hq_lat": 16.1875,
+      "hq_long": 81.1389,
+      "pop_lakh": 17.4,
+      "range": "rng_eluru",
+      "coastal": true
+    },
+    {
+      "idx": 13,
+      "dist_cd": "2813",
+      "name_en": "NTR",
+      "name_te": "ఎన్టీఆర్",
+      "hq_lat": 16.5062,
+      "hq_long": 80.648,
+      "pop_lakh": 22.2,
+      "range": "cpt_vjwd",
+      "coastal": false
+    },
+    {
+      "idx": 14,
+      "dist_cd": "2814",
+      "name_en": "Guntur",
+      "name_te": "గుంటూరు",
+      "hq_lat": 16.3067,
+      "hq_long": 80.4365,
+      "pop_lakh": 20.9,
+      "range": "rng_guntur",
+      "coastal": false
+    },
+    {
+      "idx": 15,
+      "dist_cd": "2815",
+      "name_en": "Palnadu",
+      "name_te": "పల్నాడు",
+      "hq_lat": 16.235,
+      "hq_long": 80.0479,
+      "pop_lakh": 20.4,
+      "range": "rng_guntur",
+      "coastal": false
+    },
+    {
+      "idx": 16,
+      "dist_cd": "2816",
+      "name_en": "Bapatla",
+      "name_te": "బాపట్ల",
+      "hq_lat": 15.9044,
+      "hq_long": 80.4675,
+      "pop_lakh": 15.9,
+      "range": "rng_guntur",
+      "coastal": true
+    },
+    {
+      "idx": 17,
+      "dist_cd": "2817",
+      "name_en": "Prakasam",
+      "name_te": "ప్రకాశం",
+      "hq_lat": 15.5057,
+      "hq_long": 80.0499,
+      "pop_lakh": 22.9,
+      "range": "rng_guntur",
+      "coastal": true
+    },
+    {
+      "idx": 18,
+      "dist_cd": "2818",
+      "name_en": "Sri Potti Sriramulu Nellore",
+      "name_te": "శ్రీ పొట్టి శ్రీరాములు నెల్లూరు",
+      "hq_lat": 14.4426,
+      "hq_long": 79.9865,
+      "pop_lakh": 24.7,
+      "range": "rng_guntur",
+      "coastal": true
+    },
+    {
+      "idx": 19,
+      "dist_cd": "2819",
+      "name_en": "Kurnool",
+      "name_te": "కర్నూలు",
+      "hq_lat": 15.8281,
+      "hq_long": 78.0373,
+      "pop_lakh": 22.7,
+      "range": "rng_kurnool",
+      "coastal": false
+    },
+    {
+      "idx": 20,
+      "dist_cd": "2820",
+      "name_en": "Nandyal",
+      "name_te": "నంద్యాల",
+      "hq_lat": 15.4777,
+      "hq_long": 78.4873,
+      "pop_lakh": 17.8,
+      "range": "rng_kurnool",
+      "coastal": false
+    },
+    {
+      "idx": 21,
+      "dist_cd": "2821",
+      "name_en": "Anantapuramu",
+      "name_te": "అనంతపురం",
+      "hq_lat": 14.6819,
+      "hq_long": 77.6006,
+      "pop_lakh": 22.4,
+      "range": "rng_ananth",
+      "coastal": false
+    },
+    {
+      "idx": 22,
+      "dist_cd": "2822",
+      "name_en": "Sri Sathya Sai",
+      "name_te": "శ్రీ సత్యసాయి",
+      "hq_lat": 14.165,
+      "hq_long": 77.811,
+      "pop_lakh": 18.4,
+      "range": "rng_ananth",
+      "coastal": false
+    },
+    {
+      "idx": 23,
+      "dist_cd": "2823",
+      "name_en": "YSR Kadapa",
+      "name_te": "వైఎస్ఆర్ కడప",
+      "hq_lat": 14.4673,
+      "hq_long": 78.8242,
+      "pop_lakh": 20.6,
+      "range": "rng_kurnool",
+      "coastal": false
+    },
+    {
+      "idx": 24,
+      "dist_cd": "2824",
+      "name_en": "Annamayya",
+      "name_te": "అన్నమయ్య",
+      "hq_lat": 14.0547,
+      "hq_long": 78.7514,
+      "pop_lakh": 16.9,
+      "range": "rng_kurnool",
+      "coastal": false
+    },
+    {
+      "idx": 25,
+      "dist_cd": "2825",
+      "name_en": "Tirupati",
+      "name_te": "తిరుపతి",
+      "hq_lat": 13.6288,
+      "hq_long": 79.4192,
+      "pop_lakh": 22,
+      "range": "rng_ananth",
+      "coastal": true
+    },
+    {
+      "idx": 26,
+      "dist_cd": "2826",
+      "name_en": "Chittoor",
+      "name_te": "చిత్తూరు",
+      "hq_lat": 13.2172,
+      "hq_long": 79.1003,
+      "pop_lakh": 18.7,
+      "range": "rng_ananth",
+      "coastal": false
+    }
+  ]
+}

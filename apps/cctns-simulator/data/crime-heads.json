@@ -1,0 +1,352 @@
+{
+  "source": "LLD FR-002 §4.3 (D-4: six top-level heads, 22 leaves)",
+  "bns_effective_from": "2024-07-01",
+  "top": [
+    {
+      "crime_head_cd": "BOD",
+      "crime_head_en": "Offences affecting the human body",
+      "crime_head_te": "శరీరంపై నేరాలు",
+      "parent_cd": null
+    },
+    {
+      "crime_head_cd": "PRP",
+      "crime_head_en": "Offences against property",
+      "crime_head_te": "ఆస్తి నేరాలు",
+      "parent_cd": null
+    },
+    {
+      "crime_head_cd": "CAW",
+      "crime_head_en": "Crimes against women and children",
+      "crime_head_te": "మహిళలు, పిల్లలపై నేరాలు",
+      "parent_cd": null
+    },
+    {
+      "crime_head_cd": "ECO",
+      "crime_head_en": "Economic and cyber offences",
+      "crime_head_te": "ఆర్థిక, సైబర్ నేరాలు",
+      "parent_cd": null
+    },
+    {
+      "crime_head_cd": "RTA",
+      "crime_head_en": "Road accidents (rash/negligent driving)",
+      "crime_head_te": "రోడ్డు ప్రమాదాలు",
+      "parent_cd": null
+    },
+    {
+      "crime_head_cd": "OTH",
+      "crime_head_en": "Other IPC/BNS and special & local laws",
+      "crime_head_te": "ఇతర నేరాలు",
+      "parent_cd": null
+    }
+  ],
+  "leaves": [
+    {
+      "crime_head_cd": "BOD_MUR",
+      "crime_head_en": "Murder",
+      "crime_head_te": "హత్య",
+      "parent_cd": "BOD",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "103(1)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "302"
+      }
+    },
+    {
+      "crime_head_cd": "BOD_ATM",
+      "crime_head_en": "Attempt to murder",
+      "crime_head_te": "హత్యాయత్నం",
+      "parent_cd": "BOD",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "109(1)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "307"
+      }
+    },
+    {
+      "crime_head_cd": "BOD_HRT",
+      "crime_head_en": "Hurt / grievous hurt",
+      "crime_head_te": "గాయపరచడం",
+      "parent_cd": "BOD",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "115(2)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "324"
+      }
+    },
+    {
+      "crime_head_cd": "BOD_KID",
+      "crime_head_en": "Kidnapping and abduction",
+      "crime_head_te": "కిడ్నాప్",
+      "parent_cd": "BOD",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "137(2)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "363"
+      }
+    },
+    {
+      "crime_head_cd": "PRP_THF",
+      "crime_head_en": "Theft",
+      "crime_head_te": "దొంగతనం",
+      "parent_cd": "PRP",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "303(2)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "379"
+      }
+    },
+    {
+      "crime_head_cd": "PRP_BUR",
+      "crime_head_en": "House-breaking / burglary",
+      "crime_head_te": "ఇంటి దొంగతనం",
+      "parent_cd": "PRP",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "331(4)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "457"
+      }
+    },
+    {
+      "crime_head_cd": "PRP_ROB",
+      "crime_head_en": "Robbery",
+      "crime_head_te": "దోపిడీ",
+      "parent_cd": "PRP",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "309(4)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "392"
+      }
+    },
+    {
+      "crime_head_cd": "PRP_DAC",
+      "crime_head_en": "Dacoity",
+      "crime_head_te": "బందిపోటు దోపిడీ",
+      "parent_cd": "PRP",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "310(2)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "395"
+      }
+    },
+    {
+      "crime_head_cd": "PRP_VTH",
+      "crime_head_en": "Motor vehicle theft",
+      "crime_head_te": "వాహన దొంగతనం",
+      "parent_cd": "PRP",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "303(2)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "379"
+      }
+    },
+    {
+      "crime_head_cd": "CAW_CRU",
+      "crime_head_en": "Cruelty by husband or relatives",
+      "crime_head_te": "భర్త/బంధువుల క్రూరత్వం",
+      "parent_cd": "CAW",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "85"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "498A"
+      }
+    },
+    {
+      "crime_head_cd": "CAW_ASL",
+      "crime_head_en": "Assault on women with intent to outrage modesty",
+      "crime_head_te": "మహిళపై దాడి",
+      "parent_cd": "CAW",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "74"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "354"
+      }
+    },
+    {
+      "crime_head_cd": "CAW_RAP",
+      "crime_head_en": "Rape",
+      "crime_head_te": "అత్యాచారం",
+      "parent_cd": "CAW",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "64(1)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "376"
+      }
+    },
+    {
+      "crime_head_cd": "CAW_POC",
+      "crime_head_en": "Sexual offences against children (POCSO)",
+      "crime_head_te": "పోక్సో నేరాలు",
+      "parent_cd": "CAW",
+      "section_from_2024_07_01": {
+        "act_cd": "POCSO2012",
+        "section_cd": "4"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "POCSO2012",
+        "section_cd": "4"
+      }
+    },
+    {
+      "crime_head_cd": "ECO_CHT",
+      "crime_head_en": "Cheating",
+      "crime_head_te": "మోసం",
+      "parent_cd": "ECO",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "318(4)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "420"
+      }
+    },
+    {
+      "crime_head_cd": "ECO_FRG",
+      "crime_head_en": "Forgery",
+      "crime_head_te": "ఫోర్జరీ",
+      "parent_cd": "ECO",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "336(3)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "467"
+      }
+    },
+    {
+      "crime_head_cd": "ECO_CYB",
+      "crime_head_en": "Cyber fraud (cheating by personation)",
+      "crime_head_te": "సైబర్ మోసం",
+      "parent_cd": "ECO",
+      "section_from_2024_07_01": {
+        "act_cd": "ITA2000",
+        "section_cd": "66D"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "ITA2000",
+        "section_cd": "66D"
+      }
+    },
+    {
+      "crime_head_cd": "RTA_DTH",
+      "crime_head_en": "Death by negligent driving",
+      "crime_head_te": "నిర్లక్ష్య డ్రైవింగ్ మరణం",
+      "parent_cd": "RTA",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "106(1)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "304A"
+      }
+    },
+    {
+      "crime_head_cd": "RTA_INJ",
+      "crime_head_en": "Rash driving causing hurt",
+      "crime_head_te": "నిర్లక్ష్య డ్రైవింగ్ గాయం",
+      "parent_cd": "RTA",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "125(a)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "337"
+      }
+    },
+    {
+      "crime_head_cd": "OTH_NDP",
+      "crime_head_en": "Narcotic drugs (NDPS)",
+      "crime_head_te": "మాదకద్రవ్యాలు",
+      "parent_cd": "OTH",
+      "section_from_2024_07_01": {
+        "act_cd": "NDPS1985",
+        "section_cd": "20(b)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "NDPS1985",
+        "section_cd": "20(b)"
+      }
+    },
+    {
+      "crime_head_cd": "OTH_ARM",
+      "crime_head_en": "Arms Act",
+      "crime_head_te": "ఆయుధాల చట్టం",
+      "parent_cd": "OTH",
+      "section_from_2024_07_01": {
+        "act_cd": "ARMS1959",
+        "section_cd": "25"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "ARMS1959",
+        "section_cd": "25"
+      }
+    },
+    {
+      "crime_head_cd": "OTH_EXC",
+      "crime_head_en": "Prohibition / excise",
+      "crime_head_te": "ఎక్సైజ్ నేరాలు",
+      "parent_cd": "OTH",
+      "section_from_2024_07_01": {
+        "act_cd": "APEX1968",
+        "section_cd": "34(a)"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "APEX1968",
+        "section_cd": "34(a)"
+      }
+    },
+    {
+      "crime_head_cd": "OTH_MIS",
+      "crime_head_en": "Disobedience of public servant's order",
+      "crime_head_te": "ప్రభుత్వ ఉత్తర్వుల ఉల్లంఘన",
+      "parent_cd": "OTH",
+      "section_from_2024_07_01": {
+        "act_cd": "BNS2023",
+        "section_cd": "223"
+      },
+      "section_before_2024_07_01": {
+        "act_cd": "IPC1860",
+        "section_cd": "188"
+      }
+    }
+  ]
+}

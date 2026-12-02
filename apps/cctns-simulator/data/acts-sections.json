@@ -1,0 +1,232 @@
+{
+  "source": "LLD FR-002 §4.3 — m_section holds exactly the section rows of the crime-head table (both columns), English heading of the first leaf using it",
+  "acts": [
+    {
+      "act_cd": "BNS2023",
+      "act_name": "Bharatiya Nyaya Sanhita, 2023",
+      "act_short": "BNS"
+    },
+    {
+      "act_cd": "BNSS2023",
+      "act_name": "Bharatiya Nagarik Suraksha Sanhita, 2023",
+      "act_short": "BNSS"
+    },
+    {
+      "act_cd": "IPC1860",
+      "act_name": "Indian Penal Code, 1860",
+      "act_short": "IPC"
+    },
+    {
+      "act_cd": "POCSO2012",
+      "act_name": "Protection of Children from Sexual Offences Act, 2012",
+      "act_short": "POCSO"
+    },
+    {
+      "act_cd": "ITA2000",
+      "act_name": "Information Technology Act, 2000",
+      "act_short": "IT Act"
+    },
+    {
+      "act_cd": "NDPS1985",
+      "act_name": "Narcotic Drugs and Psychotropic Substances Act, 1985",
+      "act_short": "NDPS"
+    },
+    {
+      "act_cd": "ARMS1959",
+      "act_name": "Arms Act, 1959",
+      "act_short": "Arms"
+    },
+    {
+      "act_cd": "APEX1968",
+      "act_name": "Andhra Pradesh Excise Act, 1968",
+      "act_short": "AP Excise"
+    }
+  ],
+  "sections": [
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "103(1)",
+      "section_desc": "Murder"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "302",
+      "section_desc": "Murder"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "109(1)",
+      "section_desc": "Attempt to murder"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "307",
+      "section_desc": "Attempt to murder"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "115(2)",
+      "section_desc": "Hurt / grievous hurt"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "324",
+      "section_desc": "Hurt / grievous hurt"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "137(2)",
+      "section_desc": "Kidnapping and abduction"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "363",
+      "section_desc": "Kidnapping and abduction"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "303(2)",
+      "section_desc": "Theft"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "379",
+      "section_desc": "Theft"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "331(4)",
+      "section_desc": "House-breaking / burglary"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "457",
+      "section_desc": "House-breaking / burglary"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "309(4)",
+      "section_desc": "Robbery"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "392",
+      "section_desc": "Robbery"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "310(2)",
+      "section_desc": "Dacoity"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "395",
+      "section_desc": "Dacoity"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "85",
+      "section_desc": "Cruelty by husband or relatives"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "498A",
+      "section_desc": "Cruelty by husband or relatives"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "74",
+      "section_desc": "Assault on women with intent to outrage modesty"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "354",
+      "section_desc": "Assault on women with intent to outrage modesty"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "64(1)",
+      "section_desc": "Rape"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "376",
+      "section_desc": "Rape"
+    },
+    {
+      "act_cd": "POCSO2012",
+      "section_cd": "4",
+      "section_desc": "Sexual offences against children (POCSO)"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "318(4)",
+      "section_desc": "Cheating"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "420",
+      "section_desc": "Cheating"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "336(3)",
+      "section_desc": "Forgery"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "467",
+      "section_desc": "Forgery"
+    },
+    {
+      "act_cd": "ITA2000",
+      "section_cd": "66D",
+      "section_desc": "Cyber fraud (cheating by personation)"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "106(1)",
+      "section_desc": "Death by negligent driving"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "304A",
+      "section_desc": "Death by negligent driving"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "125(a)",
+      "section_desc": "Rash driving causing hurt"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "337",
+      "section_desc": "Rash driving causing hurt"
+    },
+    {
+      "act_cd": "NDPS1985",
+      "section_cd": "20(b)",
+      "section_desc": "Narcotic drugs (NDPS)"
+    },
+    {
+      "act_cd": "ARMS1959",
+      "section_cd": "25",
+      "section_desc": "Arms Act"
+    },
+    {
+      "act_cd": "APEX1968",
+      "section_cd": "34(a)",
+      "section_desc": "Prohibition / excise"
+    },
+    {
+      "act_cd": "BNS2023",
+      "section_cd": "223",
+      "section_desc": "Disobedience of public servant's order"
+    },
+    {
+      "act_cd": "IPC1860",
+      "section_cd": "188",
+      "section_desc": "Disobedience of public servant's order"
+    }
+  ]
+}
