@@ -355,7 +355,7 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     old_appr := OLD.state_id IN ('APPROVED','PUBLISHED') OR OLD.approved_by IS NOT NULL OR OLD.approved_at IS NOT NULL OR OLD.published_at IS NOT NULL;
     ev := new_appr AND (NOT old_appr
-            OR (NEW.state_id IN ('APPROVED','PUBLISHED') AND OLD.state_id NOT IN ('APPROVED','PUBLISHED'))   -- state entry
+            OR (NEW.state_id IN ('APPROVED','PUBLISHED') AND (OLD.state_id IS NULL OR OLD.state_id NOT IN ('APPROVED','PUBLISHED')))   -- state entry
             OR (NEW.approved_by  IS NOT NULL AND NEW.approved_by  IS DISTINCT FROM OLD.approved_by)
             OR (NEW.approved_at  IS NOT NULL AND NEW.approved_at  IS DISTINCT FROM OLD.approved_at));
   ELSE
@@ -462,7 +462,7 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN
     old_appr := OLD.state_id IN ('APPROVED','EXPORTED') OR OLD.approved_by IS NOT NULL OR OLD.exported_at IS NOT NULL;
     ev := new_appr AND (NOT old_appr
-            OR (NEW.state_id IN ('APPROVED','EXPORTED') AND OLD.state_id NOT IN ('APPROVED','EXPORTED'))   -- state entry
+            OR (NEW.state_id IN ('APPROVED','EXPORTED') AND (OLD.state_id IS NULL OR OLD.state_id NOT IN ('APPROVED','EXPORTED')))   -- state entry
             OR (NEW.approved_by IS NOT NULL AND NEW.approved_by IS DISTINCT FROM OLD.approved_by));
   ELSE
     ev := new_appr;

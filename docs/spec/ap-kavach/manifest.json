@@ -40,7 +40,7 @@
       "artefact": "docs/spec/ap-kavach/architecture.md"
     },
     "contracts": {
-      "status": "in_review",
+      "status": "complete",
       "gate": "C",
       "artefacts_dir": "docs/spec/ap-kavach/contracts/",
       "validator": "validate.py (counts derived at run time)",
@@ -504,15 +504,42 @@
             "F-002 forensic report re-approval after NEW_VERSION_PUB impossible (link frozen; no link swap on re-approval)",
             "F-003 analytics endpoints AN-001..008 lack API/auth-matrix entries and a nodePath scope rule"
           ]
+        },
+        {
+          "attempt": "3a-targeted",
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 1,
+            "CONDITIONAL": 1,
+            "INFO": 1
+          },
+          "note": "all att.3 blocks fixed; report_instance over-extension of T-LG-10"
+        },
+        {
+          "attempt": "3b-targeted",
+          "verdict": "PASS",
+          "findings": {
+            "INFO": 3
+          },
+          "note": "verify.sh 186/186 executed by conductor"
         }
       ],
-      "signed_off": false,
+      "signed_off": true,
       "notes": "remediation budget exhausted after attempt 3 -> escalated to operator",
       "escalation": {
         "reason": "remediation budget exhausted (3 attempts)",
         "operator_decision": "fix the 3 blocks + conditionals, prove report re-approval with a verify.sh probe, then a fresh checker verifies only the fixes and what they touch; PASS -> sign off CONDITIONAL",
         "at": "2026-12-02"
-      }
+      },
+      "verdict": "CONDITIONAL",
+      "by": "operator decision (fix + targeted re-check) after budget",
+      "at": "2026-12-02",
+      "caveats": [
+        "CAV-C02 LLD FR-015: remove PLATFORM_SSO_SECRET in the same release as EdDSA launch tokens",
+        "CAV-C04 closure sub-checks re-run on each remaining LLD as it lands (validate.py scans lld/*.md)",
+        "CAV-C05 optional verify.sh probe: report_instance link swap outside approval event -> AI_GATE_LINK_FROZEN",
+        "CAV-C06 analytics.risk_score audit action listed in the audit catalogue (LLD FR-010)"
+      ]
     }
   },
   "advisory": {

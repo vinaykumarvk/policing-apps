@@ -45,7 +45,7 @@ utilities:
         modifyAllowed: boolean;                    // LLD §5.1: true only for legal_mapping (and kavach PATROL_RECOMMENDATION)
         contentHashCheck?: (client: PoolClient, pk: string, payload: object) => Promise<boolean>;   // DRAFTED_DOCUMENT → CONFLICT
       }
-      // forensic.report / social_media.report_instance handlers (Gate C att. 3 F-002): apply() for CONCUR sets
+      // forensic.report (re-stamps approved_by + approved_at) / social_media.report_instance (stamps approved_by only; no un-approve path) handlers (Gate C att. 3 F-002): apply() for CONCUR sets
       // ai_output_id = the signed output AND re-stamps approved_by/approved_at in the SAME approving UPDATE, so a
       // re-approval after NEW_VERSION_PUB is checked by the gate against the NEW output (SM-LEGACY-GATE T-LG-10); the new
       // output is raised unlinked (lazyRaise does not link rows that are already approved) and apply() sets
