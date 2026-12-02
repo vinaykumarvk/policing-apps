@@ -277,6 +277,11 @@
     {
       "id": "CAV-B11",
       "discharge_by": "accepted"
+    },
+    {
+      "id": "CAV-P02-D",
+      "text": "replace legacy DO INSTEAD NOTHING audit rules with a raising trigger; re-assert TC-073 42501",
+      "discharge_by": "P12"
     }
   ],
   "quarantined": [],
