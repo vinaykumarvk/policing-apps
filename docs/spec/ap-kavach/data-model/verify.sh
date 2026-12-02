@@ -342,7 +342,7 @@ rerr $A sm_api social_media       "runtime(sm_api): report_instance link swap ou
 expect_err $PORT_APPS policing_platform "hierarchy: DISTRICT directly under STATE (parent-level rule, FR-008)" HIERARCHY_PATH_INVALID \
   "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('pl1','PL1','STATE','S','S','pl'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('pl2','PL2','DISTRICT','D','D','pl1','pl.d1')"
 expect_err $PORT_APPS policing_platform "hierarchy: path not under parent" HIERARCHY_PATH_INVALID \
-  "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('n1','AP','STATE','AP','AP','ap'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('n2','R1','RANGE','R','R','n1','other.r1')" 2>/dev/null
+  "insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,path) values ('vp1','VPROBE','STATE','VP','VP','vprobe'); insert into platform.hierarchy_node (node_id,code,level,name_en,name_te,parent_id,path) values ('vp2','VPR1','RANGE','R','R','vp1','other.r1')" 2>/dev/null
 
 # ── CCTNS scope, tested as a real non-superuser service login ──
 C="$PORT_APPS cctns_sim"
