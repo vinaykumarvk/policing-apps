@@ -1,6 +1,27 @@
 # AP KAVACH P03 — CCTNS simulator: schema, generator, REST (FR-002 + FR-003): phase-executor evidence
 
 *Branch `ap-kavach-p03` (sandbox, not pushed), based on `feat/ap-kavach-p01` @ `1047793`. Date 2026-12-02. Executor: phase-executor (Claude Opus 5.5).*
+*FINAL (2026-12-02, after amendments AM-002-1..10 on feat/ap-kavach-p01): **`checks/p03.sh` is GREEN** on fresh
+containers (`docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-191454/`, exit 0).*
+
+| Item | Result |
+|---|---|
+| P03-X1 | ok |
+| P03-X2 | 115/115 |
+| P03-X3 | 15/15 (cctns_sim_api and kavach_api denied cctns_truth) |
+| P03-X4 | 27/27 |
+| P03-X5 | 100 000 FIRs in 20 s |
+| P03-X6 | verify.sh 233 passed / 0 failed; validate.py PASS |
+| P03-G | error closure + licences ok |
+| TC-019 (100 k) | PASS |
+| TC-026 (fresh holdout seed 44 / 20 000) | precision 0.897, recall 0.867 |
+
+*Final parameters: careers_per_fir 0.26 (planted 0.6947 N, ceiling 0.70 N), p(PRP index | R/N) 0.40/0.04, R
+co-accused p 0.5, p(prior | R) 0.95, R extras 1 + Poisson(1.0); holdout via the drift rule. The escalation
+`docs/reviews/P03-escalation.md` is RESOLVED, with rounds 1–5 recorded there. The sections below describe the first
+run. They remain accurate for files, design notes and traceability, but this banner supersedes the check output
+in §4.*
+
 *Update (round 3, 2026-12-02): after AM-002-1..8 the check is RED only on TC-026 (holdout precision 0.940, recall 0.613); see P03-escalation.md "Round 3". Original verdict below.*
 *Phase verdict from the executor: **ESCALATED. `checks/p03.sh` is RED on P03-X2 only**, with 2 of 115 test cases
 failing (TC-019 calibration, TC-026 learnability). Both are oracle conflicts inside LLD FR-002 / FR-010 and are set

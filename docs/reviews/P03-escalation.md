@@ -1,7 +1,7 @@
 # AP KAVACH P03 — escalation: oracle conflicts in FR-002 (calibration, learnability)
 
 *Branch `ap-kavach-p03` (sandbox, not pushed), based on `feat/ap-kavach-p01` @ `1047793`. Date 2026-12-02. Executor: phase-executor (Claude Opus 5.5).*
-*Status: **RE-OPENED after amendments AM-002-1..5 (cb4fa76): the amended parameters are implemented, but generation itself now fails at N = 1 000, 60 000 and 100 000. See "Outcome of the amendments" at the end.** Original status: OPEN — needs a spec-owner decision. The executor did not edit any oracle (requirements, contracts, LLDs, data model, acceptance, plan, pipeline) and did not tune generator parameters.*
+*Status: **RESOLVED (round 5, AM-002-10): checks/p03.sh GREEN 2026-12-02 (`p03-20261202-191454`); TC-026 on fresh holdout seed 44: precision 0.897, recall 0.867.** Earlier status: RE-OPENED after amendments AM-002-1..5 (cb4fa76): the amended parameters are implemented, but generation itself now fails at N = 1 000, 60 000 and 100 000. See "Outcome of the amendments" at the end.** Original status: OPEN — needs a spec-owner decision. The executor did not edit any oracle (requirements, contracts, LLDs, data model, acceptance, plan, pipeline) and did not tune generator parameters.*
 
 ## Summary
 
@@ -247,3 +247,21 @@ check was not re-run. No p03-* containers exist.
 Decision needed: either re-run the AM-002-7 search with the AM-002-9 parameters (it would choose a smaller
 careers_per_fir, which changes the planted signal again and so needs a fresh train-CV confirmation), or raise the
 0.65 N ceiling to ≥ 0.70 N.
+
+## Round 5 (AM-002-10; merged 2026-12-02) — RESOLVED
+
+- The planted ceiling is now 0.70 N (`scripts/choose-careers.ts` `PLANTED_CEILING`; `--check` verifies the fixed
+  value). With careers_per_fir 0.26, train seed 42 / 100 000 plants **0.6947 N**. No leaf is over 0.9 × ref under
+  the strict AM-002-7 rule, the AM-002-8 run-time guard passes on every dataset, and the AM-002-9 values are unchanged.
+- The golden fixture was regenerated (seed 42 / 1 000 manifest sha256 `3c69cb74…`). `GENERATOR_CARD.md` was
+  regenerated (head mix PASS). It records careers_per_fir 0.26 with the 0.70 N ceiling, the AM-002-9 values, and that
+  seed 43 is retired for TC-026.
+- **TC-026, evaluated once on fresh holdout seed 44 / 20 000: precision 0.897, recall 0.867.** The threshold, chosen on
+  train per FR-010 §6.4, was 0.21; there were 24 262 train units and 8 103 holdout units. PASS (needs ≥ 0.80 / ≥ 0.75).
+- `checks/p03.sh` on fresh containers (`p03-20261202-191454`): **GREEN**.
+  - X1 ok; X2 115/115; X3 15/15; X4 27/27.
+  - X5: 100 000 FIRs in 20 s.
+  - X6: verify.sh 233 passed / 0 failed, and validate.py PASS.
+  - G ok.
+
+  All p03-* containers were removed afterwards.

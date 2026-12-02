@@ -842,7 +842,7 @@
         "c73558f",
         "3d8fd73"
       ],
-      "executor_verdict": "escalated: checks/p03.sh RED on P03-X2 only (TC-019 calibration, TC-026 learnability = oracle conflicts E-1, E-3); all other criteria ok",
+      "executor_verdict": "checks/p03.sh GREEN after amendments AM-002-1..10 (2026-12-02); escalation resolved",
       "check": {
         "script": "docs/spec/ap-kavach/pipeline/checks/p03.sh",
         "exit": 1,
@@ -859,7 +859,7 @@
       },
       "escalated": true,
       "escalation": "docs/reviews/P03-escalation.md",
-      "escalation_status": "round 3 re-opened: TC-026 holdout evaluated once -> precision 0.940, recall 0.613 (needs >= 0.75); all other tests pass",
+      "escalation_status": "resolved (round 5): TC-026 seed 44 precision 0.897 recall 0.867; careers_per_fir 0.26, planted 0.6947 N",
       "evidence": "docs/reviews/ap-kavach-P03-evidence.md",
       "operator_inputs": {
         "release": {
@@ -920,6 +920,21 @@
         ],
         "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-163033/",
         "containers": "p03-* removed after the run"
+      },
+      "check_final": {
+        "run_at": "2026-12-02",
+        "exit": 0,
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p03-20261202-191454/",
+        "criteria": {
+          "P03-X1": "ok",
+          "P03-X2": "ok (115/115)",
+          "P03-X3": "ok (15/15)",
+          "P03-X4": "ok (27/27)",
+          "P03-X5": "ok (20 s)",
+          "P03-X6": "ok (233/0; validate.py PASS)",
+          "P03-G": "ok"
+        },
+        "containers": "p03-* removed"
       }
     }
   },
