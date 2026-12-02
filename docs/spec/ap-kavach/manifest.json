@@ -86,13 +86,19 @@
       "status": "in_progress",
       "done": [
         "FR-001 (proved in a throwaway copy: 376/377/542 pass, 0 fail, 0 skip)",
-        "FR-012-legacy-enforcement v3 (aligned to SU-AI-SIGNOFF v3)"
+        "FR-012-legacy-enforcement v3 (aligned to SU-AI-SIGNOFF v3)",
+        "FR-002",
+        "FR-003",
+        "FR-009",
+        "FR-010",
+        "FR-013 (drafts; closure check pending)"
       ],
       "running": [],
       "operator_decisions": {
         "FR-001 Q-1": "strict validation approved (UI smoke before merge)",
         "FR-001 Q-2": "5 oracle corrections approved (AC-001-3)",
-        "FR-012 escalation_source": "one-way while an escalation is open; next request states its own source; OFFICER source requires the requesting officer recorded"
+        "FR-012 escalation_source": "one-way while an escalation is open; next request states its own source; OFFICER source requires the requesting officer recorded",
+        "forecast_pass_rule": "median series MASE < 1.0 AND >= 95% of series MASE < 1.0 (every-series rule rejects a correct model ~96% of the time across 156 series)"
       }
     },
     "acceptance": {
@@ -478,10 +484,35 @@
             "F-003 env closure (PII_ENCRYPTION_KEY, SM_DATABASE_URL)"
           ],
           "data_model_change": "evaluation_metric MIXED_BOTH_CITED + series_key (verify.sh 152/152)"
+        },
+        {
+          "attempt": 3,
+          "verdict": "BLOCKED",
+          "findings": {
+            "BLOCK": 3,
+            "CONDITIONAL": 5,
+            "INFO": 6
+          },
+          "checker_context": {
+            "mode": "fresh-subagent",
+            "subagent_type": "Explore",
+            "model": "claude-opus-5-5",
+            "excluded_inputs_note": "producer scratchpad NOT provided"
+          },
+          "blocks": [
+            "F-001 SM-ALERT actor vs SR-ALERT-RECIPIENT/AMB-16 (in-area SHO)",
+            "F-002 forensic report re-approval after NEW_VERSION_PUB impossible (link frozen; no link swap on re-approval)",
+            "F-003 analytics endpoints AN-001..008 lack API/auth-matrix entries and a nodePath scope rule"
+          ]
         }
       ],
       "signed_off": false,
-      "notes": "attempt 3 is the last in the remediation budget"
+      "notes": "remediation budget exhausted after attempt 3 -> escalated to operator",
+      "escalation": {
+        "reason": "remediation budget exhausted (3 attempts)",
+        "operator_decision": "fix the 3 blocks + conditionals, prove report re-approval with a verify.sh probe, then a fresh checker verifies only the fixes and what they touch; PASS -> sign off CONDITIONAL",
+        "at": "2026-12-02"
+      }
     }
   },
   "advisory": {

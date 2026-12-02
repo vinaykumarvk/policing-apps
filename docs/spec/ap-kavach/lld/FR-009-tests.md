@@ -105,6 +105,7 @@ Helpers (`apps/kavach-api/src/__tests__/helpers/events.ts`): `simInsertFir(opts)
 | TC-009-50 | child-table write emits a new version (F-011, via LLD FR-002 trigger) | Integration | insert `t_arrest` for an existing FIR | new outbox row (record_version +1), new event key, `fir_current` record_version incremented |
 | TC-009-51 | AC-009-5 kill and restart | Resilience | see procedure R-1 | THR-FR009-EXACTLY-ONCE: missing 0, duplicates-after-dedup 0, rolled-back events 0 |
 | TC-009-52 | NFR-2 event-to-map lag | Performance | see procedure P-1 | max ≤ 60 s, p95 ≤ 30 s; last 20 FIRs visible in `GET /api/v1/map/incidents` (when FR-011 exists; until then assert `fir_event` presence) |
+| TC-009-53 | accused facts stored with the event (LLD FR-010 D-5) | Integration | event for a FIR with 2 accused (one with `weapon_used` set, occurrence 23:30 IST) | 2 `analytics.fir_accused_event` rows for that (fir_id, record_version): `co_accused_count` = 1 each, `weapon_flag` true, `night_flag` true, `gender_cd`/`age_yrs` as in the detail; duplicate delivery adds no rows; a FIR with no accused adds none |
 
 ## Procedures
 
