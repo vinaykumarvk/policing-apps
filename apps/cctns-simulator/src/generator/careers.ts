@@ -23,6 +23,7 @@ export interface GenParams {
   p_night: ClassParam;
   p_prior: ClassParam;
   extra_firs_poisson: number; // R: 1 + Poisson(x)
+  p_co_accused_repeat_of_r: number; // AM-002-2: co-accused on an R career's index FIR is class R with this p
   anomaly_rate: number;
   anomaly_spike_min: number;
   anomaly_spike_k: number;
@@ -47,6 +48,7 @@ export function paramsFor(profile: Profile): GenParams {
     repeat_base_rate: 0.2,
     careers_per_fir: 0.35,
     extra_firs_poisson: 0.6,
+    p_co_accused_repeat_of_r: 0.5,
     anomaly_rate: 0.002,
     anomaly_spike_min: 8,
     anomaly_spike_k: 5,
@@ -62,7 +64,7 @@ export function paramsFor(profile: Profile): GenParams {
       ...common,
       period: ["2022-01-01", "2024-12-31"],
       p_young: { R: 0.85, N: 0.35 },
-      p_index_head_prp: { R: 0.75, N: 0.3 },
+      p_index_head_prp: { R: 0.4, N: 0.04 }, // AM-002-1 (LLD FR-002 §12)
       p_co_accused: { R: 0.75, N: 0.35 },
       p_weapon: { R: 0.45, N: 0.12 },
       p_night: { R: 0.65, N: 0.3 },
@@ -76,7 +78,7 @@ export function paramsFor(profile: Profile): GenParams {
     ...common,
     period: ["2025-01-01", "2025-12-31"],
     p_young: { R: 0.8, N: 0.35 },
-    p_index_head_prp: { R: 0.705, N: 0.3 },
+    p_index_head_prp: { R: 0.364, N: 0.04 }, // AM-002-1 under the §5.9 holdout rule: N + 0.9 × (R − N)
     p_co_accused: { R: 0.71, N: 0.35 },
     p_weapon: { R: 0.417, N: 0.12 },
     p_night: { R: 0.615, N: 0.3 },
@@ -256,39 +258,51 @@ export function plantCareers(ctx: Ctx): CareerSummary {
     const me = ctx.accused.length;
     ctx.accused.push({ cls, career: c, coAccused: false, gender, age });
     const accused = [me];
+    const repeatCo: number[] = []; // AM-002-2: co-accused drawn class R (own career, index = this FIR)
     if (hasCo) {
       const k = 1 + (rng.uniform() < 0.3 ? 1 : 0);
       for (let j = 0; j < k; j++) {
-        const cy = rng.bern(p.p_young.N);
+        // AM-002-2 (LLD FR-002 §12): co-accused of an R career are class R with p = 0.5; of N careers stay N
+        const coCls: "R" | "N" = cls === "R" && rng.bern(p.p_co_accused_repeat_of_r) ? "R" : "N";
+        const cy = rng.bern(p.p_young[coCls]);
         const g = drawGender(rng);
         const a = cy ? rng.int(18, 30) : rng.int(31, 65);
+        if (coCls === "R") repeatCo.push(ctx.accused.length);
         accused.push(ctx.accused.length);
-        ctx.accused.push({ cls: "N", career: c, coAccused: true, gender: g, age: a });
+        ctx.accused.push({ cls: coCls, career: c, coAccused: true, gender: g, age: a });
         co++;
       }
     }
     addFir(ctx, { kind: "index", ts, st, leaf, accused, weapon: weaponValue });
     const di = ctx.m.stations[st].distIdx;
-    if (cls === "R") {
-      const k = 1 + rng.poisson(p.extra_firs_poisson);
-      const limit = Math.min(ts + 365 * DAY, end);
-      for (let j = 0; j < k; j++) {
-        let t = 0;
-        for (let tries = 0; tries < 1000; tries++) {
-          const d = rng.int(Math.floor(ts / DAY), Math.floor(limit / DAY));
-          t = d * DAY + timeOfDay(ctx, rng, "profile");
-          if (t > ts && t <= limit) break;
-          t = 0;
+    /** R: 1 + Poisson extra accused FIRs in (index, index + 365 d]; prior FIR 366–1095 d before (§5.3 step 4). */
+    const follow = (person: number, isR: boolean, hasPrior: boolean) => {
+      if (isR) {
+        const k = 1 + rng.poisson(p.extra_firs_poisson);
+        const limit = Math.min(ts + 365 * DAY, end);
+        for (let j = 0; j < k; j++) {
+          let t = 0;
+          for (let tries = 0; tries < 1000; tries++) {
+            const d = rng.int(Math.floor(ts / DAY), Math.floor(limit / DAY));
+            t = d * DAY + timeOfDay(ctx, rng, "profile");
+            if (t > ts && t <= limit) break;
+            t = 0;
+          }
+          if (t === 0) t = Math.min(ts + 1, limit);
+          addFir(ctx, { kind: "extra", ts: t, st: stationInDist(ctx, rng, di), leaf: ctx.leafAliasAll.draw(rng), accused: [person] });
         }
-        if (t === 0) t = Math.min(ts + 1, limit);
-        addFir(ctx, { kind: "extra", ts: t, st: stationInDist(ctx, rng, di), leaf: ctx.leafAliasAll.draw(rng), accused: [me] });
       }
-    }
-    if (prior) {
-      const d = rng.int(indexDay - 1095, indexDay - 366);
-      const t = d * DAY + timeOfDay(ctx, rng, "profile");
-      if (t < start) priorBefore++;
-      addFir(ctx, { kind: "prior", ts: t, st: stationInDist(ctx, rng, di), leaf: ctx.leafAliasAll.draw(rng), accused: [me] });
+      if (hasPrior) {
+        const d = rng.int(indexDay - 1095, indexDay - 366);
+        const t = d * DAY + timeOfDay(ctx, rng, "profile");
+        if (t < start) priorBefore++;
+        addFir(ctx, { kind: "prior", ts: t, st: stationInDist(ctx, rng, di), leaf: ctx.leafAliasAll.draw(rng), accused: [person] });
+      }
+    };
+    follow(me, cls === "R", prior);
+    for (const person of repeatCo) {
+      repeat++;
+      follow(person, true, rng.bern(p.p_prior.R));
     }
   }
   return { careers: P, repeat, coAccused: co, priorBeforePeriod: priorBefore };

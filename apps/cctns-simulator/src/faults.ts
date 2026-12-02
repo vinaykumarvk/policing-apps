@@ -52,7 +52,7 @@ declare module "fastify" {
 export function faultHook(cfg: FaultConfig, now: () => Date = () => new Date(), rand: () => number = Math.random) {
   return async function onRequest(req: FastifyRequest, reply: FastifyReply): Promise<void> {
     const url = req.url.split("?")[0];
-    if (!url.startsWith("/cctns/v1/") || url === "/cctns/v1/health") return;
+    if (!url.startsWith("/cctns/v1/")) return;
     req.faultInjected = "none";
     const t = now();
     for (const o of cfg.outages) {

@@ -12,7 +12,7 @@ import { fmtDate, fmtTs, Profile } from "./calendar";
 import { plantAnomalies, plantHotspots, AnomalyPlan, HotspotPlan } from "./planting";
 import { buildRecords, runIdOf, Table, RecordStats } from "./records";
 
-export { PlanTooDenseError } from "./background";
+export { PlanTooDenseError, PlantedExceedsReferenceError } from "./background";
 
 export interface GenOptions {
   seed: number;

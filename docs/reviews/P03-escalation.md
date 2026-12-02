@@ -1,7 +1,7 @@
 # AP KAVACH P03 — escalation: oracle conflicts in FR-002 (calibration, learnability)
 
 *Branch `ap-kavach-p03` (sandbox, not pushed), based on `feat/ap-kavach-p01` @ `1047793`. Date 2026-12-02. Executor: phase-executor (Claude Opus 5.5).*
-*Status: **OPEN — needs a spec-owner decision.** The executor did not edit any oracle (requirements, contracts, LLDs, data model, acceptance, plan, pipeline) and did not tune generator parameters.*
+*Status: **RE-OPENED after amendments AM-002-1..5 (cb4fa76): the amended parameters are implemented, but generation itself now fails at N = 1 000, 60 000 and 100 000. See "Outcome of the amendments" at the end.** Original status: OPEN — needs a spec-owner decision. The executor did not edit any oracle (requirements, contracts, LLDs, data model, acceptance, plan, pipeline) and did not tune generator parameters.*
 
 ## Summary
 
@@ -122,3 +122,33 @@ dataset and the 450 k / 150 k evaluation datasets. The factor is recorded in `ge
    re-runs the check.
 2. Ratification of the E-2 interpretation, or a replacement rule.
 3. Optional: acceptance amendments for E-4 and a contract fix for E-5.
+
+## Outcome of the amendments (merge of cb4fa76, LLD FR-002 §12) — re-opened 2026-12-02
+
+The amendments are implemented as written:
+- AM-002-1: `p_index_head_prp` train R 0.40 / N 0.04. Holdout R 0.364 / N 0.04, using the §5.9 rule "holdout = N + 0.9 × gap", because §12 gives train values only. The pre-calibration guard is in `src/generator/background.ts`: CLI exit 3 with `ERROR: PLANTED_EXCEEDS_REFERENCE: …` and the leaf list.
+- AM-002-2: co-accused of R careers are class R with p 0.5 and get their own extras and prior, index = the shared FIR (`src/generator/careers.ts`).
+- AM-002-3: N-scaling kept.
+- AM-002-5: the `/cctns/v1/health` alias is removed.
+
+The generator **can no longer produce the specified datasets**. Measured with seed 42 / train unless stated (scratch probe `planted vs N`):
+
+| Run | Planted FIRs / N | Outcome |
+|---|---|---|
+| `--firs 1000` (golden, D-SIM-1K) | 0.831 (careers 629, hotspots 66, anomalies 136) | exit 2 `--firs too small for planted structure` (N_bg < 0.2 N) |
+| `--firs 60000` (TC-026 train) | 0.801 | exit 2 (same) |
+| `--firs 100000` (demo/NFR, P03-X5, TC-019) | 0.799 | passes the N_bg check, then exit 3 `PLANTED_EXCEEDS_REFERENCE`: PRP_DAC (planted 33 vs ref 36.6), CAW_CRU (8 136 vs 8 934), ECO_CHT (4 803 vs 4 554), ECO_FRG (205 vs 199), ECO_CYB (308 vs 312) |
+| holdout seed 43 `--firs 20000` | 0.687 | generates; head mix PASS (PRP_THF 6.30 vs 6.36 %, PRP_BUR 3.13 vs 3.17, PRP_VTH 4.13 vs 4.23, PRP_ROB 0.24 vs 0.23, PRP_DAC 0.03 vs 0.04) |
+
+Causes:
+1. AM-002-2 adds about 0.2 × 0.75 × 1.3 × 0.5 ≈ 0.1 R co-accused careers per career. Each brings 1 + Poisson(0.6) extras and a 0.75 prior, so planted rises from 0.72 N to 0.80 N, past the step-7 guard of 0.8 N.
+2. With p(PRP) ≈ 0.11 overall, about 89 % of index FIRs now draw from the non-PRP calibrated shares. §5.3 step 6 anomalies plant the same number of cells per top head (spike floor 8), so ECO (reference 5 %) gets about 1/6 of the 12.7 k anomaly FIRs. Together these exceed 0.9 × reference for ECO_CHT/FRG/CYB, CAW_CRU and PRP_DAC.
+
+Because of the 100 k exit, TC-019 cannot be evaluated at its specified size. PRP is fixed in principle: the holdout run above shows all PRP leaves within ±3 %. TC-026 was **not evaluated**: its train dataset (60 k) cannot be generated, so no holdout evaluation was spent. No parameter was tuned.
+
+Decision needed (any one is enough to unblock; none applied):
+- (a) Lower `careers_per_fir` from 0.35, so planted is about 0.65 N at most.
+- (b) Allocate anomaly cells per head in proportion to p(h|d) instead of uniformly.
+- (c) Relax the step-7 guard (0.2 N) and the AM-002-1 guard (0.9) for small leaves.
+
+The check (`p03-20261202-162356`) is RED on X2, X3 and X5 (all generation failures); X1, X4, X6 and G are ok. The golden fixture and `GENERATOR_CARD.md` were **not** regenerated, because the seed-42 runs exit non-zero; they still show the pre-amendment generator.

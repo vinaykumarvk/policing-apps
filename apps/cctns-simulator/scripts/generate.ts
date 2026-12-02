@@ -9,7 +9,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
 import { resolveSslConfig } from "../src/db";
-import { ArgError, PlanTooDenseError, canonicalFiles, generate, parseArgs, writeCanonical, sha256, GenOptions } from "../src/generator";
+import { ArgError, PlanTooDenseError, PlantedExceedsReferenceError, canonicalFiles, generate, parseArgs, writeCanonical, sha256, GenOptions } from "../src/generator";
 import { RunExistsError, loadRun } from "../src/generator/load";
 import type { GenParams } from "../src/generator/careers";
 
@@ -40,6 +40,10 @@ export async function main(argv: string[], io: MainIo = { out: console.log, err:
     if (e instanceof PlanTooDenseError) {
       io.err(e.message);
       return 2;
+    }
+    if (e instanceof PlantedExceedsReferenceError) {
+      io.err(e.message);
+      return 3; // AM-002-1
     }
     throw e;
   }
