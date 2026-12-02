@@ -36,6 +36,8 @@
     "build:all": "npm run build:packages && npm run build:api && npm run build:citizen && npm run build:officer && npm run build:dopams && npm run build:forensic && npm run build:social-media && npm run build:dopams-ui && npm run build:forensic-ui && npm run build:social-media-ui",
     "typecheck": "npm --workspace packages/workflow-engine run typecheck && npm --workspace packages/shared run typecheck && npm --workspace packages/api-core run typecheck && npm --workspace packages/api-integrations run typecheck && npm --workspace apps/api run typecheck && npm --workspace apps/citizen run typecheck && npm --workspace apps/officer run typecheck && npm --workspace apps/dopams-api run typecheck && npm --workspace apps/forensic-api run typecheck && npm --workspace apps/social-media-api run typecheck",
     "check:repo-layout": "node scripts/check-repo-layout.mjs",
+    "check:locales": "node scripts/check-locales.mjs",
+    "check:i18n-usage": "node scripts/check-i18n-usage.mjs",
     "build:platform": "node scripts/run-workspace-script-if-present.mjs build apps/platform-api apps/platform-web",
     "typecheck:platform": "node scripts/run-workspace-script-if-present.mjs typecheck apps/platform-api apps/platform-web",
     "build:domains": "node scripts/run-workspace-script-if-present.mjs build domains/*/* domains/*/packages/*",

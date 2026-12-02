@@ -8,7 +8,7 @@
 
 :root {
   color-scheme: light;
-  --font-sans: "Manrope", "Avenir Next", "Segoe UI", sans-serif;
+  --font-sans: "Manrope", "Noto Sans Telugu", "Avenir Next", "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
 
   --space-1: 0.25rem;
@@ -1511,6 +1511,62 @@ button {
   .gov-login-card {
     padding: var(--space-5);
   }
+
+  /* FR-016 / CLAUDE.md §7: tables become labelled cards on phones (Telugu labels are longer). */
+  .route-table {
+    min-width: 0;
+  }
+
+  .route-table thead,
+  .users-table thead {
+    display: none;
+  }
+
+  .route-table tr,
+  .users-table tr {
+    border-bottom: 1px solid var(--color-border);
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .route-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .route-table th,
+  .route-table td,
+  .users-table td {
+    border-bottom: 0;
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: var(--space-1) 0;
+  }
+
+  .route-table th::before,
+  .route-table td::before,
+  .users-table td::before {
+    color: var(--color-text-subtle);
+    content: attr(data-label);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .route-table code {
+    word-break: break-all;
+  }
+
+  .users-table td.users-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .users-table td.users-actions::before {
+    flex-basis: 100%;
+  }
 }
 
 @media (max-width: 30rem) {
@@ -1527,4 +1583,176 @@ button {
   .state-summary {
     grid-template-columns: 1fr;
   }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   FR-016 — Telugu support and the header language switcher (SCR-014, CMP-002).
+   Mobile-first: base styles are for phones; 48rem adds the full language name.
+   ════════════════════════════════════════════════════════════════════════ */
+
+:lang(te) {
+  line-height: 1.6;
+}
+
+.gov-banner__actions {
+  margin-inline-start: auto;
+}
+
+.lang-switcher {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.lang-switcher__button {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.875rem;
+  font-weight: 700;
+  gap: var(--space-1);
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.lang-switcher__button:hover,
+.lang-switcher__button:active,
+.lang-switcher__button[aria-expanded="true"] {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.lang-switcher--dark .lang-switcher__button {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #fff;
+}
+
+.lang-switcher--dark .lang-switcher__button:hover,
+.lang-switcher--dark .lang-switcher__button:active,
+.lang-switcher--dark .lang-switcher__button[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--color-gov-gold);
+  color: #fff;
+}
+
+.lang-switcher__icon {
+  flex-shrink: 0;
+}
+
+.lang-switcher__full {
+  display: none;
+}
+
+.lang-switcher__menu {
+  animation: lang-menu-in 120ms ease-out;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  inset-inline-end: 0;
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  min-width: 10rem;
+  padding: var(--space-1);
+  position: absolute;
+  top: 100%;
+  z-index: calc(var(--z-header) + 1);
+}
+
+.lang-switcher__item {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  font-size: 1rem;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+}
+
+.lang-switcher__item + .lang-switcher__item {
+  margin-top: var(--space-2);
+}
+
+.lang-switcher__item:hover,
+.lang-switcher__item:active,
+.lang-switcher__item:focus-visible {
+  background: var(--color-brand-soft);
+}
+
+.lang-switcher__item[aria-checked="true"] {
+  color: var(--color-brand);
+  font-weight: 700;
+}
+
+.lang-switcher__check {
+  flex-shrink: 0;
+}
+
+@keyframes lang-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-reduce-motion="true"] .lang-switcher__menu {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-switcher__menu {
+    animation: none;
+  }
+}
+
+/* Smallest phones: the menu becomes a bottom sheet above the home indicator. */
+@media (max-width: 22.5rem) {
+  .lang-switcher__menu {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    bottom: 0;
+    inset-inline: 0;
+    padding: var(--space-3) var(--space-4);
+    padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    position: fixed;
+    top: auto;
+  }
+}
+
+@media (min-width: 48rem) {
+  .lang-switcher__full {
+    display: inline;
+  }
+
+  .lang-switcher__short {
+    display: none;
+  }
+
+  .lang-switcher__button {
+    padding: 0 var(--space-3);
+  }
+}
+
+/* Touch-target and touch-feedback fixes on screens touched by FR-016. */
+.users-actions button {
+  min-height: 2.75rem;
+}
+
+.module-card:active {
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-sm);
 }

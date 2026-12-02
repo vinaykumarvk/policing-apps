@@ -199,6 +199,31 @@ jobs:
       - name: Run citizen cache unit tests (fail fast)
         run: npm run test:citizen:unit
 
+  # FR-016 AC-016-2 / TS-FR016-I18N-01: locale parity + i18n usage checks on every push and PR (no path filter).
+  i18n-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Locale parity (every key of en.ts in every sibling locale)
+        run: npm run check:locales
+
+      - name: i18n usage (no user-visible JSX literals, no unknown keys)
+        run: npm run check:i18n-usage
+
+      - name: Locale/usage check fixture tests (negative fixtures must fail)
+        run: node --test scripts/__tests__/check-locales.test.mjs
+
   build-and-typecheck:
     needs: [service-pack-preflight, runtime-adapter-preflight, iac-validate, endpoint-matrix-drift, openapi-drift, openapi-contract-quality, observability-artifacts, slo-alert-tests, citizen-cache-unit]
     runs-on: ubuntu-latest
@@ -224,6 +249,12 @@ jobs:
 
       - name: Build (workspace typecheck gate)
         run: npm run build:all
+
+      - name: Build platform-web (FR-016 i18n compiles in CI)
+        run: npm --workspace apps/platform-web run build
+
+      - name: platform-web unit tests (FR-016 i18n)
+        run: npm --workspace apps/platform-web run test
 
   validate-migrations:
     needs: [build-and-typecheck]
@@ -372,8 +403,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build citizen and officer portals
-        run: npm run build:citizen && npm run build:officer
+      - name: Build citizen and officer portals and platform-web
+        run: npm run build:citizen && npm run build:officer && npm --workspace apps/platform-web run build
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium

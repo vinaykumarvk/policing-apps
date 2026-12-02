@@ -952,6 +952,14 @@ const hi: Record<string, string> = {
   "osint.case_reference": "केस संदर्भ",
   "osint.case_reference_placeholder": "केस ID दर्ज करें (वैकल्पिक)",
   "osint.export_description": "यह हिरासत श्रृंखला प्रलेखन, हैश सत्यापन और अधिकारी प्रमाणन के साथ न्यायालय-तैयार साक्ष्य पैकेज तैयार करेगा।",
+  "sso.signing_in": "आपको साइन इन किया जा रहा है…",
+  "sso.completing": "एकीकृत पुलिसिंग प्लेटफ़ॉर्म से सिंगल साइन-ऑन पूरा किया जा रहा है।",
+  "sso.failed_title": "सिंगल साइन-ऑन पूरा नहीं हुआ",
+  "sso.failed_body": "प्लेटफ़ॉर्म लॉन्च लिंक की समय-सीमा समाप्त हो सकती है, या आपका प्लेटफ़ॉर्म खाता अभी इस एप्लिकेशन में उपलब्ध नहीं है। अपने स्थानीय क्रेडेंशियल से साइन इन करें, या प्लेटफ़ॉर्म पर लौटकर फिर से लॉन्च करें।",
+  "sso.continue": "साइन इन जारी रखें",
+  "login.test_credential_admin": "admin = प्रशासक (पूर्ण पहुँच)",
+  "login.test_credential_analyst": "analyst1 = विश्लेषक (अलर्ट, लीड)",
+  "login.test_credential_investigator": "investigator1 = अन्वेषक (मामले, व्यक्ति)",
 };
 
 export default hi;

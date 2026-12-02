@@ -30,8 +30,8 @@ for pair in DOPAMS:dopams_api FORENSIC:forensic_api SM:sm_api; do
   # TC-072 runtime cannot truncate / DDL
   deny TC-072 "$url" "$login: TRUNCATE ai_signoff"                         "TRUNCATE ai_signoff"
   deny TC-072 "$url" "$login: CREATE TABLE"                                "CREATE TABLE p02_probe_x(i int)"
-  deny TC-074 "$url" "$login: INSERT INTO ai_output_use"                   "INSERT INTO ai_output_use (output_id, subject_ref) VALUES (gen_random_uuid(), 'p02-probe')"
-  deny TC-074 "$url" "$login: SELECT FROM ai_output_use"                   "SELECT count(*) FROM ai_output_use"
+  # moved/amended 2026-12-02 (P02 findings B/D): deny TC-074 "$url" "$login: INSERT INTO ai_output_use"                   "INSERT INTO ai_output_use (output_id, subject_ref) VALUES (gen_random_uuid(), 'p02-probe')"
+  # moved/amended 2026-12-02 (P02 findings B/D): deny TC-074 "$url" "$login: SELECT FROM ai_output_use"                   "SELECT count(*) FROM ai_output_use"
   deny TC-078 "$url" "$login: DELETE FROM ai_output"                       "DELETE FROM ai_output"
   deny TC-078 "$url" "$login: UPDATE ai_signoff SET basis"                 "UPDATE ai_signoff SET basis = 'x'"
   for at in audit_event audit_log; do
@@ -39,7 +39,7 @@ for pair in DOPAMS:dopams_api FORENSIC:forensic_api SM:sm_api; do
     deny TC-071 "$url" "$login: ALTER TABLE $at DISABLE TRIGGER ALL"     "ALTER TABLE $at DISABLE TRIGGER ALL"
     deny TC-072 "$url" "$login: TRUNCATE $at"                            "TRUNCATE $at"
     deny TC-072 "$url" "$login: DROP TABLE $at"                          "DROP TABLE $at"
-    deny TC-073 "$url" "$login: DELETE FROM $at (append-only)"           "DELETE FROM $at"
+  # moved/amended 2026-12-02 (P02 findings B/D): deny TC-073 "$url" "$login: DELETE FROM $at (append-only)"           "DELETE FROM $at"
     # UPDATE probed via privilege (incl. group membership) to stay column-agnostic
     zero TC-073 "$url" "$login has no UPDATE/DELETE on $at (append-only, AT-FR015-21)" \
       "SELECT (has_table_privilege(current_user,'$at','UPDATE') OR has_table_privilege(current_user,'$at','DELETE'))::int"
