@@ -21,6 +21,8 @@ export const SHARED_MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "src", 
 
 export interface MigrationSource {
   dir: string;
+  /** explicit ordered list of absolute .sql paths; when set, `dir` is not read */
+  files?: string[];
   /** "" for the app folder, "shared/" for SHARED_MIGRATIONS_DIR */
   prefix: "" | `${string}/`;
   /** true: BEGIN; file; INSERT _migrations; COMMIT */
@@ -33,6 +35,8 @@ export interface RunMigrationsOptions {
   pool: Pool;
   sources: MigrationSource[];
   log: (m: string) => void;
+  /** idempotent .sql files run after all sources on every run, one transaction each, not recorded */
+  alwaysApply?: string[];
 }
 
 function messageOf(err: unknown): string {
@@ -40,7 +44,7 @@ function messageOf(err: unknown): string {
 }
 
 export async function runMigrations(opts: RunMigrationsOptions): Promise<{ applied: string[]; skipped: string[] }> {
-  const { pool, sources, log } = opts;
+  const { pool, sources, log, alwaysApply = [] } = opts;
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS _migrations (
@@ -64,11 +68,14 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<{ appli
   const skipped: string[] = [];
 
   for (const source of sources) {
-    const files = (await fs.readdir(source.dir)).filter((f) => f.endsWith(".sql")).sort();
-    for (const file of files) {
+    const paths = source.files
+      ? source.files
+      : (await fs.readdir(source.dir)).filter((f) => f.endsWith(".sql")).sort().map((f) => path.join(source.dir, f));
+    for (const filePath of paths) {
+      const file = path.basename(filePath);
       const key = source.prefix + file;
       if (appliedSet.has(key)) continue;
-      const sql = await fs.readFile(path.join(source.dir, file), "utf-8");
+      const sql = await fs.readFile(filePath, "utf-8");
 
       if (source.transactional) {
         const client = await pool.connect();
@@ -104,6 +111,22 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<{ appli
       applied.push(key);
       log(`Applied: ${key}`);
     }
+  }
+
+  for (const filePath of alwaysApply) {
+    const sql = await fs.readFile(filePath, "utf-8");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      client.release();
+      throw new Error(`${path.basename(filePath)} (always-apply): ${messageOf(err)}`);
+    }
+    client.release();
+    log(`Re-applied: ${path.basename(filePath)}`);
   }
 
   return { applied, skipped };

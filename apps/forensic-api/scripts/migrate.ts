@@ -1,22 +1,40 @@
 /**
  * Migration runner for Forensic API (development / test).
- * Applies migrations/*.sql, then packages/api-core/src/migrations/shared/*.sql (keys "shared/<file>",
- * one transaction per shared file, strict) — LLD FR-001 D-1.
+ * Order (LLD FR-001 D-1, FR-012 §2, FR-015 WP-6):
+ *   1. migrations/*.sql                                   (app; keys "<file>")
+ *   2. packages/api-core/src/migrations/shared/*.sql      (keys "shared/<file>", one transaction per file, strict)
+ *   3. aiSignoffMigrations("forensic") from @puda/ai-signoff  (keys "ai-signoff/<file>", one transaction per file, strict)
+ *   4. migrations-grants/grants.sql on EVERY run (idempotent runtime grants, not recorded)
+ * Connects with FORENSIC_MIGRATOR_DATABASE_URL when set, else FORENSIC_DATABASE_URL, else DATABASE_URL (CAV-B05, env A-8).
  * Run: npx tsx scripts/migrate.ts
  */
 import path from "path";
 import { runMigrations, SHARED_MIGRATIONS_DIR } from "@puda/api-core";
-import { pool } from "../src/db";
+import { aiSignoffMigrations, AI_SIGNOFF_MIGRATIONS_DIR, AI_SIGNOFF_MIGRATION_PREFIX, migratorDatabaseUrl } from "@puda/ai-signoff";
 
-console.log("[MIGRATE] Starting Forensic API migrations...");
-runMigrations({
-  pool,
-  log: (m) => console.log(`[MIGRATE] ${m}`),
-  sources: [
-    { dir: path.resolve(__dirname, "..", "migrations"), prefix: "", transactional: false, tolerateExistingDb: false },
-    { dir: SHARED_MIGRATIONS_DIR, prefix: "shared/", transactional: true, tolerateExistingDb: false },
-  ],
-})
-  .then(({ applied }) => console.log(`[MIGRATE] Done. Applied ${applied.length} new migration(s).`))
-  .catch((err) => { console.error("[MIGRATE] Fatal error:", err); process.exit(1); })
-  .finally(() => pool.end());
+async function main(): Promise<void> {
+  // The migrate job runs as the migrator login; ../src/db reads FORENSIC_DATABASE_URL, so point it there first.
+  if (process.env.FORENSIC_MIGRATOR_DATABASE_URL) process.env.FORENSIC_DATABASE_URL = migratorDatabaseUrl("FORENSIC");
+  const { pool } = await import("../src/db");
+  console.log("[MIGRATE] Starting Forensic API migrations...");
+  try {
+    const { applied } = await runMigrations({
+      pool,
+      log: (m) => console.log(`[MIGRATE] ${m}`),
+      sources: [
+        { dir: path.resolve(__dirname, "..", "migrations"), prefix: "", transactional: false, tolerateExistingDb: false },
+        { dir: SHARED_MIGRATIONS_DIR, prefix: "shared/", transactional: true, tolerateExistingDb: false },
+        { dir: AI_SIGNOFF_MIGRATIONS_DIR, files: aiSignoffMigrations("forensic"), prefix: AI_SIGNOFF_MIGRATION_PREFIX, transactional: true, tolerateExistingDb: false },
+      ],
+      alwaysApply: [path.resolve(__dirname, "..", "migrations-grants", "grants.sql")],
+    });
+    console.log(`[MIGRATE] Done. Applied ${applied.length} new migration(s).`);
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((err) => {
+  console.error("[MIGRATE] Fatal error:", err);
+  process.exit(1);
+});
