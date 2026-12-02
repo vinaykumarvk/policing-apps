@@ -126,6 +126,13 @@ EOF
     log "  $app: probe DB built as ${r}_migrator (x2)"
   done
 
+  # PUDA (apps/api) DB for P08-X2 "no new PUDA failures": migrate + seed as the superuser
+  psql_su "$APP_PORT" "$su_apps" postgres "create database puda"
+  local purl="postgres://postgres:$su_apps@$HOST:$APP_PORT/puda"
+  (cd "$ROOT" && env DATABASE_URL="$purl" DATABASE_SSL=false NODE_ENV=test npm --workspace apps/api run migrate >/dev/null 2>&1) || die "puda migrate failed"
+  (cd "$ROOT" && env DATABASE_URL="$purl" DATABASE_SSL=false NODE_ENV=test npm --workspace apps/api run seed >/dev/null 2>&1) || die "puda seed failed"
+  log "  puda: migrated + seeded ($(mask "$purl"))"
+
   log "ready. app DBs: $(mask "postgres://postgres:$su_apps@$HOST:$APP_PORT/<db>")  probe DBs: $(mask "postgres://<prefix>_api:$login_pw@$HOST:$PROBE_PORT/<db>")"
   log "the domain suites are not re-runnable on a used DB: run 'up' again for a fresh environment"
 
@@ -141,6 +148,7 @@ export P02_PROBE_DOPAMS_URL='postgres://dopams_api:$login_pw$pr/dopams'
 export P02_PROBE_FORENSIC_URL='postgres://forensic_api:$login_pw$pr/forensic'
 export P02_PROBE_SM_URL='postgres://sm_api:$login_pw$pr/social_media'
 export PII_ENCRYPTION_KEY='$pii'
+export PUDA_TEST_DATABASE_URL='$base/puda'
 EOF
 }
 
