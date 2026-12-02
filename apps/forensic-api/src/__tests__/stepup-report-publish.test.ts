@@ -220,10 +220,13 @@ describe("TC-057 publish with step-up, single use", () => {
 });
 
 describe("every path to PUBLISHED needs the step-up (P06 security review F-1: task-action route)", () => {
+  // An open SUPERVISOR task on the APPROVED report (the engine's taskRequired safety net can leave one; created
+  // explicitly here so the generic task-action route is always exercised).
   const openTask = async (reportId: string) =>
     (
       await query(
-        `SELECT task_id FROM task WHERE entity_id = $1 AND status IN ('PENDING', 'IN_PROGRESS') ORDER BY created_at DESC LIMIT 1`,
+        `INSERT INTO task (entity_type, entity_id, state_id, role_id, status)
+         VALUES ('forensic_report', $1, 'APPROVED', 'SUPERVISOR', 'PENDING') RETURNING task_id`,
         [reportId],
       )
     ).rows[0]?.task_id as string | undefined;
