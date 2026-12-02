@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Button, Field, Input, Select, Tabs, Textarea, useToast } from "@puda/shared";
+import { Alert, Button, ConfirmDialog, Field, Input, Select, Tabs, Textarea, useToast } from "@puda/shared";
+import { goToPlatformStepUp } from "../sso";
 import { apiBaseUrl, Report } from "../types";
 
 type Props = { id: string; authHeaders: () => RequestInit; isOffline: boolean; onBack: () => void };
@@ -20,6 +21,7 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
   const [newNote, setNewNote] = useState("");
   const [submittingNote, setSubmittingNote] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const fetchTransitions = () => {
     fetch(`${apiBaseUrl}/api/v1/reports/${id}/transitions`, authHeaders())
@@ -87,6 +89,14 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
       const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/transition`, {
         ...authHeaders(), method: "POST", body: JSON.stringify({ transitionId: selectedTransition, remarks }),
       });
+      if (res.status === 403) {
+        // FR-015 WP-5: PUBLISH needs a fresh platform authenticator check (step-up); explain, then go to the platform.
+        const body = await res.json().catch(() => ({}));
+        if (body?.error === "MFA_REQUIRED" && body?.details?.action === "report_publish") {
+          setStepUpOpen(true);
+          return;
+        }
+      }
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       const entityRes = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setReport(d.report || d); }
@@ -184,6 +194,15 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={stepUpOpen}
+        title={t("stepup.title")}
+        message={t("stepup.body")}
+        confirmLabel={t("stepup.continue")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => { setStepUpOpen(false); void goToPlatformStepUp(); }}
+        onCancel={() => setStepUpOpen(false)}
+      />
     </>
   );
 }

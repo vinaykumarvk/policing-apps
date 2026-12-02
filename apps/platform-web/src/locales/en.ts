@@ -140,9 +140,7 @@ const en: Record<string, string> = {
   "shell.gov": "Government of Andhra Pradesh",
   "gov.monogram": "AP",
   "common.close": "Close",
-  "common.cancel": "Cancel",
   "common.loading": "Loading…",
-  "common.network_error": "Could not reach the server. Check your connection and try again.",
   "posting.open": "Postings",
   "posting.open_for": "Postings for {{name}}",
   "posting.title": "Postings for {{name}}",
@@ -218,6 +216,12 @@ const en: Record<string, string> = {
   "errors.auth_required": "Your platform session has ended. Sign in again.",
   "errors.claims_denied": "Your platform session could not be verified. Sign in again.",
   "errors.internal_error": "Something went wrong on the server. Try again.",
+  // reverify (ReverifyDialog.tsx; FR-015 WP-5 step-up)
+  "reverify.title": "Confirm it's you",
+  "reverify.body": "Enter the code from your authenticator app to continue with this action.",
+  "reverify.confirm": "Confirm",
+  "common.cancel": "Cancel",
+  "common.network_error": "The platform could not be reached. Check your connection and try again.",
 };
 
 export default en;

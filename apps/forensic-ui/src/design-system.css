@@ -1138,6 +1138,11 @@ textarea.error {
     max-width: 100%;
   }
 
+  /* CLAUDE.md §8: below 48rem a modal is a bottom sheet anchored to the screen edge (no backdrop inset). */
+  .ui-modal-backdrop {
+    padding: env(safe-area-inset-top) 0 0;
+  }
+
   .ui-modal {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     width: 100%;

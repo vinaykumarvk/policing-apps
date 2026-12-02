@@ -3,7 +3,10 @@ import { AuthState, apiBaseUrl } from "./types";
 import { fetchAuthConfig, platformLaunchUrl, readSsoToken, scrubSsoToken } from "./sso";
 import { jwtExpMs, readSessionNumber, scheduleRelaunch, takeReturnRoute, trackActivity, writeSession } from "./relaunch";
 
-/** LLD FR-008 §9.4 (D-10): saved hash route across a silent re-launch, and the SSO session expiry (epoch ms). */
+/**
+ * LLD FR-008 §9.4 (D-10): one route key for every platform round trip — the silent re-launch (relaunch.ts) and the
+ * FR-015 WP-5 report-publish step-up (sso.ts goToPlatformStepUp, same value there) both save the hash under it.
+ */
 export const RETURN_ROUTE_KEY = "forensic_return_route";
 export const SSO_SESSION_EXP_KEY = "forensic_sso_session_exp";
 
@@ -49,13 +52,16 @@ export function useAuth() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.error) throw new Error(typeof data.error === "string" ? data.error : "PLATFORM_SSO_TOKEN_INVALID");
         const newAuth: AuthState = { user: data.user };
+        // FR-015 WP-5 / FR-008 §9.4: back from a platform round trip (step-up) — restore the remembered route. The
+        // hash is set before auth so a first sign-in picks it up; popstate re-routes an already signed-in shell.
+        const returnRoute = takeReturnRoute(RETURN_ROUTE_KEY);
+        if (returnRoute) window.history.replaceState(null, "", returnRoute);
         setAuth(newAuth);
         localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
         // D-10: only platform-launched sessions re-launch silently; direct-login (dev/test) sessions never do.
         writeSession(SSO_SESSION_EXP_KEY, String(jwtExpMs(data.token) ?? Date.now() + 15 * 60_000));
-        const route = takeReturnRoute(RETURN_ROUTE_KEY);
-        if (route) window.location.hash = route;
         setSsoStatus(null);
+        if (returnRoute) window.dispatchEvent(new PopStateEvent("popstate"));
       })
       .catch((err) => {
         console.warn("Platform SSO failed:", err instanceof Error ? err.message : "unknown");

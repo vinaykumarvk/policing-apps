@@ -289,6 +289,10 @@ const hi: Record<string, string> = {
   "errors.platform_sso_no_local_user": "आपका प्लेटफ़ॉर्म खाता इस ऐप में अभी सेट नहीं है। अपने व्यवस्थापक से संपर्क करें।",
   "errors.platform_sso_not_configured": "इस ऐप के लिए प्लेटफ़ॉर्म साइन-इन कॉन्फ़िगर नहीं है।",
   "errors.rate_limited": "बहुत अधिक साइन-इन प्रयास। एक मिनट प्रतीक्षा करें और फिर से प्रयास करें।",
+  // FR-015 WP-5 (hi draft, marked for review)
+  "stepup.title": "ऑथेंटिकेटर जाँच आवश्यक है",
+  "stepup.body": "रिपोर्ट प्रकाशित करने के लिए नए ऑथेंटिकेटर कोड की आवश्यकता है। आप प्लेटफ़ॉर्म पर पुष्टि करेंगे और यहाँ वापस आएँगे।",
+  "stepup.continue": "प्लेटफ़ॉर्म पर जारी रखें",
 };
 
 export default hi;

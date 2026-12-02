@@ -125,6 +125,34 @@ export async function platformLogin(
   return body.user;
 }
 
+/**
+ * POST /api/v1/platform/auth/reverify (FR-015 WP-5, API-PLAT-017): fresh TOTP for a step-up action.
+ * Throws Error(<platform error code>) on a refusal and Error("NETWORK_ERROR") when the platform is unreachable.
+ */
+export async function platformReverify(
+  body: { totp: string; action?: "report_publish" },
+  options: PlatformApiClientOptions = {},
+): Promise<{ mfaAt: string }> {
+  const baseUrl = normalizeBaseUrl(options.baseUrl ?? platformApiBaseUrl());
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/api/v1/platform/auth/reverify`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("NETWORK_ERROR");
+  }
+  const parsed = (await response.json().catch(() => ({}))) as { ok?: boolean; mfa_at?: string; error?: { code?: string } };
+  if (!response.ok || parsed.ok !== true) {
+    throw new Error(parsed.error?.code ?? `PLATFORM_REVERIFY_${response.status}`);
+  }
+  return { mfaAt: parsed.mfa_at ?? "" };
+}
+
 export async function platformLogout(options: PlatformApiClientOptions = {}): Promise<void> {
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? platformApiBaseUrl());
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;

@@ -8,6 +8,7 @@ import { DB_READY } from "../test-db-ready";
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "@puda/api-core";
 import { query } from "../db";
+import { createStepUpSession } from "../middleware/auth";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -89,6 +90,10 @@ describe("Report reads (TC-040..TC-040d, LLD FR-001 FX-21)", () => {
     const caseId = JSON.parse(caseRes.payload).case.case_id;
     const reportRes = await authInject(app, examinerToken, "POST", "/api/v1/reports", { caseId, title: "TC-040 report" });
     reportId = JSON.parse(reportRes.payload).report.report_id;
+    // FR-015 WP-5 (PC-001): PUBLISH consumes a platform MFA step-up — fixture precondition only (record #4 in
+    // docs/reviews/fr015-requirement-driven-test-changes.md); TC-040..TC-040d assertions unchanged.
+    const supervisor = JSON.parse((await authInject(app, supervisorToken, "GET", "/api/v1/auth/me")).payload).user;
+    await createStepUpSession(supervisor.userId, "report_publish");
     for (const [tk, transitionId] of [[examinerToken, "SUBMIT"], [supervisorToken, "APPROVE"], [supervisorToken, "PUBLISH"]] as const) {
       const r = await authInject(app, tk, "POST", `/api/v1/reports/${reportId}/transition`, { transitionId });
       if (r.statusCode !== 200) throw new Error(`${transitionId} failed: ${r.payload}`);

@@ -141,9 +141,7 @@ const te: Record<string, string> = {
   "shell.gov": "ఆంధ్రప్రదేశ్ ప్రభుత్వం",
   "gov.monogram": "AP",
   "common.close": "మూసివేయండి",
-  "common.cancel": "రద్దు చేయండి",
   "common.loading": "లోడ్ అవుతోంది…",
-  "common.network_error": "సర్వర్‌ను చేరుకోలేకపోయాం. మీ కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
   "posting.open": "పోస్టింగ్‌లు",
   "posting.open_for": "{{name}} పోస్టింగ్‌లు",
   "posting.title": "{{name}} పోస్టింగ్‌లు",
@@ -219,6 +217,12 @@ const te: Record<string, string> = {
   "errors.auth_required": "మీ ప్లాట్‌ఫామ్ సెషన్ ముగిసింది. మళ్లీ సైన్ ఇన్ చేయండి.",
   "errors.claims_denied": "మీ ప్లాట్‌ఫామ్ సెషన్‌ను ధృవీకరించలేకపోయాం. మళ్లీ సైన్ ఇన్ చేయండి.",
   "errors.internal_error": "సర్వర్‌లో సమస్య వచ్చింది. మళ్లీ ప్రయత్నించండి.",
+  // reverify (FR-015 WP-5)
+  "reverify.title": "ఇది మీరేనని నిర్ధారించండి",
+  "reverify.body": "ఈ చర్యను కొనసాగించడానికి మీ ఆథెంటికేటర్ యాప్‌లోని కోడ్‌ను నమోదు చేయండి.",
+  "reverify.confirm": "నిర్ధారించండి",
+  "common.cancel": "రద్దు చేయండి",
+  "common.network_error": "ప్లాట్‌ఫామ్‌ను చేరుకోలేకపోయాము. మీ కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
 };
 
 export default te;

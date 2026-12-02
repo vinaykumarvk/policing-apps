@@ -289,6 +289,10 @@ const en: Record<string, string> = {
   "errors.platform_sso_no_local_user": "Your platform account is not set up in this app yet. Contact your administrator.",
   "errors.platform_sso_not_configured": "Platform sign-in is not configured for this app.",
   "errors.rate_limited": "Too many sign-in attempts. Wait a minute and try again.",
+  // FR-015 WP-5 report-publish step-up (ReportDetail.tsx)
+  "stepup.title": "Authenticator check needed",
+  "stepup.body": "Publishing a report needs a fresh authenticator code. You will confirm on the platform and come back here.",
+  "stepup.continue": "Continue to the platform",
 };
 
 export default en;

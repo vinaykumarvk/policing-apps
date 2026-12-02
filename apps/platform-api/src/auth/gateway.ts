@@ -10,9 +10,9 @@ import {
   type AdminEvidenceReader,
   type AdminEvidenceSink,
 } from "./admin-routes";
-import { createSessionToken, matchTotpStep, verifyPassword, verifySessionToken } from "./crypto";
+import { createSessionToken, matchTotpStep, reissueSessionToken, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
-import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
+import { createLaunchRouter, isLaunchRoute, isStepUpLaunch } from "./launch-routes";
 import { handleHierarchyRoute, isHierarchyRoute } from "./hierarchy-routes";
 import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
@@ -22,6 +22,8 @@ import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/au
 
 const SESSION_COOKIE = "platform_session";
 const JWKS_PATH = "/api/v1/platform/.well-known/jwks.json";
+const REVERIFY_PATH = "/api/v1/platform/auth/reverify";
+const REVERIFY_AUDIT_ACTION = "platform.auth:reverify";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
@@ -192,6 +194,9 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     if (request.method === "POST" && url.pathname === "/api/v1/platform/auth/login") {
       return login(request);
     }
+    if (request.method === "POST" && url.pathname === REVERIFY_PATH) {
+      return reverify(request);
+    }
     if (request.method === "POST" && url.pathname === "/api/v1/platform/auth/logout") {
       return json(200, { ok: true }, clearCookieHeader(secure));
     }
@@ -243,20 +248,13 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
         ? await options.store.consumeTotpStep(user.userId, step)
         : false;
     if (!user || user.status !== "active" || !passwordOk || !totpOk) {
-      const next: FailureState = {
-        count: (failure?.count ?? 0) + 1,
-        lockedUntilMs: 0,
-      };
-      if (next.count >= LOGIN_MAX_FAILURES) {
-        next.lockedUntilMs = nowMs + LOGIN_LOCKOUT_MS;
-        next.count = 0;
-      }
-      failures.set(username, next);
+      recordFailure(username, nowMs);
       return json(401, { error: { code: "LOGIN_FAILED", message: "invalid credentials" } });
     }
 
     failures.delete(username);
-    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS);
+    // FR-015 WP-5: the session records when TOTP was last verified (ma = now).
+    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS, "totp", nowMs);
     return json(
       200,
       {
@@ -267,6 +265,88 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     );
   };
 
+  /** Records one failed attempt for `username` in the shared login/reverify lockout map (5 → locked for 5 min). */
+  const recordFailure = (username: string, nowMs: number): void => {
+    const previous = failures.get(username);
+    const next: FailureState = { count: (previous?.count ?? 0) + 1, lockedUntilMs: 0 };
+    if (next.count >= LOGIN_MAX_FAILURES) {
+      next.lockedUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+      next.count = 0;
+    }
+    failures.set(username, next);
+  };
+
+  /**
+   * POST /api/v1/platform/auth/reverify (API-PLAT-017, LLD FR-015 WP-5): re-checks a TOTP code for the signed-in
+   * subject and re-issues the same session (same s and e) with ma = now. Codes are single-use (AM-015-2:
+   * consumeTotpStep), failures share the login lockout map, every decision is audited as platform.auth:reverify.
+   */
+  const reverify = async (request: Request): Promise<Response> => {
+    const found = await sessionUserFor(request).catch(() => null);
+    if (!found) {
+      return json(401, { error: { code: "AUTH_REQUIRED" } });
+    }
+    // JSON only (P06 security review F-6): a cross-origin page cannot send application/json without a CORS
+    // preflight, so a same-site sibling cannot burn the user's shared lockout counter with simple requests.
+    const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (contentType !== "application/json") {
+      return json(400, { error: { code: "LOGIN_BODY_INVALID" } });
+    }
+    let body: { totp?: unknown; action?: unknown };
+    try {
+      body = await request.json();
+    } catch {
+      return json(400, { error: { code: "LOGIN_BODY_INVALID" } });
+    }
+    if (body === null || typeof body !== "object") {
+      return json(400, { error: { code: "LOGIN_BODY_INVALID" } });
+    }
+    const totp = typeof body.totp === "string" ? body.totp : "";
+    if (!/^\d{6}$/.test(totp) || (body.action !== undefined && body.action !== "report_publish")) {
+      return json(400, { error: { code: "LOGIN_FIELDS_REQUIRED" } });
+    }
+
+    const nowMs = now().getTime();
+    const username = found.user.username;
+    const audit = async (outcome: "allow" | "deny", reason: string) => {
+      const claims = await mintFor(found).catch(() => undefined);
+      await options.evidenceSink?.append(
+        adminDecisionEvidence({
+          action: REVERIFY_AUDIT_ACTION,
+          outcome,
+          reason,
+          path: REVERIFY_PATH,
+          target: found.user.userId,
+          claims,
+          now: now(),
+        }),
+      );
+    };
+
+    const failure = failures.get(username);
+    if (failure && failure.lockedUntilMs > nowMs) {
+      await audit("deny", "LOGIN_LOCKED");
+      return json(429, { error: { code: "LOGIN_LOCKED", message: "too many failed attempts" } });
+    }
+    const step = await matchTotpStep(found.user.totpSecret, totp, nowMs);
+    const totpOk = step !== null ? await options.store.consumeTotpStep(found.user.userId, step) : false;
+    if (!totpOk) {
+      recordFailure(username, nowMs);
+      await audit("deny", "LOGIN_FAILED");
+      return json(401, { error: { code: "LOGIN_FAILED", message: "invalid code" } });
+    }
+
+    failures.delete(username);
+    const token = await reissueSessionToken(found.session, options.sessionSecret, nowMs);
+    await audit("allow", "REVERIFIED");
+    const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - nowMs) / 1000));
+    return json(
+      200,
+      { ok: true, mfa_at: new Date(nowMs).toISOString() },
+      sessionCookieHeader(token, remainingSeconds, secure),
+    );
+  };
+
   const handleLaunchRoute = async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!isLaunchRoute(url.pathname)) {
@@ -274,7 +354,18 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
-    return launchRouter.handle(request, claims, found?.user.username);
+    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs);
+    // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
+    // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.
+    const location = response?.headers.get("location") ?? "";
+    if (found && response && response.status === 302 && isStepUpLaunch(url) && location.includes("#sso=")) {
+      const token = await reissueSessionToken(found.session, options.sessionSecret, undefined);
+      const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - now().getTime()) / 1000));
+      const headers = new Headers(response.headers);
+      headers.append("set-cookie", sessionCookieHeader(token, remainingSeconds, secure)["set-cookie"]);
+      return new Response(null, { status: 302, headers });
+    }
+    return response;
   };
 
   const claimsHeadersFor = async (request: Request): Promise<Record<string, string> | null> => {
