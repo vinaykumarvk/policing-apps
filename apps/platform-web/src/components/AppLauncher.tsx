@@ -1,16 +1,11 @@
+import { useTranslation } from "react-i18next";
 import type { PlatformAppState, PlatformAppView } from "../platform-api";
+import { STATE_LABEL_KEYS } from "../routes";
 
 interface AppLauncherProps {
   apps: readonly PlatformAppView[];
   registryVersion: string;
 }
-
-const STATE_COPY: Record<PlatformAppState, string> = {
-  available: "Available",
-  pilot: "Pilot",
-  planned: "Planned",
-  blocked: "Blocked",
-};
 
 /** Icon glyphs keyed by app id; `default` covers future registry entries. */
 const APP_ICON_PATHS: Record<string, string> = {
@@ -61,6 +56,7 @@ function LaunchArrow(): JSX.Element {
 }
 
 export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.Element {
+  const { t } = useTranslation();
   const counts = apps.reduce<Record<PlatformAppState, number>>(
     (accumulator, app) => ({
       ...accumulator,
@@ -74,16 +70,16 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
       <div className="surface-inner">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">App registry</p>
-            <h2 id="launcher-heading">Your applications</h2>
+            <p className="eyebrow">{t("launcher.eyebrow")}</p>
+            <h2 id="launcher-heading">{t("launcher.heading")}</h2>
           </div>
           <p className="registry-version">{registryVersion}</p>
         </div>
 
-        <dl className="state-summary" aria-label="Registry state counts">
+        <dl className="state-summary" aria-label={t("launcher.state_counts")}>
           {Object.entries(counts).map(([state, count]) => (
             <div key={state} className={`state-count state-count--${state}`}>
-              <dt>{STATE_COPY[state as PlatformAppState]}</dt>
+              <dt>{t(STATE_LABEL_KEYS[state as PlatformAppState])}</dt>
               <dd>{count}</dd>
             </div>
           ))}
@@ -97,7 +93,7 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
                   <AppIcon appId={app.id} />
                 </span>
                 <span className="module-card__idline">
-                  <span className={`status-pill status-pill--${app.state}`}>{STATE_COPY[app.state]}</span>
+                  <span className={`status-pill status-pill--${app.state}`}>{t(STATE_LABEL_KEYS[app.state])}</span>
                   <span className="module-domain">{app.domain}</span>
                 </span>
               </div>
@@ -105,11 +101,11 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
               <p>{app.description}</p>
               <dl className="module-facts">
                 <div>
-                  <dt>Entitlement</dt>
+                  <dt>{t("launcher.entitlement")}</dt>
                   <dd>{app.entitlement.reason}</dd>
                 </div>
                 <div>
-                  <dt>Gate</dt>
+                  <dt>{t("launcher.gate")}</dt>
                   <dd>{app.platform_claim_gate.reason_code}</dd>
                 </div>
               </dl>
@@ -121,7 +117,7 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
                     target="_blank"
                     rel="noopener"
                   >
-                    Open {app.label}
+                    {t("launcher.open_app", { label: app.label })}
                     <LaunchArrow />
                   </a>
                 ) : (

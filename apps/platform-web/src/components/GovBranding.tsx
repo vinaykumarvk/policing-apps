@@ -1,7 +1,10 @@
+import { useTranslation } from "react-i18next";
 import { OFFICIALS, type Official } from "../officials";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 
 /** State emblem placeholder: Ashoka-capital-inspired seal rendered inline. */
 export function StateEmblem({ size = 56 }: { size?: number }): JSX.Element {
+  const { t } = useTranslation();
   return (
     <svg
       className="gov-emblem"
@@ -9,7 +12,7 @@ export function StateEmblem({ size = 56 }: { size?: number }): JSX.Element {
       height={size}
       viewBox="0 0 64 64"
       role="img"
-      aria-label="State Emblem"
+      aria-label={t("gov.state_emblem")}
     >
       <circle cx="32" cy="32" r="30" fill="#0b2e59" stroke="#c8a94b" strokeWidth="2.5" />
       <circle cx="32" cy="32" r="24" fill="none" stroke="#c8a94b" strokeWidth="1" />
@@ -37,8 +40,9 @@ function PortraitPlaceholder({ official }: { official: Official }): JSX.Element 
 }
 
 export function OfficialsRow(): JSX.Element {
+  const { t } = useTranslation();
   return (
-    <section className="officials-row" aria-label="Dignitaries">
+    <section className="officials-row" aria-label={t("gov.dignitaries")}>
       {OFFICIALS.map((official) => (
         <figure key={official.id} className="official-card">
           <div className="official-photo">
@@ -62,16 +66,20 @@ export function OfficialsRow(): JSX.Element {
 }
 
 export function GovBanner(): JSX.Element {
+  const { t } = useTranslation();
   return (
     <div className="gov-banner">
       <StateEmblem size={48} />
       <div className="gov-banner-text">
         <strong>
-          Government of Kerala <span lang="ml">· കേരള സർക്കാർ</span>
+          {t("gov.government")} <span lang="ml">· കേരള സർക്കാർ</span>
         </strong>
         <span>
-          Kerala Police <span lang="ml">· കേരള പോലീസ്</span>
+          {t("gov.police")} <span lang="ml">· കേരള പോലീസ്</span>
         </span>
+      </div>
+      <div className="gov-banner__actions">
+        <LanguageSwitcher tone="dark" />
       </div>
     </div>
   );

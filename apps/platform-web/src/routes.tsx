@@ -1,8 +1,10 @@
+import { useTranslation } from "react-i18next";
 import type { PlatformAppState, PlatformAppView } from "./platform-api";
 
 export interface ShellRoute {
   id: string;
-  label: string;
+  /** i18n key of the visible label (FR-016). */
+  labelKey: string;
   path: string;
 }
 
@@ -16,9 +18,9 @@ export interface ModuleRouteRow {
 }
 
 export const SHELL_ROUTES: readonly ShellRoute[] = [
-  { id: "launcher", label: "Apps", path: "#apps" },
-  { id: "routes", label: "Routes", path: "#routes" },
-  { id: "audit", label: "Audit", path: "#audit" },
+  { id: "launcher", labelKey: "shell.nav_apps", path: "#apps" },
+  { id: "routes", labelKey: "shell.nav_routes", path: "#routes" },
+  { id: "audit", labelKey: "shell.nav_audit", path: "#audit" },
 ];
 
 export function moduleRouteRowsFromRegistry(apps: readonly PlatformAppView[]): ModuleRouteRow[] {
@@ -37,44 +39,47 @@ export function moduleRouteRowsFromRegistry(apps: readonly PlatformAppView[]): M
 }
 
 export function RouteTable({ apps }: { apps: readonly PlatformAppView[] }): JSX.Element {
+  const { t } = useTranslation();
   const rows = moduleRouteRowsFromRegistry(apps);
 
   return (
     <section className="surface-band" id="routes" aria-labelledby="route-table-heading">
       <div className="surface-inner">
         <div className="section-heading">
-          <p className="eyebrow">Route table</p>
-          <h2 id="route-table-heading">Module availability</h2>
+          <p className="eyebrow">{t("shell.route_table")}</p>
+          <h2 id="route-table-heading">{t("shell.module_availability")}</h2>
         </div>
         <div className="route-table-wrap">
           <table className="route-table">
             <thead>
               <tr>
-                <th scope="col">Module</th>
-                <th scope="col">State</th>
-                <th scope="col">Route</th>
-                <th scope="col">Decision</th>
+                <th scope="col">{t("shell.col_module")}</th>
+                <th scope="col">{t("shell.col_state")}</th>
+                <th scope="col">{t("shell.col_route")}</th>
+                <th scope="col">{t("shell.col_decision")}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} data-state={row.state}>
-                  <th scope="row">{row.label}</th>
-                  <td>
+                  <th scope="row" data-label={t("shell.col_module")}>
+                    {row.label}
+                  </th>
+                  <td data-label={t("shell.col_state")}>
                     <span className="route-state" data-state={row.state}>
-                      {stateLabel(row.state)}
+                      {t(STATE_LABEL_KEYS[row.state])}
                     </span>
                   </td>
-                  <td>
+                  <td data-label={t("shell.col_route")}>
                     {row.routePath ? (
                       <a href={row.routePath} className="table-link">
                         {row.routePath}
                       </a>
                     ) : (
-                      <span className="muted">No active route</span>
+                      <span className="muted">{t("shell.no_active_route")}</span>
                     )}
                   </td>
-                  <td>
+                  <td data-label={t("shell.col_decision")}>
                     <code>{row.reasonCode}</code>
                   </td>
                 </tr>
@@ -87,9 +92,10 @@ export function RouteTable({ apps }: { apps: readonly PlatformAppView[] }): JSX.
   );
 }
 
-function stateLabel(state: PlatformAppState): string {
-  return state
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
+/** i18n keys of the registry states (shared with AppLauncher). */
+export const STATE_LABEL_KEYS: Record<PlatformAppState, string> = {
+  available: "common.state_available",
+  pilot: "common.state_pilot",
+  planned: "common.state_planned",
+  blocked: "common.state_blocked",
+};
