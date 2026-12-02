@@ -1123,6 +1123,23 @@
         },
         "escalation_resolved": "verify.sh probe fixed upstream (ae014f0)",
         "flake_note": "forensic crud.test.ts:293 TC-044 failed once, passed on re-run (idempotency onResponse race, pre-existing)"
+      },
+      "round_3": {
+        "commits": [
+          "843d490 (merge P06 510dab0)",
+          "7a46adf"
+        ],
+        "checks": {
+          "p07.sh": {
+            "exit": 0,
+            "log": "docs/spec/ap-kavach/pipeline/logs/checks/p07-20261203-004053"
+          },
+          "p06.sh": {
+            "exit": 0,
+            "log": "docs/spec/ap-kavach/pipeline/logs/checks/p06-20261203-004319"
+          }
+        },
+        "executor_verdict": "both features intact after merge; awaiting conductor re-run and HUMAN gate (O-3 map review, security review)"
       }
     }
   },

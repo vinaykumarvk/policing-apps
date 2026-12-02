@@ -19,6 +19,20 @@ status: **check GREEN** (2026-12-03 00:31; escalation resolved by the conductor,
 - Note: seeds can run on demo deployments, so a demo seed now also writes `hierarchy_path` for the mapped AP demo units (conductor
   decision); the O-3 review of the map still applies before that.
 
+## 0b. Round 3 — merge of P06 (report-publish step-up, 510dab0) into `ap-kavach-p07` (2026-12-03)
+- Merge `843d490`; conflicts resolved keeping both features (P06 evidence `docs/reviews/ap-kavach-P06-evidence.md` read first):
+  `platform-api/src/auth/gateway.ts` imports (P06 `isStepUpLaunch` + reverify kept; P07 hierarchy/posting/scope routes kept);
+  `forensic-api/src/routes/report.routes.ts` imports (`sendApiError` for the publish step-up + P07 `dataScope/scopeSlot`);
+  `forensic-ui/src/useAuth.ts`: one return-route restore under `forensic_return_route` (shared by the P06 step-up round trip and the
+  P07 silent re-launch; P06's replaceState + popstate flow kept; the D-10 scheduler kept); platform-web `locales/{en,te}.ts`: both key
+  sets, `common.network_error`/`common.cancel` keep the P06 text; `styles.css`: P07 posting-editor and P06 reverify-dialog sections
+  appended whole (no rule split); `manifest.json`: P06 and P07 phase records both kept.
+- `7a46adf`: the root `playwright.config.ts` (added by P07 for P07-X4) also matches the self-contained P06 step-up spec, so P06-X3
+  (`npx playwright test e2e/tests --grep 'step-up'`) still finds its 5 tests from the repo root.
+- Checks, each on its own fresh `test-env.sh up`/`down` (no kv-env-*/kv-verify-* running before; this run's kv-env volumes removed):
+  `p07.sh` **exit 0 GREEN** (`logs/checks/p07-20261203-004053`: verify.sh 233/0; dopams 420, forensic 435, social-media 578);
+  `p06.sh` **exit 0 GREEN** (`logs/checks/p06-20261203-004319`: X1-X5, V, UI ok; step-up e2e 5 passed; baseline 420/435/578 DB_READY).
+
 ## 1. Phase-executor block
 
 ```text
@@ -60,7 +74,10 @@ verification_gaps: §10
 | `90a6f0f` | evidence, escalation, manifest record |
 | `3d9ea42` | merge integration branch (conductor: verify.sh probe fix ae014f0, test-env P07 probe exports 521c2f4) |
 | `55c6c1e` | seed applies hierarchy backfill |
-| (this commit) | evidence + manifest round 2 |
+| `2323db0` | evidence + manifest round 2 |
+| `843d490` | merge feat/ap-kavach-p01 (P06 step-up) |
+| `7a46adf` | root playwright config also runs the P06 step-up spec |
+| (this commit) | evidence + manifest round 3 |
 
 ## 3. Changed files → LLD (docs/spec/ap-kavach/lld/FR-008.md)
 
