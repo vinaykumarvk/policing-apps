@@ -956,6 +956,14 @@ const pa: Record<string, string> = {
   "osint.case_reference": "ਕੇਸ ਹਵਾਲਾ",
   "osint.case_reference_placeholder": "ਕੇਸ ID ਦਾਖਲ ਕਰੋ (ਵਿਕਲਪਿਕ)",
   "osint.export_description": "ਇਹ ਹਿਰਾਸਤ ਲੜੀ ਦਸਤਾਵੇਜ਼, ਹੈਸ਼ ਤਸਦੀਕ ਅਤੇ ਅਧਿਕਾਰੀ ਪ੍ਰਮਾਣਿਕਤਾ ਨਾਲ ਅਦਾਲਤ-ਤਿਆਰ ਸਬੂਤ ਪੈਕੇਜ ਤਿਆਰ ਕਰੇਗਾ।",
+  "sso.signing_in": "ਤੁਹਾਨੂੰ ਸਾਈਨ ਇਨ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ…",
+  "sso.completing": "ਏਕੀਕ੍ਰਿਤ ਪੁਲਿਸਿੰਗ ਪਲੇਟਫਾਰਮ ਤੋਂ ਸਿੰਗਲ ਸਾਈਨ-ਆਨ ਪੂਰਾ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ।",
+  "sso.failed_title": "ਸਿੰਗਲ ਸਾਈਨ-ਆਨ ਪੂਰਾ ਨਹੀਂ ਹੋਇਆ",
+  "sso.failed_body": "ਪਲੇਟਫਾਰਮ ਲਾਂਚ ਲਿੰਕ ਦੀ ਮਿਆਦ ਖਤਮ ਹੋ ਸਕਦੀ ਹੈ, ਜਾਂ ਤੁਹਾਡਾ ਪਲੇਟਫਾਰਮ ਖਾਤਾ ਅਜੇ ਇਸ ਐਪਲੀਕੇਸ਼ਨ ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਆਪਣੇ ਸਥਾਨਕ ਪ੍ਰਮਾਣ-ਪੱਤਰਾਂ ਨਾਲ ਸਾਈਨ ਇਨ ਕਰੋ, ਜਾਂ ਪਲੇਟਫਾਰਮ 'ਤੇ ਵਾਪਸ ਜਾ ਕੇ ਦੁਬਾਰਾ ਲਾਂਚ ਕਰੋ।",
+  "sso.continue": "ਸਾਈਨ ਇਨ ਜਾਰੀ ਰੱਖੋ",
+  "login.test_credential_admin": "admin = ਪ੍ਰਸ਼ਾਸਕ (ਪੂਰੀ ਪਹੁੰਚ)",
+  "login.test_credential_analyst": "analyst1 = ਵਿਸ਼ਲੇਸ਼ਕ (ਅਲਰਟ, ਲੀਡ)",
+  "login.test_credential_investigator": "investigator1 = ਜਾਂਚਕਰਤਾ (ਕੇਸ, ਵਿਅਕਤੀ)",
 };
 
 export default pa;

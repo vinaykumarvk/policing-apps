@@ -4,6 +4,8 @@ import { initErrorReporting } from "@puda/shared/error-reporting";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ToastProvider } from "@puda/shared";
 import App from "./App";
+import "@fontsource/noto-sans-telugu/400.css";
+import "@fontsource/noto-sans-telugu/600.css";
 import "./i18n";
 import "./design-system.css";
 
