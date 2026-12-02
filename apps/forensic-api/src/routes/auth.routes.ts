@@ -3,6 +3,7 @@ import { createJwksResolver, type LaunchClaims } from "@policing-platform/authz"
 import { createAuthRoutes, createAuthMiddleware, registerAuthConfigRoute, registerPlatformSsoRoute } from "@puda/api-core";
 import { query } from "../db";
 import { createStepUpSession } from "../middleware/auth";
+import { STEPUP_AUDIT_CREATE, writeStepUpAudit } from "../workflow-bridge/audit-writer";
 
 const auth = createAuthMiddleware({
   cookieName: "forensic_auth",
@@ -26,10 +27,17 @@ export async function createReportPublishStepUp(user: { user_id: string }, claim
   const ageSeconds = typeof claims.at === "number" ? Date.now() / 1000 - claims.at : Number.NaN;
   // 5 s clock tolerance for a future `at`, as for launch tokens. Rejections are logged (jti only, never the token).
   if (!(ageSeconds >= -5 && ageSeconds <= STEPUP_MAX_TOTP_AGE_SECONDS)) {
-    console.warn(JSON.stringify({ event: "stepup_rejected", app: "forensic", jti: claims.n, reason: "TOTP_TOO_OLD" }));
+    const reason = Number.isNaN(ageSeconds) ? "AT_MISSING" : ageSeconds < -5 ? "AT_IN_FUTURE" : "TOTP_TOO_OLD";
+    console.warn(JSON.stringify({ event: "stepup_rejected", jti: claims.n, reason }));
     return;
   }
-  await createStepUpSession(user.user_id, "report_publish");
+  const stepupSessionId = await createStepUpSession(user.user_id, "report_publish");
+  await writeStepUpAudit({ query }, {
+    action: STEPUP_AUDIT_CREATE,
+    stepupSessionId,
+    actorUserId: user.user_id,
+    detail: { action: "report_publish", jti: claims.n, at: claims.at },
+  });
   console.info(JSON.stringify({ event: "stepup_created", app: "forensic", jti: claims.n, action: "report_publish" }));
 }
 

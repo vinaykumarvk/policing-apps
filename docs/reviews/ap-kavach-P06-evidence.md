@@ -167,3 +167,27 @@ Fresh-context review: `docs/reviews/security-review-ap-kavach-p06-2026-12-02.md`
 - Confirm FR-015 O-7: a per-user (not per-session) 15-minute step-up row is acceptable.
 - Review the hi/pa `stepup.*` drafts.
 - Decide on F-5 audit rows (needs an LLD/audit amendment) and on R-4 (idempotency race).
+
+## 10. Update 2026-12-03 — step-up audit + window (coordinator request; closes F-4 / F-5)
+
+- **Audit.** Platform reverify: every outcome (allow, LOGIN_FAILED, LOGIN_LOCKED) is already written as
+  `platform.auth:reverify` evidence (`gateway.ts` reverify; asserted at `reverify.test.ts` TC-050/TC-051). Forensic
+  writes hash-chained `audit_event` rows through the new `writeStepUpAudit` (`workflow-bridge/audit-writer.ts`):
+  `forensic.stepup:create` when the exchange creates a `stepup_session` (`auth.routes.ts`), and
+  `forensic.stepup:consume` inside the publish transaction (`report.routes.ts`, before COMMIT). Both rows use
+  entity `stepup_session` = the session id. The payload holds ids only (action, jti/at or reportId/transitionId) and
+  never a token. Tests: `stepup-report-publish.test.ts` TC-055 (create row, entity id, no JWS) and TC-057 (consume row
+  linked to the created one and the published report). The review's "denied reverify carries mfaVerifiedAt" point
+  does not apply: `adminDecisionEvidence` snapshots only subject / session_id / source_version.
+- **Window.** The platform mints a step-up launch only when the MFA age is ≤ 240 s (`STEPUP_MAX_MFA_AGE_MS`). Forensic
+  stays at ≤ 300 s, so a token minted at the edge is still accepted. Forensic logs
+  `{event:"stepup_rejected", jti, reason}` (TOTP_TOO_OLD / AT_MISSING / AT_IN_FUTURE) with no token. Tests:
+  `reverify.test.ts` (241 s → reverify redirect, 240 s mints) and TC-055 (log shape, token absent). **Note for the spec
+  owner:** LLD FR-015 WP-5 l.198 still says 300 s for the platform. The implementation now follows the coordinator's
+  240 s; the LLD needs an amendment, and the executor has not edited it.
+- **Known flaky (deferred, not touched):** `packages/api-core/src/middleware/idempotency.ts` caches in `onResponse`,
+  so `crud.test.ts` TC-044 can fail under load (§8 R-4).
+- **Check:** `bash docs/spec/ap-kavach/pipeline/checks/p06.sh` → exit 0, GREEN (2026-12-03 00:18; log dir
+  `docs/spec/ap-kavach/pipeline/logs/checks/p06-20261203-001816/`: X1 19/19 + 20/20, X2 426/426, X3–X5 ok, baseline +
+  DB_READY ok). One earlier run in this update was RED because the new tests pushed the exchange route over its
+  10/min rate limit. The direct-only cases now call the hook directly.

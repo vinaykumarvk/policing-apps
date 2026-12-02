@@ -3,6 +3,7 @@ import { getClient, query } from "../db";
 import { sendError, send404 } from "../errors";
 import { executeTransition, setReportPublishHandler, type TransitionResult } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
+import { STEPUP_AUDIT_CONSUME, writeStepUpAudit } from "../workflow-bridge/audit-writer";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
 import { createRoleGuard, sendApiError } from "@puda/api-core";
 
@@ -71,6 +72,13 @@ async function publishWithStepUp(
       return result;
     }
     await client.query(`DELETE FROM stepup_session WHERE session_id = $1`, [stepup_session.rows[0].session_id]);
+    // Audited in the same transaction: which step-up authorised which publish.
+    await writeStepUpAudit(client, {
+      action: STEPUP_AUDIT_CONSUME,
+      stepupSessionId: stepup_session.rows[0].session_id,
+      actorUserId: userId,
+      detail: { action: REPORT_PUBLISH_STEPUP, reportId, transitionId },
+    });
     await client.query("COMMIT");
     // Which step-up authorised the publish (never a token or code).
     console.info(JSON.stringify({ event: "report_publish_stepup_consumed", reportId, userId, stepupSessionId: stepup_session.rows[0].session_id }));

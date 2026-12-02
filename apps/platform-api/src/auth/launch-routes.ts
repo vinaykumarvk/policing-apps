@@ -35,7 +35,9 @@ const LAUNCH_PREFIX = "/domains/";
 const STEPUP_APP = "forensic";
 const STEPUP_ACTION = "report_publish";
 /** A step-up launch needs a TOTP verified at most this long ago (else the user re-verifies first). */
-export const STEPUP_MAX_MFA_AGE_MS = 300_000;
+// 240 s, not the LLD WP-5 300 s: the launch token lives 60 s (+5 s skew) and forensic accepts at <= 300 s, so a token
+// minted at <= 240 s is always still inside the forensic window when exchanged (P06 security review F-4).
+export const STEPUP_MAX_MFA_AGE_MS = 240_000;
 
 /** Whether this launch URL requests the (only) supported step-up: `/domains/forensic?stepup=report_publish`. */
 export function isStepUpLaunch(url: URL): boolean {
@@ -205,7 +207,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
     if (!options.signingKey || !ssoBuilder) {
       return new Response(null, { status: 302, headers: { location: target } });
     }
-    // FR-015 WP-5 step-up launch: only forensic + report_publish. A TOTP older than 300 s (or a session without `ma`)
+    // FR-015 WP-5 step-up launch: only forensic + report_publish. A TOTP older than 240 s (or a session without `ma`)
     // goes to the platform's re-verify dialog first; nothing is minted on that path.
     let stepUp: { at: number; sa: "report_publish" } | undefined;
     if (isStepUpLaunch(url)) {

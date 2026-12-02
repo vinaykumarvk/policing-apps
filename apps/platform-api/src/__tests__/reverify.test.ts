@@ -228,10 +228,18 @@ describe("TC-053 fresh MFA → step-up claims", () => {
     expect(claims.at).toBe(Math.floor(NOW.getTime() / 1000));
   });
 
-  it("exactly 300 s is still fresh; after reverify the token's at is the reverify time", async () => {
+  it("window: MFA age 241 s → reverify redirect, nothing minted; exactly 240 s still mints (coordinator window ≤ 240 s)", async () => {
     const cookie = await signIn();
-    clock = at(300);
-    expect(decodeJwt(tokenOf(await launch(cookie, "/domains/forensic?stepup=report_publish"))).sa).toBe("report_publish");
+    clock = at(241);
+    expect((await launch(cookie, "/domains/forensic?stepup=report_publish"))?.headers.get("location")).toBe(STEPUP_NEXT);
+    clock = at(240);
+    const fresh = await launch(cookie, "/domains/forensic?stepup=report_publish");
+    expect(decodeJwt(tokenOf(fresh)).sa).toBe("report_publish");
+    expect(decodeJwt(tokenOf(fresh)).at).toBe(Math.floor(NOW.getTime() / 1000));
+  });
+
+  it("after reverify the token's at is the reverify time", async () => {
+    const cookie = await signIn();
 
     clock = at(900);
     expect((await launch(cookie, "/domains/forensic?stepup=report_publish"))?.headers.get("location")).toBe(STEPUP_NEXT);

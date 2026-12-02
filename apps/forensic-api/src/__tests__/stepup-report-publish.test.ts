@@ -14,6 +14,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "@puda/api-core";
 import { query } from "../db";
+import { createReportPublishStepUp } from "../routes/auth.routes";
 import { DB_READY } from "../test-db-ready";
 import { authInject, buildTestApp, getAuthToken } from "../test-helpers";
 
@@ -53,10 +54,23 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 
+// audit_event is append-only: each test only looks at rows written after it started (DB clock).
+let testStartedAt: string;
+
 beforeEach(async () => {
   if (!DB_READY) return;
   await query(`DELETE FROM stepup_session WHERE user_id = $1`, [supervisorId]);
+  testStartedAt = (await query(`SELECT clock_timestamp()::text AS t`)).rows[0].t;
 });
+
+const stepUpAudit = async (userId: string, action: string) =>
+  (
+    await query(
+      `SELECT entity_type, entity_id, event_type, payload_jsonb FROM audit_event
+        WHERE actor_id = $1 AND event_type = $2 AND created_at >= $3::timestamptz ORDER BY created_at`,
+      [userId, action, testStartedAt],
+    )
+  ).rows as Array<{ entity_type: string; entity_id: string; event_type: string; payload_jsonb: Record<string, unknown> }>;
 
 const stepUpRows = async (userId: string) =>
   (
@@ -104,22 +118,47 @@ describe("TC-055 forensic exchange creates the step-up row (onSession)", () => {
     const res = await stepUpLaunch(30);
     expect(res.statusCode, res.body).toBe(200);
     expect(await stepUpRows(supervisorId)).toEqual([{ action_type: "report_publish", ttl_s: 900 }]);
+    // Audit: one forensic.stepup:create row for that stepup_session, ids only.
+    const audit = await stepUpAudit(supervisorId, "forensic.stepup:create");
+    expect(audit).toHaveLength(1);
+    const sessionId = (await query(`SELECT session_id FROM stepup_session WHERE user_id = $1`, [supervisorId])).rows[0].session_id;
+    expect(audit[0].entity_type).toBe("stepup_session");
+    expect(audit[0].entity_id).toBe(sessionId);
+    expect(audit[0].payload_jsonb).toMatchObject({ outcome: "ALLOWED", action: "report_publish" });
+    expect(typeof audit[0].payload_jsonb.jti).toBe("string");
+    expect(JSON.stringify(audit[0].payload_jsonb)).not.toMatch(/eyJ/); // no JWS anywhere in the row
   });
 
-  it.skipIf(!DB_READY)("at = now − 400 s → session issued, no row", async () => {
-    const res = await stepUpLaunch(400);
-    expect(res.statusCode, res.body).toBe(200);
+  it.skipIf(!DB_READY)("at = now − 400 s → session issued, no row, no audit; logs {event:'stepup_rejected', jti, reason} without the token", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
+    try {
+      const nowS = Math.floor(Date.now() / 1000);
+      const claims = launchClaims({ a: "forensic", u: supervisorName, at: nowS - 400, sa: "report_publish" });
+      const token = await signLaunch(claims, { key: pair.privateKey, kid: pair.kid });
+      const res = await app.inject({ method: "POST", url: SSO, payload: { token } });
+      expect(res.statusCode, res.body).toBe(200);
+      const rejected = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((l) => l?.event === "stepup_rejected");
+      expect(rejected).toEqual([{ event: "stepup_rejected", jti: claims.n, reason: "TOTP_TOO_OLD" }]);
+      expect(lines.some((l) => l.includes(token) || l.includes(token.split(".")[2]))).toBe(false);
+
+      // sa without at → rejected with reason AT_MISSING
+      // (hook called directly: the exchange route is rate-limited to 10/min per IP for the whole file)
+      const noAt = launchClaims({ a: "forensic", u: supervisorName, sa: "report_publish" });
+      await createReportPublishStepUp({ user_id: supervisorId }, noAt);
+      expect(lines.some((l) => l.includes(`"jti":"${noAt.n}"`) && l.includes("AT_MISSING"))).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
     expect(await stepUpRows(supervisorId)).toEqual([]);
+    expect(await stepUpAudit(supervisorId, "forensic.stepup:create")).toHaveLength(0);
   });
 
   it.skipIf(!DB_READY)("a normal launch (no sa / no at) creates no row", async () => {
     const token = await signLaunch(launchClaims({ a: "forensic", u: supervisorName }), { key: pair.privateKey, kid: pair.kid });
     expect((await app.inject({ method: "POST", url: SSO, payload: { token } })).statusCode).toBe(200);
-    const atOnly = await signLaunch(
-      launchClaims({ a: "forensic", u: supervisorName, at: Math.floor(Date.now() / 1000) }),
-      { key: pair.privateKey, kid: pair.kid },
-    );
-    expect((await app.inject({ method: "POST", url: SSO, payload: { token: atOnly } })).statusCode).toBe(200);
+    // at without sa (hook called directly; the exchange route is rate-limited to 10/min per IP)
+    await createReportPublishStepUp({ user_id: supervisorId }, launchClaims({ a: "forensic", u: supervisorName, at: Math.floor(Date.now() / 1000) }));
     expect(await stepUpRows(supervisorId)).toEqual([]);
   });
 
@@ -187,6 +226,13 @@ describe("TC-057 publish with step-up, single use", () => {
     expect(JSON.parse(ok.payload).newStateId).toBe("PUBLISHED");
     expect(await stateOf(first)).toBe("PUBLISHED");
     expect(await stepUpRows(supervisorId)).toEqual([]);
+    // Audit: the consumed step-up is the one the launch created, tied to the published report.
+    const created = await stepUpAudit(supervisorId, "forensic.stepup:create");
+    const consumed = await stepUpAudit(supervisorId, "forensic.stepup:consume");
+    expect(created).toHaveLength(1);
+    expect(consumed).toHaveLength(1);
+    expect(consumed[0].entity_id).toBe(created[0].entity_id);
+    expect(consumed[0].payload_jsonb).toMatchObject({ outcome: "ALLOWED", action: "report_publish", reportId: first, transitionId: "PUBLISH" });
 
     const again = await publish(ssoToken, second);
     expect(again.statusCode).toBe(403);
