@@ -68,7 +68,18 @@ verify_twice(){
 }
 
 # baseline_regression <criterion-id> — TS-FR001-INT-01 (the three domain API suites).
-baseline_regression(){ run_ok "$1" "baseline regression (test:dopams, test:forensic, test:social-media)" "npm run test:dopams && npm run test:forensic && npm run test:social-media"; }
+baseline_regression(){
+  run_ok "$1" "baseline regression (test:dopams, test:forensic, test:social-media)" "npm run test:dopams && npm run test:forensic && npm run test:social-media"
+  # A suite that found no database skips its DB-backed tests and still exits 0 — that is not evidence.
+  local log="$CHECK_LOG_DIR/$1.log"
+  if grep -q "DB-backed tests will skip" "$log" 2>/dev/null; then
+    red "$1 DB-backed tests skipped (no database): export DATABASE_URL / DOPAMS_DATABASE_URL / FORENSIC_DATABASE_URL / SM_DATABASE_URL for a migrated + seeded test DB"
+  elif [ "$(grep -c "DB-backed tests will run" "$log" 2>/dev/null)" -ge 3 ]; then
+    grn "$1 DB_READY in all three suites"
+  else
+    red "$1 could not confirm DB_READY in all three suites"
+  fi
+}
 
 # need_glob <glob> — at least one file matches (e.g. a dated review record).
 need_glob(){ if compgen -G "$1" >/dev/null; then grn "exists: $1"; else red "no file matches: $1"; fi; }
