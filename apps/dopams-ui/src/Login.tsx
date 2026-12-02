@@ -167,9 +167,9 @@ export default function Login({ onLogin }: LoginProps) {
               {import.meta.env.DEV && (
                 <div className="test-credentials">
                   <p className="test-credentials__title">{t("login.test_credentials")}</p>
-                  <p>admin = Administrator (full access)</p>
-                  <p>analyst1 = Analyst (alerts, leads)</p>
-                  <p>investigator1 = Investigator (cases, subjects)</p>
+                  <p>{t("login.test_credential_admin")}</p>
+                  <p>{t("login.test_credential_analyst")}</p>
+                  <p>{t("login.test_credential_investigator")}</p>
                 </div>
               )}
             </form>

@@ -272,6 +272,11 @@ const en: Record<string, string> = {
   "idle.warning_title": "Session Expiring",
   "idle.warning_message": "Your session will expire in 1 minute due to inactivity. Move the mouse or press a key to stay logged in.",
   "idle.continue": "Continue Session",
+  "sso.signing_in": "Signing you in…",
+  "sso.completing": "Completing single sign-on from the Integrated Policing Platform.",
+  "sso.failed_title": "Single sign-on didn’t complete",
+  "sso.failed_body": "The platform launch link may have expired, or your platform account is not provisioned in this application yet. Sign in with your local credentials, or return to the platform and launch again.",
+  "sso.continue": "Continue to sign in",
 };
 
 export default en;

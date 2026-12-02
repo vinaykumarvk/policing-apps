@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { errorMessage } from "../i18n";
 import {
   createPlatformUser,
   listPlatformUsers,
@@ -11,12 +13,11 @@ import {
   type RoleTemplateSummary,
 } from "../platform-api";
 
-const ERROR_MESSAGES: Record<string, string> = {
-  USERNAME_TAKEN: "That username already exists.",
-  USERNAME_INVALID: "Usernames are 3-64 chars: lowercase letters, digits, dots, dashes.",
-  PASSWORD_TOO_SHORT: "Password must be at least 12 characters.",
-  CANNOT_DISABLE_SELF: "You cannot disable your own account.",
-};
+/** A shown error: a platform error code (errors.<code>) or, failing that, a fallback message key. */
+interface PanelError {
+  code: string;
+  fallbackKey: string;
+}
 
 interface SecretReveal {
   username: string;
@@ -25,15 +26,16 @@ interface SecretReveal {
 }
 
 export function UsersPanel(): JSX.Element {
+  const { t } = useTranslation();
   const [users, setUsers] = useState<PlatformUserSummary[]>([]);
   const [templates, setTemplates] = useState<RoleTemplateSummary[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PanelError | null>(null);
   const [reveal, setReveal] = useState<SecretReveal | null>(null);
 
   const refresh = useCallback(() => {
     listPlatformUsers()
       .then((response) => setUsers(response.users))
-      .catch(() => setError("Could not load users."));
+      .catch(() => setError({ code: "", fallbackKey: "users.load_failed" }));
   }, []);
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export function UsersPanel(): JSX.Element {
         .then(refresh)
         .catch((cause: unknown) => {
           const code = cause instanceof Error ? cause.message : "";
-          setError(ERROR_MESSAGES[code] ?? "Action failed.");
+          setError({ code, fallbackKey: "users.action_failed" });
         });
     },
     [refresh],
@@ -59,13 +61,13 @@ export function UsersPanel(): JSX.Element {
   return (
     <section className="users-panel surface-inner" aria-labelledby="users-heading">
       <div className="section-heading">
-        <h3 id="users-heading">Users</h3>
-        <p>Create accounts and manage access. Authenticator secrets are shown once.</p>
+        <h3 id="users-heading">{t("users.heading")}</h3>
+        <p>{t("users.intro")}</p>
       </div>
 
       {error ? (
         <p className="login-error" role="alert">
-          {error}
+          {errorMessage(error.code, error.fallbackKey)}
         </p>
       ) : null}
 
@@ -81,31 +83,37 @@ export function UsersPanel(): JSX.Element {
           });
           refresh();
         }}
-        onError={(code) => setError(ERROR_MESSAGES[code] ?? "Could not create the user.")}
+        onError={(code) => setError({ code, fallbackKey: "users.create_failed" })}
       />
 
       <table className="users-table">
         <thead>
           <tr>
-            <th>Username</th>
-            <th>Name</th>
-            <th>Role</th>
-            <th>Org</th>
-            <th>Status</th>
-            <th>Actions</th>
+            <th scope="col">{t("users.col_username")}</th>
+            <th scope="col">{t("users.col_name")}</th>
+            <th scope="col">{t("users.col_role")}</th>
+            <th scope="col">{t("users.col_org")}</th>
+            <th scope="col">{t("users.col_status")}</th>
+            <th scope="col">{t("users.col_actions")}</th>
           </tr>
         </thead>
         <tbody>
           {users.map((user) => (
             <tr key={user.userId}>
-              <td>{user.username}</td>
-              <td>{user.displayName}</td>
-              <td>{user.persona}</td>
-              <td>{user.orgId}</td>
-              <td>
-                <span className={`status-chip status-chip--${user.status}`}>{user.status}</span>
+              <td data-label={t("users.col_username")}>{user.username}</td>
+              <td data-label={t("users.col_name")}>{user.displayName}</td>
+              <td data-label={t("users.col_role")}>{user.persona}</td>
+              <td data-label={t("users.col_org")}>{user.orgId}</td>
+              <td data-label={t("users.col_status")}>
+                <span className={`status-chip status-chip--${user.status}`}>
+                  {user.status === "active"
+                    ? t("users.status_active")
+                    : user.status === "disabled"
+                      ? t("users.status_disabled")
+                      : user.status}
+                </span>
               </td>
-              <td className="users-actions">
+              <td className="users-actions" data-label={t("users.col_actions")}>
                 <button
                   type="button"
                   onClick={() =>
@@ -117,7 +125,7 @@ export function UsersPanel(): JSX.Element {
                     )
                   }
                 >
-                  {user.status === "active" ? "Disable" : "Enable"}
+                  {user.status === "active" ? t("users.disable") : t("users.enable")}
                 </button>
                 <button
                   type="button"
@@ -131,23 +139,23 @@ export function UsersPanel(): JSX.Element {
                           otpauthUri: response.otpauth_uri,
                         }),
                       )
-                      .catch(() => setError("Could not reset the authenticator."));
+                      .catch(() => setError({ code: "", fallbackKey: "users.reset_totp_failed" }));
                   }}
                 >
-                  Reset authenticator
+                  {t("users.reset_authenticator")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     const password = window.prompt(
-                      `New password for ${user.username} (min 12 characters):`,
+                      t("users.new_password_prompt", { username: user.username }),
                     );
                     if (password) {
                       act(() => resetPlatformUserPassword(user.userId, password));
                     }
                   }}
                 >
-                  Reset password
+                  {t("users.reset_password")}
                 </button>
               </td>
             </tr>
@@ -167,6 +175,7 @@ function CreateUserForm({
   onCreated: (created: CreatedUserSecrets) => void;
   onError: (code: string) => void;
 }): JSX.Element {
+  const { t } = useTranslation();
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -194,24 +203,24 @@ function CreateUserForm({
   };
 
   return (
-    <form className="create-user-form" onSubmit={handleSubmit} aria-label="Create user">
+    <form className="create-user-form" onSubmit={handleSubmit} aria-label={t("users.create_form")}>
       <input
-        aria-label="Username"
-        placeholder="Username"
+        aria-label={t("users.username")}
+        placeholder={t("users.username")}
         value={username}
         onChange={(event) => setUsername(event.target.value)}
         required
       />
       <input
-        aria-label="Display name"
-        placeholder="Display name"
+        aria-label={t("users.display_name")}
+        placeholder={t("users.display_name")}
         value={displayName}
         onChange={(event) => setDisplayName(event.target.value)}
         required
       />
       <input
-        aria-label="Initial password"
-        placeholder="Initial password (min 12 chars)"
+        aria-label={t("users.initial_password")}
+        placeholder={t("users.initial_password_hint")}
         type="password"
         autoComplete="new-password"
         minLength={12}
@@ -220,13 +229,13 @@ function CreateUserForm({
         required
       />
       <select
-        aria-label="Role template"
+        aria-label={t("users.role_template")}
         value={template}
         onChange={(event) => setTemplate(event.target.value)}
         required
       >
         <option value="" disabled>
-          Role template…
+          {t("users.role_template_choose")}
         </option>
         {templates.map((entry) => (
           <option key={entry.id} value={entry.id}>
@@ -235,7 +244,7 @@ function CreateUserForm({
         ))}
       </select>
       <button type="submit" disabled={submitting}>
-        {submitting ? "Creating…" : "Create user"}
+        {submitting ? t("users.creating") : t("users.create")}
       </button>
     </form>
   );
@@ -248,17 +257,15 @@ function SecretRevealPanel({
   reveal: SecretReveal;
   onDismiss: () => void;
 }): JSX.Element {
+  const { t } = useTranslation();
   return (
     <div className="secret-reveal" role="alert">
-      <h4>Authenticator secret for {reveal.username}</h4>
-      <p>
-        Share this with the user over a secure channel and have them add it to their authenticator
-        app now. It will not be shown again.
-      </p>
+      <h4>{t("users.totp_reveal_title", { username: reveal.username })}</h4>
+      <p>{t("users.totp_reveal_body")}</p>
       <code>{reveal.totpSecret}</code>
       <code>{reveal.otpauthUri}</code>
       <button type="button" onClick={onDismiss}>
-        I have saved it — dismiss
+        {t("users.totp_reveal_dismiss")}
       </button>
     </div>
   );

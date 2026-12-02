@@ -1017,6 +1017,11 @@ const en: Record<string, string> = {
   "report_gen.llm_unavailable": "AI model not available. Configure an API key in Model Admin.",
   "report_gen.no_cases": "No cases found. Create a case first.",
   "report_gen.generation_failed": "Report generation failed. Please try again.",
+  "sso.signing_in": "Signing you in…",
+  "sso.completing": "Completing single sign-on from the Integrated Policing Platform.",
+  "sso.failed_title": "Single sign-on didn’t complete",
+  "sso.failed_body": "The platform launch link may have expired, or your platform account is not provisioned in this application yet. Sign in with your local credentials, or return to the platform and launch again.",
+  "sso.continue": "Continue to sign in",
 };
 
 export default en;

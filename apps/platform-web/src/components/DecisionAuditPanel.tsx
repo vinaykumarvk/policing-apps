@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { PlatformAppView, PlatformMeResponse } from "../platform-api";
 
 interface DecisionAuditPanelProps {
@@ -7,31 +8,32 @@ interface DecisionAuditPanelProps {
 }
 
 export function DecisionAuditPanel({ apps, me, registryVersion }: DecisionAuditPanelProps): JSX.Element {
+  const { t } = useTranslation();
   const activeRoutes = apps.filter((app) => app.launch_url && app.state !== "planned" && app.state !== "blocked");
 
   return (
     <section className="audit-panel" id="audit" aria-labelledby="decision-audit-heading">
       <div className="surface-inner">
         <div className="section-heading">
-          <p className="eyebrow">Decision audit</p>
-          <h2 id="decision-audit-heading">Registry decisions</h2>
+          <p className="eyebrow">{t("audit.eyebrow")}</p>
+          <h2 id="decision-audit-heading">{t("audit.heading")}</h2>
         </div>
 
-        <div className="audit-strip" aria-label="Session and registry summary">
+        <div className="audit-strip" aria-label={t("audit.summary_label")}>
           <div>
-            <span>Subject</span>
+            <span>{t("audit.subject")}</span>
             <strong>{me.subject.display_name}</strong>
           </div>
           <div>
-            <span>Persona</span>
+            <span>{t("audit.persona")}</span>
             <strong>{me.subject.persona}</strong>
           </div>
           <div>
-            <span>Registry</span>
+            <span>{t("audit.registry")}</span>
             <strong>{registryVersion}</strong>
           </div>
           <div>
-            <span>Active routes</span>
+            <span>{t("audit.active_routes")}</span>
             <strong>{activeRoutes.length}</strong>
           </div>
         </div>
@@ -45,19 +47,19 @@ export function DecisionAuditPanel({ apps, me, registryVersion }: DecisionAuditP
               </div>
               <dl>
                 <div>
-                  <dt>Entitlement</dt>
+                  <dt>{t("audit.entitlement")}</dt>
                   <dd>{app.entitlement.reason}</dd>
                 </div>
                 <div>
-                  <dt>Policy</dt>
+                  <dt>{t("audit.policy")}</dt>
                   <dd>{app.entitlement.policy_version}</dd>
                 </div>
                 <div>
-                  <dt>Claim gate</dt>
+                  <dt>{t("audit.claim_gate")}</dt>
                   <dd>{app.platform_claim_gate.reason_code}</dd>
                 </div>
                 <div>
-                  <dt>Evidence</dt>
+                  <dt>{t("audit.evidence")}</dt>
                   <dd>{app.platform_claim_gate.evidence_ref}</dd>
                 </div>
               </dl>
