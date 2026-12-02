@@ -135,15 +135,22 @@ describe("launch routes", async () => {
   });
 });
 
+// Requirement-driven replacement (FR-015 WP-1 D-2/D-3/D-5, CAV-C02; recorded in
+// docs/reviews/fr015-requirement-driven-test-changes.md): these cases asserted the shared-secret HMAC launch token
+// and the IQW ?token= query delivery, both removed by FR-015. They now assert the same properties (audience binding,
+// tenant, expiry, distinct single-use nonce, fragment delivery, no token without key material) on the EdDSA JWS.
 describe("sso launch tokens", async () => {
   const { createLaunchRouter, createSsoLaunchToken } = await import("../auth/launch-routes");
-  const { createHmac } = await import("node:crypto");
-  const SSO_SECRET = "sso-test-secret";
+  const { createJwksResolver, loadSigningKey, verifyPlatformToken } = await import("../../../../packages/authz/src");
+  const { generateTestKeyPair, publicKeysJson } = await import("../../../../packages/authz/src/__tests__/helpers");
+  const pair = await generateTestKeyPair();
+  const signingKey = await loadSigningKey(await pair.privateJwkJson());
+  const jwks = createJwksResolver({ publicKeysJson: publicKeysJson(pair) })!;
 
-  it("appends a valid audience-bound token to dopams and iqw launches", async () => {
+  it("appends a valid audience-bound token to dopams and iqw launches, in the fragment only", async () => {
     const router = createLaunchRouter({
       targets: { dopams: "https://dopams.example.gov", iqw: "https://iqw.example.gov" },
-      ssoSecret: SSO_SECRET,
+      signingKey,
       now: () => NOW,
     });
     const claims = claimsFor("kerala_pilot_operator");
@@ -158,12 +165,11 @@ describe("sso launch tokens", async () => {
     const iqw = await router.handle(new Request("http://web/domains/iqw"), claims);
     const iqwUrl = new URL(iqw!.headers.get("location")!);
     expect(iqwUrl.pathname).toBe("/sso");
-    const iqwToken = iqwUrl.searchParams.get("token")!;
+    expect(iqwUrl.search).toBe("");
+    const iqwToken = new URLSearchParams(iqwUrl.hash.slice(1)).get("token")!;
 
     for (const [token, audience] of [[dopamsToken, "dopams"], [iqwToken, "iqw"]] as const) {
-      const [payload, signature] = [token.slice(0, token.lastIndexOf(".")), token.slice(token.lastIndexOf(".") + 1)];
-      expect(createHmac("sha256", SSO_SECRET).update(payload).digest("base64url")).toBe(signature);
-      const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+      const decoded = await verifyPlatformToken(token, { kind: "launch", expectedAud: audience, jwks, now: NOW });
       expect(decoded.a).toBe(audience);
       expect(decoded.t).toBe("kerala-police");
       expect(decoded.e).toBeGreaterThan(NOW.getTime());
@@ -172,16 +178,14 @@ describe("sso launch tokens", async () => {
     }
   });
 
-  it("gives every launch token a distinct single-use nonce", () => {
+  it("gives every launch token a distinct single-use nonce", async () => {
     const claims = claimsFor("kerala_pilot_operator");
-    const nonce = (token: string) =>
-      JSON.parse(Buffer.from(token.slice(0, token.lastIndexOf(".")), "base64url").toString("utf8")).n;
-    const first = createSsoLaunchToken(claims, "dopams", SSO_SECRET, NOW.getTime());
-    const second = createSsoLaunchToken(claims, "dopams", SSO_SECRET, NOW.getTime());
-    expect(nonce(first)).not.toBe(nonce(second));
+    const first = await createSsoLaunchToken(claims, "dopams", signingKey, NOW);
+    const second = await createSsoLaunchToken(claims, "dopams", signingKey, NOW);
+    expect(first.nonce).not.toBe(second.nonce);
   });
 
-  it("omits tokens when no sso secret is configured", async () => {
+  it("omits tokens when no signing key is configured", async () => {
     const router = createLaunchRouter({
       targets: { dopams: "https://dopams.example.gov" },
       now: () => NOW,
@@ -193,9 +197,9 @@ describe("sso launch tokens", async () => {
     expect(response?.headers.get("location")).toBe("https://dopams.example.gov");
   });
 
-  it("createSsoLaunchToken embeds the platform subject", () => {
-    const token = createSsoLaunchToken(claimsFor("telangana_pilot_operator"), "dopams", SSO_SECRET, NOW.getTime());
-    const decoded = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8"));
+  it("createSsoLaunchToken embeds the platform subject", async () => {
+    const { token } = await createSsoLaunchToken(claimsFor("telangana_pilot_operator"), "dopams", signingKey, NOW);
+    const decoded = await verifyPlatformToken(token, { kind: "launch", expectedAud: "dopams", jwks, now: NOW });
     expect(decoded.t).toBe("telangana-police");
     expect(decoded.p).toBe("platform_pilot_operator");
   });

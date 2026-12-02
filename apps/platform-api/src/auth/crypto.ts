@@ -1,11 +1,19 @@
-// Auth primitives for the platform claims issuer. node:crypto only — the
-// platform runtime stays free of third-party crypto dependencies.
+// Auth primitives for the platform claims issuer (scrypt + WebCrypto HMAC from node:crypto).
+// FR-015 (P05): HMAC is used here only for RFC 6238 TOTP and for the platform's own session-cookie MAC
+// (PLATFORM_SESSION_SECRET, never shared with another service). Launch tokens are EdDSA JWS
+// (packages/authz/src/delegation.ts); no shared-secret token format remains. HMAC runs through
+// WebCrypto (crypto.subtle), so the TOTP and session helpers are async.
 import {
-  createHmac,
   randomBytes,
   scryptSync,
   timingSafeEqual,
+  webcrypto,
 } from "node:crypto";
+
+async function hmacDigest(hash: "SHA-1" | "SHA-256", key: Uint8Array, data: Uint8Array): Promise<Buffer> {
+  const cryptoKey = await webcrypto.subtle.importKey("raw", key, { name: "HMAC", hash }, false, ["sign"]);
+  return Buffer.from(await webcrypto.subtle.sign("HMAC", cryptoKey, data));
+}
 
 // --- Password hashing (scrypt) ---
 
@@ -74,11 +82,11 @@ export function generateTotpSecret(): string {
   return out;
 }
 
-export function totpCode(secretBase32: string, epochMs: number, stepOffset = 0): string {
+export async function totpCode(secretBase32: string, epochMs: number, stepOffset = 0): Promise<string> {
   const counter = Math.floor(epochMs / 1000 / 30) + stepOffset;
   const counterBuffer = Buffer.alloc(8);
   counterBuffer.writeBigUInt64BE(BigInt(counter));
-  const digest = createHmac("sha1", base32Decode(secretBase32)).update(counterBuffer).digest();
+  const digest = await hmacDigest("SHA-1", base32Decode(secretBase32), counterBuffer);
   const offset = digest[digest.length - 1] & 0x0f;
   const code =
     ((digest[offset] & 0x7f) << 24) |
@@ -88,12 +96,12 @@ export function totpCode(secretBase32: string, epochMs: number, stepOffset = 0):
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-export function verifyTotp(secretBase32: string, code: string, epochMs: number): boolean {
+export async function verifyTotp(secretBase32: string, code: string, epochMs: number): Promise<boolean> {
   if (!/^\d{6}$/.test(code)) {
     return false;
   }
   for (const offset of [0, -1, 1]) {
-    const expected = Buffer.from(totpCode(secretBase32, epochMs, offset));
+    const expected = Buffer.from(await totpCode(secretBase32, epochMs, offset));
     if (expected.length === code.length && timingSafeEqual(expected, Buffer.from(code))) {
       return true;
     }
@@ -103,7 +111,11 @@ export function verifyTotp(secretBase32: string, code: string, epochMs: number):
 
 // --- Session tokens (HMAC-SHA256 signed, stateless) ---
 
-export type SessionAuthMethod = "totp" | "password";
+/**
+ * FR-015 D-10 / AC-015-2: every platform session is TOTP-verified. Tokens carrying any other method (e.g. "password"
+ * from the removed demo mode) are rejected, so no pre-R1 password-only session survives the release.
+ */
+export type SessionAuthMethod = "totp";
 
 export interface SessionToken {
   userId: string;
@@ -113,33 +125,33 @@ export interface SessionToken {
   authMethod: SessionAuthMethod;
 }
 
-function signPayload(payload: string, secret: string): string {
-  return createHmac("sha256", secret).update(payload).digest("base64url");
+async function signPayload(payload: string, secret: string): Promise<string> {
+  const digest = await hmacDigest("SHA-256", Buffer.from(secret, "utf8"), Buffer.from(payload, "utf8"));
+  return digest.toString("base64url");
 }
 
-export function createSessionToken(
+export async function createSessionToken(
   userId: string,
   secret: string,
   nowMs: number,
   ttlSeconds: number,
-  authMethod: SessionAuthMethod = "totp",
-): string {
+): Promise<string> {
   const sessionId = `sess-${randomBytes(12).toString("hex")}`;
   const expiresAtMs = nowMs + ttlSeconds * 1000;
   const payload = Buffer.from(
-    JSON.stringify({ u: userId, s: sessionId, e: expiresAtMs, m: authMethod }),
+    JSON.stringify({ u: userId, s: sessionId, e: expiresAtMs, m: "totp" }),
   ).toString("base64url");
-  return `${payload}.${signPayload(payload, secret)}`;
+  return `${payload}.${await signPayload(payload, secret)}`;
 }
 
-export function verifySessionToken(token: string, secret: string, nowMs: number): SessionToken | null {
+export async function verifySessionToken(token: string, secret: string, nowMs: number): Promise<SessionToken | null> {
   const dot = token.lastIndexOf(".");
   if (dot <= 0) {
     return null;
   }
   const payload = token.slice(0, dot);
   const signature = token.slice(dot + 1);
-  const expected = signPayload(payload, secret);
+  const expected = await signPayload(payload, secret);
   const a = Buffer.from(signature);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
@@ -154,7 +166,7 @@ export function verifySessionToken(token: string, secret: string, nowMs: number)
   if (typeof parsed.u !== "string" || typeof parsed.s !== "string" || typeof parsed.e !== "number") {
     return null;
   }
-  if (parsed.m !== "totp" && parsed.m !== "password") {
+  if (parsed.m !== "totp") {
     return null;
   }
   if (parsed.e <= nowMs) {

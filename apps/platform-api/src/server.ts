@@ -1,7 +1,9 @@
 import { createServer } from "node:http";
 import { Pool } from "pg";
 import { createPlatformApp } from "./app";
+import { ConfigError } from "../../../packages/authz/src";
 import { createAuthGateway, type AuthGateway } from "./auth/gateway";
+import { gatewayOptionsFromEnv } from "./auth/gateway-env";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
 import { createCaseProjectionService } from "./services/case-projection";
@@ -17,35 +19,34 @@ const fixedNow = process.env.PLATFORM_FIXED_NOW
 // request is denied downstream unless a trusted proxy injected claims).
 let gateway: AuthGateway | null = null;
 let evidenceStore: ReturnType<typeof createPgEvidenceStore> | null = null;
+let gatewayPool: Pool | null = null;
 if (process.env.DATABASE_URL && process.env.PLATFORM_SESSION_SECRET) {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-  evidenceStore = createPgEvidenceStore(pool);
-  const allowPasswordOnly = process.env.PLATFORM_DEMO_ALLOW_PASSWORD_ONLY === "true";
-  let launchTargets: Record<string, string> | undefined;
-  if (process.env.PLATFORM_LAUNCH_TARGETS) {
-    try {
-      launchTargets = JSON.parse(process.env.PLATFORM_LAUNCH_TARGETS) as Record<string, string>;
-    } catch {
-      console.error("platform-api: PLATFORM_LAUNCH_TARGETS is not valid JSON — using defaults");
-    }
+  gatewayPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+  evidenceStore = createPgEvidenceStore(gatewayPool);
+}
+
+/**
+ * Gateway mode (LLD FR-015 §2.2): the Ed25519 signing key is mandatory. A missing or invalid
+ * PLATFORM_TOKEN_SIGNING_KEY (or PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS) stops the process before it listens.
+ */
+async function initGateway(): Promise<void> {
+  if (!gatewayPool || !evidenceStore) {
+    return;
   }
-  gateway = createAuthGateway({
-    store: createPgIdentityStore(pool),
-    sessionSecret: process.env.PLATFORM_SESSION_SECRET,
-    evidenceSink: evidenceStore,
-    evidenceReader: evidenceStore,
-    allowPasswordOnly,
-    demoTotpCode: process.env.PLATFORM_DEMO_TOTP_CODE,
-    launchTargets,
-    ssoSecret: process.env.PLATFORM_SSO_SECRET,
-    demoAllowAllLaunches: process.env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",
-  });
-  console.log("platform-api: claims issuer enabled (decision-evidence ledger on)");
-  if (allowPasswordOnly) {
-    console.warn(
-      "platform-api: DEMO MODE — password-only login enabled; sessions minted with mfa.methods=[password]. Unset PLATFORM_DEMO_ALLOW_PASSWORD_ONLY before handling real data.",
+  try {
+    gateway = createAuthGateway(
+      await gatewayOptionsFromEnv(process.env, {
+        store: createPgIdentityStore(gatewayPool),
+        evidenceSink: evidenceStore,
+        evidenceReader: evidenceStore,
+      }),
     );
+  } catch (err) {
+    const variable = err instanceof ConfigError ? err.variable : "PLATFORM_TOKEN_SIGNING_KEY";
+    console.error(`FATAL: ${variable} missing or invalid`);
+    process.exit(1);
   }
+  console.log("platform-api: claims issuer enabled (decision-evidence ledger on; EdDSA launch tokens, TOTP required)");
 }
 
 // Fixture-backed pilot projections carry a fixed projected_at; against the
@@ -68,7 +69,7 @@ const app = createPlatformApp({
   demoAllowAllLaunches: process.env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",
 });
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
@@ -117,7 +118,9 @@ createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify({ error: { code: "PLATFORM_API_REQUEST_FAILED" } }));
   }
-}).listen(port, "0.0.0.0");
+});
+
+void initGateway().then(() => server.listen(port, "0.0.0.0"));
 
 async function writeResponse(
   res: import("node:http").ServerResponse,
