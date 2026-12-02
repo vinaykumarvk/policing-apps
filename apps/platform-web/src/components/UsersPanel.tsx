@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../i18n";
 import {
@@ -10,8 +10,10 @@ import {
   setPlatformUserStatus,
   type CreatedUserSecrets,
   type PlatformUserSummary,
+  type PostingRoleSummary,
   type RoleTemplateSummary,
 } from "../platform-api";
+import { PostingEditor } from "./PostingEditor";
 
 /** A shown error: a platform error code (errors.<code>) or, failing that, a fallback message key. */
 interface PanelError {
@@ -31,6 +33,17 @@ export function UsersPanel(): JSX.Element {
   const [templates, setTemplates] = useState<RoleTemplateSummary[]>([]);
   const [error, setError] = useState<PanelError | null>(null);
   const [reveal, setReveal] = useState<SecretReveal | null>(null);
+  const [postingRoles, setPostingRoles] = useState<PostingRoleSummary[]>([]);
+  const [editing, setEditing] = useState<PlatformUserSummary | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+
+  const closeEditor = useCallback((message?: string) => {
+    setEditing(null);
+    setNotice(message ?? null);
+    const button = opener.current;
+    window.setTimeout(() => button?.focus(), 0);
+  }, []);
 
   const refresh = useCallback(() => {
     listPlatformUsers()
@@ -41,7 +54,10 @@ export function UsersPanel(): JSX.Element {
   useEffect(() => {
     refresh();
     listRoleTemplates()
-      .then((response) => setTemplates(response.templates))
+      .then((response) => {
+        setTemplates(response.templates);
+        setPostingRoles(response.posting_roles ?? []);
+      })
       .catch(() => undefined);
   }, [refresh]);
 
@@ -68,6 +84,12 @@ export function UsersPanel(): JSX.Element {
       {error ? (
         <p className="login-error" role="alert">
           {errorMessage(error.code, error.fallbackKey)}
+        </p>
+      ) : null}
+
+      {notice ? (
+        <p className="login-error" role="alert">
+          {notice}
         </p>
       ) : null}
 
@@ -116,6 +138,18 @@ export function UsersPanel(): JSX.Element {
               <td className="users-actions" data-label={t("users.col_actions")}>
                 <button
                   type="button"
+                  className="users-actions__postings"
+                  aria-label={t("posting.open_for", { name: user.displayName })}
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    setNotice(null);
+                    setEditing(user);
+                  }}
+                >
+                  {t("posting.open")}
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     act(() =>
                       setPlatformUserStatus(
@@ -162,6 +196,14 @@ export function UsersPanel(): JSX.Element {
           ))}
         </tbody>
       </table>
+
+      {editing ? (
+        <PostingEditor
+          user={{ userId: editing.userId, username: editing.username, displayName: editing.displayName }}
+          postingRoles={postingRoles}
+          onClose={closeEditor}
+        />
+      ) : null}
     </section>
   );
 }

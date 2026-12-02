@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "../i18n";
 import { platformLogin, type PlatformSessionUser } from "../platform-api";
-import { GovBanner, OfficialsRow, StateEmblem } from "./GovBranding";
+import { GovBanner, StateEmblem } from "./GovBranding";
 
 /** i18n keys of the integrated applications listed on the login screen. */
 const MODULE_KEYS = [
@@ -61,9 +61,7 @@ export function LoginScreen({
         <section className="gov-login-brand" aria-label={t("login.about")}>
           <div className="gov-login-brand-head">
             <h1>{t("login.title")}</h1>
-            <p className="gov-login-title-ml" lang="ml">
-              സംയോജിത പോലീസിംഗ് പ്ലാറ്റ്ഫോം
-            </p>
+            <p className="gov-login-org">{t("shell.org")}</p>
             <p className="gov-login-tagline">{t("login.tagline")}</p>
           </div>
 
@@ -72,8 +70,6 @@ export function LoginScreen({
               <li key={key}>{t(key)}</li>
             ))}
           </ul>
-
-          <OfficialsRow />
         </section>
 
         <div className="gov-login-card-col">
@@ -142,7 +138,6 @@ export function LoginScreen({
       </div>
 
       <footer className="gov-login-footer">
-        <span>{t("login.footer_copyright")}</span>
         <span>{t("login.footer_owner")}</span>
       </footer>
     </main>

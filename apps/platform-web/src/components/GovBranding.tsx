@@ -2,7 +2,10 @@ import { useTranslation } from "react-i18next";
 import { OFFICIALS, type Official } from "../officials";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
-/** State emblem placeholder: Ashoka-capital-inspired seal rendered inline. */
+/**
+ * Neutral AP monogram (LLD FR-008 §11.4, D-13): no third-party emblem image until the operator supplies an approved
+ * AP Police emblem asset and licence (O-4).
+ */
 export function StateEmblem({ size = 56 }: { size?: number }): JSX.Element {
   const { t } = useTranslation();
   return (
@@ -16,15 +19,19 @@ export function StateEmblem({ size = 56 }: { size?: number }): JSX.Element {
     >
       <circle cx="32" cy="32" r="30" fill="#0b2e59" stroke="#c8a94b" strokeWidth="2.5" />
       <circle cx="32" cy="32" r="24" fill="none" stroke="#c8a94b" strokeWidth="1" />
-      {/* Abstract pillar-and-lions silhouette */}
-      <g fill="#f3e7c3">
-        <rect x="26" y="34" width="12" height="4" rx="1" />
-        <rect x="28" y="38" width="8" height="10" rx="1.5" />
-        <path d="M32 14c-1.2 3-4.4 4.6-7 5.4 2 1.4 4.6 2 7 2s5-.6 7-2c-2.6-.8-5.8-2.4-7-5.4z" />
-        <path d="M24 22.5c2.4 1.6 5.2 2.4 8 2.4s5.6-.8 8-2.4c-.6 3.6-1.6 6.8-2.6 9h-10.8c-1-2.2-2-5.4-2.6-9z" />
-        <circle cx="32" cy="52" r="2.4" />
-        <path d="M32 49.2l.8-2.4h-1.6z" />
-      </g>
+      <text
+        x="32"
+        y="33"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="#f3e7c3"
+        fontFamily="Manrope, sans-serif"
+        fontSize="20"
+        fontWeight="800"
+        aria-hidden="true"
+      >
+        {t("gov.monogram")}
+      </text>
     </svg>
   );
 }
@@ -39,6 +46,7 @@ function PortraitPlaceholder({ official }: { official: Official }): JSX.Element 
   );
 }
 
+/** Not rendered since FR-008 D-13 (AP profile); kept until the operator decides on an officials row (O-4). */
 export function OfficialsRow(): JSX.Element {
   const { t } = useTranslation();
   return (
@@ -71,12 +79,8 @@ export function GovBanner(): JSX.Element {
     <div className="gov-banner">
       <StateEmblem size={48} />
       <div className="gov-banner-text">
-        <strong>
-          {t("gov.government")} <span lang="ml">· കേരള സർക്കാർ</span>
-        </strong>
-        <span>
-          {t("gov.police")} <span lang="ml">· കേരള പോലീസ്</span>
-        </span>
+        <strong>{t("shell.gov")}</strong>
+        <span>{t("shell.org")}</span>
       </div>
       <div className="gov-banner__actions">
         <LanguageSwitcher tone="dark" />

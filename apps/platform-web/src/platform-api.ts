@@ -148,31 +148,194 @@ export interface RoleTemplateSummary {
   label: string;
 }
 
+/** FR-008 RLR-POSTING entry as returned by GET /admin/users/role-templates (API-PLAT-012). */
+export interface PostingRoleSummary {
+  id: string;
+  role?: string;
+  node_levels: string[] | "any";
+  rank_level: number | null;
+}
+
 export interface CreatedUserSecrets {
   user: PlatformUserSummary;
   totp_secret: string;
   otpauth_uri: string;
 }
 
+/**
+ * Normalised platform error (MAP-PLATFORM-ENVELOPE): `message` is the error code (existing callers read it),
+ * `status` the HTTP status (0 = network failure), `extra` the remaining envelope members (e.g. `conflict`).
+ */
+export class PlatformRequestError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly extra: Record<string, unknown>;
+  readonly network: boolean;
+  constructor(code: string, status: number, extra: Record<string, unknown> = {}) {
+    super(code);
+    this.name = "PlatformRequestError";
+    this.code = code;
+    this.status = status;
+    this.extra = extra;
+    this.network = status === 0;
+  }
+}
+
+export const NETWORK_ERROR_CODE = "NETWORK_ERROR";
+
 async function adminJson<T>(path: string, init?: RequestInit): Promise<T> {
   const baseUrl = normalizeBaseUrl(platformApiBaseUrl());
-  const response = await fetch(`${baseUrl}${path}`, {
-    credentials: "include",
-    headers: { accept: "application/json", ...(init?.body ? { "content-type": "application/json" } : {}) },
-    ...init,
-  });
-  const body = (await response.json()) as T & { error?: { code?: string } };
-  if (!response.ok) {
-    throw new Error(body.error?.code ?? `PLATFORM_ADMIN_${response.status}`);
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      credentials: "include",
+      headers: { accept: "application/json", ...(init?.body ? { "content-type": "application/json" } : {}) },
+      ...init,
+    });
+  } catch {
+    throw new PlatformRequestError(NETWORK_ERROR_CODE, 0);
+  }
+  type Envelope = T & { error?: { code?: unknown } & Record<string, unknown> };
+  let body: Envelope | null = null;
+  try {
+    body = (await response.json()) as Envelope;
+  } catch {
+    body = null;
+  }
+  if (!response.ok || !body) {
+    const { code, ...extra } = body?.error ?? {};
+    throw new PlatformRequestError(
+      typeof code === "string" ? code : `PLATFORM_ADMIN_${response.status}`,
+      response.status,
+      extra,
+    );
   }
   return body;
+}
+
+// ── FR-008 hierarchy and postings (API-PLAT-001..006) ──
+
+export type HierarchyLevel =
+  | "STATE"
+  | "RANGE"
+  | "COMMISSIONERATE"
+  | "DISTRICT"
+  | "SUB_DIVISION"
+  | "CIRCLE"
+  | "POLICE_STATION"
+  | "STATEWIDE_UNIT";
+
+export interface HierarchyNode {
+  nodeId: string;
+  code: string;
+  level: HierarchyLevel;
+  nameEn: string;
+  nameTe: string;
+  parentId?: string | null;
+  path: string;
+  cctnsPsCd?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  active: boolean;
+}
+
+export type PostingStatus = "SCHEDULED" | "ACTIVE" | "ENDED";
+
+export interface Posting {
+  postingId: string;
+  userId: string;
+  nodeId: string;
+  nodePath: string;
+  nodeNameEn?: string;
+  nodeNameTe?: string;
+  roleTemplate: string;
+  isAdditionalCharge: boolean;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  status: PostingStatus;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface PostingCreateInput {
+  nodeId: string;
+  roleTemplate: string;
+  isAdditionalCharge: boolean;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
+/** The `conflict` extra of a POSTING_OVERLAP error (API A-6). */
+export interface PostingConflict {
+  postingId: string;
+  nodeNameEn?: string;
+  nodeNameTe?: string;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+}
+
+export interface MyScope {
+  userId: string;
+  paths: string[];
+  scope?: string;
+  rankLevel?: number | null;
+  primaryPosting?: Posting | null;
+  postings: Posting[];
+  resolvedAt?: string;
+}
+
+export function listHierarchyNodes(params: {
+  q?: string;
+  level?: HierarchyLevel;
+  parentId?: string;
+  under?: string;
+  limit?: number;
+}): Promise<{ nodes: HierarchyNode[] }> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  return adminJson(`/api/v1/platform/hierarchy/nodes?${query.toString()}`);
+}
+
+export function getHierarchyNode(nodeId: string): Promise<{ node: HierarchyNode; ancestors: HierarchyNode[] }> {
+  return adminJson(`/api/v1/platform/hierarchy/nodes/${encodeURIComponent(nodeId)}`);
+}
+
+export function listPostings(userId: string): Promise<{ postings: Posting[] }> {
+  return adminJson(`/api/v1/platform/admin/users/${encodeURIComponent(userId)}/postings`);
+}
+
+export function createPosting(userId: string, body: PostingCreateInput): Promise<{ posting: Posting }> {
+  return adminJson(`/api/v1/platform/admin/users/${encodeURIComponent(userId)}/postings`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function endPosting(
+  userId: string,
+  postingId: string,
+  body: { effectiveTo: string; reason?: string },
+): Promise<{ posting: Posting }> {
+  return adminJson(
+    `/api/v1/platform/admin/users/${encodeURIComponent(userId)}/postings/${encodeURIComponent(postingId)}`,
+    { method: "PATCH", body: JSON.stringify(body) },
+  );
+}
+
+export function fetchMyScope(): Promise<MyScope> {
+  return adminJson("/api/v1/platform/me/scope");
 }
 
 export function listPlatformUsers(): Promise<{ users: PlatformUserSummary[] }> {
   return adminJson("/api/v1/platform/admin/users");
 }
 
-export function listRoleTemplates(): Promise<{ templates: RoleTemplateSummary[] }> {
+export function listRoleTemplates(): Promise<{
+  templates: RoleTemplateSummary[];
+  posting_roles?: PostingRoleSummary[];
+}> {
   return adminJson("/api/v1/platform/admin/users/role-templates");
 }
 
