@@ -1,5 +1,5 @@
 import type { EntitlementRequest } from "../../../packages/authz/src";
-import { STATE_PROFILES, type StateProfile } from "./auth/role-templates";
+import { AP_TENANT_ID, STATE_PROFILES, type StateProfile } from "./auth/role-templates";
 
 export type PlatformAppState = "planned" | "pilot" | "available" | "blocked";
 
@@ -328,6 +328,33 @@ function stateEntitlementRequest(
   }
 }
 
+/** Apps an AP officer launches by module (LLD FR-008 §5.3); kavach joins in P09 (§16 step 6). */
+const AP_TENANT_APPS = new Set(["dopams", "forensic", "social-media", "iqw"]);
+
+/**
+ * AP tenant launch request (LLD FR-008 §5.3, D-11): the app's own module/domain/permission/clearance/purpose/MFA, but
+ * org and unit "ap-police" and a state-level jurisdiction (no district, no station) — data scope is enforced inside
+ * each app from the posting paths (j).
+ */
+function apTenantRequest(app: PlatformAppDefinition): LaunchEntitlementRequest | null {
+  const base = app.entitlement_request;
+  if (!base || !AP_TENANT_APPS.has(app.id)) {
+    return null;
+  }
+  return {
+    module: base.module,
+    domain: base.domain,
+    permission: base.permission,
+    requiredClearance: base.requiredClearance,
+    purpose: base.purpose,
+    requireMfa: true,
+    org_id: AP_TENANT_ID,
+    unit_id: AP_TENANT_ID,
+    jurisdiction: { country: "IN", state: "AP" },
+    assignment: { queue_id: `${app.id}-home` },
+  };
+}
+
 function withTenantRequests(app: PlatformAppDefinition): PlatformAppDefinition {
   if (!app.entitlement_request || app.entitlement_requests_by_tenant) {
     return app;
@@ -338,6 +365,10 @@ function withTenantRequests(app: PlatformAppDefinition): PlatformAppDefinition {
     if (request) {
       byTenant[profile.tenantId] = request;
     }
+  }
+  const apRequest = apTenantRequest(app);
+  if (apRequest) {
+    byTenant[AP_TENANT_ID] = apRequest;
   }
   return Object.keys(byTenant).length > 0
     ? { ...app, entitlement_requests_by_tenant: byTenant }

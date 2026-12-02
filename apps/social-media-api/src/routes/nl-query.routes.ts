@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { executeNlQuery, getQueryHistory } from "../services/nl-query";
 import { sendError } from "../errors";
+import { dataScope } from "../scope-filter";
 
 export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void> {
   // Execute a natural-language query
@@ -29,8 +30,9 @@ export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void>
       return sendError(reply, 401, "AUTHENTICATION_REQUIRED", "User must be authenticated");
     }
 
+    const scope = dataScope(request);
     try {
-      const result = await executeNlQuery(question.trim(), userId, unitId);
+      const result = await executeNlQuery(question.trim(), userId, unitId, scope.mode === "paths" ? scope.paths : undefined);
       return result;
     } catch (err: unknown) {
       request.log.error(err, "NL query execution failed");

@@ -58,7 +58,8 @@ test.describe("platform-web language switch (FR-016)", () => {
 
     await expect(page.getByRole("heading", { name: TE_APPS_HEADING })).toBeVisible();
     await expect(page.getByRole("button", { name: TE_SIGN_OUT })).toBeVisible();
-    await expect(page).toHaveTitle("కేరళ పోలీస్ — సమీకృత పోలీసింగ్ ప్లాట్‌ఫామ్");
+    // FR-008 D-13 (AP profile): shell.title is "సమీకృత పోలీసింగ్ ప్లాట్‌ఫామ్" (LLD §11.4); was the Kerala title.
+    await expect(page).toHaveTitle("సమీకృత పోలీసింగ్ ప్లాట్‌ఫామ్");
   });
 
   test("TC-020 / TC-021: menu semantics, own-script options with lang, focus returns to the button", async ({ page }) => {

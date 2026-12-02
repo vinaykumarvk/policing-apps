@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["INTELLIGENCE_ANALYST", "SUPERVISORY_OFFICER", "ADMINISTRATOR"]);
 
@@ -191,8 +192,11 @@ export async function registerEarlyWarningRoutes(app: FastifyInstance): Promise<
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
+      // FR-008 §9.3: in path mode only trends of units within the caller's scope are shared (never widened).
+      const s2 = scopeSlot(scope, "td.unit_id", 2, "($2::uuid IS NULL OR td.unit_id != $2)", unitId);
       const { hoursBack } = request.query as { hoursBack?: number };
       const hours = hoursBack ?? 48;
 
@@ -203,11 +207,11 @@ export async function registerEarlyWarningRoutes(app: FastifyInstance): Promise<
          FROM trend_detection td
          LEFT JOIN organization_unit ou ON ou.unit_id = td.unit_id
          WHERE td.created_at >= NOW() - ($1 || ' hours')::interval
-           AND ($2::uuid IS NULL OR td.unit_id != $2)
+           AND ${s2.sql}
            AND td.deviation_pct > 50
          ORDER BY td.deviation_pct DESC
          LIMIT 100`,
-        [hours, unitId],
+        [hours, s2.value],
       );
 
       return { sharedTrends: result.rows };

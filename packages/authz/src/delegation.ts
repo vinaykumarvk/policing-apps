@@ -19,6 +19,7 @@ import {
   type JWK,
   type JWTPayload,
 } from "jose";
+import { NODE_PATH_RE } from "./scope";
 
 export const PLATFORM_TOKEN_ISSUER = "platform-api";
 export const LAUNCH_TOKEN_TTL_SECONDS = 60;
@@ -35,8 +36,6 @@ export const DELEGATION_TOKEN_TYP = "dlg+jwt";
  * 60 + 5 = 65 s (launch) and 900 + 30 = 930 s (delegation).
  */
 export const LAUNCH_MAX_TOKEN_AGE_SECONDS = LAUNCH_TOKEN_TTL_SECONDS;
-/** ltree node path (FR-008 §8 NODE_PATH_RE; P07 moves it to scope.ts). */
-export const NODE_PATH_RE = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 const MAX_SCOPE_ENTRIES = 64;
 
 export type Audience = "dopams" | "forensic" | "social-media" | "kavach";

@@ -7,6 +7,7 @@ import { createRoleGuard } from "@puda/api-core";
 import { upsertPhone, upsertIdentityDoc, linkPhoneToSubject, linkIdentityToSubject } from "../services/entity-normalizer";
 import { insertAssertion } from "../services/assertion-engine";
 import { decryptSubjectRow, decryptValue, encryptBankDetails, encryptIdentifiers, lastFour } from "../services/pii-field";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const PRIVILEGED_ROLES = ["ADMINISTRATOR", "PLATFORM_ADMINISTRATOR", "INTELLIGENCE_ANALYST", "INVESTIGATING_OFFICER"];
 
@@ -244,7 +245,9 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     const q = request.query as Record<string, string | undefined>;
     const roles = request.authUser?.roles || [];
     const isPrivileged = roles.some((r: string) => PRIVILEGED_ROLES.includes(r));
+    const scope = dataScope(request);
     const unitId = isPrivileged ? null : (request.authUser?.unitId || null);
+    const s3 = scopeSlot(scope, "subject_profile.unit_id", 3, "($3::uuid IS NULL OR unit_id = $3::uuid)", unitId);
     const limit = Math.min(Math.max(parseInt(q.limit || "50", 10) || 50, 1), 200);
     const offset = Math.max(parseInt(q.offset || "0", 10) || 0, 0);
 
@@ -257,7 +260,7 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
        FROM subject_profile
        WHERE ($1::text IS NULL OR state_id = $1)
          AND ($2::text IS NULL OR gender = $2)
-         AND ($3::uuid IS NULL OR unit_id = $3::uuid)
+         AND ${s3.sql}
          AND ($6::text IS NULL OR offender_status = $6)
          AND ($7::text IS NULL OR cdr_status = $7)
          AND ($8::text IS NULL OR threat_level = $8)
@@ -265,7 +268,7 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
        ORDER BY created_at DESC
        LIMIT $4 OFFSET $5`,
       [
-        q.state_id || null, q.gender || null, unitId, limit, offset,
+        q.state_id || null, q.gender || null, s3.value, limit, offset,
         q.offender_status || null, q.cdr_status || null,
         q.threat_level || null, q.district || null,
       ],
@@ -278,14 +281,16 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
   app.get("/api/v1/subjects/facets", async (request) => {
     const roles = request.authUser?.roles || [];
     const isPrivileged = roles.some((r: string) => PRIVILEGED_ROLES.includes(r));
+    const scope = dataScope(request);
     const unitId = isPrivileged ? null : (request.authUser?.unitId || null);
+    const s1 = scopeSlot(scope, "subject_profile.unit_id", 1, "($1::uuid IS NULL OR unit_id = $1::uuid)", unitId);
     const [stateRows, genderRows, offenderRows, cdrRows, threatRows, districtRows] = await Promise.all([
-      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY state_id ORDER BY count DESC`, [unitId]),
-      query(`SELECT gender AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY gender ORDER BY count DESC`, [unitId]),
-      query(`SELECT offender_status AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY offender_status ORDER BY count DESC`, [unitId]),
-      query(`SELECT cdr_status AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY cdr_status ORDER BY count DESC`, [unitId]),
-      query(`SELECT threat_level AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY threat_level ORDER BY count DESC`, [unitId]),
-      query(`SELECT district AS value, COUNT(*)::int AS count FROM subject_profile WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) AND district IS NOT NULL GROUP BY district ORDER BY count DESC`, [unitId]),
+      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} GROUP BY state_id ORDER BY count DESC`, [s1.value]),
+      query(`SELECT gender AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} GROUP BY gender ORDER BY count DESC`, [s1.value]),
+      query(`SELECT offender_status AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} GROUP BY offender_status ORDER BY count DESC`, [s1.value]),
+      query(`SELECT cdr_status AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} GROUP BY cdr_status ORDER BY count DESC`, [s1.value]),
+      query(`SELECT threat_level AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} GROUP BY threat_level ORDER BY count DESC`, [s1.value]),
+      query(`SELECT district AS value, COUNT(*)::int AS count FROM subject_profile WHERE ${s1.sql} AND district IS NOT NULL GROUP BY district ORDER BY count DESC`, [s1.value]),
     ]);
     return {
       facets: {
@@ -315,10 +320,12 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     const roles = request.authUser?.roles || [];
     const isPrivileged = roles.some((r: string) => PRIVILEGED_ROLES.includes(r));
+    const scope = dataScope(request);
     const unitId = isPrivileged ? null : (request.authUser?.unitId || null);
+    const s2 = scopeSlot(scope, "subject_profile.unit_id", 2, "($2::uuid IS NULL OR unit_id = $2::uuid)", unitId);
     const result = await query(
-      `SELECT ${SUBJECT_SELECT} FROM subject_profile WHERE subject_id = $1 AND ($2::uuid IS NULL OR unit_id = $2::uuid)`,
-      [id, unitId],
+      `SELECT ${SUBJECT_SELECT} FROM subject_profile WHERE subject_id = $1 AND ${s2.sql}`,
+      [id, s2.value],
     );
     if (result.rows.length === 0) {
       return send404(reply, "SUBJECT_NOT_FOUND", "Subject not found");

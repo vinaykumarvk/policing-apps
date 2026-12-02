@@ -1,0 +1,59 @@
+-- ═════════════ platform DB (policing_platform), FR-008 ═════════════
+CREATE EXTENSION IF NOT EXISTS ltree;
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+CREATE TABLE IF NOT EXISTS platform.hierarchy_node (
+  node_id        text        PRIMARY KEY,
+  code           text        NOT NULL UNIQUE,
+  level          text        NOT NULL CHECK (level IN ('STATE','RANGE','COMMISSIONERATE','DISTRICT',
+                                                       'SUB_DIVISION','CIRCLE','POLICE_STATION','STATEWIDE_UNIT')),
+  name_en        text        NOT NULL,
+  name_te        text        NOT NULL,
+  parent_id      text        REFERENCES platform.hierarchy_node (node_id),
+  path           ltree       NOT NULL UNIQUE,                   -- e.g. ap.rng_guntur.dst_guntur.sdv_tenali.cir_x.ps_y
+  cctns_ps_cd    text,                                          -- police-station nodes: CCTNS code
+  latitude       numeric(9,6),
+  longitude      numeric(9,6),
+  active         boolean     NOT NULL DEFAULT true,
+  CONSTRAINT hierarchy_root_or_parent CHECK ((level = 'STATE') = (parent_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS hierarchy_node_path_gist ON platform.hierarchy_node USING gist (path);
+CREATE UNIQUE INDEX IF NOT EXISTS hierarchy_node_ps_cd ON platform.hierarchy_node (cctns_ps_cd) WHERE cctns_ps_cd IS NOT NULL;
+-- path must be the parent's path plus one label (F-009)
+CREATE OR REPLACE FUNCTION platform.hierarchy_node_path_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE parent_path ltree;
+BEGIN
+  IF NEW.parent_id IS NULL THEN
+    IF nlevel(NEW.path) <> 1 THEN RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001'; END IF;
+  ELSE
+    SELECT path INTO parent_path FROM platform.hierarchy_node WHERE node_id = NEW.parent_id;
+    IF parent_path IS NULL OR subpath(NEW.path, 0, nlevel(NEW.path) - 1) <> parent_path THEN
+      RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_hierarchy_node_path ON platform.hierarchy_node;
+CREATE TRIGGER trg_hierarchy_node_path BEFORE INSERT OR UPDATE OF path, parent_id ON platform.hierarchy_node
+  FOR EACH ROW EXECUTE FUNCTION platform.hierarchy_node_path_fn();
+
+CREATE TABLE IF NOT EXISTS platform.user_posting (            -- AC-008-4
+  posting_id           text        PRIMARY KEY,
+  user_id              text        NOT NULL REFERENCES platform.platform_user (user_id) ON DELETE CASCADE,
+  node_id              text        NOT NULL REFERENCES platform.hierarchy_node (node_id),
+  role_template        text        NOT NULL CHECK (role_template IN ('dgp','addl_dgp','range_ig','range_dig','cp','sp','sdpo','acp','ci','sho','analyst')),
+  is_additional_charge boolean     NOT NULL DEFAULT false,
+  effective_from       date        NOT NULL,
+  effective_to         date,
+  created_by           text        NOT NULL,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT posting_dates_ck CHECK (effective_to IS NULL OR effective_to >= effective_from),
+  -- at most one substantive (non-additional) posting at a time per user
+  CONSTRAINT posting_no_overlap EXCLUDE USING gist (
+    user_id WITH =,
+    daterange(effective_from, COALESCE(effective_to, 'infinity'::date), '[]') WITH &&
+  ) WHERE (NOT is_additional_charge)
+);
+CREATE INDEX IF NOT EXISTS user_posting_user_idx ON platform.user_posting (user_id);
+-- platform_user.jurisdiction (JSONB, live) keeps its shape; its "scope" value set gains
+-- 'circle','subdivision','range' in packages/authz (code, not a DB CHECK — none exists live).

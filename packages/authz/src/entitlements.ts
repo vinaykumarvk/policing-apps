@@ -7,6 +7,7 @@ import {
   clearanceRank,
   validatePlatformClaims,
 } from "./claims";
+import { isWithinScope } from "./scope";
 
 export type EntitlementDenyReason =
   | "REQUEST_INCOMPLETE"
@@ -26,6 +27,8 @@ export interface EntitlementJurisdictionRequest {
   state: string;
   district?: string;
   police_station?: string;
+  /** FR-008 D-11: a hierarchy node path; allowed when within the caller's posting paths. */
+  path?: string;
 }
 
 export interface EntitlementAssignmentRequest {
@@ -225,6 +228,25 @@ function orgAllows(claims: PlatformClaims, request: EntitlementRequest): boolean
 
 function jurisdictionAllows(claims: PlatformClaims, request: EntitlementJurisdictionRequest): boolean {
   if (claims.jurisdiction.country !== request.country || claims.jurisdiction.state !== request.state) {
+    return false;
+  }
+
+  // FR-008 D-11 (additive): path requests and state-level module launches. Requests with a district or station
+  // keep the pre-FR-008 behaviour below unchanged (X-04).
+  const paths = claims.jurisdiction.paths ?? [];
+  const stateWide = claims.jurisdiction.scope === "national" || claims.jurisdiction.scope === "state";
+  if (request.path) {
+    return paths.length > 0 ? isWithinScope(request.path, paths) : stateWide;
+  }
+  if (!request.district && !request.police_station) {
+    return stateWide || paths.length > 0;
+  }
+  // circle / subdivision / range exist only with posting paths; a district/station request is never matched by them.
+  if (
+    claims.jurisdiction.scope === "circle" ||
+    claims.jurisdiction.scope === "subdivision" ||
+    claims.jurisdiction.scope === "range"
+  ) {
     return false;
   }
 

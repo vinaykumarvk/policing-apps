@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { sendError } from "../errors";
 import { buildFilterClauses } from "@puda/api-integrations";
+import { dataScope, tableScopedFilter } from "../scope-filter";
 
 export async function registerDashboardRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/dashboard/stats", {
@@ -19,6 +20,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
       const qs = request.query as Record<string, string | undefined>;
@@ -30,19 +32,20 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
         statusColumn: "state_id",
         priority: qs.priority,
         district: qs.district,
-        unit: unitId || undefined,
+        unit: scope.mode === "paths" ? undefined : unitId || undefined,
         unitColumn: "unit_id",
       });
 
       const filterSql = whereClause || (unitId ? `WHERE (unit_id = $1 OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $1::uuid))` : "");
       const filterParams = whereClause ? params : (unitId ? [unitId] : []);
+      const tf = tableScopedFilter(scope, whereClause, params, { sql: filterSql, params: filterParams });
 
       const [alertsByState, casesTotal, contentTotal, watchlistsActive, recentAlerts] = await Promise.all([
-        query(`SELECT state_id, COUNT(*)::int AS count FROM sm_alert ${filterSql} GROUP BY state_id`, filterParams),
-        query(`SELECT COUNT(*)::int AS total FROM case_record ${filterSql}`, filterParams),
+        query(`SELECT state_id, COUNT(*)::int AS count FROM sm_alert ${tf.filterFor("sm_alert")} GROUP BY state_id`, tf.params),
+        query(`SELECT COUNT(*)::int AS total FROM case_record ${tf.filterFor("case_record")}`, tf.params),
         query(`SELECT COUNT(*)::int AS total FROM content_item`, []),
         query(`SELECT COUNT(*)::int AS total FROM watchlist WHERE is_active = TRUE`, []),
-        query(`SELECT alert_id, title, priority, state_id, created_at FROM sm_alert ${filterSql} ORDER BY created_at DESC LIMIT 5`, filterParams),
+        query(`SELECT alert_id, title, priority, state_id, created_at FROM sm_alert ${tf.filterFor("sm_alert")} ORDER BY created_at DESC LIMIT 5`, tf.params),
       ]);
 
       return {

@@ -1,6 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { AuthState, UserAccount, apiBaseUrl } from "./types";
-import { readSsoToken, scrubSsoToken } from "./sso";
+import { fetchAuthConfig, platformLaunchUrl, readSsoToken, scrubSsoToken } from "./sso";
+import { jwtExpMs, readSessionNumber, scheduleRelaunch, takeReturnRoute, trackActivity, writeSession } from "./relaunch";
+
+/** LLD FR-008 §9.4 (D-10): saved hash route across a silent re-launch, and the SSO session expiry (epoch ms). */
+export const RETURN_ROUTE_KEY = "dopams_return_route";
+export const SSO_SESSION_EXP_KEY = "dopams_sso_session_exp";
 
 const STORAGE_USER = "dopams_auth_user";
 const STORAGE_TOKEN = "dopams_auth_token";
@@ -44,6 +49,10 @@ export function useAuth() {
         setAuth(newAuth);
         localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
         localStorage.setItem(STORAGE_TOKEN, data.token);
+        // D-10: only platform-launched sessions re-launch silently; direct-login (dev/test) sessions never do.
+        writeSession(SSO_SESSION_EXP_KEY, String(jwtExpMs(data.token) ?? Date.now() + 15 * 60_000));
+        const route = takeReturnRoute(RETURN_ROUTE_KEY);
+        if (route) window.location.hash = route;
         setSsoStatus(null);
       })
       .catch((err) => {
@@ -78,6 +87,7 @@ export function useAuth() {
       },
     }).catch((err) => { console.warn("Logout request failed:", err instanceof Error ? err.message : "unknown"); });
     setAuth(null);
+    writeSession(SSO_SESSION_EXP_KEY, null);
     localStorage.removeItem(STORAGE_USER);
     localStorage.removeItem(STORAGE_TOKEN);
   }, []);
@@ -108,6 +118,28 @@ export function useAuth() {
       })
       .catch((err) => { console.warn("Session verify failed:", err instanceof Error ? err.message : "unknown"); });
   }, []);
+
+  // D-10 silent re-launch at exp − 60 s (visible tab, active in the last 15 min, online); 401s still end the session.
+  useEffect(() => {
+    if (!auth) return;
+    const expMs = readSessionNumber(SSO_SESSION_EXP_KEY);
+    if (expMs === null) return;
+    let cancel: (() => void) | null = null;
+    let stopped = false;
+    const stopTracking = trackActivity();
+    fetchAuthConfig()
+      .then((config) => {
+        if (!stopped) cancel = scheduleRelaunch(expMs, platformLaunchUrl(config.platformLoginUrl), RETURN_ROUTE_KEY);
+      })
+      .catch(() => {
+        // no platform URL: the session simply ends; the next 401 shows the session-ended notice
+      });
+    return () => {
+      stopped = true;
+      cancel?.();
+      stopTracking();
+    };
+  }, [auth]);
 
   const clearSsoStatus = useCallback(() => setSsoStatus(null), []);
 

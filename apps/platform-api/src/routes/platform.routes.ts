@@ -271,6 +271,12 @@ function meResponse(claims: PlatformClaims): object {
     })),
     mfa_verified: claims.mfa.verified,
     expires_at: claims.expires_at,
+    // FR-008 §7.1 (TC-047): the posting-derived scope and rank claims (additive; absent on legacy claims).
+    jurisdiction: {
+      scope: claims.jurisdiction.scope,
+      ...(claims.jurisdiction.paths ? { paths: [...claims.jurisdiction.paths] } : {}),
+    },
+    ...(claims.postings ? { postings: claims.postings.map((p) => ({ ...p })) } : {}),
   };
 }
 

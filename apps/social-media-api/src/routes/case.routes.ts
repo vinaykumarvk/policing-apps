@@ -4,6 +4,7 @@ import { sendError, send400, send403, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 // LLD FR-001 FX-06b: restore the legacy SUPERVISOR_REQUIRED code for direct closure (regression in dae019c).
@@ -29,7 +30,9 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     },
   }, async (request) => {
     const { state_id, priority, category, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s3 = scopeSlot(scope, "c.unit_id", 3, "(c.unit_id = $3::uuid OR c.unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $3::uuid))", unitId);
     const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
     const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
     const result = await query(
@@ -45,29 +48,32 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
        WHERE ($1::text IS NULL OR c.state_id = $1)
          AND ($2::text IS NULL OR c.priority = $2)
          AND ($6::text IS NULL OR tc.name = $6)
-         AND (c.unit_id = $3::uuid OR c.unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $3::uuid))
+         AND ${s3.sql}
        ORDER BY c.created_at DESC
        LIMIT $4 OFFSET $5`,
-      [state_id || null, priority || null, unitId, limit, offset, category || null],
+      [state_id || null, priority || null, s3.value, limit, offset, category || null],
     );
     const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
     return { cases: result.rows.map(({ total_count, ...r }) => r), total };
   });
 
   app.get("/api/v1/cases/facets", async (request) => {
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
     const unitClause = `(unit_id = $1::uuid OR unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $1::uuid))`;
+    const s1 = scopeSlot(scope, "case_record.unit_id", 1, unitClause, unitId);
+    const s1c = scopeSlot(scope, "c.unit_id", 1, `(c.unit_id = $1::uuid OR c.unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $1::uuid))`, unitId);
     const [stateRows, priorityRows, categoryRows] = await Promise.all([
-      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM case_record WHERE ${unitClause} GROUP BY state_id ORDER BY count DESC`, [unitId]),
-      query(`SELECT priority AS value, COUNT(*)::int AS count FROM case_record WHERE ${unitClause} GROUP BY priority ORDER BY count DESC`, [unitId]),
+      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM case_record WHERE ${s1.sql} GROUP BY state_id ORDER BY count DESC`, [s1.value]),
+      query(`SELECT priority AS value, COUNT(*)::int AS count FROM case_record WHERE ${s1.sql} GROUP BY priority ORDER BY count DESC`, [s1.value]),
       query(
         `SELECT tc.name AS value, COUNT(*)::int AS count
          FROM case_record c
          JOIN sm_alert a ON a.alert_id = c.source_alert_id
          JOIN taxonomy_category tc ON tc.category_id = a.category_id
-         WHERE ${unitClause.replace(/unit_id/g, 'c.unit_id')}
+         WHERE ${s1c.sql}
          GROUP BY tc.name ORDER BY count DESC`,
-        [unitId],
+        [s1c.value],
       ),
     ]);
     return { facets: { state_id: stateRows.rows, priority: priorityRows.rows, category: categoryRows.rows } };
@@ -98,7 +104,9 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s2 = scopeSlot(scope, "c.unit_id", 2, "(c.unit_id IS NULL OR c.unit_id = $2::uuid OR c.unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $2::uuid))", unitId);
     const result = await query(
       `SELECT c.case_id, c.case_ref, c.case_number, c.title, c.description, c.priority, c.state_id, c.row_version,
               c.source_alert_id, c.assigned_to, c.due_at, c.closure_reason, c.closed_at,
@@ -113,8 +121,8 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
        LEFT JOIN user_account uc ON uc.user_id = c.created_by
        LEFT JOIN sm_alert a ON a.alert_id = c.source_alert_id
        WHERE c.case_id = $1
-         AND (c.unit_id IS NULL OR c.unit_id = $2::uuid OR c.unit_id IN (SELECT unit_id FROM organization_unit WHERE parent_unit_id = $2::uuid))`,
-      [id, unitId],
+         AND ${s2.sql}`,
+      [id, s2.value],
     );
     if (result.rows.length === 0) {
       return send404(reply, "CASE_NOT_FOUND", "Case not found");
@@ -152,16 +160,18 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
 
   // GET /api/v1/cases/assignable-officers — Officers available for case assignment
   app.get("/api/v1/cases/assignable-officers", async (request) => {
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s1 = scopeSlot(scope, "u.unit_id", 1, "u.unit_id = $1::uuid", unitId);
     const result = await query(
       `SELECT DISTINCT u.user_id, u.full_name, u.designation, u.username
        FROM user_account u
        JOIN user_role ur ON ur.user_id = u.user_id
        JOIN role r ON r.role_id = ur.role_id
-       WHERE u.is_active = TRUE AND u.unit_id = $1::uuid
+       WHERE u.is_active = TRUE AND ${s1.sql}
          AND r.role_key IN ('INVESTIGATOR','SUPERVISOR','INTELLIGENCE_ANALYST')
        ORDER BY u.full_name`,
-      [unitId],
+      [s1.value],
     );
     return { officers: result.rows };
   });

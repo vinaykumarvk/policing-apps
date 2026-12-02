@@ -4,6 +4,7 @@ import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireCaseCreate = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 const requireCaseDelete = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
@@ -27,7 +28,9 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     const { state_id, priority, case_type, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
     const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s6 = scopeSlot(scope, "forensic_case.unit_id", 6, "(unit_id = $6::uuid)", unitId);
 
     const result = await query(
       `SELECT case_id, case_number, title, case_type, priority, state_id,
@@ -37,21 +40,23 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
        WHERE ($1::text IS NULL OR state_id = $1)
          AND ($2::text IS NULL OR priority = $2)
          AND ($3::text IS NULL OR case_type = $3)
-         AND (unit_id = $6::uuid)
+         AND ${s6.sql}
        ORDER BY created_at DESC, case_id DESC
        LIMIT $4 OFFSET $5`,
-      [state_id || null, priority || null, case_type || null, limit, offset, unitId],
+      [state_id || null, priority || null, case_type || null, limit, offset, s6.value],
     );
     const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
     return { cases: result.rows.map(({ total_count, ...r }) => r), total };
   });
 
   app.get("/api/v1/cases/facets", async (request) => {
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s1 = scopeSlot(scope, "forensic_case.unit_id", 1, "(unit_id = $1::uuid)", unitId);
     const [stateRows, priorityRows, typeRows] = await Promise.all([
-      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM forensic_case WHERE (unit_id = $1::uuid) GROUP BY state_id ORDER BY count DESC`, [unitId]),
-      query(`SELECT priority AS value, COUNT(*)::int AS count FROM forensic_case WHERE (unit_id = $1::uuid) GROUP BY priority ORDER BY count DESC`, [unitId]),
-      query(`SELECT case_type AS value, COUNT(*)::int AS count FROM forensic_case WHERE (unit_id = $1::uuid) GROUP BY case_type ORDER BY count DESC`, [unitId]),
+      query(`SELECT state_id AS value, COUNT(*)::int AS count FROM forensic_case WHERE ${s1.sql} GROUP BY state_id ORDER BY count DESC`, [s1.value]),
+      query(`SELECT priority AS value, COUNT(*)::int AS count FROM forensic_case WHERE ${s1.sql} GROUP BY priority ORDER BY count DESC`, [s1.value]),
+      query(`SELECT case_type AS value, COUNT(*)::int AS count FROM forensic_case WHERE ${s1.sql} GROUP BY case_type ORDER BY count DESC`, [s1.value]),
     ]);
     return { facets: { state_id: stateRows.rows, priority: priorityRows.rows, case_type: typeRows.rows } };
   });
@@ -82,12 +87,14 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const scope = dataScope(request);
     const unitId = request.authUser?.unitId || null;
+    const s2 = scopeSlot(scope, "forensic_case.unit_id", 2, "(unit_id = $2::uuid)", unitId);
     const result = await query(
       `SELECT case_id, case_number, title, description, case_type, priority, state_id, row_version,
               assigned_to, created_by, dopams_case_ref, created_at, updated_at
-       FROM forensic_case WHERE case_id = $1 AND (unit_id = $2::uuid)`,
-      [id, unitId],
+       FROM forensic_case WHERE case_id = $1 AND ${s2.sql}`,
+      [id, s2.value],
     );
     if (result.rows.length === 0) {
       return send404(reply, "CASE_NOT_FOUND", "Case not found");

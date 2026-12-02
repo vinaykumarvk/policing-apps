@@ -159,8 +159,8 @@ export function ShellHeader({
       <div className="app-bar__brand">
         <StateEmblem size={40} />
         <div className="app-bar__brand-text">
-          <strong>{t("shell.brand")}</strong>
-          <span>{t("shell.brand_sub")}</span>
+          <strong>{t("shell.title")}</strong>
+          <span>{t("shell.org")}</span>
         </div>
       </div>
       <nav className="app-bar__nav" aria-label={t("shell.nav_label")}>

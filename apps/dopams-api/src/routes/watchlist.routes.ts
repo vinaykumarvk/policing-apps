@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { send400, send404, sendError } from "../errors";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 export async function registerWatchlistRoutes(app: FastifyInstance): Promise<void> {
   // GET /api/v1/watchlists — List
@@ -17,11 +18,13 @@ export async function registerWatchlistRoutes(app: FastifyInstance): Promise<voi
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { is_active, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const limit = Math.min(parseInt(rawLimit || "50", 10) || 50, 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "w.unit_id", 2, "w.unit_id = $2::uuid", unitId);
       const isActiveBool = is_active === undefined ? null : is_active === "true";
 
       const result = await query(
@@ -31,10 +34,10 @@ export async function registerWatchlistRoutes(app: FastifyInstance): Promise<voi
                 COUNT(*) OVER() AS total_count
          FROM watchlist w
          WHERE ($1::boolean IS NULL OR w.is_active = $1)
-           AND w.unit_id = $2::uuid
+           AND ${s2.sql}
          ORDER BY w.created_at DESC
          LIMIT $3 OFFSET $4`,
-        [isActiveBool, unitId, limit, offset],
+        [isActiveBool, s2.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { watchlists: result.rows.map(({ total_count, ...r }) => r), total };

@@ -9,6 +9,7 @@ import type { ReportTemplate } from "@puda/api-integrations";
 import { generateAndLogWatermark } from "../services/watermark";
 import { interpolateTemplate } from "../services/template-interpolator";
 import { getMappings } from "../services/legal-mapper";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -86,9 +87,11 @@ function buildReportTemplate(report: Record<string, any>) {
 
 export async function registerReportRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/reports", async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { state_id, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const unitId = request.authUser?.unitId || null;
+      const s2 = scopeSlot(scope, "report_instance.unit_id", 2, "(unit_id = $2::uuid)", unitId);
       const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
       const result = await query(
@@ -96,10 +99,10 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
                 COUNT(*) OVER() AS total_count
          FROM report_instance
          WHERE ($1::text IS NULL OR state_id = $1)
-           AND (unit_id = $2::uuid)
+           AND ${s2.sql}
          ORDER BY created_at DESC
          LIMIT $3 OFFSET $4`,
-        [state_id || null, unitId, limit, offset],
+        [state_id || null, s2.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { reports: result.rows.map(({ total_count, ...r }: any) => r), total };

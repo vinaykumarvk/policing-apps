@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -9,13 +10,15 @@ export async function registerPlatformCooperationRoutes(app: FastifyInstance): P
 
   // List requests
   app.get("/api/v1/platform-cooperation/requests", async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { status, platform, limit, offset } = request.query as {
         status?: string; platform?: string; limit?: string; offset?: string;
       };
       const unitId = request.authUser?.unitId;
-      let whereClause = "WHERE r.unit_id = $1";
-      const params: unknown[] = [unitId];
+      const s1 = scopeSlot(scope, "r.unit_id", 1, "r.unit_id = $1", unitId);
+      let whereClause = `WHERE ${s1.sql}`;
+      const params: unknown[] = [s1.value];
       let paramIdx = 2;
 
       if (status) { whereClause += ` AND r.status = $${paramIdx++}`; params.push(status); }

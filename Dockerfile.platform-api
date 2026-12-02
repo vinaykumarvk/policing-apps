@@ -47,6 +47,11 @@ COPY --from=build --chown=nodejs:nodejs /app/apps/platform-api/dist/ /app/dist/
 # Migration SQL files (read at startup by migrate-runner)
 COPY --chown=nodejs:nodejs apps/platform-api/src/migrations/ /app/dist/apps/platform-api/src/migrations/
 
+# AP hierarchy seed (LLD FR-008 §4.1, D-1): the simulator's committed ap-hierarchy.json is the only hierarchy source;
+# seedHierarchy reads it from <dist>/apps/platform-api/seed/ next to the state-wide units file.
+COPY --chown=nodejs:nodejs apps/platform-api/seed/ap-statewide-units.json /app/dist/apps/platform-api/seed/ap-statewide-units.json
+COPY --chown=nodejs:nodejs apps/cctns-simulator/data/ap-hierarchy.json /app/dist/apps/platform-api/seed/ap-hierarchy.json
+
 USER nodejs
 
 ENV NODE_ENV=production

@@ -4,6 +4,7 @@ import { send404, sendError } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
+import { dataScope, scopeSlot } from "../scope-filter";
 
 export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
   const requireCaseAction = createRoleGuard(["INTELLIGENCE_ANALYST", "SUPERVISORY_OFFICER", "ADMINISTRATOR"]);
@@ -21,9 +22,11 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { state_id, priority, limit: rawLimit, offset: rawOffset } = request.query as Record<string, string | undefined>;
       const unitId = request.authUser?.unitId || null;
+      const s = scopeSlot(scope, "dopams_case.unit_id", 3, "($3::uuid IS NULL OR unit_id = $3::uuid)", unitId);
       const limit = Math.min(Math.max(parseInt(rawLimit || "50", 10) || 50, 1), 200);
       const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
 
@@ -34,10 +37,10 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
          FROM dopams_case
          WHERE ($1::text IS NULL OR state_id = $1)
            AND ($2::text IS NULL OR priority = $2)
-           AND ($3::uuid IS NULL OR unit_id = $3::uuid)
+           AND ${s.sql}
          ORDER BY created_at DESC
          LIMIT $4 OFFSET $5`,
-        [state_id || null, priority || null, unitId, limit, offset],
+        [state_id || null, priority || null, s.value, limit, offset],
       );
       const total = result.rows.length > 0 ? parseInt(result.rows[0].total_count, 10) : 0;
       return { cases: result.rows.map(({ total_count, ...r }) => r), total };
@@ -48,11 +51,13 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/v1/cases/facets", async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const unitId = request.authUser?.unitId || null;
+      const s = scopeSlot(scope, "dopams_case.unit_id", 1, "($1::uuid IS NULL OR unit_id = $1::uuid)", unitId);
       const [stateRows, priorityRows] = await Promise.all([
-        query(`SELECT state_id AS value, COUNT(*)::int AS count FROM dopams_case WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY state_id ORDER BY count DESC`, [unitId]),
-        query(`SELECT priority AS value, COUNT(*)::int AS count FROM dopams_case WHERE ($1::uuid IS NULL OR unit_id = $1::uuid) GROUP BY priority ORDER BY count DESC`, [unitId]),
+        query(`SELECT state_id AS value, COUNT(*)::int AS count FROM dopams_case WHERE ${s.sql} GROUP BY state_id ORDER BY count DESC`, [s.value]),
+        query(`SELECT priority AS value, COUNT(*)::int AS count FROM dopams_case WHERE ${s.sql} GROUP BY priority ORDER BY count DESC`, [s.value]),
       ]);
       return { facets: { state_id: stateRows.rows, priority: priorityRows.rows } };
     } catch (err) {
@@ -64,14 +69,16 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/cases/:id", {
     schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
+    const scope = dataScope(request);
     try {
       const { id } = request.params as { id: string };
       const unitId = request.authUser?.unitId || null;
+      const s = scopeSlot(scope, "dopams_case.unit_id", 2, "($2::uuid IS NULL OR unit_id = $2::uuid)", unitId);
       const result = await query(
         `SELECT case_id, case_number, title, description, case_type, priority, state_id, row_version,
                 assigned_to, created_by, created_at, updated_at
-         FROM dopams_case WHERE case_id = $1 AND ($2::uuid IS NULL OR unit_id = $2::uuid)`,
-        [id, unitId],
+         FROM dopams_case WHERE case_id = $1 AND ${s.sql}`,
+        [id, s.value],
       );
       if (result.rows.length === 0) {
         return send404(reply, "CASE_NOT_FOUND", "Case not found");
