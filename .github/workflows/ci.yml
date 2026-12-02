@@ -571,30 +571,29 @@ jobs:
 
   # --- New API test suites ---
 
-  dopams-api-tests:
+  # FR-001 (AP KAVACH P01, operator decision): the three policing API suites run against a fresh
+  # database built from deploy/kavach-db (PG16 + PostGIS + pgvector + TimescaleDB-apache + ltree, the
+  # same build as docs/spec/ap-kavach/data-model/verify.sh). Migrations run twice (the second must be a
+  # no-op), seed runs twice, and DB_READY=false is a failure, not a skip (testing-contract TH-DB-READY).
+  policing-api-tests:
+    name: policing-api-tests-${{ matrix.app }}
     needs: [build-and-typecheck]
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: dopams-api, db: dopams, prefix: DOPAMS, script: test:dopams }
+          - { app: forensic-api, db: forensic, prefix: FORENSIC, script: test:forensic }
+          - { app: social-media-api, db: social_media, prefix: SM, script: test:social-media }
     env:
       NODE_ENV: test
       VITEST: "true"
       JWT_SECRET: ci-test-secret
-      DOPAMS_DATABASE_URL: postgres://puda:puda@localhost:5432/dopams
-      ALLOWED_ORIGINS: http://localhost:5175
+      PII_ENCRYPTION_KEY: ci-test-only-pii-key-0123456789abcdef
+      DATABASE_SSL: "false"
       RATE_LIMIT_MAX: "10000"
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_DB: dopams
-          POSTGRES_USER: puda
-          POSTGRES_PASSWORD: puda
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U puda -d dopams"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+      PGPASSWORD: ci-test-only
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -608,106 +607,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run DOPAMS migrations
-        run: npm --workspace apps/dopams-api run migrate
+      - name: Build shared packages
+        run: npm run build:packages && npm --workspace packages/authz run build
 
-      - name: Seed DOPAMS test data
-        run: npm --workspace apps/dopams-api run seed
+      - name: Start kavach-db (deploy/kavach-db build)
+        run: |
+          docker build -q -t kavach-db:ci deploy/kavach-db
+          docker run -d --name kavach-db -e POSTGRES_PASSWORD="$PGPASSWORD" -p 5432:5432 kavach-db:ci
+          for i in $(seq 1 60); do pg_isready -h localhost -p 5432 && break; sleep 1; done
+          sleep 3
+          psql -h localhost -U postgres -c "create database ${{ matrix.db }}"
+          url="postgres://postgres:${PGPASSWORD}@localhost:5432/${{ matrix.db }}"
+          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "${{ matrix.prefix }}_DATABASE_URL=$url" >> "$GITHUB_ENV"
 
-      - name: Run DOPAMS API tests
-        run: npm run test:dopams
+      - name: Migrate (app migrations, then packages/api-core shared migrations)
+        run: npm --workspace apps/${{ matrix.app }} run migrate
 
-  forensic-api-tests:
-    needs: [build-and-typecheck]
-    runs-on: ubuntu-latest
-    env:
-      NODE_ENV: test
-      VITEST: "true"
-      JWT_SECRET: ci-test-secret
-      FORENSIC_DATABASE_URL: postgres://puda:puda@localhost:5432/forensic
-      ALLOWED_ORIGINS: http://localhost:5176
-      RATE_LIMIT_MAX: "10000"
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_DB: forensic
-          POSTGRES_USER: puda
-          POSTGRES_PASSWORD: puda
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U puda -d forensic"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Migrate again (must apply nothing, AC-001-4)
+        run: |
+          npm --workspace apps/${{ matrix.app }} run migrate | tee migrate-2.log
+          grep -q "Applied 0 new migration" migrate-2.log
+          if grep -q "Applied:" migrate-2.log; then echo "second migrate applied files"; exit 1; fi
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
+      - name: Seed twice (idempotent)
+        run: |
+          npm --workspace apps/${{ matrix.app }} run seed
+          npm --workspace apps/${{ matrix.app }} run seed
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run Forensic migrations
-        run: npm --workspace apps/forensic-api run migrate
-
-      - name: Seed Forensic test data
-        run: npm --workspace apps/forensic-api run seed
-
-      - name: Run Forensic API tests
-        run: npm run test:forensic
-
-  social-media-api-tests:
-    needs: [build-and-typecheck]
-    runs-on: ubuntu-latest
-    env:
-      NODE_ENV: test
-      VITEST: "true"
-      JWT_SECRET: ci-test-secret
-      SM_DATABASE_URL: postgres://puda:puda@localhost:5432/social_media
-      ALLOWED_ORIGINS: http://localhost:5177
-      RATE_LIMIT_MAX: "10000"
-    services:
-      postgres:
-        image: postgres:15-alpine
-        env:
-          POSTGRES_DB: social_media
-          POSTGRES_USER: puda
-          POSTGRES_PASSWORD: puda
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U puda -d social_media"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run Social Media migrations
-        run: npm --workspace apps/social-media-api run migrate
-
-      - name: Seed Social Media test data
-        run: npm --workspace apps/social-media-api run seed
-
-      - name: Run Social Media API tests
-        run: npm run test:social-media
+      - name: Run API tests (DB_READY must be true)
+        run: |
+          npm run ${{ matrix.script }} 2>&1 | tee vitest.log
+          grep -q "database ready: DB-backed tests will run" vitest.log
 
   security-scan:
     runs-on: ubuntu-latest
