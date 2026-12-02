@@ -64,7 +64,7 @@ citizen_bilingual(){ expect_zero "$1" "CLAUDE.md <Field label={t(...)}> anti-pat
 # verify_twice <criterion-id> — TG-DATA-MODEL: data-model/verify.sh, 0 failed on two consecutive runs.
 verify_twice(){
   local id="$1" i
-  for i in 1 2; do run_ok "$id" "data-model/verify.sh run $i (0 failed)" "bash docs/spec/ap-kavach/data-model/verify.sh"; done
+  for i in 1 2; do run_ok "$id-run$i" "data-model/verify.sh run $i (0 failed)" "bash docs/spec/ap-kavach/data-model/verify.sh"; done
 }
 
 # baseline_regression <criterion-id> — TS-FR001-INT-01 (the three domain API suites).
