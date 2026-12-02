@@ -76,7 +76,7 @@
         "docs/spec/ap-kavach/ux/developer_handoff.json"
       ],
       "validator": "pass",
-      "notes": "17 screens; Telugu copy is draft \u2014 native-speaker review required before release",
+      "notes": "17 screens; Telugu copy is draft — native-speaker review required before release",
       "decisions": {
         "query_console_access": "all officers at own node + Analysts",
         "legacy_approvals": "basis field added (LLD FR-012)",
@@ -142,9 +142,9 @@
         "manual": 17
       },
       "uncovered_acs": 0,
-      "ambiguities": "30 resolved in requirements v1.8 \u00a79 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
+      "ambiguities": "30 resolved in requirements v1.8 §9 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
       "version": "1.1",
-      "interpretations": "R-01..R-06 confirmed in requirements v1.9 \u00a79.1"
+      "interpretations": "R-01..R-06 confirmed in requirements v1.9 §9.1"
     },
     "phased_plan": {
       "status": "complete",
@@ -669,7 +669,7 @@
         "exit": 0,
         "criteria": {
           "P01-X1": "ok",
-          "P01-X2": "ok (exit 0; see evidence \u00a78 for DB_READY in the default env)",
+          "P01-X2": "ok (exit 0; see evidence §8 for DB_READY in the default env)",
           "P01-X3": "ok",
           "P01-X4": "ok",
           "P01-X5": "ok"
@@ -791,7 +791,7 @@
         }
       },
       "reviewer_notes": [
-        "review criterion 'aria-pressed per option' vs LLD \u00a74.2/TC-021 menuitemradio aria-checked: implemented per LLD"
+        "review criterion 'aria-pressed per option' vs LLD §4.2/TC-021 menuitemradio aria-checked: implemented per LLD"
       ],
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P04-evidence.md"
@@ -991,6 +991,61 @@
         },
         "containers": "p03-* removed"
       }
+    },
+    "P07": {
+      "name": "AP hierarchy, postings and jurisdiction scoping (FR-008)",
+      "branch": "ap-kavach-p07",
+      "base": "78e53c8",
+      "commits": [
+        "5c44a10",
+        "f54653c",
+        "cdf5441",
+        "1c537a2",
+        "befec10",
+        "0604b29",
+        "84fae23",
+        "1cf951e"
+      ],
+      "executor_verdict": "ESCALATED: P07-X1..X4, V, UI GREEN; P07-X5 RED on one data-model/verify.sh probe (verify.sh:344 setup row code 'AP' collides with the LLD-mandated hierarchy seed) - amendment requested; operator O-3 mapping review pending",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p07.sh",
+        "exit": 1,
+        "criteria": {
+          "P07-X1": "ok (authz 73/73; platform-api hierarchy/postings/registry 51/51)",
+          "P07-X2": "ok (scope 8/8 x 3 apps, DB_READY)",
+          "P07-X3": "ok (6/6 probe lines; throwaway kv-env DBs after migrate+seed+migrate)",
+          "P07-X4": "ok (42 passed, 2 skipped by design)",
+          "P07-X5": "RED (verify.sh 232/233; baseline suites separately 419/421/577 DB_READY)",
+          "P07-V": "ok",
+          "P07-UI": "ok"
+        }
+      },
+      "tests": {
+        "apps/platform-api (all)": "143/143",
+        "packages/api-core (all)": "126/126",
+        "platform-web unit": "19/19",
+        "domain UI relaunch": "8/8 x 3",
+        "e2e platform config": "45/45"
+      },
+      "operator_inputs": {
+        "before_start": {
+          "org-unit mapping review of deploy/hierarchy/org-unit-map.csv (FR-008 O-3)": "pending - backfill run only on throwaway DBs"
+        },
+        "release": {
+          "AP emblem + licence (O-4)": "pending",
+          "Telugu review (O-2)": "pending",
+          "un-cancellable future postings until A-2 (O-1)": "pending (API-PLAT-011 DELETE implemented server-side; no UI action)"
+        }
+      },
+      "verification_gaps": [
+        "TC-018 kavach row -> P09",
+        "TC-066/067 node-injected env (no jsdom)",
+        "PostingEditor only against browser mock",
+        "nl-query/search not hierarchy-scoped (security review)"
+      ],
+      "escalated": true,
+      "escalation": "docs/reviews/P07-escalation.md",
+      "evidence": "docs/reviews/ap-kavach-P07-evidence.md"
     }
   },
   "requirements": {
@@ -1042,8 +1097,8 @@
         "estimate_method": "turn-count-fallback"
       },
       "phases": {
-        "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
-        "P09": "kavach-ui part \u2014 pending"
+        "P04": "part 1 (infrastructure, platform-web, domain fonts) — GREEN locally",
+        "P09": "kavach-ui part — pending"
       }
     },
     "FR-002": {
@@ -1064,6 +1119,15 @@
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback",
         "note": "P03 shared by FR-002 + FR-003 (~170 tool turns); no per-phase budget in phased-plan.yaml"
+      }
+    },
+    "FR-008": {
+      "tokens": {
+        "budget": null,
+        "actual": 1100000,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback (executor + 2 forks ~397k + ~442k subagent tokens)"
       }
     }
   }
