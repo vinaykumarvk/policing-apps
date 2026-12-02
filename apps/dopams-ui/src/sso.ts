@@ -16,6 +16,9 @@ const TOKEN_PARAMS = ["sso", "dlg"];
 /** Platform launch token from `#sso=<token>` only; a `?sso=` query value is ignored (D-5). */
 export function readSsoToken(): string | null {
   try {
+    // Normally captured (and already removed from the URL) by the inline script in index.html before this bundle ran.
+    const captured = (window as unknown as { __platformSso?: { sso: string | null } }).__platformSso;
+    if (captured) return captured.sso ?? null;
     return new URLSearchParams(window.location.hash.replace(/^#/, "")).get("sso");
   } catch {
     return null;
@@ -24,6 +27,11 @@ export function readSsoToken(): string | null {
 
 /** Removes `sso` and `dlg` from the fragment (other fragment params and the query are kept). */
 export function scrubSsoToken(): void {
+  try {
+    delete (window as unknown as { __platformSso?: unknown }).__platformSso;
+  } catch {
+    // ignore
+  }
   try {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     for (const p of TOKEN_PARAMS) hash.delete(p);

@@ -68,7 +68,7 @@ export interface SignOptions {
 export async function signLaunch(claims: LaunchClaims, o: SignOptions): Promise<string> {
   const iat = o.iat ?? Math.floor(claims.e / 1000) - 60;
   const exp = o.exp ?? iat + 60;
-  const header: Record<string, unknown> = { alg: o.alg ?? "EdDSA", typ: "JWT", ...(o.header ?? {}) };
+  const header: Record<string, unknown> = { alg: o.alg ?? "EdDSA", typ: "launch+jwt", ...(o.header ?? {}) };
   if (o.kid !== null) header.kid = o.kid ?? "test-kid";
   const jwt = new SignJWT(claims as unknown as JWTPayload)
     .setProtectedHeader(header as { alg: string })
@@ -81,7 +81,7 @@ export async function signLaunch(claims: LaunchClaims, o: SignOptions): Promise<
 }
 
 /** Unsigned `alg: none` token (jose refuses to produce one, so it is assembled by hand). */
-export function unsignedToken(payload: Record<string, unknown>, header: Record<string, unknown> = { alg: "none", typ: "JWT", kid: "test-kid" }): string {
+export function unsignedToken(payload: Record<string, unknown>, header: Record<string, unknown> = { alg: "none", typ: "launch+jwt", kid: "test-kid" }): string {
   const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
   return `${b64(header)}.${b64(payload)}.`;
 }

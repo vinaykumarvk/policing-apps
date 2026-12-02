@@ -142,3 +142,38 @@ describe("TC-036 / AT-FR015-05 enrol through the admin TOTP reveal", () => {
     expect(await forbidden?.json()).toEqual({ error: { code: "USER_MANAGE_PERMISSION_REQUIRED" } });
   });
 });
+
+describe("TOTP replay protection (FR-015 security review M-4)", () => {
+  it("a code is accepted once per user; an earlier step inside the window is refused afterwards; another user is unaffected", async () => {
+    const gateway = personaGateway();
+    const code = await currentCode();
+    const first = await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: code }));
+    expect(first?.status).toBe(200);
+    const replay = await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: code }));
+    expect(replay?.status).toBe(401);
+    expect(await replay?.json()).toMatchObject({ error: { code: "LOGIN_FAILED" } });
+    expect(replay?.headers.get("set-cookie")).toBeNull();
+    const previousStep = await totpCode(TOTP_SECRET, NOW.getTime() - 30_000);
+    const older = await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: previousStep }));
+    expect(older?.status).toBe(401);
+    // Same code, different user (shared test secret): independent per-user state.
+    const other = await gateway.handleAuthRoute(loginRequest({ username: "forensic_analyst", password: PASSWORD, totp: code }));
+    expect(other?.status).toBe(200);
+  });
+
+  it("the next time-step is accepted after the current one was used", async () => {
+    let now = NOW;
+    const gateway = personaGateway({}, () => now);
+    expect((await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: await currentCode() })))?.status).toBe(200);
+    now = new Date(NOW.getTime() + 30_000);
+    const next = await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: await currentCode(now) }));
+    expect(next?.status).toBe(200);
+  });
+
+  it("a wrong password does not burn the code", async () => {
+    const gateway = personaGateway();
+    const code = await currentCode();
+    expect((await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: "wrong-password", totp: code })))?.status).toBe(401);
+    expect((await gateway.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: code })))?.status).toBe(200);
+  });
+});

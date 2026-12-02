@@ -59,7 +59,7 @@ describe("TC-004 launch token shape (D-2)", () => {
     expect(response?.headers.get("referrer-policy")).toBe("no-referrer");
     const token = new URLSearchParams(location.hash.slice(1)).get("sso")!;
 
-    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: pair.kid, typ: "JWT" });
+    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: pair.kid, typ: "launch+jwt" });
     const payload = decodeJwt(token) as Record<string, unknown> & { iat: number; exp: number };
     expect(payload.iss).toBe("platform-api");
     expect(payload.aud).toBe("dopams");

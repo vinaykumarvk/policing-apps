@@ -132,7 +132,7 @@ describe("mintLaunchToken (D-2 shape)", () => {
       sk,
       NOW,
     );
-    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: current.kid, typ: "JWT" });
+    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: current.kid, typ: "launch+jwt" });
     const p = decodeJwt(token);
     expect(p).toMatchObject({ iss: "platform-api", aud: "dopams", jti: nonce, n: nonce, u: "admin", j: ["ap.guntur"], postings: [] });
     expect(p.exp! - p.iat!).toBe(60);
@@ -245,7 +245,7 @@ describe("TS-FR012-INT-02 SIGNING clause — delegation tokens (EdDSA only)", ()
   it("mints EdDSA (kid, typ) with sub, aud, jurisdiction = posting paths, ≤ 900 s, and verifies to a principal", async () => {
     const { token, expiresIn, jti } = await mintDelegationToken(subject, "kavach", current.privateKey, current.kid, NOW);
     expect(expiresIn).toBe(900);
-    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: current.kid, typ: "JWT" });
+    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: current.kid, typ: "dlg+jwt" });
     const p = decodeJwt(token);
     expect(p).toMatchObject({ iss: "platform-api", sub: "sp_guntur", aud: "kavach", jurisdiction: ["ap.guntur"], roles: ["ap_sp"], jti });
     expect(p.exp! - p.iat!).toBe(900);
@@ -279,7 +279,7 @@ describe("TS-FR012-INT-02 SIGNING clause — delegation tokens (EdDSA only)", ()
     await expectCode(verifyDelegationToken(unsignedToken({ sub: "x", aud: "kavach" }), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
     const forged = await mintDelegationToken(subject, "kavach", foreign.privateKey, current.kid, NOW);
     await expectCode(verifyDelegationToken(forged.token, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
-    const noKid = unsignedToken({ sub: "x" }, { alg: "EdDSA", typ: "JWT" });
+    const noKid = unsignedToken({ sub: "x" }, { alg: "EdDSA", typ: "dlg+jwt" });
     await expectCode(verifyDelegationToken(noKid, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
@@ -300,3 +300,61 @@ function closedPort(): Promise<number> {
     });
   });
 }
+
+describe("security review fixes (M-3, L-5, L-6, L-7)", () => {
+  const nowS = Math.floor(NOW.getTime() / 1000);
+
+  it("M-3 PLATFORM_TOKEN_JWKS_URL must be https in production; http only for loopback/service names in development/test", () => {
+    const ok = (jwksUrl: string, nodeEnv: string | undefined) => {
+      try {
+        return createJwksResolver({ jwksUrl, nodeEnv }) !== null;
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        expect((err as Error).message).toBe("PLATFORM_TOKEN_JWKS_URL missing or invalid");
+        return false;
+      }
+    };
+    expect(ok("https://platform.example.gov/api/v1/platform/.well-known/jwks.json", "production")).toBe(true);
+    expect(ok("http://platform.example.gov/api/v1/platform/.well-known/jwks.json", "production")).toBe(false);
+    expect(ok("http://localhost:8080/jwks.json", "production")).toBe(false);
+    expect(ok("http://platform-api:8080/jwks.json", "staging")).toBe(false);
+    expect(ok("http://127.0.0.1:8080/jwks.json", undefined)).toBe(false);
+    expect(ok("http://127.0.0.1:8080/jwks.json", "test")).toBe(true);
+    expect(ok("http://localhost:8080/jwks.json", "development")).toBe(true);
+    expect(ok("http://platform-api:8080/jwks.json", "development")).toBe(true);
+    expect(ok("http://evil.example.com/jwks.json", "development")).toBe(false);
+    expect(ok("https://user:pw@platform.example.gov/jwks.json", "production")).toBe(false);
+    expect(ok("file:///etc/passwd", "test")).toBe(false);
+  });
+
+  it("L-5 delegation verification with an unreachable JWKS → PLATFORM_SSO_NOT_CONFIGURED (503), not a token verdict", async () => {
+    const port = await closedPort();
+    const remote = createJwksResolver({ jwksUrl: `http://127.0.0.1:${port}/jwks.json`, nodeEnv: "test" })!;
+    const { token } = await mintDelegationToken({ username: "u1", postings: [], roles: [] }, "kavach", current.privateKey, current.kid, NOW);
+    await expectCode(verifyDelegationToken(token, "kavach", remote, NOW), "PLATFORM_SSO_NOT_CONFIGURED");
+  });
+
+  it("L-6 maxTokenAge: a launch token issued more than 65 s ago is refused even if exp/e were stretched", async () => {
+    const claims = launchClaims({ a: "dopams", e: NOW.getTime() + 30_000 }, NOW);
+    const old = await signLaunch(claims, { key: current.privateKey, kid: current.kid, iat: nowS - 66, exp: nowS + 30 });
+    await expectCode(verifyLaunch(old), "PLATFORM_SSO_TOKEN_INVALID");
+    const fresh = await signLaunch(claims, { key: current.privateKey, kid: current.kid, iat: nowS - 64, exp: nowS + 30 });
+    await expect(verifyLaunch(fresh)).resolves.toMatchObject({ a: "dopams" });
+  });
+
+  it("L-6 maxTokenAge: a delegation token issued more than 930 s ago is refused", async () => {
+    const { token } = await mintDelegationToken({ username: "u1", postings: [], roles: [] }, "kavach", current.privateKey, current.kid, new Date(NOW.getTime() - 935_000), 900);
+    // exp = iat + 900 → expired beyond the 30 s skew as well; either way refused as expired.
+    await expectCode(verifyDelegationToken(token, "kavach", jwks, NOW), "DELEGATION_TOKEN_EXPIRED");
+  });
+
+  it("L-7 typ: launch tokens need typ launch+jwt, delegation tokens dlg+jwt; the kinds are not interchangeable", async () => {
+    const claims = launchClaims({ a: "kavach" }, NOW);
+    const plainJwt = await signLaunch(claims, { key: current.privateKey, kid: current.kid, header: { typ: "JWT" } });
+    await expectCode(verifyLaunch(plainJwt, "kavach"), "PLATFORM_SSO_TOKEN_INVALID");
+    const { token: dlg } = await mintDelegationToken({ username: "admin", postings: [], roles: [] }, "kavach", current.privateKey, current.kid, NOW);
+    await expectCode(verifyLaunch(dlg, "kavach"), "PLATFORM_SSO_TOKEN_INVALID");
+    const launch = await signLaunch(claims, { key: current.privateKey, kid: current.kid });
+    await expectCode(verifyDelegationToken(launch, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
+  });
+});

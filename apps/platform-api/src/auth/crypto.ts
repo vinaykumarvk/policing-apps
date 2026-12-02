@@ -96,17 +96,23 @@ export async function totpCode(secretBase32: string, epochMs: number, stepOffset
   return String(code % 1_000_000).padStart(6, "0");
 }
 
-export async function verifyTotp(secretBase32: string, code: string, epochMs: number): Promise<boolean> {
+/** RFC 6238 time-step that `code` matches within the ±1 window, or null. */
+export async function matchTotpStep(secretBase32: string, code: string, epochMs: number): Promise<number | null> {
   if (!/^\d{6}$/.test(code)) {
-    return false;
+    return null;
   }
+  const base = Math.floor(epochMs / 1000 / 30);
   for (const offset of [0, -1, 1]) {
     const expected = Buffer.from(await totpCode(secretBase32, epochMs, offset));
     if (expected.length === code.length && timingSafeEqual(expected, Buffer.from(code))) {
-      return true;
+      return base + offset;
     }
   }
-  return false;
+  return null;
+}
+
+export async function verifyTotp(secretBase32: string, code: string, epochMs: number): Promise<boolean> {
+  return (await matchTotpStep(secretBase32, code, epochMs)) !== null;
 }
 
 // --- Session tokens (HMAC-SHA256 signed, stateless) ---

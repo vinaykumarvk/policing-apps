@@ -174,5 +174,15 @@ export function createPgIdentityStore(pool: Pool): IdentityAdminStore {
       );
       return (result.rowCount ?? 0) > 0;
     },
+    consumeTotpStep: async (userId, step) => {
+      // Single atomic statement: concurrent logins with the same code cannot both succeed.
+      const result = await pool.query(
+        `UPDATE platform.platform_user
+            SET totp_last_step = $2
+          WHERE user_id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)`,
+        [userId, step],
+      );
+      return (result.rowCount ?? 0) > 0;
+    },
   };
 }

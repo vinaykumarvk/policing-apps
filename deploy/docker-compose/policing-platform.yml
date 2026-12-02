@@ -493,9 +493,7 @@ services:
       DATABASE_URL: postgres://policing:policing-local-only@postgres:5432/officer
       JWT_SECRET: officer-local-dev-secret
       ALLOWED_ORIGINS: http://localhost:5174
-      # FR-015 D-3: the platform no longer mints shared-secret launch tokens; PUDA apps/api keeps its own
-      # legacy verifier (D-1) but is not a platform launch target, so no SSO secret is configured here.
-      PLATFORM_SSO_IQW_UI_URL: http://localhost:5174/
+      # FR-015 D-3: PUDA apps/api has no platform SSO handler (not a launch target); no SSO settings here.
     command: ["npx", "tsx", "src/index.ts"]
     volumes:
       - ../..:/workspace

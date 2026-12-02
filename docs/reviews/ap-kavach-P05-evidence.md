@@ -204,4 +204,35 @@ the apps (`PLATFORM_TOKEN_PUBLIC_KEYS`); `grep` of the check logs and of the pha
 
 ## 10. Escalations
 
-None. No escalate_when condition was met: no oracle edited (the AT-FR015-11/07 wording is LLD amendment A-10, implemented per the LLD), no new third-party dependency (jose is registered, DEP-NPM-JOSE), no new error code, no state-machine or destructive DB change, no dual mode. Implement-to-green: iteration 1 failed only in the new direct-login suite (env leak between app builds + the pre-existing LDAP double registration, §8), iteration 2 GREEN.
+Security-review finding MEDIUM 2 escalated (§11, `docs/reviews/P05-escalation.md`). Before that review: none — no oracle edited (the AT-FR015-11/07 wording is LLD amendment A-10, implemented per the LLD), no new third-party dependency (jose is registered, DEP-NPM-JOSE), no new error code, no state-machine or destructive DB change, no dual mode. Implement-to-green: iteration 1 failed only in the new direct-login suite (env leak between app builds + the pre-existing LDAP double registration, §8), iteration 2 GREEN.
+
+## 11. Security review fixes (fresh-context review, 2026-12-02)
+
+Branch state before the fixes: `bc6c5d1` (integration branch merged by the coordinator). Fix commit: "AP KAVACH P05: security review fixes".
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | HIGH | `apps/api/src/routes/auth.routes.ts:197-215` still verified HMAC launch tokens with `PLATFORM_SSO_SECRET` from `GET /sso?token=` (dual mode, D-3) | Route, HMAC verifier and `/sso` public-route entry removed (`apps/api/src/routes/auth.routes.ts:163`, `apps/api/src/middleware/auth.ts`); `PLATFORM_SSO_IQW_UI_URL` removed from compose; review-context skill updated. PUDA is not a launch target (D-1); IQW proper verifies EdDSA itself (P05-OP-IQW). `rg "PLATFORM_SSO_SECRET" apps packages deploy` → 0 outside docs | PUDA `apps/api` vitest on the throwaway `puda` DB: 11 failed / 821 passed / 151 pending, **0 new failures** vs `docs/reviews/P08-puda-known-failures.txt` |
+| 2 | MEDIUM | Session token returned in JSON and kept in `localStorage` by the domain UIs | **Escalated** (`docs/reviews/P05-escalation.md`): the domain UIs call their APIs cross-site, so `SameSite=Strict` cookie-only auth breaks sign-in and no CSRF mechanism exists; the LLD §2.3 and the api contract specify the token in the body. Needs a design decision (same-origin proxy recommended) | — |
+| 3 | MEDIUM | `PLATFORM_TOKEN_JWKS_URL` accepted plain http | `isAllowedJwksUrl` (`packages/authz/src/delegation.ts:341`): https required; http only with `NODE_ENV` development/test **and** a loopback host or a single-label container service name (needed by the local compose `http://platform-api:8080`); credentials in the URL refused; otherwise `ConfigError` (startup fails) | `delegation.test.ts:304` (M-3 case) |
+| 4 | MEDIUM | TOTP code replayable inside its window | `matchTotpStep` returns the RFC 6238 step; `IdentityAdminStore.consumeTotpStep` records it atomically (`pg-identity-store.ts:177`: `UPDATE … WHERE totp_last_step IS NULL OR totp_last_step < $2`); login accepts only a strictly newer step, only after password and code matched (`gateway.ts:203`). Additive migration `apps/platform-api/src/migrations/005_platform_totp_last_step.sql` (`ADD COLUMN IF NOT EXISTS totp_last_step bigint`) | `mfa-login.test.ts:146` (replay refused, earlier step refused, next step accepted, other user unaffected, wrong password does not burn the code) |
+| 5 | LOW | Delegation JWKS outage reported as an invalid token | Key-source failures → `PLATFORM_SSO_NOT_CONFIGURED` (503) for both kinds (`delegation.ts:488`) | `delegation.test.ts:304` (L-5) |
+| 6 | LOW | No `maxTokenAge` | `jwtVerify maxTokenAge` 60 s / 900 s; jose adds the clock tolerance → effective 65 s launch, 930 s delegation (`delegation.ts:482`) | `delegation.test.ts:304` (L-6: iat −66 s refused, −64 s accepted; delegation > 930 s refused) |
+| 7 | LOW | Same `typ` for both token kinds | Launch `typ: "launch+jwt"`, delegation `typ: "dlg+jwt"` (`delegation.ts:31`), checked in the pre-verify header check and by `jwtVerify`; kinds are not interchangeable | `delegation.test.ts:304` (L-7); header expectations in `delegation.test.ts`, `launch-token.test.ts` |
+| 8 | LOW | Fragment scrub ran inside the bundle | Inline classic script at the top of `<head>` in `apps/{dopams,forensic,social-media}-ui/index.html` moves `sso`/`dlg` into `window.__platformSso` and `history.replaceState`s them away before any bundle script; `sso.ts` reads and deletes it (hash read kept only as fallback). `nginx.conf` CSP `script-src` gains the script's `sha256-` hash (both server blocks) | `scripts/__tests__/sso-scrub-csp.test.mjs` (3/3: script first, hash in CSP); `e2e/tests/domain-login.spec.ts:252` (bundle held: URL already clean, value captured, consumed afterwards) |
+
+**Spec deviations introduced by these fixes (amendments for the spec owner, not edited here):** LLD FR-015 D-2 says
+header `typ:'JWT'` → now `launch+jwt` / `dlg+jwt` (L-7); `platform.platform_user.totp_last_step` is new
+(data-model amendment, M-4). **IQW (P05-OP-IQW) must accept `typ: launch+jwt`** (PyJWT: check
+`jwt.get_unverified_header(token)["typ"] == "launch+jwt"`) and should also apply the 65 s max age.
+
+**authz `pilot-personas.test.ts` ("keeps central evidence metadata storage-location free") is pre-existing, not new:**
+neither the test nor `fixtures/platform/evidence.json` changed between base `1047793` and this branch
+(`git diff 1047793 HEAD -- fixtures packages/authz/src/__tests__/pilot-personas.test.ts` → empty); the fixture gained
+the KL/TG evidence rows in `3fba837` ("Add state-wise tenancy"), long before the base, while the test still expects
+only `EVID-DOPAMS-001`/`EVID-IQW-001`. It is outside every P05 command (`-- delegation` filter).
+
+**Re-run after the fixes** — `KV_ENV_APP_PORT=56571 KV_ENV_PROBE_PORT=56572 test-env.sh up`, then
+`bash docs/spec/ap-kavach/pipeline/checks/p05.sh` → **exit 0, GREEN** (log dir `…/logs/checks/p05-20261202-192652/`;
+every line `ok`, same set as §5), then `test-env.sh down`. Also: `packages/authz` delegation 34/34; `apps/platform-api`
+101/101; Playwright domain-login 60/60.

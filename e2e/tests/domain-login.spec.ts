@@ -248,3 +248,33 @@ test.describe("dev mode (AUTH_DIRECT_LOGIN=true)", () => {
     await expect(page.getByRole("button", { name: EN.continueLocal })).toBeVisible();
   });
 });
+
+test.describe("fragment hygiene before the bundle (FR-015 §2.5, security review L-8)", () => {
+  test("TC-UI-008: #sso/#dlg are gone from the URL before any bundle script has loaded", async ({ page }) => {
+    await mockApis(page, { ssoError: "PLATFORM_SSO_TOKEN_REPLAYED" });
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let bundleRequested = false;
+    await page.route(/\/assets\/.*\.js(\?.*)?$/, async (route) => {
+      bundleRequested = true;
+      await hold;
+      await route.continue();
+    });
+    const token = "launch-token-before-bundle-0123456789";
+    await page.goto(`/#sso=${token}&dlg=delegation-token-xyz&keep=1`, { waitUntil: "commit" });
+    await expect.poll(() => bundleRequested).toBe(true);
+    // The bundle is still held: only the inline script in index.html can have run.
+    const state = await page.evaluate(() => ({
+      href: window.location.href,
+      captured: (window as unknown as { __platformSso?: { sso: string | null; dlg: string | null } }).__platformSso ?? null,
+    }));
+    expect(state.href).not.toContain(token);
+    expect(state.href).not.toContain("dlg=");
+    expect(state.href).toContain("#keep=1");
+    expect(state.captured).toEqual({ sso: token, dlg: "delegation-token-xyz" });
+    release();
+    await expect(page.getByText(EN.replayed)).toBeVisible();
+    // The bundle consumed the captured value.
+    expect(await page.evaluate(() => "__platformSso" in window)).toBe(false);
+  });
+});

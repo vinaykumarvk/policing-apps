@@ -10,7 +10,7 @@ import {
   type AdminEvidenceReader,
   type AdminEvidenceSink,
 } from "./admin-routes";
-import { createSessionToken, verifyPassword, verifySessionToken, verifyTotp } from "./crypto";
+import { createSessionToken, matchTotpStep, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
 import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
 import type { JWK } from "jose";
@@ -196,7 +196,12 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
 
     const user = await options.store.getUserByUsername(username);
     const passwordOk = user ? verifyPassword(password, user.passwordHash) : false;
-    const totpOk = user ? await verifyTotp(user.totpSecret, totp, nowMs) : false;
+    const step = user ? await matchTotpStep(user.totpSecret, totp, nowMs) : null;
+    // Replay protection: a time-step is accepted once per user, and only after password and code both matched.
+    const totpOk =
+      user !== null && user.status === "active" && passwordOk && step !== null
+        ? await options.store.consumeTotpStep(user.userId, step)
+        : false;
     if (!user || user.status !== "active" || !passwordOk || !totpOk) {
       const next: FailureState = {
         count: (failure?.count ?? 0) + 1,

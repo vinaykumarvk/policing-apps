@@ -25,7 +25,16 @@ export const LAUNCH_TOKEN_TTL_SECONDS = 60;
 export const LAUNCH_CLOCK_TOLERANCE_SECONDS = 5;
 export const DELEGATION_TOKEN_TTL_SECONDS = 900;
 export const DELEGATION_CLOCK_TOLERANCE_SECONDS = 30;
+export const DELEGATION_MAX_TOKEN_AGE_SECONDS = 900;
 export const DEFAULT_JWKS_CACHE_SECONDS = 300;
+/** Explicit token types (security review L-7): a launch token is never accepted as a delegation token or vice versa. */
+export const LAUNCH_TOKEN_TYP = "launch+jwt";
+export const DELEGATION_TOKEN_TYP = "dlg+jwt";
+/**
+ * Maximum token age from iat (security review L-6). jose adds the clock tolerance, so the effective limits are
+ * 60 + 5 = 65 s (launch) and 900 + 30 = 930 s (delegation).
+ */
+export const LAUNCH_MAX_TOKEN_AGE_SECONDS = LAUNCH_TOKEN_TTL_SECONDS;
 /** ltree node path (FR-008 §8 NODE_PATH_RE; P07 moves it to scope.ts). */
 export const NODE_PATH_RE = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 const MAX_SCOPE_ENTRIES = 64;
@@ -226,7 +235,7 @@ export async function mintLaunchToken(
   if (typeof c.at === "number") payload.at = c.at;
   if (c.sa) payload.sa = c.sa;
   const token = await new SignJWT(payload as unknown as JWTPayload)
-    .setProtectedHeader({ alg: "EdDSA", kid: sk.kid, typ: "JWT" })
+    .setProtectedHeader({ alg: "EdDSA", kid: sk.kid, typ: LAUNCH_TOKEN_TYP })
     .setIssuer(PLATFORM_TOKEN_ISSUER)
     .setAudience(c.a)
     .setIssuedAt(iat)
@@ -256,7 +265,7 @@ export async function mintDelegationToken(
     postings: subject.postings.map((p) => ({ ...p })),
     roles: [...subject.roles],
   })
-    .setProtectedHeader({ alg: "EdDSA", kid, typ: "JWT" })
+    .setProtectedHeader({ alg: "EdDSA", kid, typ: DELEGATION_TOKEN_TYP })
     .setIssuer(PLATFORM_TOKEN_ISSUER)
     .setSubject(subject.username)
     .setAudience(aud)
@@ -280,6 +289,8 @@ export function createJwksResolver(opts: {
   publicKeysJson?: string;
   jwksUrl?: string;
   cacheSeconds?: number;
+  /** defaults to process.env.NODE_ENV */
+  nodeEnv?: string;
 }): JwksResolver | null {
   if (opts.publicKeysJson && opts.publicKeysJson.trim()) {
     let parsed: unknown;
@@ -306,6 +317,7 @@ export function createJwksResolver(opts: {
     } catch {
       throw new ConfigError("PLATFORM_TOKEN_JWKS_URL");
     }
+    if (!isAllowedJwksUrl(url, "nodeEnv" in opts ? opts.nodeEnv : process.env.NODE_ENV)) throw new ConfigError("PLATFORM_TOKEN_JWKS_URL");
     const seconds =
       typeof opts.cacheSeconds === "number" && Number.isFinite(opts.cacheSeconds) && opts.cacheSeconds > 0
         ? opts.cacheSeconds
@@ -321,20 +333,34 @@ export function createJwksResolver(opts: {
   return null;
 }
 
+/**
+ * Security review M-3: the JWKS is fetched over https. Plain http is accepted only in development/test and only for a
+ * loopback host or a single-label service name on the local container network (e.g. http://platform-api:8080 in the
+ * local compose stack); never in production, staging or with NODE_ENV unset. Credentials in the URL are refused.
+ */
+export function isAllowedJwksUrl(url: URL, nodeEnv: string | undefined): boolean {
+  if (url.username || url.password) return false;
+  if (url.protocol === "https:") return true;
+  if (url.protocol !== "http:") return false;
+  if (nodeEnv !== "development" && nodeEnv !== "test") return false;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "127.0.0.1" || host === "::1" || /^[a-z0-9-]+$/i.test(host);
+}
+
 /** "static" | "remote" for the startup log line ([AUTH] jwks=...). */
 export function jwksResolverKind(resolver: JwksResolver | null): "static" | "remote" | "none" {
   if (!resolver) return "none";
   return remoteResolvers.has(resolver) ? "remote" : "static";
 }
 
-function assertEdDsaHeader(token: string, invalid: PlatformTokenErrorCode): void {
+function assertEdDsaHeader(token: string, invalid: PlatformTokenErrorCode, typ: string): void {
   let header: ReturnType<typeof decodeProtectedHeader>;
   try {
     header = decodeProtectedHeader(token);
   } catch {
     throw new PlatformTokenError(invalid);
   }
-  if (header.alg !== "EdDSA" || typeof header.kid !== "string" || header.kid.length === 0) {
+  if (header.alg !== "EdDSA" || typeof header.kid !== "string" || header.kid.length === 0 || header.typ !== typ) {
     throw new PlatformTokenError(invalid);
   }
 }
@@ -428,9 +454,10 @@ export function verifyPlatformToken(
   o: { kind: "delegation"; expectedAud: string; jwks: JwksResolver; now: Date },
 ): Promise<DelegationClaims>;
 /**
- * 1. decodeProtectedHeader: alg !== 'EdDSA' or no kid → invalid (before any key lookup or signature check).
- * 2. jwtVerify pinned to EdDSA, issuer platform-api, audience, typ JWT, clock tolerance 5 s (launch) / 30 s (delegation).
- *    Launch: JWKS unobtainable (no cached key) → PLATFORM_SSO_NOT_CONFIGURED; anything else → PLATFORM_SSO_TOKEN_INVALID.
+ * 1. decodeProtectedHeader: alg !== 'EdDSA', no kid or the wrong typ → invalid (before any key lookup or signature check).
+ * 2. jwtVerify pinned to EdDSA, issuer platform-api, audience, typ launch+jwt / dlg+jwt, clock tolerance 5 s / 30 s,
+ *    maxTokenAge 65 s / 930 s. JWKS unobtainable (no cached key) → PLATFORM_SSO_NOT_CONFIGURED (both kinds);
+ *    launch: anything else → PLATFORM_SSO_TOKEN_INVALID.
  *    Delegation: expired → DELEGATION_TOKEN_EXPIRED; audience → DELEGATION_TOKEN_AUDIENCE; else DELEGATION_TOKEN_INVALID.
  * 3. Payload shape checks.
  */
@@ -439,25 +466,27 @@ export async function verifyPlatformToken(
   o: { kind: "launch" | "delegation"; expectedAud: string; jwks: JwksResolver; now: Date },
 ): Promise<LaunchClaims | DelegationClaims> {
   const launch = o.kind === "launch";
+  const expectedTyp = launch ? LAUNCH_TOKEN_TYP : DELEGATION_TOKEN_TYP;
   const invalidCode: PlatformTokenErrorCode = launch ? "PLATFORM_SSO_TOKEN_INVALID" : "DELEGATION_TOKEN_INVALID";
   if (typeof token !== "string" || token.length === 0) throw new PlatformTokenError(invalidCode);
-  assertEdDsaHeader(token, invalidCode);
+  assertEdDsaHeader(token, invalidCode, expectedTyp);
   let payload: JWTPayload;
   try {
     const result = await jwtVerify(token, o.jwks, {
       algorithms: ["EdDSA"],
       issuer: PLATFORM_TOKEN_ISSUER,
       audience: o.expectedAud,
-      typ: "JWT",
+      typ: expectedTyp,
       currentDate: o.now,
       clockTolerance: launch ? LAUNCH_CLOCK_TOLERANCE_SECONDS : DELEGATION_CLOCK_TOLERANCE_SECONDS,
+      maxTokenAge: launch ? LAUNCH_MAX_TOKEN_AGE_SECONDS : DELEGATION_MAX_TOKEN_AGE_SECONDS,
       requiredClaims: ["iss", "aud", "iat", "exp", "jti"],
     });
     payload = result.payload;
   } catch (err) {
-    if (launch) {
-      throw new PlatformTokenError(isKeySourceFailure(err, o.jwks) ? "PLATFORM_SSO_NOT_CONFIGURED" : invalidCode);
-    }
+    // JWKS unobtainable (no cached key) → 503 for both kinds (security review L-5); never a token verdict.
+    if (isKeySourceFailure(err, o.jwks)) throw new PlatformTokenError("PLATFORM_SSO_NOT_CONFIGURED");
+    if (launch) throw new PlatformTokenError(invalidCode);
     if (err instanceof joseErrors.JWTExpired) throw new PlatformTokenError("DELEGATION_TOKEN_EXPIRED");
     if (err instanceof joseErrors.JWTClaimValidationFailed && err.claim === "aud") {
       throw new PlatformTokenError("DELEGATION_TOKEN_AUDIENCE");
