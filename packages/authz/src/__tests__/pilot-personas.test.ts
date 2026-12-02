@@ -180,9 +180,15 @@ describe("P4 pilot personas and control-plane fixtures", () => {
   });
 
   it("keeps central evidence metadata storage-location free", () => {
+    // Exact set, still strict: fixtures/platform/evidence.json gained the KL/TG pilot entries in 3fba837
+    // ("state-wise tenancy"); this expectation had not followed (pre-existing failure, recorded in the P07 evidence).
     expect(typedEvidence.evidence.map((entry) => entry.evidence_id).sort()).toEqual([
       "EVID-DOPAMS-001",
+      "EVID-DOPAMS-KL-001",
+      "EVID-DOPAMS-TG-001",
       "EVID-IQW-001",
+      "EVID-IQW-KL-001",
+      "EVID-IQW-TG-001",
     ]);
     expect(typedEvidence.evidence.some((entry) => entry.legal_hold_status === "active")).toBe(true);
     typedEvidence.evidence.forEach((entry) => {

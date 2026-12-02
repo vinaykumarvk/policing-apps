@@ -149,3 +149,23 @@ export type { TestHelperConfig } from "./testing/test-helpers";
 // Migrations (LLD FR-001 D-1)
 export { runMigrations, SHARED_MIGRATIONS_DIR } from "./migrations/runner";
 export type { MigrationSource, RunMigrationsOptions } from "./migrations/runner";
+
+// FR-008 (AP KAVACH P07): domain data scoping by hierarchy paths, and the organization_unit.hierarchy_path backfill
+export {
+  resolveDataScope,
+  unitPathPredicate,
+  scopeFilter,
+  pushScopeCondition,
+  legacyUnitEquals,
+  AP_TENANT_ID,
+  UNMAPPED_UNIT_PATH,
+} from "./auth/data-scope";
+export type { DataScope, ScopePredicate } from "./auth/data-scope";
+export {
+  applyHierarchyBackfill,
+  readOrgUnitMap,
+  loadNodePaths,
+  DEFAULT_ORG_UNIT_MAP,
+  DEFAULT_HIERARCHY_FILES,
+} from "./migrations/hierarchy-backfill";
+export type { BackfillApp, HierarchyBackfillOptions, HierarchyBackfillResult, OrgUnitMapRow } from "./migrations/hierarchy-backfill";

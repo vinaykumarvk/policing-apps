@@ -1,3 +1,6 @@
+import type { PostingClaim } from "./delegation";
+import { NODE_PATH_RE } from "./scope";
+
 export const PLATFORM_CLAIMS_SCHEMA_VERSION = "platform.claims.v1";
 export const DEFAULT_MAX_CLAIM_AGE_SECONDS = 15 * 60;
 
@@ -32,12 +35,17 @@ export interface OrgScopeClaim {
   scope: string;
 }
 
+/** FR-008 §8: widened additively — station, district, state, national keep their meaning. */
+export type ScopeLevel = "station" | "circle" | "subdivision" | "district" | "range" | "state" | "national";
+
 export interface JurisdictionClaim {
   country: string;
   state: string;
   districts: string[];
   police_stations: string[];
-  scope: "station" | "district" | "state" | "national";
+  scope: ScopeLevel;
+  /** FR-008 §7.1: union of the active posting paths (D-5). Optional: legacy claims without it stay valid. */
+  paths?: string[];
 }
 
 export interface ClearanceClaim {
@@ -81,6 +89,8 @@ export interface PlatformClaims {
   assignment: AssignmentClaim;
   purpose: PurposeClaim;
   mfa: MfaClaim;
+  /** FR-008 D-6: one rank claim per active posting (absent on legacy claims). */
+  postings?: PostingClaim[];
 }
 
 export interface ClaimValidationOptions {
@@ -112,7 +122,16 @@ export interface PlatformClaimSnapshot {
 }
 
 const CLEARANCE_ORDER: ClearanceLevel[] = ["public", "restricted", "confidential", "secret"];
-const JURISDICTION_SCOPES = ["station", "district", "state", "national"];
+export const JURISDICTION_SCOPES: readonly ScopeLevel[] = [
+  "station",
+  "circle",
+  "subdivision",
+  "district",
+  "range",
+  "state",
+  "national",
+];
+const MAX_SCOPE_PATHS = 64;
 
 export function clearanceRank(level: ClearanceLevel): number {
   return CLEARANCE_ORDER.indexOf(level);
@@ -143,6 +162,7 @@ export function validatePlatformClaims(
   const assignment = readAssignment(input.assignment, issues);
   const purpose = readPurpose(input.purpose, issues);
   const mfa = readMfa(input.mfa, issues);
+  const postings = input.postings === undefined ? undefined : readPostings(input.postings, issues);
 
   if (issues.length > 0) {
     return invalid("CLAIM_MALFORMED", ...issues);
@@ -165,6 +185,7 @@ export function validatePlatformClaims(
     assignment,
     purpose,
     mfa,
+    ...(postings ? { postings } : {}),
   };
 
   if (claims.schema_version !== PLATFORM_CLAIMS_SCHEMA_VERSION) {
@@ -224,6 +245,7 @@ export function claimEvidenceSnapshot(claims: PlatformClaims): PlatformClaimSnap
       ...claims.jurisdiction,
       districts: [...claims.jurisdiction.districts],
       police_stations: [...claims.jurisdiction.police_stations],
+      ...(claims.jurisdiction.paths ? { paths: [...claims.jurisdiction.paths] } : {}),
     },
     clearance: {
       ...claims.clearance,
@@ -353,7 +375,20 @@ function readJurisdiction(value: unknown, issues: string[]): JurisdictionClaim {
 
   const scope = requireString(value, "scope", issues);
   if (!isJurisdictionScope(scope)) {
-    issues.push("jurisdiction.scope must be station, district, state, or national");
+    issues.push("jurisdiction.scope must be station, circle, subdivision, district, range, state, or national");
+  }
+  let paths: string[] | undefined;
+  if (value.paths !== undefined) {
+    const raw = value.paths;
+    if (
+      Array.isArray(raw) &&
+      raw.length <= MAX_SCOPE_PATHS &&
+      raw.every((item) => typeof item === "string" && item.length <= 512 && NODE_PATH_RE.test(item))
+    ) {
+      paths = [...(raw as string[])];
+    } else {
+      issues.push("jurisdiction.paths must be ltree paths");
+    }
   }
 
   return {
@@ -362,7 +397,38 @@ function readJurisdiction(value: unknown, issues: string[]): JurisdictionClaim {
     districts: readOptionalStringArray(value, "districts", issues),
     police_stations: readOptionalStringArray(value, "police_stations", issues),
     scope: isJurisdictionScope(scope) ? scope : "station",
+    ...(paths ? { paths } : {}),
   };
+}
+
+function readPostings(value: unknown, issues: string[]): PostingClaim[] {
+  if (!Array.isArray(value) || value.length > MAX_SCOPE_PATHS) {
+    issues.push("postings must be an array of posting claims");
+    return [];
+  }
+  const out: PostingClaim[] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.path !== "string" ||
+      !NODE_PATH_RE.test(entry.path) ||
+      !(entry.rank === null || typeof entry.rank === "string") ||
+      !(entry.rank_level === null || (Number.isInteger(entry.rank_level) && (entry.rank_level as number) >= 1 && (entry.rank_level as number) <= 7)) ||
+      !(entry.designation === null || typeof entry.designation === "string") ||
+      !(entry.additionalCharge === undefined || typeof entry.additionalCharge === "boolean")
+    ) {
+      issues.push("postings must be an array of posting claims");
+      return [];
+    }
+    out.push({
+      path: entry.path,
+      rank: entry.rank as string | null,
+      rank_level: entry.rank_level as PostingClaim["rank_level"],
+      designation: entry.designation as string | null,
+      ...(entry.additionalCharge === undefined ? {} : { additionalCharge: entry.additionalCharge as boolean }),
+    });
+  }
+  return out;
 }
 
 function readClearance(value: unknown, issues: string[]): ClearanceClaim {
@@ -462,8 +528,8 @@ function isClearanceLevel(value: string): value is ClearanceLevel {
   return CLEARANCE_ORDER.includes(value as ClearanceLevel);
 }
 
-function isJurisdictionScope(value: string): value is JurisdictionClaim["scope"] {
-  return JURISDICTION_SCOPES.includes(value);
+function isJurisdictionScope(value: string): value is ScopeLevel {
+  return (JURISDICTION_SCOPES as readonly string[]).includes(value);
 }
 
 function toDate(value: Date | string): Date | null {
