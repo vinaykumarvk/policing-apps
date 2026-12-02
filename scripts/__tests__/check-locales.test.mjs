@@ -156,3 +156,23 @@ test("TC-014 repository usage check passes", () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /0 findings/);
 });
+
+// ---------- fonts (FR-016 D-10, UX Q-010) ----------
+test("TC-025 Noto Sans Telugu follows Manrope in --font-sans of every design-system copy", () => {
+  const copies = [
+    "apps/citizen/src/design-system.css",
+    "apps/officer/src/design-system.css",
+    "apps/dopams-ui/src/design-system.css",
+    "apps/forensic-ui/src/design-system.css",
+    "apps/social-media-ui/src/design-system.css",
+    "apps/platform-web/src/styles.css",
+    "apps/kavach-ui/src/design-system.css", // added by P09; checked once it exists
+  ].filter((rel) => existsSync(join(REPO, rel)));
+  assert.ok(copies.length >= 6, copies.join(", "));
+  for (const rel of copies) {
+    const css = readFileSync(join(REPO, rel), "utf8");
+    const token = css.match(/--font-sans:\s*([^;]+);/);
+    assert.ok(token, `${rel}: no --font-sans`);
+    assert.match(token[1], /^"Manrope",\s*"Noto Sans Telugu",/, `${rel}: ${token[1]}`);
+  }
+});
