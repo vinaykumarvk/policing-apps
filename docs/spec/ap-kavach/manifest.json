@@ -157,7 +157,36 @@
       "acceptance_cases_assigned": 294
     },
     "pipeline": {
-      "status": "pending"
+      "status": "generated_dry_run_only",
+      "dir": "docs/spec/ap-kavach/pipeline/",
+      "phases": 19,
+      "gates": {
+        "auto": [
+          "P03",
+          "P04",
+          "P08",
+          "P09",
+          "P10",
+          "P11",
+          "P15",
+          "P18"
+        ],
+        "human": [
+          "P01",
+          "P02",
+          "P05",
+          "P06",
+          "P07",
+          "P12",
+          "P13",
+          "P14",
+          "P16",
+          "P17",
+          "P19"
+        ]
+      },
+      "dry_run": "exit 0; stops at P01 (RED today, expected)",
+      "execute": "operator's call on a sandbox branch; never main"
     },
     "implementation": {
       "status": "not_started"
@@ -610,5 +639,6 @@
     "Telugu native review (UX copy, names, districts)",
     "NCRB 2022 share confirmation",
     "org-unit mapping review"
-  ]
+  ],
+  "status": "specification complete; implementation not started"
 }

@@ -1,0 +1,36 @@
+== DRY-RUN (no changes). Pass --execute on a sandbox branch to run for real. Branch: 'feat/ap-kavach-foundations' ==
+
+── P01 : Green test baseline (FR-001) ──
+   prompt: docs/spec/ap-kavach/pipeline/prompts/P01.md
+   verify: bash docs/spec/ap-kavach/pipeline/checks/p01.sh
+   gate:   human
+   [dry-run] would run a fresh agent session on the prompt, then verify. Preview of exit_criteria:
+     == P01 exit-criteria ==
+       RED  missing/too-small: packages/api-core/src/migrations/runner.ts
+       RED  missing/too-small: apps/dopams-api/migrations/066_schema_drift_repair.sql
+       RED  missing/too-small: apps/social-media-api/migrations/068_shared_schema_reconcile.sql
+       RED  missing/too-small: apps/forensic-api/src/routes/alert-rule.routes.ts
+       RED  no file matches: docs/reviews/fr-001-test-corrections-*.md
+       ..   expected artifacts missing: remaining exit criteria NOT attempted (CHECK_FULL=1 to force)
+     == RED — P01 not complete ==
+   → stop (dry-run shows the next actionable phase only).
+== pipeline state ==
+  P01      [pending]      Green test baseline (FR-001)
+  P02      [pending]      Gate DDL + DB role split for domain DBs (FR-012 001/003, FR-015 WP-6, CAV-B05)
+  P03      [pending]      CCTNS simulator: schema, generator, REST (FR-002 + FR-003)
+  P04      [pending]      Telugu i18n infrastructure (FR-016 part 1)
+  P05      [pending]      Platform identity R1: EdDSA tokens, secret removal, MFA-only, direct login off (FR-015 WP-1..4)
+  P06      [pending]      Forensic report-publish step-up (FR-015 WP-5); lifts PC-001 hold
+  P07      [pending]      AP hierarchy, postings and jurisdiction scoping (FR-008)
+  P08      [pending]      api-core LLM gateway, PII masker, embed/vision, NL hooks (C-01..C-04)
+  P09      [pending]      kavach-api skeleton, kavach SSO, kavach-ui shell, kavach DB roles
+  P10      [pending]      CCTNS connector, Kafka and enrichment worker (FR-009)
+  P11      [pending]      AI sign-off gate core and kavach queue (FR-012 core)
+  P12      [pending]      Legacy gate: migration 002 + signOffAndApply wrappers + UI basis fields (FR-012-legacy)
+  P13      [pending]      Natural-language query over CCTNS (FR-004)
+  P14      [pending]      Hybrid answers with citations + image analysis (FR-005 + FR-006)
+  P15      [pending]      Crime pattern analytics service (FR-010)
+  P16      [pending]      Crime map, alerts and role dashboards (FR-011)
+  P17      [pending]      Evaluation harness, UAT report and CI model gate (FR-013)
+  P18      [pending]      Patrol and resource recommendations (FR-014)
+  P19      [pending]      Demo bundle, rehearsal and security release R3 (FR-007 + FR-015 WP-7..10)

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Exit-criteria for P19 — Demo bundle, rehearsal and security release R3 (FR-007 + FR-015 WP-7..WP-10).
+# The INDEPENDENT ORACLE — run by the driver, OUTSIDE the model.
+# gate: human (before-start VM/TLS/LUKS2 inputs, before-exit rehearsal sets + presentation reviewers, release sign-offs).
+# X4/X5 must run ON THE DEMO VM: set P19_DEMO_HOST (TLS probe target) and P19_ON_DEMO_VM=1. Off the VM they are RED
+# by design — this phase cannot be green from a laptop.
+set -uo pipefail
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || pwd)"
+fail=0
+red(){ echo "  RED  $*"; fail=1; }
+grn(){ echo "  ok   $*"; }
+need_file(){ if [ -s "$1" ] && [ "$(wc -c < "$1")" -ge "${2:-1}" ]; then grn "$1"; else red "missing/too-small: $1"; fi; }
+CHECK_ID=p19; . docs/spec/ap-kavach/pipeline/checks/lib/common.sh
+
+echo "== P19 exit-criteria =="
+
+for f in deploy/kavach-demo/docker-compose.yml deploy/kavach-demo/install.sh deploy/kavach-demo/nginx/kavach.conf \
+         deploy/kavach-demo/tests/compose-lint.sh deploy/kavach-demo/scripts/check-disk-encryption.sh Dockerfile.kavach-ui \
+         apps/kavach-api/migrations/007_rehearsal_fr007.sql apps/kavach-api/eval/sets/rehearsal.v1.json \
+         apps/kavach-api/eval/sets/alt-schema.v1.json scripts/check-published-ports.mjs scripts/check-timescale-apache.mjs; do need_file "$f"; done
+preflight_gate P19
+
+# P19-X1  AMB-19: only 443/80 published
+run_ok P19-X1 "published ports" "docker compose -f deploy/kavach-demo/docker-compose.yml config --format json | node scripts/check-published-ports.mjs"
+# P19-X2
+run_ok P19-X2 "timescale apache-only + compose-lint" "node scripts/check-timescale-apache.mjs && bash deploy/kavach-demo/tests/compose-lint.sh"
+
+# P19-X3  PARTIAL oracle: the rehearsal runs need the VM, the LLM key and an operator. The check only asserts that run
+#   records were committed to docs/reviews/; ">= 50 scored per run, 2 runs within 48 h, 10/10 alt-schema" is judged at the gate.
+n=$(ls -1 docs/reviews/ 2>/dev/null | grep -ciE 'rehearsal' | tr -d ' ')
+[ "${n:-0}" -ge 2 ] && grn "P19-X3 rehearsal records in docs/reviews/ ($n)" || red "P19-X3 fewer than 2 rehearsal records in docs/reviews/ (${n:-0})"
+grep -rlsiE 'ALT_SCHEMA|alt-schema' docs/reviews/ >/dev/null 2>&1 && grn "P19-X3 alt-schema rehearsal record present" || red "P19-X3 no ALT_SCHEMA rehearsal record in docs/reviews/"
+
+# P19-X4  TLS 1.3 only (on the VM)
+if [ -n "${P19_DEMO_HOST:-}" ] && command -v testssl.sh >/dev/null; then
+  run_ok P19-X4 "testssl.sh --protocols $P19_DEMO_HOST:443" "testssl.sh --quiet --protocols $P19_DEMO_HOST:443"
+  log="$CHECK_LOG_DIR/P19-X4.log"
+  grep -E 'TLS 1\.3' "$log" | grep -qi 'offered' && ! grep -E 'TLS 1\.3' "$log" | grep -qi 'not offered' \
+    && grn "P19-X4 TLS 1.3 offered" || red "P19-X4 TLS 1.3 not offered"
+  if grep -E 'TLS 1(\.[012])? |SSLv[23]' "$log" | grep -vi 'not offered' | grep -qi 'offered'; then red "P19-X4 TLS <= 1.2 / SSL offered"
+  else grn "P19-X4 TLS 1.2 and lower not offered"; fi
+else red "P19-X4 needs P19_DEMO_HOST and testssl.sh (run on/against the demo VM)"; fi
+
+# P19-X5  LUKS2 aes-xts-plain64 512-bit (on the VM; sudo -n so the driver never blocks on a password prompt)
+if [ "${P19_ON_DEMO_VM:-0}" = 1 ]; then
+  run_ok P19-X5 "disk encryption (LUKS2, aes-xts-plain64, 512-bit)" "sudo -n bash deploy/kavach-demo/scripts/check-disk-encryption.sh"
+else red "P19-X5 must run on the demo VM (P19_ON_DEMO_VM=1, passwordless sudo for this one script)"; fi
+
+# P19-X6  all global gates (TG-*) + every phase's exit commands re-run
+run_ok P19-X6 "TG-CONTRACTS/ENV-CLOSURE" "python3 docs/spec/ap-kavach/contracts/validate.py"
+run_ok P19-X6 "TG-DATA-MODEL" "bash docs/spec/ap-kavach/data-model/verify.sh"
+run_ok P19-X6 "TG-ERROR-CLOSURE" "node scripts/check-error-codes.mjs apps/kavach-api apps/cctns-simulator packages/ai-signoff services/analytics"
+run_ok P19-X6 "TG-LICENCE (npm + pip)" \
+  "npm run check:licences && (cd services/analytics && pip-licenses --from=mixed --partial-match --allow-only=\"MIT;BSD;Apache;PostgreSQL;ISC;Python Software Foundation;Mozilla Public License 2.0;GNU Lesser General Public License\")"
+run_ok P19-X6 "full regression (3 APIs + kavach-api + a11y)" \
+  "npm run test:dopams && npm run test:forensic && npm run test:social-media && npm --workspace apps/kavach-api run test && npm run test:e2e:a11y"
+for p in p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18; do
+  run_ok P19-X6-$p "re-run checks/$p.sh" "CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/$p.sh"
+done
+
+human_note "before start (operator): AMB-10 VMs, TLS certificate, LUKS2 data disk"
+human_note "before exit (operator): REHEARSAL set + alt-schema fixture, presentation reviewers, LLM key on the bundle"
+human_note "release: Telugu native review signed; PPB-001 decision recorded (synthetic data only to a cloud LLM); uninstall.sh is operator-only"
+
+echo "== $([ $fail -eq 0 ] && echo 'GREEN — P19 exit-criteria met' || echo 'RED — P19 not complete') =="
+exit $fail

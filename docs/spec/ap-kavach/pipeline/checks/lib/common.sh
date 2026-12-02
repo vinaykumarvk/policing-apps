@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Shared helpers for the AP KAVACH phase checks (sourced by checks/pNN.sh; never run directly).
+# Every helper is an assertion the DRIVER runs outside the model. Nothing here writes outside
+# docs/spec/ap-kavach/pipeline/logs/ (gitignored), and nothing here edits code, specs or databases.
+#
+# Conventions
+#   - The calling check has already cd'ed to the repo root and defined fail/red/grn/need_file (template).
+#   - CHECK_LOG_DIR holds full command output; only a tail is echoed on failure.
+#   - ripgrep is not assumed (it is a shell function in interactive zsh, absent in bash): grep -E / perl are used.
+
+PIPE_DIR="docs/spec/ap-kavach/pipeline"
+CHECK_LOG_DIR="${CHECK_LOG_DIR:-$PIPE_DIR/logs/checks/${CHECK_ID:-adhoc}-$(date +%Y%m%d-%H%M%S)}"
+mkdir -p "$CHECK_LOG_DIR"
+
+# need_dir <dir> — absence checks over a directory that does not exist yet must not pass vacuously.
+need_dir(){ if [ -d "$1" ]; then grn "dir $1"; else red "missing dir: $1"; fi; }
+
+# run_ok <criterion-id> <label> <command...> — GREEN iff the command exits 0. Output kept in the log dir.
+run_ok(){
+  local id="$1" label="$2"; shift 2
+  local log="$CHECK_LOG_DIR/${id}.log"
+  if ( eval "$*" ) >"$log" 2>&1; then grn "$id $label"; else
+    red "$id $label (exit non-zero; log: $log)"; tail -n 15 "$log" 2>/dev/null | sed 's/^/         | /'; fi
+}
+
+# count_re <ERE> <include-glob|-> <path...> — prints the number of matching lines (rg -n | wc -l equivalent).
+count_re(){
+  local re="$1" inc="$2"; shift 2
+  local paths=() p
+  for p in "$@"; do [ -e "$p" ] && paths+=("$p"); done
+  [ ${#paths[@]} -eq 0 ] && { echo 0; return; }
+  if [ "$inc" = "-" ]; then grep -rnE -- "$re" "${paths[@]}" 2>/dev/null | wc -l | tr -d ' '
+  else grep -rnE --include="$inc" -- "$re" "${paths[@]}" 2>/dev/null | wc -l | tr -d ' '; fi
+}
+
+# expect_zero <criterion-id> <label> <count> — GREEN iff count == 0.
+expect_zero(){ if [ "$3" = 0 ]; then grn "$1 $2 (0)"; else red "$1 $2 ($3 found, expected 0)"; fi; }
+
+# count_field_label_t <dir...> — CLAUDE.md pre-commit pattern  rg -U -n '<Field\b[^>]*?\slabel=\{t\(' -g '*.tsx'
+# (multi-line; perl -0777 reproduces rg -U semantics; [^>] spans newlines in both).
+count_field_label_t(){
+  local d n=0 c
+  for d in "$@"; do
+    [ -d "$d" ] || continue
+    c=$(find "$d" -name '*.tsx' -type f -print0 | xargs -0 perl -0777 -ne 'while(/<Field\b[^>]*?\slabel=\{t\(/g){print "x\n"}' 2>/dev/null | wc -l | tr -d ' ')
+    n=$((n + c))
+  done
+  echo "$n"
+}
+
+# mobile_first_static <criterion-id> <ui-src-dir...> — defaults.ui_review_criteria.mobile_first_static (machine part):
+#   no px breakpoints in CSS, no 100vh anywhere in the touched UI src. (":hover has :active" stays a reviewer item.)
+mobile_first_static(){
+  local id="$1"; shift
+  local d
+  for d in "$@"; do need_dir "$d"; done
+  expect_zero "$id" "no px media-query breakpoints in $*" "$(count_re '@media[^{]*[0-9]+px' '*.css' "$@")"
+  expect_zero "$id" "no 100vh in $*" "$(count_re '100vh' - "$@")"
+}
+
+# citizen_bilingual <criterion-id> — CLAUDE.md pre-commit verification (must stay 0 in every UI phase).
+citizen_bilingual(){ expect_zero "$1" "CLAUDE.md <Field label={t(...)}> anti-pattern in apps/citizen/src" "$(count_field_label_t apps/citizen/src)"; }
+
+# verify_twice <criterion-id> — TG-DATA-MODEL: data-model/verify.sh, 0 failed on two consecutive runs.
+verify_twice(){
+  local id="$1" i
+  for i in 1 2; do run_ok "$id" "data-model/verify.sh run $i (0 failed)" "bash docs/spec/ap-kavach/data-model/verify.sh"; done
+}
+
+# baseline_regression <criterion-id> — TS-FR001-INT-01 (the three domain API suites).
+baseline_regression(){ run_ok "$1" "baseline regression (test:dopams, test:forensic, test:social-media)" "npm run test:dopams && npm run test:forensic && npm run test:social-media"; }
+
+# need_glob <glob> — at least one file matches (e.g. a dated review record).
+need_glob(){ if compgen -G "$1" >/dev/null; then grn "exists: $1"; else red "no file matches: $1"; fi; }
+
+# preflight_gate <phase> — after the cheap artifact checks: if anything is already RED, stop before the expensive
+# criteria (docker, suites, e2e). The result is still RED (honest), just fast. CHECK_FULL=1 runs everything anyway.
+preflight_gate(){
+  if [ "$fail" -ne 0 ] && [ "${CHECK_FULL:-0}" != 1 ]; then
+    echo "  ..   expected artifacts missing: remaining exit criteria NOT attempted (CHECK_FULL=1 to force)"
+    echo "== RED — $1 not complete =="; exit 1
+  fi
+}
+
+# human_note <text> — a criterion the driver cannot decide; recorded, never counted as GREEN evidence.
+human_note(){ echo "  HUMAN $*"; }
