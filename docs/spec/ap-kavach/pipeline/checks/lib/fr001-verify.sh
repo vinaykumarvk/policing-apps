@@ -7,7 +7,7 @@ OUT="${FR001_OUT:-$(mktemp -d)}"; pass=0; fail=0
 ok()  { echo "PASS  $1"; pass=$((pass+1)); }
 bad() { echo "FAIL  $1  -- $2"; fail=$((fail+1)); }
 q()   { psql -h localhost -p "$PORT" -U postgres -d "$1" -v ON_ERROR_STOP=1 -q -t -A -c "$2" 2>&1; }
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1; }
+cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
 
 # 0. database server (same image as data-model/verify.sh)
