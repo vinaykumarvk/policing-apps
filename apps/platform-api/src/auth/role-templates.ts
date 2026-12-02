@@ -318,9 +318,53 @@ const BASE_ROLE_TEMPLATES: readonly RoleTemplate[] = [
   },
 ];
 
+export const AP_TENANT_ID = "ap-police";
+
+/**
+ * AP user templates (LLD FR-008 §5.2). Users created from them get NO data scope until a posting exists: scope comes
+ * only from postings (jurisdiction.paths is filled from the active postings when claims are minted, §7.1).
+ */
+function apRoleTemplates(): RoleTemplate[] {
+  const find = (id: string): RoleTemplate => {
+    const template = BASE_ROLE_TEMPLATES.find((entry) => entry.id === id);
+    if (!template) throw new Error(`role template ${id} missing`);
+    return template;
+  };
+  const kavach: UserEntitlement = { module: "kavach", domain: "kavach", permissions: ["kavach:use"] };
+  const common = {
+    tenantId: AP_TENANT_ID,
+    orgId: AP_TENANT_ID,
+    unitIds: [AP_TENANT_ID],
+    orgScope: "org",
+    jurisdiction: { country: "IN", state: "AP", districts: [], police_stations: [], scope: "state", paths: [] } as JurisdictionClaim,
+    clearance: find("intelligence_analyst").clearance,
+    assignment: { case_ids: [], queue_ids: [], evidence_ids: [], jurisdiction_wide: true, domain_wide: false },
+    purposeAllowed: ["investigation", "forensic_review", "intelligence_analysis", "crime_analytics"],
+  };
+  return [
+    {
+      id: "ap_officer",
+      label: "AP Police officer",
+      persona: "ap_officer",
+      ...common,
+      entitlements: [...find("investigating_officer").entitlements, kavach],
+    },
+    {
+      id: "ap_analyst",
+      label: "AP analyst",
+      persona: "ap_analyst",
+      ...common,
+      entitlements: [...find("intelligence_analyst").entitlements, kavach],
+    },
+  ];
+}
+
+export const AP_ROLE_TEMPLATES: readonly RoleTemplate[] = apRoleTemplates();
+
 export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   ...BASE_ROLE_TEMPLATES,
   ...STATE_PROFILES.flatMap(stateTemplates),
+  ...AP_ROLE_TEMPLATES,
 ];
 
 export function findRoleTemplate(id: string): RoleTemplate | undefined {

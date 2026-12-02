@@ -1,17 +1,73 @@
-// Applies platform migrations in order, then bootstraps the initial admin user
-// when the user table is empty. Bootstrap credentials arrive via environment
-// (Secret Manager in cloud) and are never logged.
+// Applies platform migrations in order, then seeds the AP hierarchy (LLD FR-008 §4) and synchronises
+// platform.app_registry from code (§6.4), then bootstraps the initial admin user when the user table is empty.
+// Bootstrap credentials arrive via environment (Secret Manager in cloud) and are never logged.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { generateTotpSecret, hashPassword } from "./auth/crypto";
 import { findRoleTemplate } from "./auth/role-templates";
+import { seedHierarchy, type SeedHierarchyOptions } from "./seed/hierarchy-seed";
+import { syncAppRegistry } from "./seed/app-registry-sync";
 
 function migrationsDir(): string {
   // Compiled layout: dist/apps/platform-api/src/migrate-runner.js with SQL at
   // dist/apps/platform-api/src/migrations (copied by the Docker build).
   return process.env.MIGRATIONS_DIR ?? join(__dirname, "migrations");
+}
+
+export interface PlatformMigrationOptions {
+  migrationsDir?: string;
+  seed?: SeedHierarchyOptions;
+  log?: (m: string) => void;
+}
+
+/**
+ * Migrations 001…006 (each once, one transaction per file), then seedHierarchy and syncAppRegistry (both idempotent,
+ * one transaction each). Any failure throws: the CLI exits non-zero. Returns the files applied in this run.
+ */
+export async function runPlatformMigrations(pool: Pool, options: PlatformMigrationOptions = {}): Promise<string[]> {
+  const log = options.log ?? ((m: string) => console.log(m));
+  const applied: string[] = [];
+  await pool.query("CREATE SCHEMA IF NOT EXISTS platform");
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS platform.schema_migrations (
+      filename TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+
+  const dir = options.migrationsDir ?? migrationsDir();
+  const files = readdirSync(dir)
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  for (const file of files) {
+    const done = await pool.query("SELECT 1 FROM platform.schema_migrations WHERE filename = $1", [
+      file,
+    ]);
+    if (done.rowCount) {
+      continue;
+    }
+    const sql = readFileSync(join(dir, file), "utf8");
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(sql);
+      await client.query("INSERT INTO platform.schema_migrations (filename) VALUES ($1)", [file]);
+      await client.query("COMMIT");
+      applied.push(file);
+      log(`migrate-runner: applied ${file}`);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  await seedHierarchy(pool, { log, ...options.seed });
+  await syncAppRegistry(pool, { log });
+  return applied;
 }
 
 async function main(): Promise<void> {
@@ -22,41 +78,7 @@ async function main(): Promise<void> {
   }
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
   try {
-    await pool.query("CREATE SCHEMA IF NOT EXISTS platform");
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS platform.schema_migrations (
-        filename TEXT PRIMARY KEY,
-        applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      )
-    `);
-
-    const dir = migrationsDir();
-    const files = readdirSync(dir)
-      .filter((file) => file.endsWith(".sql"))
-      .sort();
-    for (const file of files) {
-      const applied = await pool.query("SELECT 1 FROM platform.schema_migrations WHERE filename = $1", [
-        file,
-      ]);
-      if (applied.rowCount) {
-        continue;
-      }
-      const sql = readFileSync(join(dir, file), "utf8");
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        await client.query(sql);
-        await client.query("INSERT INTO platform.schema_migrations (filename) VALUES ($1)", [file]);
-        await client.query("COMMIT");
-        console.log(`migrate-runner: applied ${file}`);
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-      }
-    }
-
+    await runPlatformMigrations(pool);
     await bootstrapAdmin(pool);
     await ensureDemoAdmin(pool);
     await ensureDemoScopedUsers(pool);
@@ -343,7 +365,9 @@ async function ensureAdminUserManage(pool: Pool): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error("migrate-runner: failed", error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("migrate-runner: failed", error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}

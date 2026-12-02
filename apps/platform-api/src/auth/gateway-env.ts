@@ -7,6 +7,7 @@ import { ConfigError, buildJwks, loadSigningKey } from "../../../../packages/aut
 import type { AdminEvidenceReader, AdminEvidenceSink } from "./admin-routes";
 import type { AuthGatewayOptions } from "./gateway";
 import type { IdentityAdminStore } from "./identity";
+import type { PostingStore } from "./posting-store";
 
 export interface GatewayEnvDeps {
   store: IdentityAdminStore;
@@ -14,6 +15,8 @@ export interface GatewayEnvDeps {
   evidenceReader?: AdminEvidenceReader;
   now?: () => Date;
   secureCookies?: boolean;
+  /** LLD FR-008 §7: hierarchy + postings (Postgres store in server.ts). */
+  postingStore?: PostingStore;
 }
 
 /** Throws ConfigError (variable name only) when the signing key or the previous-key list is missing/invalid. */
@@ -43,5 +46,6 @@ export async function gatewayOptionsFromEnv(
     signingKey,
     jwks,
     demoAllowAllLaunches: env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",
+    ...(deps.postingStore ? { postingStore: deps.postingStore } : {}),
   };
 }

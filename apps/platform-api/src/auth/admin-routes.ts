@@ -9,6 +9,7 @@ import {
 import type { PlatformClaims } from "../../../../packages/authz/src";
 import { generateTotpSecret, hashPassword } from "./crypto";
 import type { IdentityAdminStore, PlatformUser } from "./identity";
+import { postingRolesView } from "./ap-roles";
 import { findRoleTemplate, ROLE_TEMPLATES } from "./role-templates";
 
 const ADMIN_ROOT = "/api/v1/platform/admin";
@@ -140,6 +141,8 @@ export async function handleAdminRoute(
         org_id: template.orgId,
         entitlements: template.entitlements,
       })),
+      // AT-FR008-03 / API-PLAT-012: the AP posting roles (RLR-POSTING) with node levels and rank levels.
+      posting_roles: postingRolesView(),
     });
   }
   if (request.method === "POST" && segments.length === 0) {
@@ -300,7 +303,8 @@ function isUsersRoute(pathname: string): boolean {
   return pathname === ADMIN_PREFIX || pathname.startsWith(`${ADMIN_PREFIX}/`);
 }
 
-async function audit(
+/** Allow-evidence for an admin action ('platform.admin.*'), recorded in the decision ledger (NFR-5, LLD FR-008 §14). */
+export async function audit(
   context: AdminRouteContext,
   request: Request,
   action: string,

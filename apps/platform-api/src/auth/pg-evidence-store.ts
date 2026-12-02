@@ -19,6 +19,15 @@ export interface StoredDecisionEvidence {
   path: string;
   action: string;
   claims_snapshot: object;
+  resource?: object;
+}
+
+function parseDetail(detail: string): unknown {
+  try {
+    return JSON.parse(detail);
+  } catch {
+    return detail;
+  }
 }
 
 export function createPgEvidenceStore(pool: Pool): EvidenceStore {
@@ -45,7 +54,9 @@ export function createPgEvidenceStore(pool: Pool): EvidenceStore {
             evidence.path,
             evidence.action,
             JSON.stringify(evidence.claims_snapshot),
-            JSON.stringify(evidence.resource),
+            // The ledger table has no detail column: an admin action's detail (e.g. posting user, node, dates, additional
+            // charge — LLD FR-008 §14, AT-FR008-15) is kept inside the resource JSON so it is persisted and readable.
+            JSON.stringify(evidence.detail ? { ...evidence.resource, detail: parseDetail(evidence.detail) } : evidence.resource),
             JSON.stringify(evidence.redaction_decision),
             JSON.stringify(evidence.decision_inputs),
             evidence.retrieval ? JSON.stringify(evidence.retrieval) : null,
@@ -54,7 +65,7 @@ export function createPgEvidenceStore(pool: Pool): EvidenceStore {
         );
       } catch (error) {
         // The ledger must never take the request path down, but a write
-        // failure is an operational incident — log it loudly for alerting.
+        // failure is an operational incident â log it loudly for alerting.
         console.error(
           JSON.stringify({
             alert: "decision-evidence-write-failed",
@@ -67,7 +78,7 @@ export function createPgEvidenceStore(pool: Pool): EvidenceStore {
     listRecent: async (limit) => {
       const result = await pool.query<StoredDecisionEvidence>(
         `SELECT decision_id, occurred_at, correlation_id, outcome, reason,
-                policy_version, path, action, claims_snapshot
+                policy_version, path, action, claims_snapshot, resource
            FROM platform.authorization_decision_evidence
           ORDER BY occurred_at DESC
           LIMIT $1`,

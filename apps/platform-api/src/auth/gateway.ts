@@ -13,6 +13,10 @@ import {
 import { createSessionToken, matchTotpStep, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
 import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
+import { handleHierarchyRoute, isHierarchyRoute } from "./hierarchy-routes";
+import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
+import { todayIst, type PostingStore } from "./posting-store";
+import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
 import type { JWK } from "jose";
 import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/authz/src";
 
@@ -37,6 +41,11 @@ export interface AuthGatewayOptions {
   jwks?: { keys: JWK[] };
   /** DEMO MODE ONLY: bypass per-app launch entitlement for any signed-in session. */
   demoAllowAllLaunches?: boolean;
+  /**
+   * AP hierarchy + postings (LLD FR-008 §7). When set, claims carry jurisdiction.paths / postings from the ACTIVE
+   * postings at todayIst(now) (§7.1), and the hierarchy, posting and me/scope routes are served.
+   */
+  postingStore?: PostingStore;
 }
 
 export interface AuthGateway {
@@ -88,6 +97,9 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   const mintFor = async (found: NonNullable<Awaited<ReturnType<typeof sessionUserFor>>>): Promise<PlatformClaims> => {
     const entitlements = await options.store.getEntitlements(found.user.userId);
     const current = now();
+    const activePostings = options.postingStore
+      ? await options.postingStore.activePostings(found.user.userId, todayIst(current))
+      : undefined;
     return mintPlatformClaims({
       user: found.user,
       entitlements,
@@ -95,6 +107,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       mfaVerifiedAt: current.toISOString(),
       authMethod: found.session.authMethod,
       now: current,
+      activePostings,
     });
   };
 
@@ -115,6 +128,21 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       }
       return json(200, options.jwks, { "cache-control": "public, max-age=300" });
     }
+    if (options.postingStore && (isHierarchyRoute(url.pathname) || url.pathname === MY_SCOPE_PATH)) {
+      // AUTH-PLAT-001/002 (SR-NONE) and AUTH-PLAT-006 (SR-OWN): any valid platform session.
+      const found = await sessionUserFor(request).catch(() => null);
+      if (!found) {
+        return json(401, { error: { code: "AUTH_REQUIRED" } });
+      }
+      const claims = await mintFor(found).catch(() => null);
+      if (!claims) {
+        return json(401, { error: { code: "CLAIMS_DENIED" } });
+      }
+      if (url.pathname === MY_SCOPE_PATH) {
+        return request.method === "GET" ? handleMyScope(found.user, options.postingStore, now()) : null;
+      }
+      return handleHierarchyRoute(request, options.postingStore);
+    }
     if (isAdminRoute(url.pathname)) {
       const claims = await mintForSession(request).catch(() => null);
       if (!claims || !callerCanManageUsers(claims)) {
@@ -133,13 +161,25 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
           ? json(403, { error: { code: "USER_MANAGE_PERMISSION_REQUIRED" } })
           : json(401, { error: { code: "AUTH_REQUIRED" } });
       }
-      return handleAdminRoute(request, {
+      const adminContext = {
         store: options.store,
         claims,
         evidenceSink: options.evidenceSink,
         evidenceReader: options.evidenceReader,
         now,
-      });
+      };
+      const postingMatch = options.postingStore ? matchPostingRoute(url.pathname) : null;
+      if (options.postingStore && postingMatch) {
+        const response = await handlePostingRoute(
+          request,
+          { ...adminContext, postingStore: options.postingStore },
+          postingMatch,
+        );
+        if (response) {
+          return response;
+        }
+      }
+      return handleAdminRoute(request, adminContext);
     }
     if (!url.pathname.startsWith("/api/v1/platform/auth/")) {
       return null;

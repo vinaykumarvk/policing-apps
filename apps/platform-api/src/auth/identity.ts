@@ -2,12 +2,18 @@
 // Claims are minted fresh per request (validatePlatformClaims enforces a
 // 15-minute max age) and must always pass the shared authz validator.
 import {
+  postingClaim,
+  resolveScopePaths,
+  scopeForLevel,
   validatePlatformClaims,
   type AssignmentClaim,
   type ClearanceClaim,
   type DomainPermissionClaim,
+  type HierarchyLevel,
   type JurisdictionClaim,
   type PlatformClaims,
+  type PostingClaim,
+  type PostingRole,
 } from "../../../../packages/authz/src";
 
 export const PLATFORM_IDP_SOURCE = "platform-idp";
@@ -77,6 +83,58 @@ export interface MintClaimsInput {
   authMethod?: "totp" | "password";
   now: Date;
   ttlSeconds?: number;
+  /**
+   * FR-008 §7.1: the user's ACTIVE postings at todayIst(now), joined with their nodes (§7.1 query order). When given,
+   * jurisdiction.paths / jurisdiction.scope / postings are derived from them; the stored jurisdiction JSON is never
+   * rewritten. Omitted (no posting store) → legacy claims without paths.
+   */
+  activePostings?: ReadonlyArray<ActivePostingInput>;
+}
+
+export interface ActivePostingInput {
+  nodePath: string;
+  nodeLevel: HierarchyLevel;
+  nodeNameEn: string;
+  roleTemplate: PostingRole;
+  isAdditionalCharge: boolean;
+}
+
+/** STATE … POLICE_STATION, broadest first (§7.1 "broadest row level"). */
+const LEVEL_BREADTH: readonly HierarchyLevel[] = [
+  "STATE",
+  "STATEWIDE_UNIT",
+  "RANGE",
+  "COMMISSIONERATE",
+  "DISTRICT",
+  "SUB_DIVISION",
+  "CIRCLE",
+  "POLICE_STATION",
+];
+
+function postingJurisdiction(
+  stored: JurisdictionClaim,
+  rows: ReadonlyArray<ActivePostingInput>,
+): { jurisdiction: JurisdictionClaim; postings: PostingClaim[] } {
+  const paths = resolveScopePaths(rows.map((row) => ({ path: row.nodePath })));
+  const broadest = [...rows].sort((a, b) => LEVEL_BREADTH.indexOf(a.nodeLevel) - LEVEL_BREADTH.indexOf(b.nodeLevel))[0];
+  return {
+    jurisdiction: {
+      ...stored,
+      districts: [...stored.districts],
+      police_stations: [...stored.police_stations],
+      scope: broadest ? scopeForLevel(broadest.nodeLevel) : stored.scope,
+      paths,
+    },
+    postings: rows.map((row) =>
+      postingClaim({
+        path: row.nodePath,
+        role_template: row.roleTemplate,
+        is_additional_charge: row.isAdditionalCharge,
+        level: row.nodeLevel,
+        name_en: row.nodeNameEn,
+      }),
+    ),
+  };
 }
 
 export function mintPlatformClaims(input: MintClaimsInput): PlatformClaims {
@@ -87,6 +145,7 @@ export function mintPlatformClaims(input: MintClaimsInput): PlatformClaims {
     permissions: [...entitlement.permissions],
   }));
   const modules = [...new Set(entitlements.map((entitlement) => entitlement.module))];
+  const scoped = input.activePostings ? postingJurisdiction(user.jurisdiction, input.activePostings) : null;
 
   const claims: PlatformClaims = {
     schema_version: "platform.claims.v1",
@@ -111,7 +170,7 @@ export function mintPlatformClaims(input: MintClaimsInput): PlatformClaims {
       unit_ids: [...user.unitIds],
       scope: user.orgScope,
     },
-    jurisdiction: user.jurisdiction,
+    jurisdiction: scoped ? scoped.jurisdiction : user.jurisdiction,
     clearance: user.clearance,
     assignment: user.assignment,
     purpose: { allowed: [...user.purposeAllowed] },
@@ -121,6 +180,7 @@ export function mintPlatformClaims(input: MintClaimsInput): PlatformClaims {
       methods: [input.authMethod ?? "totp"],
       verified_at: input.mfaVerifiedAt,
     },
+    ...(scoped ? { postings: scoped.postings } : {}),
   };
 
   const validation = validatePlatformClaims(claims, { now });

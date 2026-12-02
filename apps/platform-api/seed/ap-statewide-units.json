@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "generated_by": "LLD FR-008 §4.2 (state-wide units; Telugu names are drafts pending native review, operator item O-2)",
+  "nodes": [
+    { "node_id": "SWU_CID", "code": "SWU_CID", "level": "STATEWIDE_UNIT", "name_en": "Crime Investigation Department", "name_te": "నేర పరిశోధన విభాగం", "parent_code": "AP", "path": "ap.swu_cid", "cctns_ps_cd": null, "latitude": null, "longitude": null, "coords_withheld": false },
+    { "node_id": "SWU_CYBER", "code": "SWU_CYBER", "level": "STATEWIDE_UNIT", "name_en": "Cyber Crime", "name_te": "సైబర్ క్రైమ్", "parent_code": "AP", "path": "ap.swu_cyber", "cctns_ps_cd": null, "latitude": null, "longitude": null, "coords_withheld": false },
+    { "node_id": "SWU_GRP", "code": "SWU_GRP", "level": "STATEWIDE_UNIT", "name_en": "Government Railway Police", "name_te": "ప్రభుత్వ రైల్వే పోలీస్", "parent_code": "AP", "path": "ap.swu_grp", "cctns_ps_cd": null, "latitude": null, "longitude": null, "coords_withheld": false },
+    { "node_id": "SWU_WOMEN", "code": "SWU_WOMEN", "level": "STATEWIDE_UNIT", "name_en": "Women Police Stations", "name_te": "మహిళా పోలీస్ స్టేషన్లు", "parent_code": "AP", "path": "ap.swu_women", "cctns_ps_cd": null, "latitude": null, "longitude": null, "coords_withheld": false },
+    { "node_id": "SWU_INT", "code": "SWU_INT", "level": "STATEWIDE_UNIT", "name_en": "Intelligence", "name_te": "ఇంటెలిజెన్స్", "parent_code": "AP", "path": "ap.swu_int", "cctns_ps_cd": null, "latitude": null, "longitude": null, "coords_withheld": false }
+  ]
+}

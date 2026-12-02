@@ -6,6 +6,7 @@ import { createAuthGateway, type AuthGateway } from "./auth/gateway";
 import { gatewayOptionsFromEnv } from "./auth/gateway-env";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
+import { createPgPostingStore } from "./auth/pg-posting-store";
 import { createCaseProjectionService } from "./services/case-projection";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 
@@ -39,6 +40,9 @@ async function initGateway(): Promise<void> {
         store: createPgIdentityStore(gatewayPool),
         evidenceSink: evidenceStore,
         evidenceReader: evidenceStore,
+        postingStore: createPgPostingStore(gatewayPool),
+        // LLD FR-008 D-2: the gateway (posting status, claims) uses the same clock as the platform app.
+        ...(fixedNow.now ? { now: fixedNow.now } : {}),
       }),
     );
   } catch (err) {
