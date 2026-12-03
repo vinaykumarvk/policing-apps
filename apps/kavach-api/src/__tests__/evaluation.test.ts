@@ -97,6 +97,8 @@ async function version(modelName: string, status = "CANDIDATE", modelType = "CLU
      VALUES ($1, 't-' || gen_random_uuid(), $2, $3, repeat('b', 64), '{}'::jsonb, COALESCE($4::timestamptz, now())) RETURNING model_version_id::text AS id`,
     [modelName, modelType, status, createdAt ?? null],
   );
+  // AM-013-1: the insert trigger forces CANDIDATE; test setup (owner, in place of earlier harness runs) sets the status
+  if (status !== "CANDIDATE") await owner.query("UPDATE kavach.model_version SET status = $2 WHERE model_version_id = $1", [r.rows[0].id, status]);
   return r.rows[0].id;
 }
 

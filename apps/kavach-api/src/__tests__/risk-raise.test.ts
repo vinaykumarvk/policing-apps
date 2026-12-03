@@ -29,6 +29,8 @@ async function newModelVersion(): Promise<string> {
     `INSERT INTO kavach.model_version (model_name, version, model_type, status, training_data_sha256, params)
      VALUES ('risk_rf', 'p15-' || gen_random_uuid(), 'CLASSIFIER', 'APPROVED', repeat('a', 64), '{}'::jsonb) RETURNING model_version_id::text AS id`,
   );
+  // AM-013-1: the insert trigger forces CANDIDATE; test setup (owner) moves it to APPROVED in place of the FR-013 harness
+  await owner.query("UPDATE kavach.model_version SET status = 'APPROVED' WHERE model_version_id = $1", [r.rows[0].id]);
   return r.rows[0].id;
 }
 

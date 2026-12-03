@@ -13,7 +13,7 @@ CREATE INDEX IF NOT EXISTS ix_eval_run_model ON kavach.evaluation_run (model_ver
 -- evaluation_metric / fairness_metric rows in the same transaction. NOT_FOUND / CONFLICT are internal signals.
 CREATE OR REPLACE FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text)
 RETURNS TABLE (status_before text, status_after text, transitions text[])
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = kavach, public, pg_temp AS $$   -- AM-013-1: the only writer of model_version.status
 DECLARE r kavach.evaluation_run; mv kavach.model_version; t text[] := '{}'; prev uuid;
 BEGIN
   SELECT * INTO r FROM kavach.evaluation_run WHERE eval_run_id = p_run FOR UPDATE;
@@ -50,3 +50,19 @@ BEGIN
                       (SELECT m.status::text FROM kavach.model_version m WHERE m.model_version_id = mv.model_version_id), t;
 END $$;
 REVOKE ALL ON FUNCTION kavach.complete_evaluation_run(uuid, boolean, jsonb, text) FROM PUBLIC;
+
+-- AM-013-1 (P17 review, operator decision 2026-12-03): a model version is born CANDIDATE; only
+-- kavach.complete_evaluation_run (SECURITY DEFINER above, owner = migrator) changes status. Same DDL as the end of
+-- data-model/schema-kavach.sql; runtime grants (column-limited UPDATE without status, analytics INSERT on
+-- evaluation_set) are in migrations-grants/grants.sql. The table-wide UPDATE granted earlier by 012 is revoked here so
+-- that grants.sql's column-level grant is the only UPDATE right left (grants.sql runs after every migration).
+CREATE OR REPLACE FUNCTION kavach.model_version_insert_guard_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN NEW.status := 'CANDIDATE'; RETURN NEW; END $$;
+DROP TRIGGER IF EXISTS trg_model_version_insert_guard ON kavach.model_version;
+CREATE TRIGGER trg_model_version_insert_guard BEFORE INSERT ON kavach.model_version
+  FOR EACH ROW EXECUTE FUNCTION kavach.model_version_insert_guard_fn();
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_analytics_runtime') THEN
+    REVOKE UPDATE ON kavach.model_version FROM kavach_analytics_runtime;
+  END IF;
+END $$;
