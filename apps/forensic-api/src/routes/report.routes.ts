@@ -7,6 +7,12 @@ import { STEPUP_AUDIT_CONSUME, writeStepUpAudit } from "../workflow-bridge/audit
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
 import { createRoleGuard, sendApiError } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
+import { auditRaise, legacyDeps } from "../ai-signoff-audit";
+import { raiseReportOutput } from "../ai-signoff-registry";
+
+/** F-7: transitions of an ai_assisted report that are sign-offs (APPROVE ⇔ CONCUR, REJECT ⇔ REJECT). */
+const REPORT_SIGNOFF_TRANSITIONS: Record<string, "approve" | "reject"> = { APPROVE: "approve", REJECT: "reject" };
 
 const requireReportPublish = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -336,26 +342,73 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   });
 
   app.post("/api/v1/reports", {
-    schema: { body: { type: "object", additionalProperties: false, required: ["caseId", "title"], properties: { caseId: { type: "string", format: "uuid" }, title: { type: "string" }, templateId: { type: "string" } } } },
+    schema: {
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["caseId", "title"],
+        properties: {
+          caseId: { type: "string", format: "uuid" },
+          title: { type: "string" },
+          templateId: { type: "string" },
+          // API-LEG-016: the DRAFTED_DOCUMENT output of a generated draft whose text this report carries
+          outputId: { type: "string", format: "uuid" },
+        },
+      },
+    },
   }, async (request, reply) => {
     try {
-      const { caseId, title, templateId } = request.body as { caseId: string; title: string; templateId?: string };
+      const { caseId, title, templateId, outputId } = request.body as { caseId: string; title: string; templateId?: string; outputId?: string };
       const { userId } = request.authUser!;
 
       const caseCheck = await query(`SELECT 1 FROM forensic_case WHERE case_id = $1`, [caseId]);
       if (caseCheck.rows.length === 0) {
         return send404(reply, "CASE_NOT_FOUND", "Case not found");
       }
+      let requester: string | null = null;
+      if (outputId) {
+        // only an unbound forensic DRAFTED_DOCUMENT (a generated draft) may be carried into a report
+        const draft = await query(
+          `SELECT 1 FROM ai_output WHERE output_id = $1 AND app = 'forensic' AND output_type = 'DRAFTED_DOCUMENT' AND subject_ref IS NULL`,
+          [outputId],
+        );
+        if (draft.rows.length === 0) return send404(reply, "NOT_FOUND", "Generated draft not found");
+        requester = (await query(`SELECT username FROM user_account WHERE user_id = $1`, [userId])).rows[0]?.username ?? null;
+        if (!requester) return sendError(reply, 403, "FORBIDDEN", "No local account");
+      }
 
       const refResult = await query(`SELECT 'EF-RPT-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('forensic_report_ref_seq')::text, 6, '0') AS ref`);
       const reportRef = refResult.rows[0].ref;
-      const result = await query(
-        `INSERT INTO report (case_id, title, template_id, report_ref, created_by) VALUES ($1, $2, $3, $4, $5)
-         RETURNING report_id, case_id, title, report_type, template_id, report_ref, state_id, version_number, created_by, created_at`,
-        [caseId, title, templateId || null, reportRef, userId],
-      );
+      const client = await getClient();
+      let report: Record<string, unknown>;
+      let raisedId: string | null = null;
+      try {
+        await client.query("BEGIN");
+        const result = await client.query(
+          `INSERT INTO report (case_id, title, template_id, report_ref, created_by) VALUES ($1, $2, $3, $4, $5)
+           RETURNING report_id, case_id, title, report_type, template_id, report_ref, state_id, version_number, created_by, created_at`,
+          [caseId, title, templateId || null, reportRef, userId],
+        );
+        report = result.rows[0];
+        if (outputId && requester) {
+          // FR-012-legacy §5 D-14/F-7: the report-bound DRAFTED_DOCUMENT (requested by the saving officer, sourced from the
+          // generated draft) is raised and linked in the same transaction — linking makes the report ai_assisted (one-way).
+          raisedId = await raiseReportOutput(client, String(report.report_id), requester, [{ type: "ai_output", outputId }]);
+          report.ai_assisted = true;
+          report.ai_output_id = raisedId;
+        }
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw e;
+      } finally {
+        client.release();
+      }
+      if (raisedId && requester) {
+        await auditRaise({ outputId: raisedId, outputType: "DRAFTED_DOCUMENT", subjectRef: `report:${report.report_id}`, requestedBy: requester, requestId: String(request.id), actorUserId: userId });
+      }
       reply.code(201);
-      return { report: result.rows[0] };
+      return { report, ...(raisedId ? { outputId: raisedId } : {}) };
     } catch (err: unknown) {
       request.log.error(err, "Failed to create report");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
@@ -481,18 +534,47 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   app.post("/api/v1/reports/:id/transition", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, required: ["transitionId"], properties: { transitionId: { type: "string" }, remarks: { type: "string" } } },
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["transitionId"],
+        properties: { transitionId: { type: "string", maxLength: 100 }, remarks: { type: "string", maxLength: 2000 }, ...LEGACY_SIGNOFF_PROPERTIES },
+        // contract dependentRequired {decision: [basis]} (draft-07 spelling for Fastify's AJV)
+        dependencies: { decision: ["basis"], basis: ["decision"] },
+      },
     },
   }, async (request, reply) => {
     try {
       const { id } = request.params as { id: string };
-      const { transitionId, remarks } = request.body as { transitionId: string; remarks?: string };
+      const { transitionId, remarks, decision, basis, modifiedPayload } = request.body as {
+        transitionId: string; remarks?: string; decision?: Decision; basis?: string; modifiedPayload?: object;
+      };
       const { userId, roles } = request.authUser!;
 
       // Business logic checks use best-effort state read; transition validation is atomic in engine
-      const target = getAvailableTransitions("forensic_report",
-        (await query(`SELECT state_id FROM report WHERE report_id = $1`, [id])).rows[0]?.state_id ?? "",
-      ).find((t) => t.transitionId === transitionId);
+      const current = (await query(`SELECT state_id, ai_assisted FROM report WHERE report_id = $1`, [id])).rows[0] as
+        | { state_id: string; ai_assisted: boolean }
+        | undefined;
+      const target = getAvailableTransitions("forensic_report", current?.state_id ?? "").find((t) => t.transitionId === transitionId);
+
+      // F-7 (FR-012-legacy §5, API-LEG-012): APPROVE / REJECT of an AI-assisted report is a sign-off — a thin wrapper
+      // over signOffAndApply; the registry stamps approved_at/approved_by + swaps the link in ONE statement and runs the
+      // transition on the same client. PUBLISH keeps its step-up path below (PC-001) and needs no new sign-off.
+      const signoffKind = REPORT_SIGNOFF_TRANSITIONS[transitionId];
+      if (current?.ai_assisted === true && signoffKind) {
+        if (!decision || !basis) return sendError(reply, 400, "VALIDATION_ERROR", "decision and basis are required to approve or reject an AI-assisted report");
+        if ((signoffKind === "reject") !== (decision === "REJECT")) {
+          return sendError(reply, 400, "VALIDATION_ERROR", "APPROVE needs decision CONCUR; REJECT needs decision REJECT");
+        }
+        const outcome = await runLegacySignoff(
+          legacyDeps(),
+          request,
+          `report:${id}`,
+          { decision, basis, ...(modifiedPayload !== undefined ? { modifiedPayload } : {}) },
+          remarks !== undefined ? { remarks } : {},
+        );
+        return sendOutcome(reply, outcome);
+      }
 
       // Role guard: only SUPERVISOR / ADMINISTRATOR may publish
       if (target?.toStateId === "PUBLISHED") {
@@ -509,12 +591,27 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         }
       }
 
-      // FR-11 AC-03: Record approved_at on APPROVED transition
+      // FR-11 AC-03: Record approved_at on APPROVED transition — non-AI reports keep the route, but the stamp and the
+      // transition now commit together (FR-012-legacy §5 F-7: one transaction, no stamp without the state change).
       if (target?.toStateId === "APPROVED") {
-        await query(
-          `UPDATE report SET approved_at = NOW(), approved_by = $1 WHERE report_id = $2`,
-          [userId, id],
-        );
+        const client = await getClient();
+        try {
+          await client.query("BEGIN");
+          await client.query(`UPDATE report SET approved_at = NOW(), approved_by = $1 WHERE report_id = $2`, [userId, id]);
+          const approved = await executeTransition(id, "forensic_report", transitionId, userId, "OFFICER", roles, remarks, undefined, client);
+          if (!approved.success) {
+            await client.query("ROLLBACK");
+            if (approved.error === "ENTITY_NOT_FOUND") return send404(reply, "REPORT_NOT_FOUND", "Report not found");
+            return sendError(reply, 409, approved.error || "TRANSITION_FAILED", "Report transition failed");
+          }
+          await client.query("COMMIT");
+          return { success: true, newStateId: approved.newStateId };
+        } catch (e) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw e;
+        } finally {
+          client.release();
+        }
       }
 
       // FR-015 WP-5: the workflow bridge routes every transition that can reach PUBLISHED (decided from the definition,

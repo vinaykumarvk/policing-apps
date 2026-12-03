@@ -6,6 +6,8 @@ import { dataScope, pathPredicate } from "../scope-filter";
 
 export async function registerSearchRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/search", async (request, reply) => {
+    // AM-P07-NL (P12): resolve the FR-008 scope BEFORE the try (ScopeError → 403 via the app error handler)
+    const scope = dataScope(request);
     try {
       const {
         q,
@@ -38,6 +40,7 @@ export async function registerSearchRoutes(app: FastifyInstance): Promise<void> 
         riskBands: risk_bands ? risk_bands.split(",") : undefined,
         dateFrom: date_from,
         dateTo: date_to,
+        ...(scope.mode === "paths" ? { scopePaths: scope.paths } : {}),
       });
 
       return results;

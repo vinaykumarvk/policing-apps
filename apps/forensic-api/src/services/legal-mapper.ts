@@ -41,19 +41,22 @@ export async function suggestStatutes(text: string): Promise<MappingSuggestion[]
   return suggestions;
 }
 
-export async function autoMapEntity(entityType: string, entityId: string, text: string): Promise<DbRow[]> {
+type Db = { query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }> };
+
+/** AUTO mappings for an entity; `db` = the caller's transaction client (F-5 raises + links in the same transaction). */
+export async function autoMapEntity(entityType: string, entityId: string, text: string, db: Db = { query }): Promise<DbRow[]> {
   const suggestions = await suggestStatutes(text);
   const mappings: DbRow[] = [];
 
   for (const suggestion of suggestions) {
     // Check if mapping already exists
-    const existing = await query(
+    const existing = await db.query(
       `SELECT 1 FROM legal_mapping WHERE entity_type = $1 AND entity_id = $2 AND statute_id = $3`,
       [entityType, entityId, suggestion.statuteId]
     );
 
     if (existing.rows.length === 0) {
-      const result = await query(
+      const result = await db.query(
         `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence)
          VALUES ($1, $2, $3, 'AUTO', $4) RETURNING *`,
         [entityType, entityId, suggestion.statuteId, suggestion.confidence]
@@ -67,8 +70,9 @@ export async function autoMapEntity(entityType: string, entityId: string, text: 
 
 export async function getMappings(entityType: string, entityId: string): Promise<DbRow[]> {
   const result = await query(
-    `SELECT lm.*, sl.act_name, sl.section, sl.description, sl.penalty_summary
+    `SELECT lm.*, sl.act_name, sl.section, sl.description, sl.penalty_summary, o.status AS ai_output_status
      FROM legal_mapping lm JOIN statute_library sl ON sl.statute_id = lm.statute_id
+     LEFT JOIN ai_output o ON o.output_id = lm.ai_output_id
      WHERE lm.entity_type = $1 AND lm.entity_id = $2
      ORDER BY lm.confidence DESC`,
     [entityType, entityId]
@@ -76,14 +80,8 @@ export async function getMappings(entityType: string, entityId: string): Promise
   return result.rows;
 }
 
-export async function confirmMapping(mappingId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `UPDATE legal_mapping SET confirmed = true, confirmed_by = $2, confirmed_at = now()
-     WHERE mapping_id = $1 RETURNING *`,
-    [mappingId, userId]
-  );
-  return result.rows[0];
-}
+// confirmMapping was removed in P12 (FR-012-legacy §5 F-1): confirming is a sign-off — PATCH /legal/mappings/:id/confirm
+// is a thin wrapper over signOffAndApply and the registry (ai-signoff-registry.ts) writes the confirmed state.
 
 export async function addManualMapping(entityType: string, entityId: string, statuteId: string, userId: string): Promise<DbRow> {
   const result = await query(
