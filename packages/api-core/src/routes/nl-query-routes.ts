@@ -104,8 +104,8 @@ export interface NlDictionary {
   schemas?: string[];
   tables?: number;
   render(opts: { language: NlLanguage }): string;
-  /** PII kind per result column for the tables a statement read */
-  columnHints?(tables: string[]): Record<string, PiiKind>;
+  /** PII kind per result column for the tables a statement read (resultColumns: the returned column names, for aliases) */
+  columnHints?(tables: string[], resultColumns?: string[]): Record<string, PiiKind>;
 }
 export interface NlMaskingHooks {
   /** values from the caller's scope that appear in the question (e.g. person names); added as knownValues */
@@ -554,7 +554,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const rows = exec.rows.slice(0, rowCap);
     rowCount = exec.rowCount;
     const truncated = exec.truncated;
-    const hints = dict?.columnHints?.(tables) ?? {};
+    const hints = dict?.columnHints?.(tables, Object.keys(rows[0] ?? {})) ?? {};
 
     // 9. RATIONALE — strictly after execution resolved
     const fit = fitRowCount(rows);
@@ -644,25 +644,29 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
     };
   }
 
-  app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig }, async (request: FastifyRequest, reply: FastifyReply) => {
+  const auditFor = (request: FastifyRequest, principal: NlPrincipal | null) => (statusCode: number, detail: Record<string, unknown>) => {
+    (request as any).auditDetail = detail;
+    if (!deps.audit) return;
+    deps.audit({ action: "query.run", principal, outcome: auditOutcome(statusCode), statusCode, requestId: String(request.id), detail })
+      .catch((err) => logError("AUDIT_WRITE_FAILED", { requestId: String(request.id), error: err instanceof Error ? err.name : "error" }));
+  };
+
+  // Authentication and authorisation run BEFORE body validation (preValidation), so a denied caller always gets its
+  // 401/403 and never learns anything from a 400 (auth-matrix: deny → 403 whatever the body).
+  const authorizeRequest = async (request: FastifyRequest, reply: FastifyReply) => {
     const requestId = String(request.id);
     let principal: NlPrincipal | null = null;
-    const audit = (statusCode: number, detail: Record<string, unknown>) => {
-      (request as any).auditDetail = detail;
-      if (!deps.audit) return;
-      deps.audit({ action: "query.run", principal, outcome: auditOutcome(statusCode), statusCode, requestId, detail })
-        .catch((err) => logError("AUDIT_WRITE_FAILED", { requestId, error: err instanceof Error ? err.name : "error" }));
-    };
-
     const user = getUser(request);
     if (user) {
       principal = deps.getPrincipal
         ? deps.getPrincipal(request)
         : { userId: String(user.userId ?? user.user_id ?? ""), scopePaths: Array.isArray(user.scopePaths) ? user.scopePaths : [], roles: Array.isArray(user.roles) ? user.roles : [] };
     }
+    const audit = auditFor(request, principal);
     if (!user || !principal) {
       audit(401, { reason: "AUTHENTICATION_REQUIRED" });
-      return sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
+      sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
+      return reply;
     }
     if (deps.authorize) {
       try {
@@ -672,9 +676,18 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
         const statusCode = typeof e.statusCode === "number" ? e.statusCode : 403;
         const code = typeof e.code === "string" ? e.code : "FORBIDDEN";
         audit(statusCode, { reason: code });
-        return sendApiError(reply, statusCode, code, typeof e.message === "string" && e.message ? e.message : code, { requestId });
+        sendApiError(reply, statusCode, code, typeof e.message === "string" && e.message ? e.message : code, { requestId });
+        return reply;
       }
     }
+    (request as any).nlPrincipal = principal;
+    return undefined;
+  };
+
+  app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig, preValidation: authorizeRequest }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const requestId = String(request.id);
+    const principal = (request as any).nlPrincipal as NlPrincipal;
+    const audit = auditFor(request, principal);
 
     const body = request.body as { question: string; language?: NlLanguage; route?: NlRequestedRoute };
     const question = String(body.question ?? "").trim();
