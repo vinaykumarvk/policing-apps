@@ -1,0 +1,6 @@
+Decide where the answer to a police officer's question must come from.
+SQL  = facts held in the database listed under DATA: counts, lists, trends, persons, FIRs, arrests, seizures, final reports, court results.
+DOCS = rules, procedures, legal provisions, definitions or guidance held in the documents listed under DOCUMENTS.
+BOTH = the question needs a database fact AND a rule, procedure, legal provision, SOP or manual passage, for example "How many X cases were registered and what does the SOP require?".
+Reply with JSON only: {"route": "SQL" | "DOCS" | "BOTH", "reason": string}. The reason is one English sentence of at most 200 characters.
+Choose BOTH only when the question asks for both kinds of information. Questions in Telugu follow the same rules.
