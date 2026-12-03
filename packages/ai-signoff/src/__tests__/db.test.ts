@@ -18,6 +18,7 @@ import { readFileSync } from "fs";
 import path from "path";
 import pg from "pg";
 import type { AppDb } from "../test-global-setup";
+import { gateCases } from "./db-gate-cases";
 import { REPO_ROOT, attempt, asRuntime, auditTable, bootstrapVars, expectCode, expectDenied, grantsSql, inBootstrappedTx, raiseOutput, runBootstrap, signOff } from "./db-helpers";
 
 const dbs = inject("gateDbs");
@@ -263,3 +264,6 @@ describe("TH-DB-READY", () => {
 });
 
 for (const a of dbs) appCases(a);
+
+// P11: TS-FR012-DB-01 on a fresh kavach-shaped gate DB (always runs; FAILS — never skips — when the gate DB is not ready)
+gateCases();

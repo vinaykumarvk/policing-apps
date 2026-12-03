@@ -1,7 +1,7 @@
 /**
- * @puda/ai-signoff — universal AI sign-off gate (LLD FR-012).
- * Phase P02 ships the data layer only (migrations 001/003 and the migration list helper); the client,
- * route factory and eligibility helpers follow in P11.
+ * @puda/ai-signoff — universal AI sign-off gate (LLD FR-012; SU-AI-SIGNOFF v6).
+ * The only code that writes ai_output and ai_signoff. signOff() (the INSERT) is module-private to signoff.ts; every
+ * caller goes through signOffAndApply().
  */
 export {
   aiSignoffMigrations,
@@ -11,3 +11,44 @@ export {
   APP_IDS,
 } from "./migrations";
 export type { AppId } from "./migrations";
+export type {
+  AiOutput,
+  AiOutputType,
+  Decision,
+  LegacyStateHandler,
+  LegacyStateRegistry,
+  ModifyValidator,
+  OutputStatus,
+  PostingClaim,
+  RaiseOutputInput,
+  SignOffArgs,
+  SignOffOptions,
+  SignOffResult,
+  Signoff,
+  SignoffAuditEntry,
+  SignerPosting,
+  VerifiedPrincipal,
+} from "./types";
+export { SignoffError, signoffError, mapDbError, toSignoffError, mapSignoffError, isInfrastructureError, SIGNOFF_HTTP } from "./errors";
+export { covers, signerFromClaims, isSignableBy } from "./eligibility";
+export type { IneligibleReason, EligibleSigner, EligibilityPosting } from "./eligibility";
+export { raiseOutput } from "./raise";
+export { signOffAndApply, assertHumanPrincipal } from "./signoff";
+export { assertUsable, usablePayload } from "./usable";
+export { list, get, encodeCursor, decodeCursor, isUuid, isLtree, OUTPUT_STATUSES } from "./query";
+export type { ListQuery } from "./query";
+export { listTypes, updateType } from "./types-admin";
+export { expireDue, sweepOnce, startExpirySweep, EXPIRY_SWEEP_INTERVAL_MS, EXPIRY_LOCK_KEY } from "./expiry";
+export { assertRegistryComplete, lookupHandler } from "./registry";
+export {
+  registerAiSignoffRoutes,
+  runSignoff,
+  signoffRateLimit,
+  auditRequestId,
+  OFFICER_ROLES,
+  ANALYST_ROLE,
+  PLATFORM_ADMIN_ROLE,
+  SIGNOFF_RATE_LIMIT,
+} from "./routes";
+export type { AiSignoffRouteDeps, SignoffBody, SignoffOutcome } from "./routes";
+export { signoffRequestSchema, parseLimit, UUID_PATTERN, LTREE_PATTERN, OUTPUT_TYPE_PATTERN, APP_PATTERN } from "./schemas";
