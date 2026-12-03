@@ -27,6 +27,7 @@ import { createFederation, type Federation } from "./signoff/federation";
 import { KAVACH_MODIFY_VALIDATORS } from "./signoff/modify-validators";
 import { KAVACH_REGISTRY } from "./signoff/registry";
 import { registerSignoffQueueRoutes, verifiedPrincipalOf } from "./routes/signoff-queue.routes";
+import { registerEvaluationRoutes } from "./routes/evaluation.routes";
 import { createKafka } from "@puda/api-integrations";
 import { analyticsClientFromEnv, type AnalyticsClient } from "./analytics/client";
 import { cctnsCrimeHeadSource, createCrimeHeadService, type CrimeHeadSource } from "./geo/crime-heads";
@@ -62,6 +63,8 @@ export interface KavachAppOverrides {
     timeoutMs?: number;
     nowMs?: () => number;
   };
+  /** FR-013: analytics AN-006 client override (tests inject a stub; production: ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN) */
+  analytics?: () => AnalyticsClient | null;
   /** FR-011 seams: AN-001 client (default from ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN; null = analytics down),
    *  crime-head master source (default cctns.m_crime_head via the query pool), consumer lag (default from KAFKA_BROKERS) */
   fr011?: {
@@ -218,6 +221,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
           log: instance.log,
         });
         await registerSignoffQueueRoutes(instance, { kavachPool, federation, delegationStore, options });
+        // FR-004 §4.4 step 3 order: … evaluation (FR-013, API-KAV-EVAL-001..006)
+        await registerEvaluationRoutes(instance, { kavachPool, ...(overrides.analytics ? { analytics: overrides.analytics } : {}) });
 
         // FR-011 (LLD §5–§9): map, configuration reads, alert rules, alerts, dashboards, trends / anomalies
         const f11 = overrides.fr011 ?? {};

@@ -27,6 +27,7 @@ import QueryConsole from "./views/QueryConsole";
 import ImageAnalysis from "./views/ImageAnalysis";
 import { clearQueryCache } from "./api/query";
 import SignOffQueue from "./views/SignOffQueue";
+import ModelEvaluation from "./views/ModelEvaluation";
 import AlertRules from "./views/AlertRules";
 import Alerts from "./views/Alerts";
 // FR-011: the map (MapLibre) and the dashboard (recharts) load on demand, keeping the first bundle small on low-end phones
@@ -118,6 +119,10 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
   }
   if (routeId === "signoff" && !needsScope) {
     return <SignOffQueue user={user} online={online} hash={hash} headingRef={headingRef} onSessionEnded={onSessionEnded} />;
+  }
+  if (routeId === "evaluation") {
+    // FR-013 SCR-012: viewable by every role without a data scope; Run / Cancel for platform administrators only
+    return <ModelEvaluation user={user} online={online} hash={hash} headingRef={headingRef} onSessionEnded={onSessionEnded} />;
   }
   return (
     <div className="kv-page">

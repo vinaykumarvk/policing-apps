@@ -158,7 +158,8 @@ def test_tc048_registry_completeness_after_train_all(stack):
                        text=True, timeout=1800)
     assert r.returncode == 0, r.stderr[-3000:]
     lines = [json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")]
-    names = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "risk_lr", "risk_rf"]
+    names = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "anomaly_poisson",  # + AM-010-2
+             "risk_lr", "risk_rf"]
     assert [x["model_name"] for x in lines] == names
     with admin(stack) as c:
         rows = c.execute("""SELECT model_name, status, training_data_sha256, params FROM kavach.model_version

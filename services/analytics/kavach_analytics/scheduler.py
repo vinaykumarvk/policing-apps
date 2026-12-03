@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from . import anomaly, hotspots, trends
-from .common.registry import NoApprovedModel, serving_version
+from .common.registry import NoApprovedModel, serving_anomaly_version, serving_version
 from .common.weeks import IST, last_complete_week
 from .config import Settings
 from .db import connect
@@ -45,9 +45,9 @@ def job_daily_trends(conn, settings: Settings, now: datetime) -> dict:
 
 
 def job_daily_anomalies(conn, settings: Settings, now: datetime) -> dict:
-    mv = serving_version(conn, "anomaly_iforest")
+    mv = serving_anomaly_version(conn)  # anomaly_iforest, else anomaly_poisson (AM-010-2)
     if mv is None:
-        raise NoApprovedModel("anomaly_iforest")
+        raise NoApprovedModel("anomaly")
     last = last_complete_week(now)
     weeks = [last - timedelta(weeks=i) for i in range(12, 0, -1)]
     with conn.cursor() as cur:

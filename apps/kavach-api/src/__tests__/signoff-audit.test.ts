@@ -35,6 +35,8 @@ const CATALOGUE = [
   "analytics.hotspots.compute",
   "recommendation.create",
   "recommendation.issue",
+  // LLD FR-013 §6.3 / §10 (P17): the worker watchdog's T-ER-03 record (no route: not an auth-matrix audit_action)
+  "evaluation.abort",
 ];
 const ALLOWED = new Set([...CATALOGUE, ...KAVACH_ROWS.map((r) => r.audit_action).filter((a): a is string => !!a), "auth.platform_sso"]);
 /** routes whose audit record is written by the @puda/ai-signoff route factory (D-14) instead of the hook */
@@ -85,9 +87,15 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
     expect([...routeConfigs.keys()].sort()).toEqual([
-      "kavachAcknowledgeAlert", "kavachAnalyseImage", "kavachAskQuestion", "kavachCloseAlert", "kavachComputeHotspots", "kavachCreateAlertRule",
-      "kavachForwardSignoff", "kavachIngestDocument", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
+      "kavachAcknowledgeAlert", "kavachAnalyseImage", "kavachAskQuestion", "kavachCancelEvaluationRun", "kavachCloseAlert",
+      "kavachComputeHotspots", "kavachCreateAlertRule", "kavachForwardSignoff", "kavachIngestDocument",
+      "kavachStartEvaluationRun", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
     ]);
+    // FR-013 (P17): evaluation.run / evaluation.cancel are audited once, by the hook via their route config
+    const evalSrc = readFileSync(join(SRC, "routes", "evaluation.routes.ts"), "utf8");
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.run"/);
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.cancel"/);
+
     // FR-011 (P16): the five audited FR-011 routes are audited once, by the onResponse hook via their route config
     for (const [file, action] of [["alert-rules", "alert_rule.create"], ["alert-rules", "alert_rule.update"], ["alerts", "alert.acknowledge"], ["alerts", "alert.close"], ["map", "analytics.hotspots.compute"]]) {
       expect(readFileSync(join(SRC, "routes", `${file}.routes.ts`), "utf8")).toContain(`auditAction: "${action}"`);

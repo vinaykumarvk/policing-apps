@@ -21,7 +21,8 @@ export type AnalyticsCaller =
   /** worker scheduler at state level (SR-SERVICE-SCOPE), e.g. "system:risk-scoring" */
   | { kind: "system"; actor: `system:${string}` };
 
-export type AnalyticsErrorCode = "ANALYTICS_UNAVAILABLE" | "OUT_OF_SCOPE" | "VALIDATION_ERROR";
+/** EVALUATION_RUN_IN_PROGRESS / NOT_FOUND: AN-006 answers (LLD FR-013 §5.4, A-3), passed through by the evaluation start. */
+export type AnalyticsErrorCode = "ANALYTICS_UNAVAILABLE" | "OUT_OF_SCOPE" | "VALIDATION_ERROR" | "EVALUATION_RUN_IN_PROGRESS" | "NOT_FOUND";
 
 export class AnalyticsError extends Error {
   constructor(
@@ -127,6 +128,10 @@ export function createAnalyticsClient(opts: AnalyticsClientOptions) {
     if (res.status === 400 && p.error === "VALIDATION_ERROR") {
       throw new AnalyticsError("VALIDATION_ERROR", 400, "analytics rejected the request");
     }
+    if (res.status === 409 && p.error === "EVALUATION_RUN_IN_PROGRESS") {
+      throw new AnalyticsError("EVALUATION_RUN_IN_PROGRESS", 409, "an evaluation run is already in progress");
+    }
+    if (res.status === 404 && p.error === "NOT_FOUND") throw new AnalyticsError("NOT_FOUND", 404, "not found at analytics");
     throw new AnalyticsError("ANALYTICS_UNAVAILABLE", 503, `analytics answered ${res.status}`, "UPSTREAM_DOWN");
   }
 

@@ -1,0 +1,482 @@
+/* SCR-012 Model evaluation (LLD FR-013 §8). Mobile-first: base = phones (every table row is a card with
+   td::before = data-label; confirm dialog = bottom sheet); desktop tables at min-width 48rem. Tokens only; dvh never
+   vh; targets >= 2.75rem (primary 3rem on mobile); every :hover has an :active twin; fixed elements respect safe-area
+   insets; long hashes / series keys break anywhere. */
+
+.eval-page {
+  min-width: 0;
+}
+
+.eval-banner {
+  align-items: center;
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  overflow-wrap: break-word;
+  padding: var(--space-3) var(--space-4);
+}
+
+.eval-banner__tag,
+.eval-synthetic {
+  background: var(--color-surface);
+  border: 1px solid var(--color-warning);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.eval-muted {
+  color: var(--color-text-muted);
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.eval-meta {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.eval-mono,
+.eval-mono-wrap {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  word-break: break-all;
+}
+
+/* ── status tabs (aria-pressed chips) ── */
+.eval-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.eval-tab {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: 0 var(--space-4);
+}
+
+.eval-tab:hover,
+.eval-tab:active {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+}
+
+.eval-tab[aria-pressed="true"] {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.eval-tab__count {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+/* ── badges ── */
+.eval-badge {
+  border-radius: 999px;
+  display: inline-block;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  padding: var(--space-1) var(--space-2);
+  white-space: nowrap;
+}
+
+.eval-badge--running {
+  background: var(--color-brand-soft);
+}
+
+.eval-badge--pass,
+.eval-badge--model-approved {
+  background: var(--color-success-soft);
+}
+
+.eval-badge--fail,
+.eval-badge--model-rejected {
+  background: var(--color-danger-soft);
+}
+
+.eval-badge--neutral,
+.eval-badge--model-retired {
+  background: var(--color-surface-muted);
+}
+
+.eval-badge--model-candidate {
+  background: var(--color-warning-soft);
+}
+
+/* ── alerts / notes ── */
+.eval-alert {
+  align-items: center;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  margin: 0;
+  overflow-wrap: break-word;
+  padding: var(--space-3) var(--space-4);
+}
+
+.eval-alert--warning {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning);
+}
+
+.eval-alert--error {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger);
+}
+
+.eval-below {
+  color: var(--color-text);
+  font-size: 0.875rem;
+  margin: var(--space-2) 0 0;
+  overflow-wrap: break-word;
+}
+
+.eval-empty {
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5) var(--space-4);
+}
+
+.eval-empty__title {
+  font-size: clamp(1.05rem, 1.5vw + 0.6rem, 1.25rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.eval-skeleton {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.eval-skeleton__row {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  height: 5rem;
+}
+
+/* ── tables: cards on phones ── */
+.eval-table {
+  border-collapse: collapse;
+  display: block;
+  width: 100%;
+}
+
+.eval-table__caption {
+  display: block;
+  font-weight: 700;
+  margin-bottom: var(--space-2);
+  text-align: start;
+}
+
+.eval-table thead {
+  display: none;
+}
+
+.eval-table tbody {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.eval-table tr {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+.eval-table td,
+.eval-table th {
+  display: grid;
+  font-weight: 400;
+  gap: var(--space-1);
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: break-word;
+  text-align: start;
+}
+
+.eval-table td::before,
+.eval-table th[data-label]::before {
+  color: var(--color-text-muted);
+  content: attr(data-label);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.eval-versions > tbody > .eval-row:focus {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.eval-row--running {
+  border-color: var(--color-brand);
+}
+
+.eval-row__model {
+  font-weight: 700;
+}
+
+.eval-table td.eval-row__actions,
+.eval-table td.eval-detail-cell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.eval-table td.eval-row__actions::before,
+.eval-table td.eval-detail-cell::before {
+  content: none;
+}
+
+.eval-versions > tbody > .eval-detail-row {
+  background: var(--color-surface-muted);
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.eval-run {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.eval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.eval-action {
+  min-height: 2.75rem;
+  width: 100%;
+}
+
+.eval-action--run {
+  min-height: 3rem;
+}
+
+.eval-detail {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.eval-series {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: stretch;
+}
+
+.eval-metrics tr,
+.eval-fairness tr {
+  background: var(--color-surface);
+}
+
+.eval-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.eval-result {
+  align-items: center;
+  display: inline-flex;
+  font-weight: 700;
+  gap: var(--space-1);
+}
+
+.eval-result--pass {
+  color: var(--color-success);
+}
+
+.eval-result--fail {
+  color: var(--color-danger);
+}
+
+.eval-result--none {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.eval-report {
+  justify-self: start;
+}
+
+/* ── confirm dialog: bottom sheet on phones ── */
+.eval-dialog-backdrop {
+  align-items: flex-end;
+  background: color-mix(in srgb, var(--color-text) 48%, transparent);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  position: fixed;
+  z-index: calc(var(--z-header) + 200);
+}
+
+.eval-dialog {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: var(--space-3);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-4) 0;
+  width: 100%;
+}
+
+.eval-dialog__title {
+  font-size: 1.125rem;
+  line-height: 1.2;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.eval-dialog__body {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.eval-dialog__actions {
+  background: var(--color-surface);
+  bottom: 0;
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  position: sticky;
+}
+
+.eval-dialog__actions .kv-btn {
+  min-height: 3rem;
+  width: 100%;
+}
+
+/* ── toast ── */
+.eval-toast {
+  background: var(--color-text);
+  border-radius: var(--radius-md);
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  box-shadow: var(--shadow-md);
+  color: var(--color-surface);
+  left: 50%;
+  max-width: calc(100% - 2 * var(--space-4));
+  overflow-wrap: break-word;
+  padding: var(--space-3) var(--space-4);
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: calc(var(--z-header) + 210);
+}
+
+/* ── desktop (>= 48rem): real tables, centered dialog ── */
+@media (min-width: 48rem) {
+  .eval-table {
+    display: table;
+  }
+
+  .eval-table thead {
+    display: table-header-group;
+  }
+
+  .eval-table tbody {
+    display: table-row-group;
+  }
+
+  .eval-table tr {
+    border: 0;
+    border-radius: 0;
+    display: table-row;
+    padding: 0;
+  }
+
+  .eval-table td,
+  .eval-table th {
+    border-bottom: 1px solid var(--color-border);
+    display: table-cell;
+    padding: var(--space-2) var(--space-3);
+    vertical-align: top;
+  }
+
+  .eval-table thead th {
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .eval-table td::before,
+  .eval-table th[data-label]::before {
+    content: none;
+  }
+
+  .eval-table__caption {
+    display: table-caption;
+  }
+
+  .eval-versions > tbody > .eval-detail-row {
+    margin-top: 0;
+  }
+
+  .eval-table td.eval-detail-cell {
+    padding: var(--space-4);
+  }
+
+  .eval-action {
+    width: auto;
+  }
+
+  .eval-action--run {
+    min-height: 2.75rem;
+  }
+
+  .eval-series {
+    justify-items: start;
+  }
+
+  .eval-dialog-backdrop {
+    align-items: center;
+  }
+
+  .eval-dialog {
+    border-radius: var(--radius-lg);
+    padding-bottom: var(--space-5);
+    width: min(100%, 36rem);
+  }
+
+  .eval-dialog__actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-bottom: 0;
+    position: static;
+  }
+
+  .eval-dialog__actions .kv-btn {
+    min-height: 2.75rem;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eval-tab {
+    transition: none;
+  }
+}

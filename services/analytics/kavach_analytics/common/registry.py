@@ -26,6 +26,7 @@ MODEL_TYPES = {
     "hotspot_kde": "CLUSTERING",
     "forecast_sarima": "FORECAST",
     "anomaly_iforest": "ANOMALY",
+    "anomaly_poisson": "ANOMALY",  # LLD FR-010 AM-010-2
     "risk_lr": "CLASSIFIER",
     "risk_rf": "CLASSIFIER",
 }
@@ -120,7 +121,12 @@ class NoApprovedModel(Exception):
 
 
 def require_serving(conn, model_name: str) -> dict:
-    mv = serving_risk_version(conn) if model_name == "risk" else serving_version(conn, model_name)
+    if model_name == "risk":
+        mv = serving_risk_version(conn)
+    elif model_name == "anomaly":
+        mv = serving_anomaly_version(conn)
+    else:
+        mv = serving_version(conn, model_name)
     if mv is None:
         raise NoApprovedModel(model_name)
     return mv
@@ -140,6 +146,11 @@ def serving_version(conn, model_name: str) -> dict | None:
     if r is None:
         return None
     return {"model_version_id": str(r[0]), "model_name": r[1], "version": r[2], "params": r[3] or {}, "artifact_uri": r[4]}
+
+
+def serving_anomaly_version(conn) -> dict | None:
+    """anomaly_iforest when it has an APPROVED version, else anomaly_poisson (LLD FR-010 AM-010-2)."""
+    return serving_version(conn, "anomaly_iforest") or serving_version(conn, "anomaly_poisson")
 
 
 def serving_risk_version(conn) -> dict | None:

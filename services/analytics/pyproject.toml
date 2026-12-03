@@ -46,4 +46,5 @@ addopts = "-m 'not db'"
 markers = [
   "db: needs the kavach and cctns_sim databases (TH-DB-READY: fails, never skips, when they cannot be provided)",
   "slow: longer statistical unit cases (still part of the default run)",
+  "evaldb: FR-013 evaluation cases on throwaway train + holdout databases (p17-analytics-test-*); they run when their file is named on the command line (the P17 verification command) or with -m evaldb, and FAIL (never skip) when the databases cannot be built",
 ]

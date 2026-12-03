@@ -13,6 +13,7 @@ import "@fastify/cookie"; // request.cookies / reply.setCookie typings (the plug
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { SignJWT, decodeProtectedHeader, jwtVerify } from "jose";
 import { sendError, sessionLifetimeSeconds, type AuthPayload } from "@puda/api-core";
+import { ciPrincipalOf } from "../evaluation/ci-principal";
 
 export const KAVACH_APP_ID = "kavach";
 export const SESSION_COOKIE = "kavach_session";
@@ -196,6 +197,12 @@ export function registerKavachAuth(app: FastifyInstance, session: KavachSession)
     if (PUBLIC_ROUTES.includes(path)) return;
     const token = sessionTokenOf(request);
     if (!token) return sendError(reply, 401, "AUTHENTICATION_REQUIRED", "Missing authentication");
+    // FR-013 §6.1: the svc_ci CI token, accepted only as a Bearer header on the svc_ci-allowed evaluation routes
+    const ci = ciPrincipalOf(request);
+    if (ci) {
+      request.authUser = ci;
+      return;
+    }
     const verified = await session.verify(token);
     if (!verified) {
       if (isDelegationToken(token)) {

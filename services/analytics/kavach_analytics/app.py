@@ -12,6 +12,7 @@ from __future__ import annotations
 import hmac
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Annotated, Literal
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import anomaly, hotspots, risk, trends
+from . import anomaly, evaluation_runs, hotspots, risk, trends
 from .common.heads import TOP_HEADS
 from .common.registry import NoApprovedModel
 from .config import ConfigError, Settings, fatal, load_settings, setup_logging
@@ -96,6 +97,15 @@ class AnomaliesRequest(_Body):
 
 class RiskRequest(_Body):
     nodePath: NodePath
+
+
+class EvaluationStart(BaseModel):
+    """AN-006 body (LLD FR-013 §5.4): kavach-api generates evalRunId (D-1)."""
+    model_config = ConfigDict(extra="forbid")
+    evalRunId: uuid.UUID
+    modelVersionId: uuid.UUID
+    evalSetId: uuid.UUID
+    triggeredBy: Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
 def _within(path: str, scopes: list[str]) -> bool:
@@ -235,6 +245,29 @@ def create_app(settings: Settings | None = None, start_scheduler: bool | None = 
         _audit_ctx("AN-004", body, t0, model_version_id=out["modelVersionId"], rows_written=len(out["scores"]))
         return {"modelVersionId": out["modelVersionId"], "modelName": out["modelName"], "version": out["version"],
                 "threshold": out["threshold"], "scores": out["scores"]}
+
+    # ───────────── FR-013 evaluation (INT-ANALYTICS AN-006 / AN-007) ─────────────
+
+    @app.post("/v1/evaluations", status_code=202, dependencies=[Depends(require_service)])
+    def start_evaluation(body: EvaluationStart):
+        s = get_settings()
+        with connect(s) as conn:
+            try:
+                evaluation_runs.start(conn, str(body.evalRunId), str(body.modelVersionId), str(body.evalSetId),
+                                      body.triggeredBy)
+            except evaluation_runs.StartError as e:
+                raise ApiError(e.status, e.code, e.message) from None
+        evaluation_runs.submit(str(body.evalRunId))
+        return {"evalRunId": str(body.evalRunId)}
+
+    @app.get("/v1/evaluations/{eval_run_id}", dependencies=[Depends(require_service)])
+    def get_evaluation(eval_run_id: uuid.UUID):
+        s = get_settings()
+        with connect(s, autocommit=True) as conn:
+            out = evaluation_runs.read(conn, str(eval_run_id))
+        if out is None:
+            raise ApiError(404, "NOT_FOUND", "evaluation run not found")
+        return out
 
     return app
 

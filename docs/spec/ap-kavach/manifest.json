@@ -1485,6 +1485,88 @@
         "estimate_method": "turn-count-fallback",
         "actual": "~450000 (executor + UI and security sub-agents)"
       }
+    },
+    "P17": {
+      "name": "Evaluation harness, UAT report and CI model gate (FR-013)",
+      "branch": "ap-kavach-p17",
+      "base": "feat/ap-kavach-p01 (incl. 1445bb6)",
+      "commits": [
+        "840b679",
+        "dd7b91f",
+        "f82eefd",
+        "e745197",
+        "4e8f066",
+        "f6a6c2a",
+        "e879100"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p17.sh",
+        "run": "p17-20261203-173500",
+        "exit": 1,
+        "criteria": {
+          "P17-X1": "RED model result (hotspot_dbscan, hotspot_kmeans, anomaly_iforest REJECTED on hold-out; no APPROVED anomaly_iforest)",
+          "P17-X2": "ok (32)",
+          "P17-X3": "ok",
+          "P17-X4": "ok (45)",
+          "P17-V analytics eval tests": "ok",
+          "P17-V recorded SEALED + MIXED": "RED operator-blocked (LLM key, SEALED/MIXED sets; RB-P13/RB-P14)",
+          "P17-V locales + contracts": "ok",
+          "P17-UI": "ok"
+        },
+        "env_note": "PATH must APPEND .venv-analytics/bin; gate self-provisions p17-analytics-eval-* (450k/150k); KAVACH_UI_PREVIEW_PORT=57731 used locally"
+      },
+      "holdout_results": {
+        "hotspot_dbscan": "FAIL recall 0.500 (prec 0.852, PAI 14.25) -> REJECTED",
+        "hotspot_kmeans": "FAIL prec 0.316, recall 0.564, PAI 1.22 -> REJECTED",
+        "hotspot_kde": "PASS (PAI 1.18 report-only) -> APPROVED",
+        "forecast_sarima": "PASS median MASE 0.720, share<1 0.987 -> APPROVED",
+        "anomaly_iforest": "FAIL precision 0.790 (recall 0.992) -> REJECTED",
+        "risk_lr": "PASS prec 0.923 recall 0.852 AUC 0.973 -> APPROVED",
+        "risk_rf": "PASS prec 0.901 recall 0.864 AUC 0.973 -> APPROVED",
+        "NL_TO_SQL": "not run (operator-blocked)",
+        "HYBRID_ROUTER": "not run (operator-blocked)"
+      },
+      "evidence": "docs/reviews/ap-kavach-P17-evidence.md",
+      "executor_verdict": "implementation complete; X2, X3, X4, V (tests, locales, contracts), UI GREEN; X1 RED as recorded model results (not repaired, O-2); recorded SEALED/MIXED RED operator-blocked",
+      "security_review": "fresh-context review: no HIGH; M1, M2, M5, L9, L10 fixed; M3 accepted with reason; M4 contract grants (amendment candidate); L6-L8 oracle/interpretation",
+      "escalated": true,
+      "escalation": "docs/reviews/P17-escalation.md",
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      },
+      "amendment_round": {
+        "decisions": [
+          "AM-010-2",
+          "AM-013-1",
+          "AM-013-2"
+        ],
+        "commits": [
+          "76ce606",
+          "00f9490",
+          "f8d722d",
+          "a38eaac"
+        ],
+        "check": {
+          "run": "p17-20261203-200030",
+          "exit": 1,
+          "criteria": {
+            "P17-X1": "ok (all runs COMPLETED, verdicts consistent)",
+            "P17-X1b": "ok (hotspot_kde, forecast_sarima, anomaly_poisson, risk_lr/risk_rf)",
+            "P17-X2": "ok",
+            "P17-X3": "ok",
+            "P17-X4": "ok",
+            "P17-V analytics eval tests": "ok",
+            "P17-V recorded SEALED + MIXED": "RED operator-blocked (RB-P13/RB-P14)",
+            "P17-V locales + contracts": "ok",
+            "P17-UI": "ok"
+          }
+        },
+        "anomaly_poisson": "designed on train only (validation P 0.944 R 0.856, alpha 3e-6); hold-out seed 45 once: P 0.819 R 0.845 -> APPROVED",
+        "executor_verdict": "all criteria GREEN except the operator-input criterion (recorded SEALED/MIXED)"
+      }
     }
   },
   "requirements": {
