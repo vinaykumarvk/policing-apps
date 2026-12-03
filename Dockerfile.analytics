@@ -1,0 +1,36 @@
+# ==============================================================================
+# AP KAVACH — services/analytics (LLD FR-010 §2, §10; INT-ANALYTICS)
+#   Runtime : uvicorn kavach_analytics.app:app --port $PORT   (ANALYTICS_DATABASE_URL = kavach_analytics, DML-only)
+#   Offline : python -m kavach_analytics.train --all          (adds CCTNS_TRUTH_DATABASE_URL = kavach_eval; never the API)
+# Hash-pinned dependencies (requirements.lock, DEP-PY-* only); non-root user; PYTHONHASHSEED=0 (D-7 determinism).
+# Model artefacts live on the ANALYTICS_ARTIFACT_DIR volume (env-contract default /var/lib/kavach/artifacts).
+# Network-internal only: the bundle never publishes this port on the host (AMB-19, TS-FR015-OPS-02).
+# ==============================================================================
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONHASHSEED=0 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PORT=8000 \
+    ANALYTICS_ARTIFACT_DIR=/var/lib/kavach/artifacts
+
+WORKDIR /app
+RUN groupadd -g 1001 appgroup && useradd -u 1001 -g appgroup -M -s /usr/sbin/nologin appuser \
+ && mkdir -p /var/lib/kavach/artifacts && chown appuser:appgroup /var/lib/kavach/artifacts
+
+COPY services/analytics/requirements.lock ./requirements.lock
+RUN pip install --require-hashes --no-deps -r requirements.lock
+
+COPY services/analytics/pyproject.toml ./pyproject.toml
+COPY services/analytics/kavach_analytics/ ./kavach_analytics/
+# station → district mapping for the CCTNS loaders (LLD FR-010 §4: copied at build)
+COPY apps/cctns-simulator/data/ap-hierarchy.json ./kavach_analytics/data/ap-hierarchy.json
+
+USER appuser
+VOLUME ["/var/lib/kavach/artifacts"]
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD python -c "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','8000'),timeout=4)" || exit 1
+CMD ["sh", "-c", "exec uvicorn kavach_analytics.app:app --host 0.0.0.0 --port ${PORT} --no-access-log"]
