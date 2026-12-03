@@ -152,6 +152,9 @@ export PUDA_TEST_DATABASE_URL='$base/puda'
 export P07_PROBE_DOPAMS_URL='$base/dopams'
 export P07_PROBE_FORENSIC_URL='$base/forensic'
 export P07_PROBE_SM_URL='$base/social_media'
+export P12_PROBE_DOPAMS_URL='$base/dopams'
+export P12_PROBE_FORENSIC_URL='$base/forensic'
+export P12_PROBE_SM_URL='$base/social_media'
 EOF
 }
 
