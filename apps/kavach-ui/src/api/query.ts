@@ -1,0 +1,127 @@
+// SCR-002 data layer (LLD FR-004 §12.2; contracts kavachAskQuestion / kavachQueryHistory / kavachGetQuery). Same-origin
+// cookie session (credentials same-origin, never a token in JS). Non-2xx answers become a typed `error` on the result,
+// a fetch rejection becomes { code: "NETWORK" } (worded differently from server errors, CLAUDE.md §15). History and
+// answered queries are cached (readCached / writeCached, per-tab localStorage) so they stay readable offline.
+import { API_BASE } from "../auth/session";
+
+export type Route = "AUTO" | "SQL" | "DOCS" | "BOTH";
+
+export interface TraceStep { step: string; startedAt: string; durationMs: number; detail?: Record<string, unknown> }
+
+export interface QueryResponse {
+  queryId: string;
+  route: "SQL" | "DOCS" | "BOTH";
+  routeReason: string | null;
+  outcome: "ANSWERED" | "QUERY_REJECTED" | "LLM_UNAVAILABLE" | "ERROR";
+  answer: string;
+  sql: string | null;
+  rows: Array<Record<string, unknown>>;
+  rowCount: number | null;
+  truncated: boolean;
+  rationale: string | null;
+  citations: unknown[];
+  trace: TraceStep[];
+  promptVersion: string;
+  model: string;
+  latencyMs: number;
+  language: "en" | "te";
+  dataLabel?: "synthetic";
+  notices?: string[];
+}
+
+export interface QueryError { code: string; reason?: string; requestId?: string; retryAfterS?: number; status?: number }
+
+export type AskResult = { ok: true; body: QueryResponse } | { ok: false; error: QueryError };
+
+export interface HistoryItem { queryId: string; question: string; route: string; outcome: string; latencyMs?: number; createdAt: string }
+
+// ───────────── cache ─────────────
+interface Cached<T> { savedAt: string; value: T }
+const PREFIX = "kavach.query.";
+
+export function readCached<T>(key: string): Cached<T> | null {
+  try {
+    const raw = window.localStorage.getItem(PREFIX + key);
+    return raw ? (JSON.parse(raw) as Cached<T>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCached<T>(key: string, value: T): void {
+  try {
+    window.localStorage.setItem(PREFIX + key, JSON.stringify({ savedAt: new Date().toISOString(), value }));
+  } catch {
+    // storage full or unavailable: the console still works online
+  }
+}
+
+async function json(res: Response): Promise<Record<string, unknown>> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function errorOf(res: Response, body: Record<string, unknown>): QueryError {
+  const retry = Number(res.headers.get("Retry-After"));
+  return {
+    code: typeof body.error === "string" ? body.error : "INTERNAL_ERROR",
+    status: res.status,
+    ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
+    ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
+    ...(Number.isFinite(retry) && retry > 0 ? { retryAfterS: retry } : {}),
+  };
+}
+
+/** POST /api/v1/query. Answered responses are cached for offline reading. */
+export async function askKavach(question: string, opts: { route: Route; language?: "en" | "te" }): Promise<AskResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/v1/query`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ question, route: opts.route, ...(opts.language ? { language: opts.language } : {}) }),
+    });
+  } catch {
+    return { ok: false, error: { code: "NETWORK" } };
+  }
+  const body = await json(res);
+  if (!res.ok) return { ok: false, error: errorOf(res, body) };
+  const answer = body as unknown as QueryResponse;
+  writeCached(`answer.${answer.queryId}`, answer);
+  return { ok: true, body: answer };
+}
+
+/** GET /api/v1/query/history (cached; offline → the cached copy with its timestamp). */
+export async function fetchHistory(limit = 50): Promise<{ items: HistoryItem[]; savedAt: string | null; offline: boolean } | { error: QueryError }> {
+  try {
+    const res = await fetch(`${API_BASE}/v1/query/history?limit=${limit}`, { credentials: "same-origin", headers: { accept: "application/json" } });
+    const body = await json(res);
+    if (!res.ok) return { error: errorOf(res, body) };
+    const items = (body.items as HistoryItem[]) ?? [];
+    writeCached("history", items);
+    return { items, savedAt: null, offline: false };
+  } catch {
+    const cached = readCached<HistoryItem[]>("history");
+    if (cached) return { items: cached.value, savedAt: cached.savedAt, offline: true };
+    return { error: { code: "NETWORK" } };
+  }
+}
+
+/** GET /api/v1/query/{id}; offline → a previously cached answer. */
+export async function fetchQuery(queryId: string): Promise<AskResult> {
+  try {
+    const res = await fetch(`${API_BASE}/v1/query/${encodeURIComponent(queryId)}`, { credentials: "same-origin", headers: { accept: "application/json" } });
+    const body = await json(res);
+    if (!res.ok) return { ok: false, error: errorOf(res, body) };
+    const answer = body as unknown as QueryResponse;
+    writeCached(`answer.${answer.queryId}`, answer);
+    return { ok: true, body: answer };
+  } catch {
+    const cached = readCached<QueryResponse>(`answer.${queryId}`);
+    return cached ? { ok: true, body: cached.value } : { ok: false, error: { code: "NETWORK" } };
+  }
+}

@@ -23,6 +23,7 @@ import { takeCapturedSso } from "./auth/sso";
 import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunch";
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
+import QueryConsole from "./views/QueryConsole";
 
 type Phase =
   | { kind: "exchanging" }
@@ -49,7 +50,17 @@ function useOnline(): boolean {
 
 let routeChanges = 0;
 
-function Page({ routeId, allowed, needsScope, onGoHome, scopePaths }: { routeId: RouteId; allowed: boolean; needsScope: boolean; onGoHome: () => void; scopePaths: string[] }): JSX.Element {
+interface PageProps {
+  routeId: RouteId;
+  allowed: boolean;
+  needsScope: boolean;
+  onGoHome: () => void;
+  scopePaths: string[];
+  online: boolean;
+  onSessionEnded: () => void;
+}
+
+function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, online, onSessionEnded }: PageProps): JSX.Element {
   const { t } = useTranslation();
   const route = ROUTES.find((r) => r.id === routeId)!;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -76,6 +87,8 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths }: { routeId:
       </h1>
       {needsScope ? (
         <PermissionNotice kind="no_posting" />
+      ) : routeId === "query" ? (
+        <QueryConsole online={online} onSessionEnded={onSessionEnded} />
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>
@@ -211,6 +224,8 @@ export default function App(): JSX.Element {
           needsScope={allowed && route.dataScoped && !nav.hasScope}
           onGoHome={() => navigate(nav.home)}
           scopePaths={user.scopePaths}
+          online={online}
+          onSessionEnded={() => setPhase({ kind: "session_expired" })}
         />
       </main>
     </AppShell>
