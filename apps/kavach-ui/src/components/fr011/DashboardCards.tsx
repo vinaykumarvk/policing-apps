@@ -195,7 +195,7 @@ export function TrendChart({
                   <Tooltip labelFormatter={(l) => weekLabel(String(l))} />
                   <Area dataKey="band" name={t("dashboard.forecast_band")} stroke="none" fill="var(--color-brand-soft)" isAnimationActive={!reducedMotion} connectNulls />
                   <Line dataKey="count" name={t("dashboard.weekly_firs")} stroke="var(--color-brand)" dot={false} strokeWidth={2} isAnimationActive={!reducedMotion} />
-                  <Line dataKey="forecast" name={t("dashboard.forecast")} stroke="var(--color-warning)" strokeDasharray="6 4" strokeWidth={2} isAnimationActive={!reducedMotion} />
+                  <Line dataKey="forecast" name={t("dashboard.forecast")} stroke="var(--color-warning)" strokeDasharray="6 4" strokeWidth={2} isAnimationActive={false} />
                 </ComposedChart>
               </ResponsiveContainer>
               <p className="trend-chart__legend">
