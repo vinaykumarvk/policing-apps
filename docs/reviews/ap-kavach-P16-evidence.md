@@ -181,6 +181,22 @@ Checked clean by the reviewer: role guards vs every auth-matrix row; scope on ev
 - TC-015 ran through the event processor with a stub CCTNS detail (no Kafka); the Kafka path is FR-009's suites.
 - a11y suite run by the executor on ports 57611–57614; the check script uses default ports (shared across worktrees with `reuseExistingServer`).
 
+## 9a. Re-run after merging feat/ap-kavach-p01 (P13, P14 provisional, P15) — coordinator request
+
+- Merge `eba8ecc`: conflicts resolved as unions — kavach-api scripts (load-hierarchy-ref, test:load + ingest/reembed-corpus);
+  authz-matrix IMPLEMENTED_OPERATIONS / AUTHORIZED_NOT_ANSWERED (FR-005/006 + FR-011); audit catalogue (document.ingest,
+  image.analyse + the 5 FR-011 actions); migrate list/count 13 (adds `006_image_fr006.sql` and `011_map_dashboards_fr011.sql`);
+  App.tsx routes (images + map / alerts / alert-rules / dashboard); en/te locales (union, 0 duplicate keys); manifest
+  phase_runs P14 + P16. `package-lock.json` regenerated with `npm install` (not hand-merged).
+- Fix `33420ac`: the regenerated lock resolves recharts to the workspace's 3.8.0, whose line animation rewrote the forecast
+  line's `stroke-dasharray` (TC-UI-013 RED ×3); the forecast line is no longer animated, so it stays dashed. No test changed.
+- Full `npm --workspace apps/kavach-api run test`: 1077 passed, 1 failed — `test/sealed-separation.test.ts` TC-004-58
+  "operator input missing: eval/sets/sealed.v1.json" (pre-existing P13 operator item; RB-P13).
+- Fresh `test-env.sh up` → `CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/p16.sh` → `down` (no kv-env-*/kv-verify-*
+  running; UI ports 57611–57614; `.venv-analytics` Python 3.12): **exit 0, GREEN**, log `p16-20261203-180701` — every
+  criterion ok. P16-X3: p95 dashboards 219 ms (239 201 req), incidents 167 ms, grid-counts 213 ms, heatmap 523 ms,
+  trends 375 ms, alerts 113 ms; error rate 0 everywhere.
+
 ## 10. Operator items (before exit / release)
 
 | Item | Available? |

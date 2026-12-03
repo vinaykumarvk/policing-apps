@@ -1397,7 +1397,10 @@
         "bb4c80d",
         "a7a4429",
         "54d446a",
-        "61c2983"
+        "61c2983",
+        "d96ac28",
+        "eba8ecc (merge feat/ap-kavach-p01)",
+        "33420ac"
       ],
       "check": {
         "script": "docs/spec/ap-kavach/pipeline/checks/p16.sh",
@@ -1428,6 +1431,12 @@
         "actual": null,
         "estimate_method": "turn-count-fallback",
         "trigger_fired": false
+      },
+      "post_merge_check": {
+        "run": "p16-20261203-180701",
+        "exit": 0,
+        "env": "fresh test-env.sh up/down, CHECK_FULL=1",
+        "full_kavach_api_suite": "1077 passed, 1 failed (TC-004-58 SEALED set missing, pre-existing operator item)"
       }
     },
     "P14": {
