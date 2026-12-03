@@ -124,7 +124,12 @@ def test_sr_service_scope_path_must_be_inside_stated_scope(client):
     _err(client.post("/v1/risk/score", json=body, headers=AUTH), 400, "VALIDATION_ERROR")
     body = {**VALID["/v1/hotspots/compute"], "areaPath": "ap.rng_gntx", "scopePaths": ["ap.rng_gnt"]}
     _err(client.post("/v1/hotspots/compute", json=body, headers=AUTH), 400, "VALIDATION_ERROR")
+    # state-level calls (anomalies; trends without districtPath) need `ap` in scopePaths
+    _err(client.post("/v1/anomalies/compute", json={**CTX, "scopePaths": ["ap.rng_gnt"]}, headers=AUTH), 400, "VALIDATION_ERROR")
+    _err(client.post("/v1/trends/compute", json={**CTX, "scopePaths": ["ap.rng_gnt"]}, headers=AUTH), 400, "VALIDATION_ERROR")
     assert client.calls == []
+    assert client.post("/v1/trends/compute", json={**CTX, "scopePaths": ["ap.rng_gnt"], "districtPath": "ap.rng_gnt.dst_2807"},
+                       headers=AUTH).status_code == 200
     ok = {**VALID["/v1/risk/score"], "nodePath": "ap.rng_gnt.dst_2807", "scopePaths": ["ap.rng_gnt"]}
     assert client.post("/v1/risk/score", json=ok, headers=AUTH).status_code == 200
 

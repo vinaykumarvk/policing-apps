@@ -103,7 +103,8 @@ def _within(path: str, scopes: list[str]) -> bool:
 
 
 def _check_scope(path: str | None, body: _Body) -> None:
-    if path is not None and not _within(path, body.scopePaths):
+    """The path (or, for a state-level call without a path, `ap`) must lie inside the body's scopePaths."""
+    if not _within(path if path is not None else "ap", body.scopePaths):
         raise ApiError(400, "VALIDATION_ERROR", "path is outside the request's scopePaths")
 
 
@@ -217,6 +218,7 @@ def create_app(settings: Settings | None = None, start_scheduler: bool | None = 
     @app.post("/v1/anomalies/compute", dependencies=[Depends(require_service)])
     def compute_anomalies(body: AnomaliesRequest):
         t0 = time.monotonic()
+        _check_scope(None, body)  # state-level computation
         s = get_settings()
         with connect(s) as conn:
             out = anomaly.run_compute(conn, body.weekStart, s.artifact_dir)

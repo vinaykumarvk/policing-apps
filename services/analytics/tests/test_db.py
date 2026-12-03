@@ -405,6 +405,21 @@ def test_tc037_scheduler_lock(stack, caplog):
     assert a.run_job("daily-trends") == "RAN"  # the lock is released after the run
 
 
+def test_daily_hotspots_precompute_is_idempotent_per_day(stack):
+    from kavach_analytics.scheduler import job_daily_hotspots
+
+    now = datetime.now(IST).replace(hour=2, minute=0, second=0, microsecond=0)
+    with analytics_conn(stack) as c:
+        first = job_daily_hotspots(c, settings(stack), now)
+    with admin(stack) as c:
+        n1 = c.execute("SELECT count(*) FROM analytics.hotspot_result").fetchone()[0]
+    with analytics_conn(stack) as c:
+        second = job_daily_hotspots(c, settings(stack), now + timedelta(minutes=5))
+    with admin(stack) as c:
+        n2 = c.execute("SELECT count(*) FROM analytics.hotspot_result").fetchone()[0]
+    assert first["rows_written"] >= 1 and second["rows_written"] == 0 and n1 == n2
+
+
 def test_scheduler_due_rules():
     s = Scheduler(Settings(None, None, None, "/x", 8000, "test"), runners={"daily-trends": lambda *a: {}, "refresh-weekly-mv": lambda *a: {}})
     t0 = datetime(2026, 12, 3, 0, 30, tzinfo=IST)

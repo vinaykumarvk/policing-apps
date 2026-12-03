@@ -43,6 +43,7 @@ log = logging.getLogger("kavach_analytics.train")
 
 ALL_MODELS = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "risk_lr", "risk_rf"]
 HOLDOUT_PRIOR_SERIAL_FROM = 90001
+HOLDOUT_PERIOD_START = date(2025, 1, 1)
 VALIDATION_WEEKS = 52
 HOTSPOT_VALIDATION_WINDOWS = 6
 
@@ -81,7 +82,13 @@ def load_train_data(truth, start: date, end: date) -> TrainData:
     runs = _q(truth, "SELECT run_id::text AS run_id, profile, seed, created_at FROM cctns_truth.generator_run ORDER BY created_at DESC")
     train_runs = runs[runs["profile"] == "train"]
     run_id = str(train_runs["run_id"].iloc[0]) if len(train_runs) else None
-    excl = HOLDOUT_PRIOR_SERIAL_FROM if (runs["profile"] == "holdout").any() else None
+    has_holdout = bool((runs["profile"] == "holdout").any())
+    if has_holdout and end >= HOLDOUT_PERIOD_START:
+        # the holdout profile covers 2025 (LLD §7 "Common"): training may never reach into it
+        raise ValueError(f"train period ends {end} but a holdout run is loaded: --train-end must be before {HOLDOUT_PERIOD_START}")
+    if len(train_runs) > 1:
+        log.warning("several train runs loaded; planted labels come from the newest", extra={"train_runs": int(len(train_runs))})
+    excl = HOLDOUT_PRIOR_SERIAL_FROM if has_holdout else None
     s = datetime.combine(start, datetime.min.time())
     e = datetime.combine(end + timedelta(days=1), datetime.min.time())
     firs = frames.load_firs_cctns(truth, s, e, excl)
@@ -132,6 +139,7 @@ def train_hotspot(name: str, d: TrainData) -> tuple[dict, pd.DataFrame, object |
         reg = {"bandwidth_m": cand["bandwidth_m"], "top_cells": hotspots.TOP_CELLS}
     reg.update(d.base_params())
     reg["validation"] = {"objective": round(obj, 6), "windows": [w[0].isoformat() for w in win], "eval_cell": "H3 res 8",
+                         "note": "selection metric: the grid was chosen on these windows (optimistic; the gate is FR-013 on the holdout)",
                          **res.as_dict()}
     reg["selection"] = selection
     occ = hotspots.occurrence_points(d.firs)[["fir_id", "registered_at_ist", "ps_cd", "top_head", "lat", "lon"]]
@@ -253,7 +261,7 @@ def run(settings: Settings, models: list[str], start: date, end: date, out=sys.s
             reports[name] = {**reg, "params": {k: v for k, v in params.items() if k != "library_versions"}}
         except Exception as e:  # noqa: BLE001 — one failing model never registers; others continue
             rc = 1
-            log.error("training failed", extra={"model_name": name, "error_type": type(e).__name__, "error": str(e)[:300]})
+            log.error("training failed", extra={"model_name": name, "error_type": type(e).__name__})  # no message: may carry row values
     if report:
         with open(report, "w", encoding="utf-8") as f:
             json.dump(reports, f, indent=1, default=str)
@@ -283,7 +291,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if settings.database_url and settings.truth_database_url:
         return run(settings, models, start, end, report=a.report)
-    if settings.production:
+    if settings.database_url or settings.truth_database_url or settings.production:
+        # half-configured (or production): never fall back to throwaway databases silently
         missing = "ANALYTICS_DATABASE_URL" if not settings.database_url else "CCTNS_TRUTH_DATABASE_URL"
         print(f"FATAL: {missing} is required", file=sys.stderr)
         return 1

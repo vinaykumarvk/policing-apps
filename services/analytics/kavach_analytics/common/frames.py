@@ -180,7 +180,8 @@ def _serial_filter(exclude_serial_from: int | None) -> str:
     # (apps/cctns-simulator/GENERATOR_CARD.md "Known unrealism"); train.py excludes them when a holdout run is loaded
     if exclude_serial_from is None:
         return ""
-    return " AND split_part(f.fir_reg_num, '/', 3)::int < %(serial_from)s"
+    return (" AND (CASE WHEN split_part(f.fir_reg_num, '/', 3) ~ '^[0-9]{1,9}$'"
+            " THEN split_part(f.fir_reg_num, '/', 3)::int ELSE 0 END) < %(serial_from)s")
 
 
 def _in_box(lat: pd.Series, lon: pd.Series) -> pd.Series:

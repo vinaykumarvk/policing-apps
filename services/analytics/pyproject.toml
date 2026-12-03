@@ -3,8 +3,11 @@
 # requirements.lock is the hash-pinned resolution of [project.dependencies] + the "dev" extra:
 #   uv pip compile pyproject.toml --extra dev -c constraints.txt --python-version 3.12 --generate-hashes -o requirements.lock
 # (constraints.txt pins three transitive packages whose newest releases drop the licence classifier TG-LICENCE reads)
-# Environment (services/analytics/.venv, gitignored):
-#   uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.lock
+# Environment (repository root .venv-analytics, gitignored; outside services/ because contracts/validate.py scans
+# services/* for environment-variable reads):
+#   uv venv --python 3.12 .venv-analytics && uv pip sync --python .venv-analytics/bin/python services/analytics/requirements.lock
+#   export PATH="$PATH:$PWD/.venv-analytics/bin"   # APPEND: pytest, python, pip-licenses for checks/p15.sh while
+#                                                  # python3 stays the system one (contracts/validate.py needs PyYAML)
 # The package itself is NOT installed into the environment (pytest uses pythonpath ".", the CLIs run as
 # `python -m kavach_analytics.<module>` from services/analytics), so TG-LICENCE (pip-licenses) lists only third-party
 # distributions.

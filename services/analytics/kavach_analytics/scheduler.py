@@ -62,16 +62,26 @@ def job_daily_anomalies(conn, settings: Settings, now: datetime) -> dict:
 
 
 def job_daily_hotspots(conn, settings: Settings, now: datetime) -> dict:
+    """Idempotent per IST day: an (area, method, head) already precomputed since today's 01:30 for the serving version is
+    skipped, so a second instance (after the lock is released) or a restart never duplicates the day's rows."""
     window_to = now
     window_from = now - timedelta(days=28)
+    since = now.replace(hour=DAILY["daily-hotspots"][0], minute=DAILY["daily-hotspots"][1], second=0, microsecond=0)
     rows = 0
     skipped = []
     for method in hotspots.METHODS:
-        if serving_version(conn, hotspots.MODEL_FOR_METHOD[method]) is None:
+        mv = serving_version(conn, hotspots.MODEL_FOR_METHOD[method])
+        if mv is None:
             skipped.append(method)
             continue
         for d in trends.districts(conn):
             for head in (None, "PRP", "BOD", "CAW"):
+                done = conn.execute(
+                    """SELECT 1 FROM analytics.hotspot_result WHERE model_version_id = %s AND area_path = %s::ltree
+                         AND method = %s AND crime_head_cd IS NOT DISTINCT FROM %s AND computed_at >= %s LIMIT 1""",
+                    (mv["model_version_id"], d, method, head, since)).fetchone()
+                if done:
+                    continue
                 rows += hotspots.run_compute(conn, d, window_from, window_to, method, head, None)["rows"]
     if skipped and len(skipped) == len(hotspots.METHODS):
         raise NoApprovedModel("hotspot_*")
