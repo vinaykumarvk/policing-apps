@@ -6,6 +6,7 @@ import { DEV_JWT_SECRET } from "../middleware/auth";
 
 const auth = createAuthMiddleware({
   cookieName: "dopams_auth",
+  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
   defaultDevSecret: DEV_JWT_SECRET,
   queryFn: query,
   appId: "dopams",
@@ -23,6 +24,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   // JWKS (aud "dopams"), single-use nonce consumed before mapping, exact-username mapping, no fallback account.
   // The JWKS resolver is created once per app build.
   registerPlatformSsoRoute(app, {
+    // AM-P05-M2: cookie-only session — the 200 body is { user } only; the session JWT never reaches browser JS.
+    omitTokenInBody: true,
     appId: "dopams",
     auth,
     queryFn: query,

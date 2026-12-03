@@ -168,10 +168,10 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
     try {
       const formData = new FormData();
       formData.append("file", pendingFile);
-      const stored = JSON.parse(localStorage.getItem("sm_auth") || "{}");
+      // AM-P05-M2: cookie-only session (same-origin), never a bearer header
       const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/upload`, {
         method: "POST",
-        headers: stored.token ? { Authorization: `Bearer ${stored.token}` } : {},
+        credentials: "include",
         body: formData,
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);

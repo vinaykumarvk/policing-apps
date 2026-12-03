@@ -7,6 +7,7 @@ import { STEPUP_AUDIT_CREATE, writeStepUpAudit } from "../workflow-bridge/audit-
 
 const auth = createAuthMiddleware({
   cookieName: "forensic_auth",
+  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
   defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
   queryFn: query,
   appId: "forensic",
@@ -51,6 +52,8 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   // JWKS (aud "forensic"), single-use nonce consumed before mapping, exact-username mapping, no fallback account.
   // The JWKS resolver is created once per app build.
   registerPlatformSsoRoute(app, {
+    // AM-P05-M2: cookie-only session — the 200 body is { user } only; the session JWT never reaches browser JS.
+    omitTokenInBody: true,
     appId: "forensic",
     auth,
     queryFn: query,

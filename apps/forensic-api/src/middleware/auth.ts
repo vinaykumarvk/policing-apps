@@ -6,6 +6,7 @@ export type { AuthPayload } from "@puda/api-core";
 
 const auth = createAuthMiddleware({
   cookieName: "forensic_auth",
+  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
   defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
   queryFn: query,
   appId: "forensic",

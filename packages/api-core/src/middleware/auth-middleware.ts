@@ -18,6 +18,13 @@ export interface AuthMiddlewareConfig {
    * accepted by another. PUDA (apps/api) passes nothing and keeps its previous behaviour.
    */
   appId?: string;
+  /**
+   * Opt-in cookie policy (AP KAVACH P12, amendment AM-P05-M2): "strict" = the session cookie is HttpOnly, SameSite=Strict
+   * and Secure in production — for UIs served same-origin with their API (dopams-ui, forensic-ui, social-media-ui behind
+   * a /api proxy). Unset keeps the previous behaviour (SameSite=None+Secure in production, Lax otherwise) for every
+   * other app (PUDA apps/api, citizen, officer, kavach).
+   */
+  cookieSameSite?: "strict";
 }
 
 /** FR-015 D-6 / ADR-K9: app sessions last at most 15 minutes. */
@@ -73,6 +80,7 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     publicRoutes: customPublicRoutes,
     oidcAuth,
     appId,
+    cookieSameSite,
   } = config;
   const issuerAudience = appId ? { issuer: appId, audience: appId } : {};
 
@@ -136,7 +144,7 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     reply.setCookie(cookieName, token, {
       httpOnly: true,
       secure: isProduction,
-      sameSite: isProduction ? "none" : "lax",
+      sameSite: cookieSameSite === "strict" ? "strict" : isProduction ? "none" : "lax",
       path: "/",
       maxAge: sessionLifetimeSeconds(),
     });

@@ -152,8 +152,10 @@ services:
       context: .
       dockerfile: Dockerfile.social-media-ui
       args:
-        VITE_API_BASE_URL: http://localhost:3010
+        VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
     container_name: sm-ui
+    environment:
+      API_UPSTREAM: http://social-media-api:8080
     restart: unless-stopped
     ports:
       - "3020:8080"
@@ -217,8 +219,10 @@ services:
       context: .
       dockerfile: Dockerfile.dopams-ui
       args:
-        VITE_API_BASE_URL: http://localhost:3011
+        VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
     container_name: dopams-ui
+    environment:
+      API_UPSTREAM: http://dopams-api:8080
     restart: unless-stopped
     ports:
       - "3021:8080"
@@ -282,8 +286,10 @@ services:
       context: .
       dockerfile: Dockerfile.forensic-ui
       args:
-        VITE_API_BASE_URL: http://localhost:3012
+        VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
     container_name: forensic-ui
+    environment:
+      API_UPSTREAM: http://forensic-api:8080
     restart: unless-stopped
     ports:
       - "3022:8080"

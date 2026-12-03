@@ -19,6 +19,7 @@ if (process.env.NODE_ENV === "production" && !process.env.JWT_SECRET) {
 
 const auth = createAuthMiddleware({
   cookieName: "dopams_auth",
+  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
   defaultDevSecret: DEV_JWT_SECRET,
   queryFn: query,
   appId: "dopams",
