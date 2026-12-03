@@ -1,0 +1,110 @@
+# AP KAVACH model gate (LLD FR-013 §9, D-10; AC-013-3; requirements §9 AMB-26; TS-FR010-EVAL-01; CAV-005).
+# Runs on every pull request touching services/analytics, the simulator, the thresholds contract or the LLM prompts,
+# nightly (02:00 IST) and on demand. Any non-pass fails the job (MODEL_BELOW_THRESHOLD, FAILED, ABORTED, nothing
+# evaluated), which blocks the merge when the job is a required status check.
+#
+# model-gate: `python -m kavach_analytics.evaluate --all --ci` without database URLs builds the gate data itself on
+#   throwaway local containers (deploy/kavach-db image; kavach migrations incl. 013; cctns_sim train seed 42 / 450 000
+#   FIRs and hold-out seed 43 / 150 000 FIRs), trains every model on the train profile, registers the hold-out
+#   evaluation sets (owner login) and evaluates every version on the hold-out profile only (kavach_eval role).
+# llm-route-gate: the LLM routes (NL_TO_SQL, HYBRID_ROUTER) are evaluated by the kavach-api accuracy suites and
+#   recorded through the same completion function (--record). They need the operator's LLM key and the operator's
+#   SEALED / MIXED sets; without the key the job FAILS (it never reports a pass it did not measure).
+name: kavach-model-gate
+
+on:
+  pull_request:
+    paths:
+      - "services/analytics/**"
+      - "apps/cctns-simulator/**"
+      - "apps/kavach-api/prompts/**"
+      - "apps/kavach-api/src/query/**"
+      - "apps/kavach-api/src/evaluation/**"
+      - "docs/spec/ap-kavach/contracts/nfr-thresholds.yaml"
+      - ".github/workflows/kavach-model-gate.yml"
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kavach-model-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Thresholds in sync with nfr-thresholds.yaml (D-7, TC-044)
+        run: node services/analytics/scripts/sync-thresholds.mjs --check
+
+      - name: Analytics environment (hash-pinned lock; ubuntu-latest ships Python 3.12 — no extra action)
+        run: |
+          python3 --version
+          python3 -m venv .venv-analytics
+          .venv-analytics/bin/pip install --require-hashes --no-deps -r services/analytics/requirements.lock
+
+      - name: Harness tests (TC-001..022, 039, 042..044 + SQL invariants)
+        working-directory: services/analytics
+        run: ../../.venv-analytics/bin/python -m pytest -q tests/test_eval_sets.py tests/test_evaluate_transitions.py tests/test_pass_rule.py tests/test_cli.py
+
+      - name: Model gate — train, register hold-out sets, evaluate (TS-FR010-EVAL-01)
+        working-directory: services/analytics
+        run: ../../.venv-analytics/bin/python -m kavach_analytics.evaluate --all --ci --dump-reports "$RUNNER_TEMP/uat.jsonl"
+
+      - name: Upload UAT reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kavach-uat-reports
+          path: ${{ runner.temp }}/uat.jsonl
+          if-no-files-found: warn
+
+  llm-route-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # operator's provider key (secret; never echoed). SEALED / MIXED sets are operator-supplied oracles.
+      OPEN_AI_API_KEY: ${{ secrets.OPEN_AI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      KAVACH_DATABASE_URL: ${{ secrets.KAVACH_EVAL_DATABASE_URL }}
+      CCTNS_QUERY_DATABASE_URL: ${{ secrets.KAVACH_EVAL_CCTNS_QUERY_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci && npm run build:packages
+
+      - name: Operator inputs present
+        run: |
+          if [ -z "$OPEN_AI_API_KEY$ANTHROPIC_API_KEY$GEMINI_API_KEY" ] || [ -z "$KAVACH_DATABASE_URL" ]; then
+            echo "::error title=EVALUATION_FAILED::LLM route gate needs the operator's LLM key and evaluation databases (repository secrets)"
+            exit 1
+          fi
+
+      # Pull requests MEASURE only (their code must not write runs or move a route's status in the operator's database);
+      # the nightly / manually dispatched run on the default branch records through the completion function.
+      - name: NL_TO_SQL accuracy (TS-FR004-ACC-01)
+        run: npm --workspace apps/kavach-api run eval -- --set SEALED ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '--record' || '' }}
+
+      - name: HYBRID_ROUTER mixed set (TS-FR005-ACC-01)
+        run: npm --workspace apps/kavach-api run eval -- --set MIXED ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '--record' || '' }}

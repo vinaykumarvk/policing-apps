@@ -3,6 +3,8 @@
 // Error("FATAL: <VAR> …") naming the variable only, never its value; index.ts prints it and exits 1.
 // Later phases (FR-005/006/007/009/011/012/013) append their fields here.
 
+import { parseImagePolicy, type ImagePolicy } from "./images/policy";
+
 export type KavachMode = "api" | "worker";
 
 export interface KavachConfig {
@@ -15,7 +17,8 @@ export interface KavachConfig {
   queryDatabaseUrl: string;
   queryStatementTimeoutMs: number;
   dictionaryTtlSeconds: number;
-  imagePolicy: "testing" | "restricted";
+  /** IMAGE_POLICY (FR-006 D-6.2; testing = UD-001 unmasked images to the vision API; restricted = refuse all, AMB-08) */
+  imagePolicy: ImagePolicy;
   /** Platform launch / delegation token verification (FR-015 WP-1, AM-015-3). */
   platformTokenPublicKeys?: string;
   platformTokenJwksUrl?: string;
@@ -84,8 +87,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
   const queryDatabaseUrl = env.CCTNS_QUERY_DATABASE_URL || "";
   if (mode === "api" && !queryDatabaseUrl) throw new Error("FATAL: CCTNS_QUERY_DATABASE_URL is required in api mode");
 
-  const imagePolicy = env.IMAGE_POLICY ?? "testing";
-  if (imagePolicy !== "testing" && imagePolicy !== "restricted") throw new Error("FATAL: IMAGE_POLICY must be testing or restricted");
+  // LLD FR-006 D-6.2: validated at start-up, never a silent fallback to testing (AT-FR006-11)
+  const imagePolicy = parseImagePolicy(env.IMAGE_POLICY);
 
   const cacheRaw = env.PLATFORM_TOKEN_JWKS_CACHE_SECONDS;
   const cache = cacheRaw && /^\d+$/.test(cacheRaw) && Number(cacheRaw) > 0 ? Number(cacheRaw) : 300;

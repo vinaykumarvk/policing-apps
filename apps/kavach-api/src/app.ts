@@ -3,7 +3,7 @@
 // FR-004 §4.4 step 3 (query, documents, images/config, map/alerts/dashboards, ai-signoff, evaluation, recommendations).
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
-import { createApp, logWarn, type AuditLogger, type AuthMiddleware } from "@puda/api-core";
+import { createApp, createLlmProvider, logWarn, type AuditLogger, type AuthMiddleware, type LlmProvider, type NlQueryRouteDeps } from "@puda/api-core";
 import { createJwksResolver, type JwksResolver } from "@policing-platform/authz";
 import type { KavachConfig } from "./config";
 import { createKavachPool, createQueryPool } from "./db";
@@ -12,12 +12,33 @@ import { createDelegationStore, type DelegationStore } from "./auth/delegation-s
 import { createKavachSession, registerKavachAuth, type KavachSession } from "./auth/session";
 import { registerKavachAuthRoutes } from "./routes/auth.routes";
 import { apiReadiness, sqlCheck, type ReadinessCheck } from "./health/api-readiness";
+import { createDictionaryService, type DictionaryService } from "./query/dictionary";
+import { buildKavachNlDeps, type FewShotItem } from "./query/kavach-nl-deps";
+import { initSqlParser } from "./query/sql-validator";
+import { registerQueryRoutes } from "./routes/query.routes";
+import { buildHybridHooks } from "./query/hybrid";
+import { registerDocumentRoutes } from "./routes/documents.routes";
+import { registerImageRoutes } from "./routes/images.routes";
+import { registerConfigRoutes } from "./routes/config.routes";
+import { createObjectStore, type ObjectStore } from "./storage/object-store";
 import { registerAiSignoffRoutes, type SignoffAuditEntry } from "@puda/ai-signoff";
 import { createDelegationClient, type DelegationClient } from "./signoff/delegation-client";
 import { createFederation, type Federation } from "./signoff/federation";
 import { KAVACH_MODIFY_VALIDATORS } from "./signoff/modify-validators";
 import { KAVACH_REGISTRY } from "./signoff/registry";
 import { registerSignoffQueueRoutes, verifiedPrincipalOf } from "./routes/signoff-queue.routes";
+import { registerEvaluationRoutes } from "./routes/evaluation.routes";
+import { createKafka } from "@puda/api-integrations";
+import { analyticsClientFromEnv, type AnalyticsClient } from "./analytics/client";
+import { cctnsCrimeHeadSource, createCrimeHeadService, type CrimeHeadSource } from "./geo/crime-heads";
+import { consumerLag } from "./health/readiness";
+import { registerMapRoutes } from "./routes/map.routes";
+import { registerKavachConfigRoutes } from "./routes/kavach-config.routes";
+import { registerAlertRuleRoutes } from "./routes/alert-rules.routes";
+import { registerAlertRoutes } from "./routes/alerts.routes";
+import { registerDashboardRoutes } from "./routes/dashboards.routes";
+import { registerAnalyticsReadRoutes } from "./routes/analytics-read.routes";
+import { registerRecommendationRoutes } from "./routes/recommendations.routes";
 
 export interface KavachAppOverrides {
   now?: () => Date;
@@ -29,6 +50,12 @@ export interface KavachAppOverrides {
   jwks?: JwksResolver | null;
   /** extra readiness checks (later phases) */
   readinessChecks?: ReadinessCheck[];
+  /** FR-004: gateway override (tests inject a stub provider; production uses the shared gateway) */
+  llmProvider?: LlmProvider;
+  /** FR-004: few-shot TUNING examples override (default prompts/fewshot/nl_to_sql.v1.json) */
+  fewShot?: FewShotItem[];
+  /** FR-005/006: object store override (tests inject an in-memory store; production uses MinIO, INT-MINIO) */
+  objectStore?: ObjectStore;
   /** FR-012 federation test seams: platform exchange / owning-app fetch, app URLs, timeouts, clock */
   signoff?: {
     fetch?: typeof fetch;
@@ -36,6 +63,15 @@ export interface KavachAppOverrides {
     appUrls?: Partial<Record<"dopams" | "forensic" | "social-media", string>>;
     timeoutMs?: number;
     nowMs?: () => number;
+  };
+  /** FR-013: analytics AN-006 client override (tests inject a stub; production: ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN) */
+  analytics?: () => AnalyticsClient | null;
+  /** FR-011 seams: AN-001 client (default from ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN; null = analytics down),
+   *  crime-head master source (default cctns.m_crime_head via the query pool), consumer lag (default from KAFKA_BROKERS) */
+  fr011?: {
+    analytics?: AnalyticsClient | null;
+    crimeHeadSource?: CrimeHeadSource;
+    consumerLag?: (() => Promise<{ consumerLagSeconds: number | null; dlqSize: number | null }>) | null;
   };
 }
 
@@ -46,6 +82,12 @@ export interface KavachAppContext {
   session: KavachSession;
   delegationStore: DelegationStore;
   audit: AuditWriter;
+  /** FR-004 */
+  llm: LlmProvider;
+  dictionary: DictionaryService;
+  nlDeps: NlQueryRouteDeps;
+  /** FR-005/006 object store (documents + images buckets) */
+  store: ObjectStore;
   /** FR-012 federated sign-off queue (countSignable is read by the FR-011 dashboard tile) */
   federation: Federation;
   delegationClient: DelegationClient;
@@ -78,6 +120,20 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const delegationStore = overrides.delegationStore ?? createDelegationStore({ now: () => now().getTime() });
   const jwks = overrides.jwks !== undefined ? overrides.jwks : jwksFromConfig(config);
   const audit = createAuditWriter((text, params) => kavachPool.query(text, params));
+  const kavachQueryFn = (text: string, params?: unknown[]) => kavachPool.query(text, params);
+
+  // FR-004 §4.4 steps 1-2: gateway, AST parser, live data dictionary (a failed first build fails closed, D-4.9)
+  await initSqlParser();
+  const llm = overrides.llmProvider ?? createLlmProvider({ queryFn: kavachQueryFn });
+  const dictionary = createDictionaryService({ queryPool, ttlSeconds: config.dictionaryTtlSeconds, now: () => now().getTime() });
+  await dictionary.refresh();
+  const store = overrides.objectStore ?? createObjectStore();
+  const nlDeps = buildKavachNlDeps({
+    kavachQueryFn, queryPool, llmProvider: llm, dictionary, statementTimeoutMs: () => config.queryStatementTimeoutMs,
+    ...(overrides.fewShot ? { fewShot: overrides.fewShot } : {}),
+    // FR-005: routing rule, hybrid retrieval and docs answers in the one pipeline
+    hybrid: buildHybridHooks({ kavachPool, llm, dictionary: () => dictionary.get() }),
+  });
   let federation: Federation | null = null;
   let delegationClient: DelegationClient | null = null;
 
@@ -89,8 +145,24 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const readiness = apiReadiness([
     sqlCheck("db", () => kavachPool.query("SELECT 1")),
     sqlCheck("cctns_query_db", () => queryPool.query("SELECT 1")),
+    {
+      name: "dictionary",
+      critical: true,
+      run: async () => {
+        const st = dictionary.state();
+        if (st.state === "ready") return "up";
+        if (st.state === "building" && st.builtAt) return "up";
+        return "down";
+      },
+    },
+    // FR-004 §4.6 / FR-005 §4.6: both MinIO buckets reachable (critical)
+    { name: "object_store", critical: true, run: () => store.check() },
+    { name: "llm_gateway", critical: false, run: async () => ((await llm.getActiveProvider()).available ? "up" : "down") },
     ...(overrides.readinessChecks ?? []),
-  ]);
+  ], () => {
+    const st = dictionary.state();
+    return { dictionary: { state: st.state, builtAt: st.builtAt ?? null, problems: st.problems } };
+  });
 
   const app = await createApp(
     {
@@ -119,6 +191,11 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         const dc = delegationClient;
         await registerKavachAuthRoutes(instance, { session, delegationStore, jwks, pool: kavachPool, now, onLogout: (u) => dc.forget(u) });
         registerAuditHook(instance, audit);
+        await registerQueryRoutes(instance, { nl: nlDeps, kavachQueryFn });
+        // FR-005 documents, FR-006 images + client config (FR-004 §4.4 step 3 order)
+        await registerDocumentRoutes(instance, { kavachPool, store, llm });
+        await registerImageRoutes(instance, { kavachPool, store, llm, policy: config.imagePolicy, now });
+        await registerConfigRoutes(instance, { llm, policy: config.imagePolicy });
         // FR-004 §4.4 step 3 order: … ai-signoff (FR-012): generic routes (API-SIGN-001..005) + the federated queue
         const options = { modifyValidators: { ...KAVACH_MODIFY_VALIDATORS } };
         await registerAiSignoffRoutes(instance, {
@@ -145,6 +222,27 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
           log: instance.log,
         });
         await registerSignoffQueueRoutes(instance, { kavachPool, federation, delegationStore, options });
+        // FR-004 §4.4 step 3 order: … evaluation (FR-013, API-KAV-EVAL-001..006)
+        await registerEvaluationRoutes(instance, { kavachPool, ...(overrides.analytics ? { analytics: overrides.analytics } : {}) });
+
+        // FR-011 (LLD §5–§9): map, configuration reads, alert rules, alerts, dashboards, trends / anomalies
+        const f11 = overrides.fr011 ?? {};
+        const analytics = f11.analytics !== undefined ? f11.analytics : analyticsClientFromEnv();
+        const crimeHeads = createCrimeHeadService(f11.crimeHeadSource ?? cctnsCrimeHeadSource(queryPool), config.dictionaryTtlSeconds, () => now().getTime());
+        let lag = f11.consumerLag !== undefined ? f11.consumerLag : null;
+        if (f11.consumerLag === undefined && process.env.KAFKA_BROKERS) {
+          const kafka = createKafka(process.env, { connectionTimeout: 1500, retry: { retries: 0 } });
+          const group = process.env.KAFKA_CONSUMER_GROUP || "kavach-enrichment";
+          lag = () => consumerLag(kafka, kavachPool, group);
+        }
+        await registerMapRoutes(instance, { pool: kavachPool, analytics, consumerLag: lag, now });
+        await registerKavachConfigRoutes(instance, { pool: kavachPool, crimeHeads });
+        await registerAlertRuleRoutes(instance, { pool: kavachPool, crimeHeads });
+        await registerAlertRoutes(instance, { pool: kavachPool });
+        await registerDashboardRoutes(instance, { pool: kavachPool, federation, delegationStore, now });
+        await registerAnalyticsReadRoutes(instance, { pool: kavachPool, crimeHeads, now });
+        // FR-014 (LLD §5, FR-004 §4.4 step 3 order: … recommendations): API-KAV-REC-001..004 over AN-005
+        await registerRecommendationRoutes(instance, { pool: kavachPool, analytics: () => analytics, now });
       },
     },
     overrides.logger ?? true,
@@ -156,6 +254,10 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
     session,
     delegationStore,
     audit,
+    llm,
+    dictionary,
+    nlDeps,
+    store,
     federation: federation as unknown as Federation,
     delegationClient: delegationClient as unknown as DelegationClient,
   });

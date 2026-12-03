@@ -2,6 +2,7 @@
 // child processes of the real entry point src/index.ts. The guard runs before the config is read and before any port
 // opens; a refused start exits 1 with the FATAL line naming the variable only.
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
@@ -70,12 +71,30 @@ describe("TC-045 startup guard, kavach-api api and worker modes", () => {
         KAVACH_DATABASE_URL: db.apiUrl,
         CCTNS_QUERY_DATABASE_URL: db.apiUrl,
         PORT: "56911",
+        // env-contract ENV-PII_ENCRYPTION_KEY (kavach-api, FR-015 WP-9 / FR-006 D-6.9): required; random per run
+        PII_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
       },
       /Server listening/,
     );
     expect(r.matched).toBe(true);
     expect(r.out).toContain("[AUTH] app=kavach jwt_secret_fp=");
     expect(r.out).toContain("[AUTH] direct_login=true node_env=development");
+  });
+
+  it("api: PII_ENCRYPTION_KEY missing → exit 1 + FATAL line naming the variable only (FR-015 WP-9, AMB-20; TC-087 start-up part)", async () => {
+    const db = testDb();
+    const r = await run({
+      KAVACH_MODE: "api", NODE_ENV: "development", KAVACH_DATABASE_URL: db.apiUrl, CCTNS_QUERY_DATABASE_URL: db.apiUrl, PORT: "56914",
+    });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("FATAL: PII_ENCRYPTION_KEY is required");
+    const short = await run({
+      KAVACH_MODE: "api", NODE_ENV: "development", KAVACH_DATABASE_URL: db.apiUrl, CCTNS_QUERY_DATABASE_URL: db.apiUrl, PORT: "56914",
+      PII_ENCRYPTION_KEY: "too-short-key-value",
+    });
+    expect(short.code).toBe(1);
+    expect(short.err).toContain("FATAL: PII_ENCRYPTION_KEY must be at least 32 characters");
+    expect(short.err + short.out).not.toContain("too-short-key-value");
   });
 
   it("worker: starts as kavach_worker in development and serves /ready", async () => {

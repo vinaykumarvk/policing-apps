@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { executeNlQuery, getQueryHistory } from "../services/nl-query";
 import { sendError } from "../errors";
+import { dataScope } from "../scope-filter";
 
 export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void> {
   // Execute a natural-language query
@@ -29,8 +30,12 @@ export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void>
       return sendError(reply, 401, "AUTHENTICATION_REQUIRED", "User must be authenticated");
     }
 
+    // FR-008 / AM-P07-NL: resolve the data scope before the try so ScopeError (403 SCOPE_NOT_RESOLVED) reaches the app
+    // error handler; path mode filters every pattern by hierarchy path.
+    const scope = dataScope(request);
+
     try {
-      const result = await executeNlQuery(question.trim(), userId, unitId);
+      const result = await executeNlQuery(question.trim(), userId, unitId, scope);
       return result;
     } catch (err: unknown) {
       request.log.error(err, "NL query execution failed");

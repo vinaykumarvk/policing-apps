@@ -8,7 +8,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { AiOutput, Decision } from "../../api/signoff";
 import { basisStats, isBasisValid } from "./basis";
-import { patrolAreasOf } from "./renderers/PatrolPlan";
+import { isRankedPlan, patrolAreasOf, strengthChecks } from "./renderers/PatrolPlan";
 import { sectionLabel, sectionsOf } from "./renderers/LegalSuggestion";
 
 export const MODIFIABLE_TYPES = ["PATROL_RECOMMENDATION", "LEGAL_SECTION_SUGGESTION"];
@@ -27,17 +27,31 @@ export function initialEdits(item: AiOutput): ModifyEdits {
 /** The modified payload and whether anything changed (VAL-014). */
 export function buildModified(item: AiOutput, edits: ModifyEdits): { payload: Record<string, unknown>; changed: boolean; valid: boolean } {
   if (item.outputType === "PATROL_RECOMMENDATION" && edits.areas) {
-    const original = Array.isArray(item.payload.areas) ? (item.payload.areas as Array<Record<string, unknown>>) : [];
+    const areas = patrolAreasOf(item.payload);
     let changed = false;
     let valid = true;
-    const areas = original.map((a, i) => {
+    areas.forEach((a, i) => {
       const e = edits.areas?.[i];
-      if (!e) return a;
-      if (!Number.isInteger(e.officers) || e.officers < 0 || !Number.isInteger(e.vehicles) || e.vehicles < 0) valid = false;
-      if (e.officers !== (Number(a.officers) || 0) || e.vehicles !== (Number(a.vehicles) || 0)) changed = true;
-      return { ...a, officers: e.officers, vehicles: e.vehicles };
+      if (!e) return;
+      if (!Number.isInteger(e.officers) || e.officers < 0 || e.officers > 50 || !Number.isInteger(e.vehicles) || e.vehicles < 0 || e.vehicles > 20) valid = false;
+      if (e.officers !== a.officers || e.vehicles !== a.vehicles) changed = true;
     });
-    return { payload: { ...item.payload, areas }, changed, valid };
+    if (isRankedPlan(item.payload)) {
+      // LLD FR-014 §6: every area once, only officers / vehicles change, per-station totals within the strength snapshot
+      if (strengthChecks(item.payload, edits.areas).some((c) => c.over)) valid = false;
+      const payload = {
+        areas: areas
+          .map((a, i) => ({ rankNo: a.rankNo, beatOfficers: edits.areas?.[i]?.officers ?? a.officers, vehicles: edits.areas?.[i]?.vehicles ?? a.vehicles }))
+          .sort((x, y) => x.rankNo - y.rankNo),
+      };
+      return { payload, changed, valid };
+    }
+    const original = Array.isArray(item.payload.areas) ? (item.payload.areas as Array<Record<string, unknown>>) : [];
+    const legacy = original.map((a, i) => {
+      const e = edits.areas?.[i];
+      return e ? { ...a, officers: e.officers, vehicles: e.vehicles } : a;
+    });
+    return { payload: { ...item.payload, areas: legacy }, changed, valid };
   }
   if (item.outputType === "LEGAL_SECTION_SUGGESTION" && edits.keep) {
     const sections = sectionsOf(item.payload);
@@ -167,6 +181,7 @@ function ModifyEditor({ item, edits, onEdits, disabled, error }: { item: AiOutpu
   const { t } = useTranslation();
   if (item.outputType === "PATROL_RECOMMENDATION") {
     const areas = patrolAreasOf(item.payload);
+    const checks = isRankedPlan(item.payload) ? strengthChecks(item.payload, edits.areas ?? []) : [];
     const set = (i: number, field: "officers" | "vehicles", raw: string) => {
       const next = (edits.areas ?? []).map((a) => ({ ...a }));
       const n = raw === "" ? NaN : Number(raw);
@@ -174,13 +189,13 @@ function ModifyEditor({ item, edits, onEdits, disabled, error }: { item: AiOutpu
       onEdits({ ...edits, areas: next });
     };
     return (
-      <fieldset className="signoff-modify" disabled={disabled}>
+      <fieldset className="signoff-modify reco-modify" disabled={disabled}>
         <legend className="signoff-field__label">{t("signoff.modify_changes")}</legend>
         {areas.map((a, i) => (
-          <div className="signoff-modify__row" key={i}>
-            <span className="signoff-modify__area">{[a.label, a.station].filter(Boolean).join(" · ")}</span>
+          <div className="signoff-modify__row reco-modify__row" key={i} data-rank={a.rankNo}>
+            <span className="signoff-modify__area reco-modify__area">{[t("reco.area_rank", { rank: a.rankNo }), a.station].filter(Boolean).join(" · ")}</span>
             <label className="signoff-modify__field">
-              <span>{t("renderer.officers")}</span>
+              <span>{t("reco.officers")}</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -192,7 +207,7 @@ function ModifyEditor({ item, edits, onEdits, disabled, error }: { item: AiOutpu
               />
             </label>
             <label className="signoff-modify__field">
-              <span>{t("renderer.vehicles")}</span>
+              <span>{t("reco.vehicles")}</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -205,6 +220,25 @@ function ModifyEditor({ item, edits, onEdits, disabled, error }: { item: AiOutpu
             </label>
           </div>
         ))}
+        {checks.length > 0 ? (
+          <ul className="reco-modify__totals" aria-live="polite" data-testid="modify-totals">
+            {checks.map((c) => (
+              <li key={c.psCd} className={c.over ? "reco-modify__total--over" : undefined}>
+                {c.over ? (
+                  <span role="alert">
+                    {t("reco.validation_strength", {
+                      station: c.psCd,
+                      requested: c.over === "beatOfficers" ? c.officers : c.vehicles,
+                      available: c.over === "beatOfficers" ? c.availableOfficers : c.availableVehicles,
+                    })}
+                  </span>
+                ) : (
+                  t("reco.modify_totals", { station: c.psCd, officers: c.officers, availableOfficers: c.availableOfficers, vehicles: c.vehicles, availableVehicles: c.availableVehicles })
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {error ? (
           <p className="signoff-field-error" role="alert">
             {error}

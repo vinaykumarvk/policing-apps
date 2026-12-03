@@ -3,7 +3,7 @@
 # (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
 contract:
   id: CONTRACT-INTEGRATION-MAP
-  version: 8
+  version: 9
   source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
   depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -189,7 +189,7 @@ integrations:
 
   # ═══════════════════ Analytics service ═══════════════════
   - id: INT-ANALYTICS
-    version: 4
+    version: 5
     source_requirement: [FR-010, FR-013, FR-014, "§5 row 7", "§5 row 8", ADR-K6]
     depends_on: [ENV-ANALYTICS_URL, ENV-ANALYTICS_SERVICE_TOKEN, ENV-KAVACH_DATABASE_URL]
     status: active
@@ -220,6 +220,7 @@ integrations:
       - {job: "alert-rule-sweep (5-minute rule evaluation)", every: "5 min (kavach-api worker mode)"}
       - {job: "anomaly-alerts (raise ANOMALY alerts from new anomaly_result rows)", every: "15 min (kavach-api worker mode)"}
       - {job: "alert-auto-close (ALERT_AUTO_CLOSE_DAYS)", every: "hourly (kavach-api worker mode)"}
+      - {job: "patrol-plan-schedule: generate the NEXT shift's patrol plans for every district (AN-005, raise PATROL_RECOMMENDATION with requested_by system:kavach:patrol-scheduler, expires at that shift's end in IST); idempotent per district × shift_date × shift (skip if a recommendation exists)", every: "15 min (kavach-api worker mode; requirements v1.9 R-04)"}
 
   # ═══════════════════ Sign-off federation ═══════════════════
   - id: INT-SIGNOFF-FEDERATION

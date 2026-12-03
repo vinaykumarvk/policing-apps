@@ -28,6 +28,8 @@ playwright-report/
 __pycache__/
 *.pyc
 .pytest_cache/
+# services/analytics environment (kept outside services/ so contracts/validate.py's env scan never walks site-packages)
+.venv-analytics/
 
 # Bundle reports
 frontend-bundle-report.json

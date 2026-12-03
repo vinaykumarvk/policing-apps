@@ -1,0 +1,385 @@
+/* SCR-005 Crime map (LLD FR-011 §10.5). Map colours are tokens (handoff design_system.map_colour_mapping), read by
+   mapStyle.ts with getComputedStyle. Mobile-first; desktop at >= 48rem: 20rem control panel + map. */
+:root {
+  --map-land: #f2efe9;
+  --map-water: #a8c8e8;
+  --map-road: #ffffff;
+  --map-park: #dcebd2;
+  --map-boundary: #5b3a8c;
+  --map-heat: #d9480f;
+  --map-hotspot: #b42318;
+  --map-incident: #0b5fff;
+  --map-incident-stroke: #ffffff;
+  --map-grid: #0f766e;
+}
+
+.crime-map-page {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.map-control-row {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.map-control-row > * {
+  min-width: 0;
+}
+
+.map-live-paused {
+  font-weight: 600;
+}
+
+.crime-map-layout {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.crime-map {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  height: calc(100dvh - var(--app-bar-height) - var(--bottom-nav-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12rem);
+  min-height: 22rem;
+  overflow: hidden;
+  position: relative;
+}
+
+.map-canvas {
+  height: 100%;
+  position: relative;
+  width: 100%;
+}
+
+.map-canvas--compact {
+  height: 12rem;
+}
+
+.map-canvas__gl {
+  inset: 0;
+  position: absolute;
+}
+
+.map-canvas__fallback {
+  background: var(--color-surface-muted);
+  inset: 0;
+  margin: 0;
+  padding: var(--space-4);
+  position: absolute;
+}
+
+.map-zoom {
+  bottom: 3.5rem;
+  display: grid;
+  gap: var(--space-2);
+  position: absolute;
+  right: var(--space-2);
+}
+
+.map-zoom__btn {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 1.25rem;
+  height: 2.75rem;
+  justify-content: center;
+  width: 2.75rem;
+}
+
+.map-zoom__btn:hover,
+.map-zoom__btn:active {
+  background: var(--color-brand-soft);
+}
+
+.map-attribution {
+  background: var(--color-surface);
+  border-top-left-radius: var(--radius-sm);
+  bottom: 0;
+  color: var(--color-text);
+  font-size: 0.75rem;
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+  padding: var(--space-1) var(--space-2);
+  position: absolute;
+  right: 0;
+}
+
+.map-overlay-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  left: var(--space-2);
+  pointer-events: none;
+  position: absolute;
+  right: var(--space-2);
+  top: var(--space-2);
+}
+
+.map-overlay-chip {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-xs);
+  font-size: 0.875rem;
+  padding: var(--space-1) var(--space-3);
+}
+
+.map-legend-overlay {
+  bottom: 3.5rem;
+  left: var(--space-2);
+  max-width: calc(100% - 4.5rem);
+  position: absolute;
+}
+
+.map-legend {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-1) var(--space-2);
+}
+
+.map-legend__title {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.map-legend__toggle {
+  background: none;
+  border: none;
+  color: var(--color-text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  width: 100%;
+  text-align: left;
+}
+
+.map-legend__toggle:hover,
+.map-legend__toggle:active {
+  background: var(--color-brand-soft);
+}
+
+.map-legend__list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.map-legend__entry {
+  align-items: center;
+  display: flex;
+  font-size: 0.875rem;
+  gap: var(--space-2);
+}
+
+.map-legend__at {
+  color: var(--color-text-muted);
+  display: block;
+  font-size: 0.75rem;
+}
+
+.map-swatch {
+  display: inline-block;
+  flex: none;
+  height: 0.875rem;
+  vertical-align: middle;
+  width: 0.875rem;
+}
+
+.map-swatch--dot {
+  background: var(--map-incident);
+  border-radius: 50%;
+}
+
+.map-swatch--ring {
+  border: 2px solid var(--map-incident);
+  border-radius: 50%;
+}
+
+.map-swatch--heat {
+  background: linear-gradient(90deg, rgba(217, 72, 15, 0.2), var(--map-heat));
+  width: 1.75rem;
+}
+
+.map-swatch--hotspot {
+  background: rgba(180, 35, 24, 0.25);
+  border: 2px solid var(--map-hotspot);
+}
+
+.map-swatch--grid {
+  background: rgba(15, 118, 110, 0.3);
+  border: 1px solid var(--map-grid);
+}
+
+.map-swatch--boundary {
+  border-top: 2px solid var(--map-boundary);
+  height: 0;
+  width: 1.25rem;
+}
+
+/* layer panel */
+.crime-map-panel__inner {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.crime-map-panel__recompute {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.layer-toggles {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.layer-toggles__item {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.layer-toggle {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  width: 100%;
+}
+
+.layer-toggle:hover,
+.layer-toggle:active {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+}
+
+.layer-toggle[aria-pressed="true"] {
+  border-color: var(--color-brand);
+}
+
+.layer-toggle__box {
+  align-items: center;
+  border: 2px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  flex: none;
+  height: 1.25rem;
+  justify-content: center;
+  width: 1.25rem;
+}
+
+.layer-toggle__box--on {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.layer-toggles__status {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  padding-left: var(--space-3);
+}
+
+.layer-toggles__status--error {
+  color: var(--color-danger);
+}
+
+.data-quality {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.data-quality__body {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.feature-sheet__list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.feature-sheet__row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.feature-sheet__row dt {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.feature-sheet__row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.map-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.map-list__title,
+.map-list__sub {
+  font-size: clamp(1rem, 1.2vw + 0.6rem, 1.2rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+@media (min-width: 48rem) {
+  .crime-map-layout {
+    grid-template-columns: 20rem minmax(0, 1fr);
+  }
+
+  .crime-map {
+    height: calc(100dvh - var(--app-bar-height) - 12rem);
+  }
+
+  .crime-map-panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    max-height: calc(100dvh - var(--app-bar-height) - 12rem);
+    overflow-y: auto;
+    padding: var(--space-3);
+  }
+
+  .map-zoom {
+    bottom: 2.5rem;
+  }
+}
+
+@media (min-width: 80rem) {
+  .map-attribution {
+    font-size: 0.8125rem;
+  }
+}

@@ -8,8 +8,10 @@ import { loadConfig } from "../config";
 import { createDelegationStore } from "../auth/delegation-store";
 import { apiReadiness } from "../health/api-readiness";
 import { buildKavachApp } from "../app";
+import { createMemoryObjectStore } from "../storage/object-store";
 import { createKavachSession } from "../auth/session";
 import { buildTestApp, GUNTUR, platformKeys, testConfig, testDb } from "./helpers";
+import { cctnsQueryDb, stubGateway } from "../../test/helpers/query-env";
 
 describe("config (FR-004 §4.1)", () => {
   const base = { KAVACH_DATABASE_URL: "postgres://x@localhost/kavach", CCTNS_QUERY_DATABASE_URL: "postgres://q@localhost/cctns_sim" };
@@ -52,19 +54,27 @@ describe("readiness (FR-004 §4.6)", () => {
     expect(dead).toEqual({ httpStatus: 503, body: { status: "down", checks: { db: "down" } } });
   });
 
-  it("GET /ready on the real app: db + cctns_query_db up → 200 ok; an unreachable query DB → 503 down (public, no session)", async () => {
-    const app = await buildTestApp(await platformKeys());
+  it("GET /ready on the real app (FR-004 §4.6 composition): db + cctns_query_db + dictionary up and a gateway → 200 ok; an unreachable query DB → 503 down (public, no session)", async () => {
+    const sim = await cctnsQueryDb("p13_ready");
+    const kavach = new Pool({ connectionString: testDb().apiUrl, max: 2 });
+    const gw = stubGateway((t, p) => kavach.query(t, p), () => ({ status: 500 }));
+    const app = await buildKavachApp(testConfig({ queryDatabaseUrl: sim.query }), {
+      logger: false, jwks: null, llmProvider: gw.llm, session: createKavachSession({ secret: new Uint8Array(32) }),
+      objectStore: createMemoryObjectStore(), // FR-005 §4.6: object_store is a critical check (P14)
+    });
     const ok = await app.inject({ method: "GET", url: "/ready" });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toEqual({ status: "ok", checks: { db: "up", cctns_query_db: "up" } });
+    expect(ok.json()).toMatchObject({ status: "ok", checks: { db: "up", cctns_query_db: "up", dictionary: "up", object_store: "up", llm_gateway: "up" }, dictionary: { state: "ready", problems: [] } });
     expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
     await app.close();
+    await kavach.end();
 
     const bad = testConfig({ queryDatabaseUrl: "postgres://nobody:wrong@127.0.0.1:1/none" });
     const broken = await buildKavachApp(bad, { logger: false, jwks: null, session: createKavachSession({ secret: new Uint8Array(32) }) });
     const r = await broken.inject({ method: "GET", url: "/ready" });
     expect(r.statusCode).toBe(503);
-    expect(r.json()).toEqual({ status: "down", checks: { db: "up", cctns_query_db: "down" } });
+    // no MINIO_ENDPOINT in the test environment: the object store is down too (fail closed, no network call)
+    expect(r.json()).toMatchObject({ status: "down", checks: { db: "up", cctns_query_db: "down", dictionary: "down", object_store: "down" } });
     await broken.close();
   });
 });

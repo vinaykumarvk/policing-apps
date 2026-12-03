@@ -159,7 +159,13 @@ describe("role navigation (UX §3 matrix; AT-FR008-E04)", () => {
     expect(sho.bottom).toEqual(["dashboard", "map", "alerts", "query"]);
     expect(sho.allowed).toEqual(expect.arrayContaining(["query", "images"]));
     const analyst = ids(["ap_analyst", "analyst"]);
-    expect(analyst).toEqual({ allowed: ["query", "images", "evaluation"], bottom: ["query", "images", "evaluation"], more: [], home: "query" });
+    // requirements v1.9 R-05 / UX handoff Amendment R-05: the district crime analyst also gets Patrol plans (Generate plan)
+    expect(analyst).toEqual({
+      allowed: ["query", "images", "recommendations", "evaluation"],
+      bottom: ["query", "images", "recommendations", "evaluation"],
+      more: [],
+      home: "query",
+    });
     const admin = ids(["platform_administrator"], []);
     expect(admin).toEqual({ allowed: ["evaluation"], bottom: [], more: [], home: "evaluation" });
     expect(navigationFor({ roles: ["sp"], scopePaths: [] }).hasScope).toBe(false);

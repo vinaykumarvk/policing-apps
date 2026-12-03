@@ -35,6 +35,8 @@ const CATALOGUE = [
   "analytics.hotspots.compute",
   "recommendation.create",
   "recommendation.issue",
+  // LLD FR-013 §6.3 / §10 (P17): the worker watchdog's T-ER-03 record (no route: not an auth-matrix audit_action)
+  "evaluation.abort",
 ];
 const ALLOWED = new Set([...CATALOGUE, ...KAVACH_ROWS.map((r) => r.audit_action).filter((a): a is string => !!a), "auth.platform_sso"]);
 /** routes whose audit record is written by the @puda/ai-signoff route factory (D-14) instead of the hook */
@@ -84,7 +86,30 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       if (!app.hasRoute({ method: r.method as "POST", url })) continue;
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
-    expect([...routeConfigs.keys()].sort()).toEqual(["kavachForwardSignoff", "signOffAiOutput", "updateAiOutputType"]);
+    expect([...routeConfigs.keys()].sort()).toEqual([
+      "kavachAcknowledgeAlert", "kavachAnalyseImage", "kavachAskQuestion", "kavachCancelEvaluationRun", "kavachCloseAlert",
+      "kavachComputeHotspots", "kavachCreateAlertRule", "kavachCreateRecommendation", "kavachForwardSignoff", "kavachIngestDocument",
+      "kavachIssueRecommendation", "kavachStartEvaluationRun", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
+    ]);
+    // FR-014 (P18): recommendation.create / recommendation.issue are audited once, by the hook via their route config
+    const recoSrc = readFileSync(join(SRC, "routes", "recommendations.routes.ts"), "utf8");
+    expect(recoSrc).toMatch(/auditAction: "recommendation\.create"/);
+    expect(recoSrc).toMatch(/auditAction: "recommendation\.issue"/);
+    // FR-013 (P17): evaluation.run / evaluation.cancel are audited once, by the hook via their route config
+    const evalSrc = readFileSync(join(SRC, "routes", "evaluation.routes.ts"), "utf8");
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.run"/);
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.cancel"/);
+
+    // FR-011 (P16): the five audited FR-011 routes are audited once, by the onResponse hook via their route config
+    for (const [file, action] of [["alert-rules", "alert_rule.create"], ["alert-rules", "alert_rule.update"], ["alerts", "alert.acknowledge"], ["alerts", "alert.close"], ["map", "analytics.hotspots.compute"]]) {
+      expect(readFileSync(join(SRC, "routes", `${file}.routes.ts`), "utf8")).toContain(`auditAction: "${action}"`);
+    }
+    // FR-005 / FR-006 (P14): document.ingest and image.analyse are audited once, by the hook via their route config
+    expect(readFileSync(join(SRC, "routes", "documents.routes.ts"), "utf8")).toMatch(/auditAction: "document\.ingest"/);
+    expect(readFileSync(join(SRC, "routes", "images.routes.ts"), "utf8")).toMatch(/auditAction: "image\.analyse"/);
+    // FR-004 (P13): POST /api/v1/query is audited once, by the onResponse hook via its route config (api-core pipeline)
+    const nlSrc = readFileSync(resolve(__dirname, "../../../../packages/api-core/src/routes/nl-query-routes.ts"), "utf8");
+    expect(nlSrc).toMatch(/auditAction: "query\.run"/);
     const queueSrc = readFileSync(join(SRC, "routes", "signoff-queue.routes.ts"), "utf8");
     expect(queueSrc).toMatch(/auditAction: "signoff\.submit"/);
     // package routes carry no auditAction (else the hook would double-write)

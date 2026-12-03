@@ -1,0 +1,6 @@
+.venv/
+.pytest_cache/
+# copied from apps/cctns-simulator/data/ap-hierarchy.json at image build (Dockerfile.analytics)
+kavach_analytics/data/*
+# FR-013 D-7: generated from contracts/nfr-thresholds.yaml by scripts/sync-thresholds.mjs (committed; CI --check)
+!kavach_analytics/data/thresholds.json

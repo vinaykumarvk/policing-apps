@@ -1265,6 +1265,62 @@
         "trigger_fired": false
       }
     },
+    "P13": {
+      "name": "Natural-language query over CCTNS: dictionary, SQL validator, scoped executor, query console (FR-004)",
+      "branch": "ap-kavach-p13",
+      "base": "8fc239b",
+      "commits": [
+        "a8e77a4",
+        "53c02ee",
+        "2830e9f",
+        "ea932ff",
+        "918139d",
+        "3b3b5fa"
+      ],
+      "executor_verdict": "implementation complete; X1, X3, AM-P07-NL, UI static, api-core puda GREEN; X2 and the NFR-1 case of X4 blocked on operator inputs (LLM key, SEALED set); X5 and P13-V contracts/error-codes RED only for failures pre-existing on 8fc239b (0 new)",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p13.sh",
+        "exit": 1,
+        "criteria": {
+          "file-gate sealed.v1.json": "RED operator-blocked (SEALED set)",
+          "P13-X1": "ok (THR-FR004-SCOPE-ESCAPE 0 out-of-scope rows, 0 writes)",
+          "P13-X2": "RED operator-blocked (LLM key + SEALED set)",
+          "P13-X3": "ok",
+          "P13-X4": "RED operator-blocked (NFR-1 case needs the real gateway; no-model p95 2.4 s)",
+          "P13-X5": "RED pre-existing (11 known PUDA failures, 0 new)",
+          "P13-V nl-query-routes.puda": "ok",
+          "P13-V contracts+errors+locales": "RED pre-existing (validate.py TEST_HOOK_SLEEP_MS; P10 error literals); locales/i18n ok",
+          "P13-UI": "ok",
+          "P13-AM-P07-NL": "ok"
+        }
+      },
+      "tests": {
+        "baseline dopams/forensic/social-media": "426/440/578 DB_READY",
+        "packages/api-core": "131/131",
+        "kavach-ui e2e (all kavach)": "99/99"
+      },
+      "operator_inputs_before_exit": {
+        "LLM API key (chat)": "not available",
+        "held-out SEALED question set (50)": "not available"
+      },
+      "security_review": "fresh-context subagent on the diff: F1-F5 fixed in 3b3b5fa, F6-F7 hardened, F8 documented",
+      "amendments_requested": [
+        "E-3 pre-existing env/error-code closure (P10 TEST_HOOK_SLEEP_MS, DLQ reason literals; checker ignores reason_codes lists)",
+        "E-4.1 CCTNS_DB_UNAVAILABLE (contract) vs 500 INTERNAL_ERROR (LLD D-4.16, TC-004-55)",
+        "E-4.2 D-NLSQL fixture path (acceptance) vs eval/sets/scope-escape.v1.json (plan/LLD)",
+        "E-4.3 SCR-002 built from kavach-ui components instead of NlQueryPanel (LLD 12.1)",
+        "E-4.4 fixed test-harness container names vs env-contract closure"
+      ],
+      "escalated": true,
+      "escalation": "docs/reviews/P13-escalation.md",
+      "evidence": "docs/reviews/ap-kavach-P13-evidence.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      }
+    },
     "P11": {
       "name": "AI sign-off gate core: @puda/ai-signoff, generic + federated routes, expiry sweep, kavach queue UI (FR-012 core)",
       "branch": "ap-kavach-p11",
@@ -1297,6 +1353,262 @@
         "estimate_method": "turn-count-fallback",
         "budget": null,
         "actual": null,
+        "trigger_fired": false
+      }
+    },
+    "P15": {
+      "name": "Crime pattern analytics service: hotspots, trends/forecast, anomalies, risk scoring (FR-010)",
+      "branch": "ap-kavach-p15",
+      "base": "feat/ap-kavach-p01 (incl. 2dcd64b)",
+      "commits": [
+        "59f3352",
+        "90b2f88",
+        "aade229",
+        "ee9904c"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p15.sh",
+        "exit": 0,
+        "criteria": {
+          "P15-X1": "ok (69 unit + 15 db)",
+          "P15-X2": "ok (17)",
+          "P15-X3": "ok (7 JSON lines)",
+          "P15-X4": "ok",
+          "P15-V": "ok (auth; verify.sh 235/0; validate PASS; error closure)"
+        },
+        "env_note": "PATH must APPEND .venv-analytics/bin (pytest, python, pip-licenses); DBs self-provisioned"
+      },
+      "evidence": "docs/reviews/ap-kavach-P15-evidence.md",
+      "executor_verdict": "p15.sh exit 0 GREEN (log p15-20261203-103507). Train-profile validation (not holdout) predicts P17 misses for hotspot_kmeans, hotspot_dbscan recall, forecast >=95% share; recorded, not retuned (O-2).",
+      "security_review": "no HIGH; M2, M3, L1, L2, L5, L6, L7 fixed; M1 amendment requested (conflicts with TC-036); L3 contract grant; L4 accepted",
+      "escalated": false,
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      }
+    },
+    "P16": {
+      "name": "Crime map, alert rules/alerts and role dashboards (FR-011)",
+      "branch": "ap-kavach-p16",
+      "base": "feat/ap-kavach-p01 (incl. a207357)",
+      "commits": [
+        "bb4c80d",
+        "a7a4429",
+        "54d446a",
+        "61c2983",
+        "d96ac28",
+        "eba8ecc (merge feat/ap-kavach-p01)",
+        "33420ac"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p16.sh",
+        "exit": "0",
+        "criteria": {
+          "P16-X1": "ok (55)",
+          "P16-X2": "ok (87, 3 projects)",
+          "P16-X3": "ok (p95 max 728 ms heatmap, 0 errors)",
+          "P16-X4": "ok (0)",
+          "P16-X5": "ok (50, 0 serious/critical)",
+          "P16-V": "ok (verify.sh 235/0; validate PASS; error closure; licences)",
+          "P16-UI": "ok"
+        },
+        "env_note": "PATH must APPEND .venv-analytics/bin (pip-licenses); executor ran UI suites on KAVACH_UI/CITIZEN/OFFICER/PLATFORM_PREVIEW_PORT 57611-57614 to avoid reusing other worktrees' preview servers"
+      },
+      "evidence": "docs/reviews/ap-kavach-P16-evidence.md",
+      "escalation_record": "docs/reviews/P16-escalation.md (operator items AMB-28 / boundary dataset; non-blocking)",
+      "executor_verdict": "p16.sh exit 0 GREEN (log p16-20261203-172531); operator items AMB-28 + boundary dataset open (non-blocking, P16-escalation.md)",
+      "security_review": "fresh-context subagent: no HIGH; S1, S2 (MEDIUM), S3, S4 (LOW) fixed in 61c2983",
+      "operator_items_open": [
+        "AMB-28 Survey of India depiction check",
+        "boundary dataset + licence in analytics.area_boundary",
+        "AT-FR011-17 manual keyboard + screen-reader pass"
+      ],
+      "escalated": false,
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      },
+      "post_merge_check": {
+        "run": "p16-20261203-180701",
+        "exit": 0,
+        "env": "fresh test-env.sh up/down, CHECK_FULL=1",
+        "full_kavach_api_suite": "1077 passed, 1 failed (TC-004-58 SEALED set missing, pre-existing operator item)"
+      }
+    },
+    "P14": {
+      "name": "Hybrid answers with citations + image analysis (FR-005 + FR-006)",
+      "branch": "ap-kavach-p14",
+      "base": "b721f11",
+      "commits": [
+        "804a3ba",
+        "d790d5c",
+        "4f2c334",
+        "17d713c",
+        "29a3551"
+      ],
+      "executor_verdict": "implementation complete; X1, X4, contracts/errors/licences/locales, UI static GREEN; X2, X3, file gates (mixed.v1.json, images/manifest.json) and NFR-1 perf cases blocked on operator inputs",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p14.sh",
+        "run": "p14-20261203-163215",
+        "exit": 1,
+        "criteria": {
+          "file-gate mixed.v1.json": "RED operator-blocked",
+          "file-gate images/manifest.json": "RED operator-blocked",
+          "P14-X1": "ok",
+          "P14-X2": "RED operator-blocked (key, D-DOCS, MIXED, SEALED)",
+          "P14-X3": "RED operator-blocked (key, 10 images, reviewer)",
+          "P14-X4": "ok (48/48)",
+          "P14-V perf": "RED operator-blocked (NFR-1 real-gateway cases); P13 no-model SQL case load-sensitive",
+          "P14-V contracts+errors+licences+locales": "ok",
+          "P14-UI": "ok"
+        }
+      },
+      "tests": {
+        "kavach-api full": "662/663 (TC-004-58 operator-blocked)",
+        "packages/api-core": "131/131",
+        "kavach e2e": "48/48 (P14 specs), 192/192 (all kavach)",
+        "dopams/forensic/social-media": "426/440/578 DB_READY"
+      },
+      "security_review": "fresh-context subagent: 0 Critical/High; S-3,S-4,S-5,S-7,S-8,S-9 fixed; S-1,S-2,S-6 spec-bound residuals escalated",
+      "operator_inputs_before_exit": {
+        "LLM API key (embeddings+chat+vision)": "not available",
+        "document corpus + MIXED set": "not available",
+        "10 test images": "not available",
+        "image-check reviewer": "not available"
+      },
+      "escalation": "docs/reviews/P14-escalation.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "actual": "~450000 (executor + UI and security sub-agents)"
+      }
+    },
+    "P17": {
+      "name": "Evaluation harness, UAT report and CI model gate (FR-013)",
+      "branch": "ap-kavach-p17",
+      "base": "feat/ap-kavach-p01 (incl. 1445bb6)",
+      "commits": [
+        "840b679",
+        "dd7b91f",
+        "f82eefd",
+        "e745197",
+        "4e8f066",
+        "f6a6c2a",
+        "e879100"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p17.sh",
+        "run": "p17-20261203-173500",
+        "exit": 1,
+        "criteria": {
+          "P17-X1": "RED model result (hotspot_dbscan, hotspot_kmeans, anomaly_iforest REJECTED on hold-out; no APPROVED anomaly_iforest)",
+          "P17-X2": "ok (32)",
+          "P17-X3": "ok",
+          "P17-X4": "ok (45)",
+          "P17-V analytics eval tests": "ok",
+          "P17-V recorded SEALED + MIXED": "RED operator-blocked (LLM key, SEALED/MIXED sets; RB-P13/RB-P14)",
+          "P17-V locales + contracts": "ok",
+          "P17-UI": "ok"
+        },
+        "env_note": "PATH must APPEND .venv-analytics/bin; gate self-provisions p17-analytics-eval-* (450k/150k); KAVACH_UI_PREVIEW_PORT=57731 used locally"
+      },
+      "holdout_results": {
+        "hotspot_dbscan": "FAIL recall 0.500 (prec 0.852, PAI 14.25) -> REJECTED",
+        "hotspot_kmeans": "FAIL prec 0.316, recall 0.564, PAI 1.22 -> REJECTED",
+        "hotspot_kde": "PASS (PAI 1.18 report-only) -> APPROVED",
+        "forecast_sarima": "PASS median MASE 0.720, share<1 0.987 -> APPROVED",
+        "anomaly_iforest": "FAIL precision 0.790 (recall 0.992) -> REJECTED",
+        "risk_lr": "PASS prec 0.923 recall 0.852 AUC 0.973 -> APPROVED",
+        "risk_rf": "PASS prec 0.901 recall 0.864 AUC 0.973 -> APPROVED",
+        "NL_TO_SQL": "not run (operator-blocked)",
+        "HYBRID_ROUTER": "not run (operator-blocked)"
+      },
+      "evidence": "docs/reviews/ap-kavach-P17-evidence.md",
+      "executor_verdict": "implementation complete; X2, X3, X4, V (tests, locales, contracts), UI GREEN; X1 RED as recorded model results (not repaired, O-2); recorded SEALED/MIXED RED operator-blocked",
+      "security_review": "fresh-context review: no HIGH; M1, M2, M5, L9, L10 fixed; M3 accepted with reason; M4 contract grants (amendment candidate); L6-L8 oracle/interpretation",
+      "escalated": true,
+      "escalation": "docs/reviews/P17-escalation.md",
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      },
+      "amendment_round": {
+        "decisions": [
+          "AM-010-2",
+          "AM-013-1",
+          "AM-013-2"
+        ],
+        "commits": [
+          "76ce606",
+          "00f9490",
+          "f8d722d",
+          "a38eaac"
+        ],
+        "check": {
+          "run": "p17-20261203-200030",
+          "exit": 1,
+          "criteria": {
+            "P17-X1": "ok (all runs COMPLETED, verdicts consistent)",
+            "P17-X1b": "ok (hotspot_kde, forecast_sarima, anomaly_poisson, risk_lr/risk_rf)",
+            "P17-X2": "ok",
+            "P17-X3": "ok",
+            "P17-X4": "ok",
+            "P17-V analytics eval tests": "ok",
+            "P17-V recorded SEALED + MIXED": "RED operator-blocked (RB-P13/RB-P14)",
+            "P17-V locales + contracts": "ok",
+            "P17-UI": "ok"
+          }
+        },
+        "anomaly_poisson": "designed on train only (validation P 0.944 R 0.856, alpha 3e-6); hold-out seed 45 once: P 0.819 R 0.845 -> APPROVED",
+        "executor_verdict": "all criteria GREEN except the operator-input criterion (recorded SEALED/MIXED)"
+      }
+    },
+    "P18": {
+      "name": "Patrol and resource recommendations (FR-014)",
+      "branch": "ap-kavach-p18",
+      "base": "feat/ap-kavach-p01 (incl. e009ea9)",
+      "commits": [
+        "19195e1",
+        "d541b31",
+        "c85a69b",
+        "a53fa74"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p18.sh",
+        "run": "p18-20261203-231648",
+        "exit": 0,
+        "criteria": {
+          "P18-X1": "ok",
+          "P18-X2": "ok",
+          "P18-X3": "ok (incl. AT-FR011-E09)",
+          "P18-X4": "ok",
+          "P18-V analytics auth + client + authz/audit": "ok",
+          "P18-V contracts + locales": "ok",
+          "P18-UI": "ok"
+        }
+      },
+      "evidence": "docs/reviews/ap-kavach-P18-evidence.md",
+      "escalated": false,
+      "security_review": "fresh-context review: no CRITICAL/HIGH; R2-R6 fixed (a53fa74); R1 contract amendment requested (auth-matrix sdpo/acp create cells vs R-04)",
+      "amendment_requests": [
+        "auth-matrix AUTH-KAV-REC-001 / SR-RECO-DISTRICT: sdpo/acp deny (R-04)",
+        "integration-map schedule patrol-plan-schedule (LLD A-7)",
+        "FR-014-tests TC-018 SDPO via queue = 404 (FR-012 API-SIGN-003)",
+        "FR-014-tests TC-024 guard precedes composite FK"
+      ],
+      "operator_release_items": [
+        "synthetic station-strength labelling accepted for demos (FR-014 O-2)"
+      ],
+      "executor_verdict": "all exit criteria GREEN",
+      "tokens": {
+        "actual": null,
+        "budget": null,
+        "estimate_method": "turn-count-fallback",
         "trigger_fired": false
       }
     }
@@ -1391,6 +1703,29 @@
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback"
       }
+    },
+    "FR-014": {
+      "tokens": {
+        "actual": null,
+        "budget": null,
+        "estimate_method": "turn-count-fallback",
+        "overage_ratio": null,
+        "trigger_fired": false
+      }
     }
-  }
+  },
+  "release_blockers": [
+    {
+      "id": "RB-P13",
+      "text": "P13 merged provisionally: supply LLM API key (shell env only) and apps/kavach-api/eval/sets/sealed.v1.json (50 items, >=15 Telugu, expected results on the 1,000-FIR test dataset, written by a person); P13-X2 (>=45/50) and P13-X4 real-gateway p95 <= 15 s must pass before release (operator decision 2026-12-03)."
+    },
+    {
+      "id": "RB-P14",
+      "text": "P14 merged provisionally: supply an OpenAI or Gemini key (shell env only; embeddings), a licensed public corpus with manifest in docs/tests/fixtures/kavach-docs/, apps/kavach-api/eval/sets/mixed.v1.json (10 items, >=3 Telugu), 10 test images + manifest in docs/tests/fixtures/images/, and an image reviewer; P14-X2, P14-X3 and the real-gateway perf cases must pass before release. Revisit UD-001 (unmasked images) before production."
+    },
+    {
+      "id": "RB-P16",
+      "text": "After P19 loads OSM (ODbL) boundaries: Survey of India depiction check (AMB-28) and the manual keyboard + screen-reader pass (AT-FR011-17)."
+    }
+  ]
 }

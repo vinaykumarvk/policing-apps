@@ -98,7 +98,7 @@ describe("runNlQuery — SQL route", () => {
     expect(out.body.sql).toBe(`SELECT name_en, mobile_no FROM cctns.t_person WHERE mobile_no = '${CANARY_PHONE}'`);
     expect(out.body.promptVersion).toBe("NL_TO_SQL@1,ANSWER_RATIONALE@3");
     expect(out.body.model).toBe("openai:stub-model");
-    expect(out.body.trace.map((t) => t.step)).toEqual(["DICTIONARY", "MASK", "ROUTE", "NL_TO_SQL", "VALIDATE", "EXECUTE", "ANSWER_RATIONALE"]);
+    expect(out.body.trace.map((t) => t.step)).toEqual(["DICTIONARY", "MASK", "ROUTE", "NL_TO_SQL", "VALIDATE", "EXECUTE", "RATIONALE"]);
     expect(JSON.stringify(out.body.trace)).not.toContain(CANARY_PHONE);
 
     // query log: stored answer and rows masked (D-4.12)
@@ -150,18 +150,20 @@ describe("runNlQuery — SQL route", () => {
     expect(h.executed).toHaveLength(0);
   });
 
-  it("§9.3 mapping: 57014 → STATEMENT_TIMEOUT, 42501/25006 → PERMISSION_DENIED, NlQueryRejectedError → its reason, 08006 → error", async () => {
+  it("§9.3 mapping: 57014 → STATEMENT_TIMEOUT, 42501/25006 → PERMISSION_DENIED, NlQueryRejectedError → its reason, 08006 → db_unavailable (AM-004-2), other → error", async () => {
     const cases: Array<[unknown, string]> = [
       [Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }), "STATEMENT_TIMEOUT"],
       [Object.assign(new Error("permission denied"), { code: "42501" }), "PERMISSION_DENIED"],
       [Object.assign(new Error("read-only"), { code: "25006" }), "PERMISSION_DENIED"],
       [new NlQueryRejectedError("PARSE_ERROR", "wrapped"), "PARSE_ERROR"],
-      [Object.assign(new Error("connection failure"), { code: "08006" }), "error"],
+      [Object.assign(new Error("connection failure"), { code: "08006" }), "db_unavailable"],
+      [Object.assign(new Error("raise"), { code: "P0001" }), "error"],
     ];
     for (const [err, expected] of cases) {
       const h = harness([sqlReply("SELECT 1")], { executeScoped: async () => { throw err; } });
       const out = await runNlQuery(h.deps, { requestId: "r", principal: PRINCIPAL, question: "count persons" });
       if (expected === "error") expect(out).toMatchObject({ kind: "error", status: 500 });
+      else if (expected === "db_unavailable") expect(out).toMatchObject({ kind: "db_unavailable", status: 503 });
       else expect(out).toMatchObject({ kind: "rejected", reason: expected });
       expect(h.stub.fetchCalls).toHaveLength(1);
     }

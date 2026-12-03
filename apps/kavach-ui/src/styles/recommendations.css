@@ -1,0 +1,445 @@
+/* SCR-011 Patrol plans + the SCR-010 patrol renderer (LLD FR-014 §8.3). Mobile-first; rem breakpoints 48 / 80rem only;
+   tokens only; every interactive target >= 2.75rem (primary 3rem < 48rem); every :hover has an :active twin; dvh never
+   vh; inputs 1rem; sticky actions carry safe-area padding; risk is a word + value with an outline whose opacity follows
+   the risk word (never colour alone). */
+
+.reco-page {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.reco-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.reco-h2 {
+  font-size: clamp(1.0625rem, 1rem + 0.5vw, 1.25rem);
+  line-height: 1.2;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.reco-h3 {
+  font-size: 1rem;
+  line-height: 1.2;
+  margin: 0 0 var(--space-2);
+}
+
+/* ── pickers ── */
+.reco-pickers {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.reco-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.reco-field .fr-input {
+  font-size: 1rem;
+  min-height: 2.75rem;
+  width: 100%;
+}
+
+.reco-shift {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.reco-shift__options {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.reco-shift__option {
+  display: block;
+  position: relative;
+}
+
+.reco-shift__option input {
+  cursor: pointer;
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.reco-shift__label {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  font-weight: 600;
+  justify-content: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+  text-align: center;
+}
+
+.reco-shift__option input + .reco-shift__label:hover,
+.reco-shift__option input + .reco-shift__label:active {
+  background: var(--color-brand-soft);
+}
+
+.reco-shift__option input:checked + .reco-shift__label {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.reco-shift__option input:focus-visible + .reco-shift__label {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* ── plan list ── */
+.reco-plans {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reco-plans__list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reco-plan-card {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  font: inherit;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  width: 100%;
+}
+
+.reco-plan-card:hover,
+.reco-plan-card:active {
+  background: var(--color-surface-muted);
+}
+
+.reco-plan-card[aria-pressed="true"] {
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px var(--color-brand);
+}
+
+.reco-status {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  padding: 0 var(--space-2);
+}
+
+.reco-status--pending_signoff {
+  background: var(--color-warning-soft);
+}
+
+.reco-status--signed {
+  background: var(--color-brand-soft);
+}
+
+.reco-status--issued {
+  background: var(--color-success-soft);
+  border-color: var(--color-success);
+}
+
+.reco-status--rejected,
+.reco-status--expired {
+  background: var(--color-danger-soft);
+}
+
+.reco-generating {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reco-generate {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* ── detail ── */
+.reco-detail {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.reco-detail__head {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.reco-valid--soon {
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.reco-view-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.reco-view-btn {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0 var(--space-4);
+}
+
+.reco-view-btn:hover,
+.reco-view-btn:active {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+}
+
+.reco-view-btn[aria-pressed="true"] {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px var(--color-brand);
+  font-weight: 700;
+}
+
+.reco-map {
+  height: 50dvh;
+  min-height: 16rem;
+  position: relative;
+}
+
+.reco-map .map-canvas {
+  border-radius: var(--radius-md);
+  height: calc(100% - var(--space-6));
+}
+
+.reco-map__attribution {
+  font-size: 0.75rem;
+}
+
+.reco-area-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.reco-table__rank {
+  font-weight: 700;
+}
+
+.reco-risk {
+  border: 2px solid color-mix(in srgb, var(--color-brand) 35%, transparent);
+  border-radius: var(--radius-sm);
+  display: inline-block;
+  padding: 0 var(--space-1);
+}
+
+.reco-risk--medium {
+  border-color: color-mix(in srgb, var(--color-brand) 60%, transparent);
+}
+
+.reco-risk--high {
+  border-color: color-mix(in srgb, var(--color-brand) 90%, transparent);
+  font-weight: 700;
+}
+
+.reco-num {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.reco-num__value {
+  font-weight: 700;
+}
+
+.reco-changed {
+  background: var(--color-warning-soft);
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  padding: 0 var(--space-1);
+}
+
+.reco-reasons-btn {
+  min-height: 2.75rem;
+}
+
+.reco-reasons {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  max-width: 65ch;
+  overflow-wrap: break-word;
+  padding-inline-start: var(--space-4);
+}
+
+.reco-totals {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reco-totals__item {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.reco-totals__station {
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.reco-synthetic-strength {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  justify-self: start;
+  padding: 0 var(--space-2);
+}
+
+.reco-signoff p {
+  margin: 0 0 var(--space-1);
+  overflow-wrap: break-word;
+}
+
+.reco-basis {
+  max-width: 65ch;
+}
+
+/* the sticky bar sits above the fixed bottom nav on phones */
+.reco-actions {
+  bottom: calc(4rem + env(safe-area-inset-bottom));
+}
+
+.reco-action {
+  justify-content: center;
+  min-height: 3rem;
+  text-align: center;
+}
+
+/* ── SCR-010 patrol renderer + MODIFY editor ── */
+.reco-modify {
+  border: 0;
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.reco-modify__row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: var(--space-3);
+}
+
+.reco-modify__area {
+  font-weight: 700;
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.reco-modify__field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.reco-modify__field input {
+  font-size: 1rem;
+  min-height: 2.75rem;
+  width: min(100%, 6rem);
+}
+
+.reco-modify__totals {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reco-modify__total--over {
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+@media (min-width: 48rem) {
+  .reco-pickers {
+    align-items: end;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) minmax(0, 1.5fr);
+  }
+
+  .reco-plans__list {
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+
+  .reco-totals {
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+
+  .reco-actions {
+    bottom: 0;
+  }
+
+  .reco-action {
+    min-height: 2.75rem;
+  }
+
+  .reco-modify__row {
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .reco-modify__area {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reco-plan-card,
+  .reco-shift__label {
+    transition: none;
+  }
+}

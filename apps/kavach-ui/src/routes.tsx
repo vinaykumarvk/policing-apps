@@ -66,7 +66,8 @@ const ALLOWED: Record<RoleClass, readonly RouteId[]> = {
   subdivision: ["dashboard", "map", "alerts", "alert-rules", "signoff", "query", "images", "evaluation"],
   circle: ["dashboard", "map", "alerts", "signoff", "query", "images", "evaluation"],
   station: ["dashboard", "map", "alerts", "signoff", "query", "images", "evaluation"],
-  analyst: ["query", "images", "evaluation"],
+  // requirements v1.9 R-05 / UX handoff Amendment R-05: the district crime analyst generates patrol plans on SCR-011
+  analyst: ["query", "images", "recommendations", "evaluation"],
   admin: ["evaluation"],
 };
 
@@ -76,7 +77,7 @@ const BOTTOM: Record<RoleClass, readonly RouteId[]> = {
   subdivision: ["dashboard", "map", "alerts", "signoff"],
   circle: ["dashboard", "map", "alerts", "signoff"],
   station: ["dashboard", "map", "alerts", "query"],
-  analyst: ["query", "images", "evaluation"],
+  analyst: ["query", "images", "recommendations", "evaluation"],
   admin: [],
 };
 
@@ -109,10 +110,11 @@ export function navigationFor(user: Pick<SessionUser, "roles" | "scopePaths">): 
   return { roleClass, allowed, home: HOME[roleClass], bottom, more, hasScope: user.scopePaths.length > 0 };
 }
 
-/** `#/<route>` (or a sub-path such as `#/signoff/<app>/<outputId>`, SCR-010) → RouteId; `#/`, empty or unknown → null
+/** `#/<route>` (or a sub-path such as `#/signoff/<app>/<outputId>`, SCR-010, and/or a query such as
+ * `#/query?trace=<id>&source=<n>`, SCR-003) → RouteId; `#/`, empty or unknown → null
  * (the shell redirects to the role home). */
 export function routeFromHash(hash: string): RouteId | null {
-  const m = /^#\/([a-z-]+)(?:\/[^?#]*)?$/.exec(hash);
+  const m = /^#\/([a-z-]+)(?:\/[^?#]*)?(?:\?[^#]*)?$/.exec(hash);
   if (!m) return null;
   return ROUTES.some((r) => r.id === m[1]) ? (m[1] as RouteId) : null;
 }
