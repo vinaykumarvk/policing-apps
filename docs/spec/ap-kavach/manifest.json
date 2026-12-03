@@ -1587,6 +1587,10 @@
     {
       "id": "RB-P14",
       "text": "P14 merged provisionally: supply an OpenAI or Gemini key (shell env only; embeddings), a licensed public corpus with manifest in docs/tests/fixtures/kavach-docs/, apps/kavach-api/eval/sets/mixed.v1.json (10 items, >=3 Telugu), 10 test images + manifest in docs/tests/fixtures/images/, and an image reviewer; P14-X2, P14-X3 and the real-gateway perf cases must pass before release. Revisit UD-001 (unmasked images) before production."
+    },
+    {
+      "id": "RB-P16",
+      "text": "After P19 loads OSM (ODbL) boundaries: Survey of India depiction check (AMB-28) and the manual keyboard + screen-reader pass (AT-FR011-17)."
     }
   ]
 }
