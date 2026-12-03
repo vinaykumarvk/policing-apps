@@ -1355,6 +1355,53 @@
         "actual": null,
         "trigger_fired": false
       }
+    },
+    "P14": {
+      "name": "Hybrid answers with citations + image analysis (FR-005 + FR-006)",
+      "branch": "ap-kavach-p14",
+      "base": "b721f11",
+      "commits": [
+        "804a3ba",
+        "d790d5c",
+        "4f2c334",
+        "17d713c",
+        "29a3551"
+      ],
+      "executor_verdict": "implementation complete; X1, X4, contracts/errors/licences/locales, UI static GREEN; X2, X3, file gates (mixed.v1.json, images/manifest.json) and NFR-1 perf cases blocked on operator inputs",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p14.sh",
+        "run": "p14-20261203-163215",
+        "exit": 1,
+        "criteria": {
+          "file-gate mixed.v1.json": "RED operator-blocked",
+          "file-gate images/manifest.json": "RED operator-blocked",
+          "P14-X1": "ok",
+          "P14-X2": "RED operator-blocked (key, D-DOCS, MIXED, SEALED)",
+          "P14-X3": "RED operator-blocked (key, 10 images, reviewer)",
+          "P14-X4": "ok (48/48)",
+          "P14-V perf": "RED operator-blocked (NFR-1 real-gateway cases); P13 no-model SQL case load-sensitive",
+          "P14-V contracts+errors+licences+locales": "ok",
+          "P14-UI": "ok"
+        }
+      },
+      "tests": {
+        "kavach-api full": "662/663 (TC-004-58 operator-blocked)",
+        "packages/api-core": "131/131",
+        "kavach e2e": "48/48 (P14 specs), 192/192 (all kavach)",
+        "dopams/forensic/social-media": "426/440/578 DB_READY"
+      },
+      "security_review": "fresh-context subagent: 0 Critical/High; S-3,S-4,S-5,S-7,S-8,S-9 fixed; S-1,S-2,S-6 spec-bound residuals escalated",
+      "operator_inputs_before_exit": {
+        "LLM API key (embeddings+chat+vision)": "not available",
+        "document corpus + MIXED set": "not available",
+        "10 test images": "not available",
+        "image-check reviewer": "not available"
+      },
+      "escalation": "docs/reviews/P14-escalation.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "actual": "~450000 (executor + UI and security sub-agents)"
+      }
     }
   },
   "requirements": {
