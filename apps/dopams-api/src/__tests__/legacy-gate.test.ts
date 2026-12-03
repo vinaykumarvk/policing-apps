@@ -1,6 +1,7 @@
 // TS-FR012-INT-03 (dopams part; `npm run test:dopams -- legacy-gate`): FR-012-legacy §10 "App tests the FR-012 build
 // must add" for DOPAMS, plus TC-024 (registry before insert / startup check), TC-028 (single transaction / rollback),
 // TC-048 (concurrent double approve). AT-FR012-28, AT-FR012-29, AT-FR012-30, AT-FR012-E06..E08 (API side).
+import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { signOffAndApply, raiseOutput, type LegacyStateRegistry, type VerifiedPrincipal } from "@puda/ai-signoff";
@@ -343,12 +344,8 @@ describe("§10 one code path, one transaction (TC-024, TC-028, TC-048)", () => {
 });
 
 describe("§10 gate probes as the runtime login (CAV-B05)", () => {
-  const url = process.env.P02_PROBE_DOPAMS_URL;
   it.skipIf(!DB_READY)("as dopams_api: ALTER TABLE … DISABLE TRIGGER denied; INSERT INTO / SELECT FROM ai_output_use denied (42501)", async () => {
-    expect(url, "P02_PROBE_DOPAMS_URL (runtime login on a CAV-B05 DB, checks/lib/test-env.sh) must be set").toBeTruthy();
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    try {
+    await asRuntimeLogin("dopams", async (c) => {
       const who = await c.query("SELECT current_user AS u, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS su");
       expect(who.rows[0].su).toBe(false);
       for (const sql of [
@@ -359,8 +356,6 @@ describe("§10 gate probes as the runtime login (CAV-B05)", () => {
       ]) {
         await expect(c.query(sql), sql).rejects.toMatchObject({ code: "42501" });
       }
-    } finally {
-      await c.end();
-    }
+    });
   });
 });

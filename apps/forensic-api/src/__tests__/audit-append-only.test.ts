@@ -1,12 +1,13 @@
 /**
  * CAV-P02-D (phased-plan AM-P02-D; FR-015 TC-073 strict) — `npm run test:forensic -- audit-append-only`.
  * Migration 050 replaced the DO INSTEAD NOTHING rules on audit_event / custody_event with raising triggers:
- *   - as the runtime login forensic_api (CAV-B05 probe DB, P02_PROBE_FORENSIC_URL): UPDATE / DELETE on audit_event
+ *   - as the runtime login forensic_api (bootstrap + grants + SET LOCAL ROLE in a rolled-back transaction, asRuntimeLogin): UPDATE / DELETE on audit_event
  *     → 42501 (no privilege) and the rows are unchanged (custody_event keeps the runtime's DML grant from
  *     schema-roles.sql; there the raising trigger is the refusal — asserted on a real row as the owner);
  *   - as the owner (the superuser test login): UPDATE / DELETE / TRUNCATE → AUDIT_APPEND_ONLY (P0001), rows unchanged —
  *     never the former silent "0 rows".
  */
+import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { describe, expect, it } from "vitest";
 import pg from "pg";
 import { query } from "../db";
@@ -60,11 +61,7 @@ describe("CAV-P02-D audit tables are append-only (raising trigger, not a silent 
   });
 
   it.skipIf(!DB_READY)("runtime login forensic_api: UPDATE / DELETE / TRUNCATE on audit_event → 42501, rows unchanged", async () => {
-    const url = process.env.P02_PROBE_FORENSIC_URL;
-    expect(url, "P02_PROBE_FORENSIC_URL (forensic_api on the CAV-B05 probe DB) must be set").toBeTruthy();
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    try {
+    await asRuntimeLogin("forensic", async (c) => {
       const count = async () => Number((await c.query(`SELECT count(*) AS n FROM audit_event`)).rows[0].n);
       const before = await count();
       for (const sql of [
@@ -75,8 +72,6 @@ describe("CAV-P02-D audit tables are append-only (raising trigger, not a silent 
         expect(await codeOf(() => c.query(sql)), sql).toBe("42501");
       }
       expect(await count()).toBe(before);
-    } finally {
-      await c.end();
-    }
+    });
   });
 });

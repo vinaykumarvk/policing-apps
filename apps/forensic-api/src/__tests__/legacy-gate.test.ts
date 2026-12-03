@@ -4,6 +4,7 @@
  * Acceptance: AT-FR012-27 (forensic AI outputs go through the gate), AT-FR012-29 (forensic part), AT-FR012-30
  * (self / rank / scope), AT-FR012-E06..E08 API side. LLD FR-012-tests: TC-024 (registry), TC-028 (rollback).
  */
+import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, gateRows, inject } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
@@ -370,19 +371,13 @@ describe("TS-FR012-INT-03 cross-cutting", () => {
   });
 
   it.skipIf(!DB_READY)("gate probes as the runtime login forensic_api (CAV-B05): DISABLE TRIGGER denied; INSERT INTO ai_output_use denied (42501)", async () => {
-    const url = process.env.P02_PROBE_FORENSIC_URL;
-    expect(url, "P02_PROBE_FORENSIC_URL (forensic_api runtime login on the CAV-B05 probe DB) must be set").toBeTruthy();
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    try {
+    await asRuntimeLogin("forensic", async (c) => {
       const codeOf = async (sql: string) => c.query(sql).then(() => "OK", (e: { code?: string }) => String(e.code));
       expect(await codeOf("ALTER TABLE legal_mapping DISABLE TRIGGER trg_gate")).toBe("42501");
       expect(await codeOf("ALTER TABLE report DISABLE TRIGGER trg_gate")).toBe("42501");
       expect(await codeOf("INSERT INTO ai_output_use (output_id, subject_ref) VALUES (gen_random_uuid(), 'p12-probe')")).toBe("42501");
       expect(await codeOf("SELECT count(*) FROM ai_output_use")).toBe("42501");
-    } finally {
-      await c.end();
-    }
+    });
   });
 
   it.skipIf(!DB_READY)("FR-012-legacy §10 SQL invariants return 0 after the app tests", async () => {

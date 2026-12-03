@@ -135,3 +135,41 @@ export async function gateRows(query: QueryFn, subjectRef: string) {
   const uses = await query(`SELECT output_id, subject_ref FROM ai_output_use WHERE subject_ref = $1`, [subjectRef]);
   return { outputs: outputs.rows, signoffs: signoffs.rows, uses: uses.rows };
 }
+
+/**
+ * Runtime-login probes (CAV-B05, FR-012-legacy §10 "gate probes as the runtime login", CAV-P02-D, TC-074) on the app's
+ * own test DB without any extra connection string: one ROLLED-BACK transaction on the superuser test login that
+ * applies deploy/db-roles/bootstrap.sql + migrations-grants/grants.sql and SET LOCAL ROLE <prefix>_api — the same
+ * fixture as packages/ai-signoff db.test.ts. Each statement runs under its own SAVEPOINT, so a refusal (42501) never
+ * aborts the transaction and the next probe sees the true outcome. Nothing persists.
+ */
+export async function asRuntimeLogin<T>(
+  app: "dopams" | "forensic" | "social-media",
+  fn: (c: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> }) => Promise<T>,
+): Promise<T> {
+  const { asRuntime } = await import("../__tests__/db-helpers");
+  const spec =
+    app === "dopams"
+      ? { db: "dopams", envName: "DOPAMS_DATABASE_URL", rolePrefix: "dopams", url: process.env.DOPAMS_DATABASE_URL }
+      : app === "forensic"
+        ? { db: "forensic", envName: "FORENSIC_DATABASE_URL", rolePrefix: "forensic", url: process.env.FORENSIC_DATABASE_URL }
+        : { db: "social_media", envName: "SM_DATABASE_URL", rolePrefix: "sm", url: process.env.SM_DATABASE_URL };
+  if (!spec.url) throw new Error(`${spec.envName} must point at the superuser test DB`);
+  let n = 0;
+  return asRuntime({ app, db: spec.db, envName: spec.envName, rolePrefix: spec.rolePrefix, url: spec.url, ready: true, reason: "" }, (c) =>
+    fn({
+      async query(sql: string, params: unknown[] = []) {
+        const sp = `rt${++n}`;
+        await c.query(`SAVEPOINT ${sp}`);
+        try {
+          const r = await c.query(sql, params);
+          await c.query(`RELEASE SAVEPOINT ${sp}`);
+          return { rows: r.rows, rowCount: r.rowCount };
+        } catch (e) {
+          await c.query(`ROLLBACK TO SAVEPOINT ${sp}`);
+          throw e;
+        }
+      },
+    }),
+  );
+}

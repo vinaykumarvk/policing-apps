@@ -1,5 +1,6 @@
 // FR-012-legacy §10 "App tests the FR-012 build must add" — Social Media (TS-FR012-INT-03; `npm run test:social-media -- legacy-gate`).
 // Every S-path goes through signOffAndApply (one transaction: lazy raise / sign / legacy UPDATE / ai_output_use).
+import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { raiseOutput } from "@puda/ai-signoff";
 import pg from "pg";
@@ -412,11 +413,7 @@ describe("S-13 / S-14 AI-assisted report_instance (API-LEG-012/016/017)", () => 
 
 describe("runtime login probes (CAV-B05, §10 last row)", () => {
   it.skipIf(!DB_READY)("as sm_api: ALTER TABLE … DISABLE TRIGGER denied; INSERT INTO ai_output_use denied", async () => {
-    const url = process.env.P02_PROBE_SM_URL;
-    expect(url, "P02_PROBE_SM_URL (runtime login on the CAV-B05 probe DB) must be set").toBeTruthy();
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    try {
+    await asRuntimeLogin("social-media", async (c) => {
       const who = await c.query(`SELECT current_user AS u`);
       expect(who.rows[0].u).toBe("sm_api");
       for (const sql of [
@@ -428,8 +425,6 @@ describe("runtime login probes (CAV-B05, §10 last row)", () => {
         const err = await c.query(sql).then(() => null, (e: { code?: string }) => e.code);
         expect(err, sql).toBe("42501");
       }
-    } finally {
-      await c.end();
-    }
+    });
   });
 });

@@ -1,6 +1,7 @@
 // CAV-P02-D (`npm run test:social-media -- audit-append-only`; TC-073 strict): audit_log and custody_event are
 // append-only — UPDATE / DELETE as the runtime login sm_api → 42501, as the owner → AUDIT_APPEND_ONLY (raising trigger,
 // migration 071, no more silent DO INSTEAD NOTHING); the rows are unchanged either way.
+import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { describe, expect, it } from "vitest";
 import pg from "pg";
 import { query } from "../db";
@@ -55,11 +56,7 @@ describe("audit_log / custody_event append-only (CAV-P02-D)", () => {
   });
 
   it.skipIf(!DB_READY)("as the runtime login sm_api: UPDATE / DELETE → 42501; rows unchanged", async () => {
-    const url = process.env.P02_PROBE_SM_URL;
-    expect(url, "P02_PROBE_SM_URL (runtime login on the CAV-B05 probe DB) must be set").toBeTruthy();
-    const c = new pg.Client({ connectionString: url });
-    await c.connect();
-    try {
+    await asRuntimeLogin("social-media", async (c) => {
       expect((await c.query(`SELECT current_user AS u`)).rows[0].u).toBe("sm_api");
       await c.query(`INSERT INTO audit_log (entity_type, entity_id, event_type, actor_type, actor_id) VALUES ('probe', gen_random_uuid(), 'P12_PROBE', 'SYSTEM', gen_random_uuid())`);
       const before = (await c.query(`SELECT count(*)::int AS n FROM audit_log WHERE event_type = 'P12_PROBE'`)).rows[0].n;
@@ -78,8 +75,6 @@ describe("audit_log / custody_event append-only (CAV-P02-D)", () => {
       expect((await c.query(`SELECT count(*)::int AS n FROM custody_event WHERE event_type = 'P12_PROBE'`)).rows[0].n).toBeGreaterThan(0);
       expect((await c.query(`SELECT count(*)::int AS n FROM audit_log WHERE event_type = 'P12_PROBE'`)).rows[0].n).toBe(before);
       expect((await c.query(`SELECT count(*)::int AS n FROM audit_log WHERE event_type = 'P12_PROBE'`)).rows[0].n).toBeGreaterThan(0);
-    } finally {
-      await c.end();
-    }
+    });
   });
 });
