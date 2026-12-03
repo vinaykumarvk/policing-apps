@@ -7,7 +7,7 @@
 //  - retrieval-down check (stubbed embedding failure): one MIXED item → 200 + notice, one DOCS item → 503.
 import type { Pool } from "pg";
 import {
-  createMaskContext, LlmUnavailableError, maskWithContext, runNlQuery, type LlmProvider, type NlQueryRouteDeps, type NlRoute,
+  createMaskContext, LlmUnavailableError, maskWithContext, runNlQuery, type LlmProvider, type LlmUnavailableCause, type NlQueryRouteDeps, type NlRoute,
 } from "@puda/api-core";
 import { rowsMatch, type ExpectedResult } from "./row-compare";
 import { expectedRoute } from "../query/router";
@@ -82,8 +82,9 @@ export async function routeAccuracy(deps: NlQueryRouteDeps, items: Array<{ id: s
 }
 
 /** A gateway whose EMBEDDING always fails (AMB-06 retrieval-down check); every other route is the real one. */
+const STUB_OUTAGE: LlmUnavailableCause = "UPSTREAM_STATUS"; // a gateway failure cause (SU-GATEWAY-EMBED), not an API error code
 export function embeddingDown(llm: LlmProvider): LlmProvider {
-  return { ...llm, embed: async () => { throw new LlmUnavailableError("EMBEDDING", "EMBEDDING@0", "stub", "stub", "UPSTREAM_STATUS"); } };
+  return { ...llm, embed: async () => { throw new LlmUnavailableError("EMBEDDING", "EMBEDDING@0", "stub", "stub", STUB_OUTAGE); } };
 }
 
 /** §9.2 step 5: BOTH with retrieval down → 200 + notice; DOCS with retrieval down → 503 RETRIEVAL_UNAVAILABLE. */

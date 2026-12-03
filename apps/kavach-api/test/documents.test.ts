@@ -1,7 +1,7 @@
 // TS-FR005-INT-01 — document ingestion and reading (lld/FR-005-tests.md TC-005-23..-32 + SQL invariants; AT-FR005-04,
 // BR-G1). Scratch kavach DB in the throwaway container, in-memory object store (INT-MINIO contract), scripted gateway
 // (EMBEDDING = sha256-seeded 1536-d vectors). Synthetic PDFs generated in memory (test/helpers/fixtures.ts).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -208,6 +208,22 @@ describe("CLIs and start-up", () => {
       expect(Number((await owner.query("SELECT count(*)::int AS n FROM kavach.document WHERE sha256 = $1", [sha(broken)])).rows[0].n)).toBe(0);
       const audit = (await owner.query("SELECT outcome FROM kavach.audit_event WHERE actor_user_id = 'cli:ingest-corpus' AND action = 'document.ingest'")).rows.map((x) => x.outcome).sort();
       expect(audit).toEqual(["ALLOWED", "ALLOWED", "DENIED", "DENIED"]);
+      // security review S-7: a symlink or ../ escaping the corpus directory is refused; credentials in sourceUrl too
+      const outside = mkdtempSync(path.join(tmpdir(), "p14-outside-"));
+      try {
+        writeFileSync(path.join(outside, "secret.pdf"), pdfFor("outside the corpus"));
+        symlinkSync(path.join(outside, "secret.pdf"), path.join(dir, "link.pdf"));
+        writeFileSync(path.join(dir, "manifest.json"), JSON.stringify([
+          { file: "link.pdf", title: "Escape", docType: "OTHER", language: "en", licence: "CC-BY-4.0 (test)" },
+          { file: "../x.pdf", title: "Escape 2", docType: "OTHER", language: "en", licence: "CC-BY-4.0 (test)" },
+          { file: "one.pdf", title: "Creds", docType: "OTHER", language: "en", licence: "CC-BY-4.0 (test)", sourceUrl: "https://user:pw@example.org/x" },
+        ]));
+        const l2: string[] = [];
+        expect(await runIngestCorpus(dir, { kavachPool: qa.kavach, store: qa.store, llm: qa.gw.llm }, (l) => l2.push(l))).toEqual({ ok: 0, duplicate: 0, failed: 3 });
+        expect(l2.every((l) => l.startsWith("FAILED VALIDATION_ERROR"))).toBe(true);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -73,7 +73,15 @@ export async function registerImageRoutes(app: FastifyInstance, deps: ImageRoute
 
       // D-6.1: policy first — nothing is read, stored or sent
       if (deps.policy !== "testing") {
+        // security review S-4: drain at most the largest legal upload, then drop the connection
+        let drained = 0;
+        request.raw.on("data", (c: Buffer) => {
+          drained += c.length;
+          if (drained > MAX_IMAGE_BYTES + 65_536) request.raw.destroy();
+        });
+        request.raw.on("error", () => undefined);
         request.raw.resume();
+        reply.header("Connection", "close");
         request.auditDetail = { reason: "IMAGE_POLICY_RESTRICTED" };
         line("POLICY_RESTRICTED");
         return sendApiError(reply, 403, "IMAGE_POLICY_RESTRICTED", "Image uploads are refused by the current image policy", { requestId });

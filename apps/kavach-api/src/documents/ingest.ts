@@ -47,7 +47,7 @@ export async function ingestDocument(d: { kavachPool: Pool; store: ObjectStore; 
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
     const batch = chunks.slice(i, i + EMBED_BATCH);
     const r = await d.llm.embed({ texts: batch.map((c) => c.content), useCase: "EMBEDDING", maskContext: ctx }); // LlmUnavailableError → 503
-    if (model && r.model !== model) throw new Error("EMBEDDING_MODEL_CHANGED");
+    if (model && r.model !== model) throw new Error("embedding model changed during the ingest");
     model = r.model;
     for (const v of r.vectors) vectors.push(toVectorLiteral(v));
   }
@@ -84,7 +84,9 @@ export async function ingestDocument(d: { kavachPool: Pool; store: ObjectStore; 
     await c.query("ROLLBACK").catch(() => { broken = true; });
     const e = err as { code?: string; constraint?: string };
     if (e.code === "23505" && e.constraint === "document_sha256_key") throw new DocumentDuplicateError(); // concurrent duplicate: same bytes, object kept
-    if (!existed) await d.store.remove("documents", key).catch(() => undefined);
+    // security review S-3: keep the object when a concurrent ingest of the same bytes committed meanwhile
+    const referenced = await d.kavachPool.query(`SELECT 1 FROM kavach.document WHERE sha256 = $1`, [sha]).then((r) => (r.rowCount ?? 0) > 0, () => true);
+    if (!existed && !referenced) await d.store.remove("documents", key).catch(() => undefined);
     throw err;
   } finally {
     c.release(broken ? true : undefined);

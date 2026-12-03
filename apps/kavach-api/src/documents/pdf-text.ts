@@ -3,6 +3,9 @@
 // PdfRejectedError (→ 400 VALIDATION_ERROR). OCR is out of scope.
 
 export const MAX_PDF_PAGES = 2000;
+/** security review S-5: bound the work one PDF can cause on the API thread (pdfjs runs in-process in Node) */
+export const MAX_PDF_TEXT_CHARS = 10_000_000;
+export const MAX_PDF_EXTRACT_MS = 120_000;
 
 export class PdfRejectedError extends Error {
   constructor(message: string) {
@@ -46,7 +49,10 @@ export async function extractPdfText(bytes: Buffer): Promise<PdfPage[]> {
     if (doc.numPages > MAX_PDF_PAGES) throw new PdfRejectedError(`PDF has more than ${MAX_PDF_PAGES} pages`);
     const pages: PdfPage[] = [];
     let nonWhitespace = 0;
+    let totalChars = 0;
+    const started = Date.now();
     for (let p = 1; p <= doc.numPages; p++) {
+      if (Date.now() - started > MAX_PDF_EXTRACT_MS) throw new PdfRejectedError("PDF text extraction took too long");
       let text = "";
       try {
         const page = await doc.getPage(p);
@@ -62,6 +68,8 @@ export async function extractPdfText(bytes: Buffer): Promise<PdfPage[]> {
       }
       text = text.replace(/[ \t\f\v ]+/g, " ").replace(/ *\n */g, "\n").trim();
       nonWhitespace += text.replace(/\s+/g, "").length;
+      totalChars += text.length;
+      if (totalChars > MAX_PDF_TEXT_CHARS) throw new PdfRejectedError("PDF holds too much text");
       pages.push({ pageNo: p, text });
     }
     if (nonWhitespace === 0) throw new PdfRejectedError("no extractable text");

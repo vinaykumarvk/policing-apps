@@ -51,7 +51,7 @@ export async function readMultipart<F extends string>(
     if (err instanceof MultipartError) throw err;
     const code = (err as { code?: string }).code ?? "";
     if (/FST_(FILES|FIELDS|PARTS)_LIMIT/.test(code)) throw new MultipartError("too many parts in the upload", opts.fileField);
-    if (/FST_(INVALID_MULTIPART|PROTO_VIOLATION|MULTIPART)/.test(code) || /Unexpected end of form|Malformed/i.test((err as Error).message ?? "")) {
+    if (/FST_(INVALID_MULTIPART|PROTO_VIOLATION|MULTIPART)/.test(code) || /Unexpected end of form|Malformed|terminated early/i.test((err as Error).message ?? "")) {
       throw new MultipartError("malformed multipart body", opts.fileField);
     }
     throw err;

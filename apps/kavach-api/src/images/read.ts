@@ -20,7 +20,7 @@ export async function readImageAnalysis(d: { kavachPool: Pool; store: ObjectStor
        FROM kavach.image_upload
       WHERE image_id = $1
         AND (user_id = $2 OR EXISTS (SELECT 1 FROM unnest(uploader_scope_paths) u WHERE u <@ ANY($3::ltree[])))`,
-    [imageId, caller.userId, caller.scopePaths],
+    [imageId, caller.userId, caller.scopePaths.filter((p) => typeof p === "string" && p.trim() !== "")], // '' would cover every path
   );
   const x = r.rows[0];
   if (!x) return null;

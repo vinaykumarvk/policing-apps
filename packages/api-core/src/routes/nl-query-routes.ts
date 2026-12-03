@@ -492,7 +492,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const promptVersion = calls.length ? calls.map((c) => c.promptVersion).join(",") : "none";
     const model = calls.length ? [...new Set(calls.map((c) => `${c.provider}:${c.model}`))].join(",") : "none";
     if (out.kind === "answered") Object.assign(out.body, { latencyMs, promptVersion, model, trace });
-    else out.route = route;
+    else if (hybrid) out.route = route; // FR-005: the audit records the decided route (without the hook it is always SQL)
     const entry: NlQueryLogEntry = {
       queryId, userId: principal.userId, scopePaths: principal.scopePaths, question, language, route, routeReason,
       sqlText, rowCount, rowsSample, answer: storedAnswer, rationale: storedRationale, citations: out.kind === "answered" ? citations : [], trace,

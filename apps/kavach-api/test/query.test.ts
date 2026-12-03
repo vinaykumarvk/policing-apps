@@ -301,8 +301,16 @@ describe("TS-FR004-INT-01 pipeline", () => {
     } catch {
       srcHits = "";
     }
-    // the only kavach-side mention of the generation use case is the hook bundle; no second pipeline calls llmRoute
-    expect(srcHits.split("\n").filter(Boolean).filter((f) => !f.endsWith("kavach-nl-deps.ts"))).toEqual([]);
+    // the only kavach-side mention of the generation use case is the hook bundle; no second pipeline calls llmRoute.
+    // FR-005 (P14, LLD FR-005 §3/§5): the hybrid hooks of the SAME pipeline call the gateway routes HYBRID_ROUTER
+    // (query/router.ts) and DOCS_ANSWER (query/hybrid.ts) — never NL_TO_SQL (asserted below), so still one NL→SQL pipeline
+    const others = srcHits.split("\n").filter(Boolean).filter((f) => !f.endsWith("kavach-nl-deps.ts")).sort();
+    expect(others).toEqual(["apps/kavach-api/src/query/hybrid.ts", "apps/kavach-api/src/query/router.ts"]);
+    for (const f of others) {
+      const text = readFileSync(path.join(REPO, f), "utf8");
+      expect(text, f).not.toMatch(/NL_TO_SQL/);
+      expect(text, f).toMatch(/useCase: "(HYBRID_ROUTER|DOCS_ANSWER)"/);
+    }
   });
 });
 

@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
-import { decryptField } from "@puda/api-core";
+import { decryptField, encryptField } from "@puda/api-core";
 import { requireDbReady } from "../src/__tests__/helpers";
 import type { KavachTestDb } from "../src/__tests__/db-env";
 import { loadConfig } from "../src/config";
@@ -232,6 +232,32 @@ describe("POST /api/v1/images — rejections (nothing stored, no vision call)", 
       await owner.query("GRANT INSERT ON kavach.image_upload TO kavach_api_runtime");
     }
   });
+
+  it("security review S-3: a failed insert never deletes an object that a concurrently committed row (same bytes, same month) maps to", async () => {
+    const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
+    const bytes = makeJpeg(4446, 16);
+    const now = new Date();
+    const key = `images/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${sha(bytes)}.jpg`;
+    await owner.query("REVOKE INSERT ON kavach.image_upload FROM kavach_api_runtime");
+    // the "concurrent" upload: its row commits while this request is between put and insert
+    const orig = qa.store.put.bind(qa.store);
+    qa.store.put = async (...a: Parameters<typeof orig>) => {
+      await orig(...a);
+      await owner.query(
+        `INSERT INTO kavach.image_upload (user_id, sha256, mime_type, size_bytes, storage_key, image_policy, vision_route, vision_model, result, uploader_scope_paths)
+         VALUES ('other_user', $1, 'image/jpeg', $2, $3, 'testing', 'VISION_ANALYSIS@1', 'm', '{"description":"d","objects":[],"text":[],"plates":[]}', '{}')`,
+        [sha(bytes), bytes.length, encryptField(key)],
+      );
+    };
+    try {
+      const r = await uploadImage(qa, cookie, { data: bytes });
+      expect(r.status).toBe(500);
+      expect(imageObjects(qa)).toContain(`images/${key}`);
+    } finally {
+      qa.store.put = orig;
+      await owner.query("GRANT INSERT ON kavach.image_upload TO kavach_api_runtime");
+    }
+  });
 });
 
 describe("authorisation, read rule, rate limit, audit", () => {
@@ -258,6 +284,9 @@ describe("authorisation, read rule, rate limit, audit", () => {
     expect(await get(moved.cookie)).toBe(200);
     expect(await get((await login(qa, PERSONA["P-SP-GNT"])).cookie)).toBe(200);
     expect((await qa.app.inject({ method: "GET", url: "/api/v1/images/not-a-uuid", headers: { cookie: up.cookie } })).statusCode).toBe(400);
+    // security review S-9: an empty path in a session never widens the rule ('x' <@ '' is true in ltree)
+    const blank = await mintedSession(qa, "an_blank_scope", ["analyst"], [""]);
+    expect(await get(blank.cookie)).toBe(404);
   });
 
   it("TC-006-19 rate limit: the 21st upload within 60 s → 429 RATE_LIMITED", async () => {

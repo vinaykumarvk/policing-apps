@@ -26,6 +26,17 @@ export interface AnalyseInput {
   question: string | null; language: "en" | "te"; provenanceNote: string | null;
 }
 
+/** true when a committed image_upload row maps to `key` (same sha256 + detected type + UTC upload month). */
+async function keyStillReferenced(pool: Pool, sha256: string, mimeType: ImageMime, key: string): Promise<boolean> {
+  try {
+    const r = await pool.query<{ created_at: Date }>(`SELECT created_at FROM kavach.image_upload WHERE sha256 = $1 AND mime_type = $2`, [sha256, mimeType]);
+    const ext = key.slice(key.lastIndexOf(".") + 1) as ImageExt;
+    return r.rows.some((x) => imageObjectKey(sha256, ext, new Date(x.created_at)) === key);
+  } catch {
+    return true; // unsure → keep the object (an orphan is harmless; a dangling row is not)
+  }
+}
+
 export async function analyseImage(d: AnalyseDeps, input: AnalyseInput): Promise<ImageAnalysisDto & { visionMs: number; provider: string; promptVersion: string }> {
   if (d.policy !== "testing") throw new Error("IMAGE_POLICY_RESTRICTED: analyseImage called under a restricted policy");
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
@@ -60,7 +71,8 @@ export async function analyseImage(d: AnalyseDeps, input: AnalyseInput): Promise
     );
     row = ins.rows[0];
   } catch (err) {
-    if (!existed) await d.store.remove("images", key).catch(() => undefined);
+    // security review S-3: a concurrent upload of the same bytes may have committed a row for the same key meanwhile
+    if (!existed && !(await keyStillReferenced(d.kavachPool, sha256, input.mimeType, key))) await d.store.remove("images", key).catch(() => undefined);
     throw err;
   }
   const imageUrl = await d.store.presignGet("images", key, PRESIGN_TTL_S);

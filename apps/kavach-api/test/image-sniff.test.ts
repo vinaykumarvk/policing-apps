@@ -105,7 +105,7 @@ describe("INT-MINIO object-store adapter (FR-005 §4.6)", () => {
   it("only kavach-generated keys are accepted (no traversal / foreign prefixes)", () => {
     expect(() => assertObjectKey("images", KEY)).not.toThrow();
     for (const bad of ["images/../documents/x.pdf", `documents/${"d".repeat(64)}.pdf`, "images/2026/12/x.jpg", `/images/2026/12/${"c".repeat(64)}.png`]) {
-      expect(() => assertObjectKey("images", bad)).toThrow("OBJECT_KEY_INVALID");
+      expect(() => assertObjectKey("images", bad)).toThrow("object key invalid");
     }
   });
 

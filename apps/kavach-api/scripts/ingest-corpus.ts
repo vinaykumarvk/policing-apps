@@ -7,7 +7,7 @@
  * per file: `OK <documentId> <chunks>` | `DUPLICATE` | `FAILED <code> <message>`. Continues after a failure; exit 1
  * if any entry FAILED. Env: KAVACH_DATABASE_URL, MINIO_*, the embedding provider key (environment only).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
@@ -32,7 +32,7 @@ function validateEntry(e: ManifestEntry): string | null {
   if (e.sourceUrl) {
     try {
       const u = new URL(e.sourceUrl);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return "sourceUrl must be an absolute http(s) URL";
+      if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return "sourceUrl must be an absolute http(s) URL";
     } catch {
       return "sourceUrl must be an absolute http(s) URL";
     }
@@ -57,7 +57,10 @@ export async function runIngestCorpus(dir: string, d: { kavachPool: Pool; store:
     if (bad) { await fail("VALIDATION_ERROR", bad); continue; }
     let bytes: Buffer;
     try {
-      bytes = readFileSync(path.join(dir, e.file));
+      const root = realpathSync(dir);
+      const real = realpathSync(path.join(dir, e.file));
+      if (!real.startsWith(root + path.sep)) { await fail("VALIDATION_ERROR", "file resolves outside the corpus directory"); continue; }
+      bytes = readFileSync(real);
     } catch {
       await fail("VALIDATION_ERROR", "file not found");
       continue;
