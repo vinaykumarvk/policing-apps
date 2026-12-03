@@ -1,4 +1,4 @@
-"""INT-ANALYTICS HTTP API (LLD FR-010 §5; auth-matrix AUTH-AN-001..004, SR-SERVICE-SCOPE; TS-AN-AUTH-01).
+"""INT-ANALYTICS HTTP API (LLD FR-010 §5, LLD FR-014 §4 AN-005; auth-matrix AUTH-AN-001..005, SR-SERVICE-SCOPE; TS-AN-AUTH-01).
 
 Caller: kavach-api only (svc_kavach_api), `Authorization: Bearer <ANALYTICS_SERVICE_TOKEN>` compared in constant time;
 missing / wrong → 401 AUTHENTICATION_REQUIRED. `GET /health` is public. Paths (areaPath / districtPath / nodePath)
@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import anomaly, evaluation_runs, hotspots, risk, trends
+from . import anomaly, evaluation_runs, hotspots, recommend, risk, trends
 from .common.heads import TOP_HEADS
 from .common.registry import NoApprovedModel
 from .config import ConfigError, Settings, fatal, load_settings, setup_logging
@@ -97,6 +97,14 @@ class AnomaliesRequest(_Body):
 
 class RiskRequest(_Body):
     nodePath: NodePath
+
+
+class RecommendationRequest(_Body):
+    """AN-005 (LLD FR-014 §4): district + IST shift; topN 1..50 (default 10)."""
+    districtPath: NodePath
+    shiftDate: date
+    shift: Literal["MORNING", "EVENING", "NIGHT"]
+    topN: Annotated[int, Field(ge=1, le=recommend.MAX_TOP_N)] = recommend.DEFAULT_TOP_N
 
 
 class EvaluationStart(BaseModel):
@@ -245,6 +253,21 @@ def create_app(settings: Settings | None = None, start_scheduler: bool | None = 
         _audit_ctx("AN-004", body, t0, model_version_id=out["modelVersionId"], rows_written=len(out["scores"]))
         return {"modelVersionId": out["modelVersionId"], "modelName": out["modelName"], "version": out["version"],
                 "threshold": out["threshold"], "scores": out["scores"]}
+
+    @app.post("/v1/recommendations/compute", dependencies=[Depends(require_service)])
+    def compute_recommendations(body: RecommendationRequest):
+        """AN-005 (LLD FR-014 §4): serving hotspot_kde only; allocations bounded by station strength."""
+        t0 = time.monotonic()
+        _check_scope(body.districtPath, body)
+        s = get_settings()
+        with connect(s) as conn:
+            try:
+                out = recommend.run_compute(conn, body.districtPath, body.shiftDate, body.shift, body.topN)
+            except recommend.UnknownDistrict:
+                raise ApiError(400, "VALIDATION_ERROR", "districtPath is not a district") from None
+        _audit_ctx("AN-005", body, t0, model_version_id=out["modelVersionId"], areas=len(out["areas"]),
+                   district_path=body.districtPath, shift=body.shift, shift_date=body.shiftDate.isoformat())
+        return {"modelVersionId": out["modelVersionId"], "areas": out["areas"], "stations": out["stations"]}
 
     # ───────────── FR-013 evaluation (INT-ANALYTICS AN-006 / AN-007) ─────────────
 

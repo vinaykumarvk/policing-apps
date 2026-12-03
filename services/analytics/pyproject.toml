@@ -47,4 +47,5 @@ markers = [
   "db: needs the kavach and cctns_sim databases (TH-DB-READY: fails, never skips, when they cannot be provided)",
   "slow: longer statistical unit cases (still part of the default run)",
   "evaldb: FR-013 evaluation cases on throwaway train + holdout databases (p17-analytics-test-*); they run when their file is named on the command line (the P17 verification command) or with -m evaldb, and FAIL (never skip) when the databases cannot be built",
+  "recodb: FR-014 AN-005 cases on a throwaway kavach database (p18-analytics-reco-*); same selection rule as evaldb (file named on the command line or -m recodb); FAIL (never skip) when the database cannot be built",
 ]

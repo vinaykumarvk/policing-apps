@@ -32,9 +32,12 @@ REPO = Path(__file__).resolve().parents[3]
 IMAGE = "kavach-db:dev"
 PORTS = {"dev": (57510, 57511), "test": (57520, 57521), "train": (57530, 57531),
          # FR-013 (P17): the evaluation CLI's local fallback and the evaluation DB suite
-         "eval": (57710, 57711), "evaltest": (57720, 57721), "eval45": (57712, 57713), "design": (57740, 57741)}
+         "eval": (57710, 57711), "evaltest": (57720, 57721), "eval45": (57712, 57713), "design": (57740, 57741),
+         # FR-014 (P18): the AN-005 DB cases of tests/test_recommend.py (kavach DB only; no FIRs generated)
+         "reco": (57810, 57811)}
 NAME_PREFIX = {"eval": "p17-analytics-eval", "evaltest": "p17-analytics-test", "eval45": "p17-analytics-eval45",
-               "design": "p17-analytics-design"}
+               "design": "p17-analytics-design",
+               "reco": "p18-analytics-reco"}
 
 
 def _say(msg: str) -> None:
