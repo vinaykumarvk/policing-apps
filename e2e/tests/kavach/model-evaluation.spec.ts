@@ -374,7 +374,7 @@ test.describe("SCR-012 admin run / poll / cancel", () => {
     await page.getByRole("dialog").getByRole("button", { name: T["eval.run"] }).click();
     const alert = page.locator(".eval-unavailable");
     await expect(alert).toHaveAttribute("role", "alert");
-    await expect(alert).toContainText(T["errors.analytics_unavailable"]);
+    await expect(alert).toContainText(T["eval.analytics_unavailable"]);
     await expect(row(page, 5).locator("[data-run-status]")).toHaveCount(0); // nothing started
     await alert.getByRole("button", { name: T["common.retry"] }).click();
     await expect(alert).toHaveCount(0);

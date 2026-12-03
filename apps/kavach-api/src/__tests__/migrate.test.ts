@@ -61,6 +61,7 @@ describe("migrate order and allow-list (FR-004 §4.8, P09 'migrations')", () => 
       "006_image_fr006.sql", // FR-006 (P14): image_upload.uploader_scope_paths + indexes (amendment A-1)
       "009_station_scope.sql", // FR-009 (P10): kavach app migrations 0NN >= 002, sorted
       "010_analytics_fr010.sql", // FR-010 §3.2 (P15): analytics objects (idempotent over 001/002)
+      "011_map_dashboards_fr011.sql", // FR-011 §3.2 (P16): map / dashboard objects (idempotent over 001)
       "012_runtime_roles_fr012.sql", // FR-012 §3.3 (P11): kavach runtime group roles + CAV-B09 grant split
       "013_evaluation_fr013.sql", // FR-013 §3.2 (P17): evaluation objects + complete_evaluation_run (idempotent over 001)
     ]);
@@ -145,6 +146,6 @@ describe("CAV-B05 kavach logins (FR-015 WP-6)", () => {
   it("the shared test database (globalSetup) was built the same way: migrations recorded as the migrator", async () => {
     const shared = testDb();
     const r = await as(shared.migratorUrl, "SELECT count(*)::int AS n FROM _migrations");
-    expect(r.rows).toEqual([{ n: 13 }]); // + 013_evaluation_fr013.sql (FR-013, P17), 004 (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 009 (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 012 (FR-012, P11)
+    expect(r.rows).toEqual([{ n: 14 }]); // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17)
   });
 });

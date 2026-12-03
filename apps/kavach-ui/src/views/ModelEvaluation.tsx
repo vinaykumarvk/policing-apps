@@ -438,7 +438,7 @@ export default function ModelEvaluation({ user, online, hash, headingRef, onSess
 
       {unavailable ? (
         <div className="eval-alert eval-alert--error eval-unavailable" role="alert">
-          <span>{t("errors.analytics_unavailable")}</span>
+          <span>{t("eval.analytics_unavailable")}</span>
           <button type="button" className="kv-btn kv-btn--secondary" disabled={!online} onClick={() => void doRun(unavailable)}>
             {t("common.retry")}
           </button>

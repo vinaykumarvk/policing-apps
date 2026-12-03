@@ -37,14 +37,14 @@ export function NetworkProblem({ onRetry }: { onRetry: () => void }): JSX.Elemen
   );
 }
 
-export function PermissionNotice({ kind, onGoHome }: { kind: "no_access" | "no_posting"; onGoHome?: () => void }): JSX.Element {
+export function PermissionNotice({ kind, onGoHome, bodyKey }: { kind: "no_access" | "no_posting"; onGoHome?: () => void; bodyKey?: string }): JSX.Element {
   const { t } = useTranslation();
   return (
     <section className="kv-notice" aria-labelledby={`kv-notice-${kind}`}>
       <h2 id={`kv-notice-${kind}`} className="kv-notice__title">
         {t(kind === "no_access" ? "common.no_access_title" : "common.no_posting_title")}
       </h2>
-      <p className="kv-notice__body">{t(kind === "no_access" ? "common.no_access_body" : "common.no_posting_body")}</p>
+      <p className="kv-notice__body">{t(bodyKey ?? (kind === "no_access" ? "common.no_access_body" : "common.no_posting_body"))}</p>
       {onGoHome ? (
         <button type="button" className="kv-btn kv-btn--secondary" onClick={onGoHome}>
           {t("common.go_home")}

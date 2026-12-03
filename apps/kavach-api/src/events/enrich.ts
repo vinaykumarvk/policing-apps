@@ -1,6 +1,7 @@
 // Enrichment rules — pure functions (LLD FR-009 §5.1, §5.2; requirements §0.6 geo/time rule; AC-009-3; §5 row 5;
 // LLD FR-010 D-5 accused facts).
 import type { CctnsFirDetail } from "@puda/api-integrations";
+import { cellToParent, latLngToCell } from "h3-js";
 import type { FirEventRow } from "./alert-hook";
 import { EnrichmentError } from "./errors";
 
@@ -68,6 +69,9 @@ export function buildFirEventRow(d: CctnsFirDetail, scope: { node_path: string }
     throw new EnrichmentError("EVENT_ENRICHMENT_FAILED", "fir date/time is not an IST timestamp", false);
   }
   const geo = resolveGeo(d.fir, d.station);
+  // LLD FR-011 D-1 / F-014: KPI facts (earliest final report, every arrest/surrender, IST → UTC) and H3 cells of geom
+  const facts = kpiFacts(d);
+  const h3r8 = geo.lat !== null && geo.lon !== null ? latLngToCell(geo.lat, geo.lon, 8) : null;
   return {
     fir_id: d.fir.fir_id,
     record_version: d.fir.record_version,
@@ -80,7 +84,32 @@ export function buildFirEventRow(d: CctnsFirDetail, scope: { node_path: string }
     lat: geo.lat,
     geo_precision: geo.geo_precision,
     occurrenceFallback: geo.occurrenceFallback,
+    fir_status_cd: typeof d.fir.fir_status_cd === "string" ? d.fir.fir_status_cd : null,
+    final_report_at_utc: facts.finalReportAt,
+    arrest_at_utc: facts.arrests,
+    h3_r8: h3r8,
+    h3_r7: h3r8 ? cellToParent(h3r8, 7) : null,
   };
+}
+
+/** F-014 facts: earliest final report and the sorted arrest/surrender times (unparseable timestamps are skipped). */
+export function kpiFacts(d: CctnsFirDetail): { finalReportAt: Date | null; arrests: Date[] } {
+  const asUtc = (v: unknown): Date | null => {
+    if (typeof v !== "string") return null;
+    try {
+      return istToUtc(v.replace(" ", "T"));
+    } catch {
+      return null;
+    }
+  };
+  const reports = (Array.isArray(d.final_reports) ? d.final_reports : []) as Array<{ report_dt?: unknown }>;
+  const reportTimes = reports.map((r) => asUtc(r?.report_dt)).filter((x): x is Date => x !== null);
+  const arrests = ((Array.isArray(d.arrests) ? d.arrests : []) as Array<{ arrest_dt?: unknown }>)
+    .map((a) => asUtc(a?.arrest_dt))
+    .filter((x): x is Date => x !== null)
+    .sort((x, y) => x.getTime() - y.getTime());
+  const finalReportAt = reportTimes.length ? new Date(Math.min(...reportTimes.map((t) => t.getTime()))) : null;
+  return { finalReportAt, arrests };
 }
 
 export interface AccusedFact {

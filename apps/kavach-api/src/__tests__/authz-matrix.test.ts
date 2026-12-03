@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
 import { raiseIn } from "./helpers/signoff";
+import { loadReference } from "./fixtures/fr011";
 
 interface Row {
   id: string;
@@ -59,6 +60,25 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachAskQuestion",
   "kavachQueryHistory",
   "kavachGetQuery",
+  // FR-011 (P16): map, configuration reads, alert rules, alerts, dashboards, trends / anomalies
+  "kavachListHierarchyNodes",
+  "kavachListCrimeHeads",
+  "kavachListAlertRules",
+  "kavachCreateAlertRule",
+  "kavachGetAlertRule",
+  "kavachUpdateAlertRule",
+  "kavachListAlerts",
+  "kavachAcknowledgeAlert",
+  "kavachCloseAlert",
+  "kavachMapIncidents",
+  "kavachMapHeatmap",
+  "kavachMapHotspots",
+  "kavachMapGridCounts",
+  "kavachComputeHotspots",
+  "kavachDataQuality",
+  "kavachGetDashboard",
+  "kavachGetTrends",
+  "kavachListAnomalies",
   // FR-005 / FR-006 (P14)
   "kavachListDocuments",
   "kavachIngestDocument",
@@ -80,7 +100,13 @@ const IMPLEMENTED_OPERATIONS = [
  * deny cells stay 403. The full success paths are asserted in test/query.test.ts (TC-004-48, -53, -54, AT-FR004-28).
  */
 const AUTHORIZED_NOT_ANSWERED = new Set([
-  "kavachAskQuestion", "kavachQueryHistory", "kavachGetQuery",
+  "kavachAskQuestion",
+  "kavachQueryHistory",
+  "kavachGetQuery",
+  // FR-011: this generic app has no CCTNS query database (crime-head master → 503 CCTNS_DB_UNAVAILABLE) and no
+  // services/analytics (recompute → 503 ANALYTICS_UNAVAILABLE); success paths: trends.test.ts TC-034, map.test.ts TC-013
+  "kavachListCrimeHeads",
+  "kavachComputeHotspots",
   // P14: a multipart upload / an existing chunk or image id is needed for 2xx — full paths in test/documents.test.ts
   // (TC-005-24, -29, -32) and test/images.test.ts (TC-006-01, -16, -17)
   "kavachIngestDocument", "kavachGetDocumentExcerpt", "kavachAnalyseImage", "kavachGetImageAnalysis",
@@ -103,6 +129,7 @@ beforeAll(async () => {
   app = await buildTestApp(platform);
   await app.ready();
   owner = new pg.Pool({ connectionString: testDb().migratorUrl, max: 2 });
+  await loadReference(owner); // FR-011: hierarchy reference + station scope for the map / dashboard / rule cells
 });
 afterAll(async () => {
   await app?.close();
@@ -117,6 +144,8 @@ const SIGN_BODY = { decision: "CONCUR", basis: "Checked the linked case papers a
 
 interface CellCase {
   url: string;
+  /** role-specific URL (FR-011 data quality: the administrator's scope rule is 'ap' only) */
+  urlFor?: (role: string) => string;
   payload?: object;
   /** expected answer for a human role whose cell is not deny; defaults to 2xx */
   ok?: (role: string) => { status: number; error?: string };
@@ -138,7 +167,46 @@ const CASES: Record<string, () => Promise<CellCase>> = {
   kavachSignoffQueue: async () => ({ url: "/api/v1/signoff/queue" }),
   kavachSignoffQueueItem: async () => ({ url: "/api/v1/signoff/queue/kavach/" + (await fresh("RISK_FLAG")) }),
   kavachForwardSignoff: async () => ({ url: "/api/v1/signoff/queue/kavach/" + (await fresh()) + "/signoff", payload: SIGN_BODY, ok: signOk }),
+  // FR-011 (P16): in-scope requests (the generated sessions are posted at GUNTUR); rules / alerts are fresh rows
+  kavachCreateAlertRule: async () => ({
+    url: "/api/v1/alert-rules",
+    payload: { name: "Authz cell rule", nodePath: GUNTUR, crimeHeads: ["PRP"], windowMinutes: 60, threshold: 3 },
+  }),
+  kavachGetAlertRule: async () => ({ url: "/api/v1/alert-rules/" + (await freshRule()) }),
+  kavachUpdateAlertRule: async () => ({ url: "/api/v1/alert-rules/" + (await freshRule()), payload: { threshold: 4 } }),
+  kavachAcknowledgeAlert: async () => ({ url: `/api/v1/alerts/${await freshAlert()}/acknowledge`, payload: {} }),
+  kavachCloseAlert: async () => ({ url: `/api/v1/alerts/${await freshAlert()}/close`, payload: {} }),
+  kavachMapIncidents: async () => ({ url: `/api/v1/map/incidents?areaPath=${GUNTUR}` }),
+  kavachMapHeatmap: async () => ({ url: `/api/v1/map/heatmap?areaPath=${GUNTUR}` }),
+  kavachMapHotspots: async () => ({ url: `/api/v1/map/hotspots?areaPath=${GUNTUR}` }),
+  kavachMapGridCounts: async () => ({ url: `/api/v1/map/grid-counts?areaPath=${GUNTUR}` }),
+  kavachComputeHotspots: async () => ({ url: "/api/v1/map/hotspots/compute", payload: { areaPath: GUNTUR, windowDays: 30, method: "DBSCAN" } }),
+  kavachDataQuality: async () => ({
+    url: `/api/v1/map/data-quality?areaPath=${GUNTUR}`,
+    urlFor: (role) => `/api/v1/map/data-quality?areaPath=${role === "platform_administrator" ? "ap" : GUNTUR}`,
+  }),
+  kavachGetDashboard: async () => ({ url: `/api/v1/dashboards/DISTRICT?nodePath=${GUNTUR}` }),
+  kavachGetTrends: async () => ({ url: `/api/v1/analytics/trends?nodePath=${GUNTUR}&crimeHead=PRP` }),
+  kavachListAnomalies: async () => ({ url: `/api/v1/analytics/anomalies?areaPath=${GUNTUR}` }),
 };
+
+async function freshRule(): Promise<string> {
+  const r = await owner.query(
+    "INSERT INTO kavach.alert_rule (name, owner_user_id, node_path, crime_heads, window_minutes, threshold) VALUES ('authz rule', 'u_sp', $1::ltree, ARRAY['PRP']::varchar(8)[], 60, 3) RETURNING rule_id",
+    [GUNTUR],
+  );
+  return r.rows[0].rule_id;
+}
+let alertBucket = 0;
+async function freshAlert(): Promise<string> {
+  const ruleId = await freshRule();
+  const r = await owner.query(
+    `INSERT INTO kavach.alert (source, rule_id, node_path, crime_head_cd, observed_count, window_from, window_to)
+     VALUES ('RULE', $1, $2::ltree, 'PRP', 3, $3, $3::timestamptz + interval '60 minutes') RETURNING alert_id`,
+    [ruleId, GUNTUR, new Date(Date.UTC(2021, 0, 1) + ++alertBucket * 3_600_000)],
+  );
+  return r.rows[0].alert_id;
+}
 
 /**
  * Contract notes (auth-matrix AUTH-SIGN-001..003, Gate C F-005): delegated_officer is "conditional" on the generic
@@ -215,7 +283,7 @@ describe("TS-AUTHZ-01 cells (rows × roles) for the implemented kavach-api opera
           const fx = CASES[row.operationId] ? await CASES[row.operationId]() : null;
           const res = await app.inject({
             method: row.method as "GET",
-            url: fx ? fx.url : concretePath(row.path),
+            url: fx ? (fx.urlFor ? fx.urlFor(role) : fx.url) : concretePath(row.path),
             headers: await credentialFor(role),
             ...(fx?.payload ? { payload: fx.payload } : {}),
           });

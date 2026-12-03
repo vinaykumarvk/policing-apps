@@ -19,7 +19,7 @@ export default defineConfig({
     globalSetup: ["./src/test-global-setup.ts"],
     globals: true,
     include: ["src/**/*.test.ts", "test/**/*.test.ts"],
-    exclude: ["src/__tests__/resilience/**", "src/__tests__/perf/**", "**/node_modules/**"],
+    exclude: ["src/__tests__/resilience/**", "src/__tests__/perf/**", "src/__tests__/load/**", "**/node_modules/**"],
     testTimeout: 30000,
     hookTimeout: 120000,
     fileParallelism: false,
