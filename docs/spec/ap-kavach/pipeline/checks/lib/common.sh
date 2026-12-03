@@ -9,6 +9,9 @@
 #   - ripgrep is not assumed (it is a shell function in interactive zsh, absent in bash): grep -E / perl are used.
 
 PIPE_DIR="docs/spec/ap-kavach/pipeline"
+# The analytics virtualenv (built by P15 at the repo root) provides `python` for services/analytics checks.
+# APPENDED (not prepended) so its interpreter never shadows system tools that need other Python packages.
+if [ -d "$PWD/.venv-analytics/bin" ]; then case ":$PATH:" in *":$PWD/.venv-analytics/bin:"*) ;; *) PATH="$PATH:$PWD/.venv-analytics/bin" ;; esac; fi
 CHECK_LOG_DIR="${CHECK_LOG_DIR:-$PIPE_DIR/logs/checks/${CHECK_ID:-adhoc}-$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$CHECK_LOG_DIR"
 
