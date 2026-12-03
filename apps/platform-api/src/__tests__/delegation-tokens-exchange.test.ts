@@ -187,6 +187,19 @@ describe("API-PLAT-009 token exchange (Gate C F-005 / F-006)", () => {
     expect((await call({ audience: "dopams", subjectToken: hs }, { auth: basic() })).body.error?.code).toBe("DELEGATION_TOKEN_INVALID");
   });
 
+  it("security review S2: argon2 verifications are capped — 24 concurrent exchanges → some 429 RATE_LIMITED, never more than 8 in flight; a wrong client id is refused without hashing", async () => {
+    const subject = await subjectFor(sp.userId);
+    const rs = await Promise.all(Array.from({ length: 24 }, () => call({ audience: "dopams", subjectToken: subject }, { auth: basic() })));
+    const statuses = rs.map((r) => r.status);
+    expect(statuses.every((s) => s === 201 || s === 429)).toBe(true);
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
+    expect(statuses.filter((s) => s === 201).length).toBeGreaterThanOrEqual(1);
+    expect(rs.find((r) => r.status === 429)!.body.error.code).toBe("RATE_LIMITED");
+    const t0 = Date.now();
+    await Promise.all(Array.from({ length: 24 }, () => call({ audience: "dopams", subjectToken: subject }, { auth: basic("not-the-client", SECRET) })).map((p) => p.then((r) => expect(r.status).toBe(401))));
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
   it("every decision is audited as platform.delegation:issue with mode / audience / jti — never a token", async () => {
     const before = Number((await pool.query("SELECT count(*) AS n FROM platform.authorization_decision_evidence WHERE action = 'platform.delegation:issue'")).rows[0].n);
     const subject = await subjectFor(sp.userId);

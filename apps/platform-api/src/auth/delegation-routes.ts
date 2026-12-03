@@ -108,14 +108,38 @@ export function parseBasic(header: string | null): { id: string; secret: string 
   return { id: decoded.slice(0, i), secret: decoded.slice(i + 1) };
 }
 
+/**
+ * security review S2: argon2id is memory-hard, so unauthenticated callers must not be able to trigger it at will. The
+ * client id is not secret — a wrong id is refused without hashing; at most ARGON2_BUDGET_PER_MINUTE verifications run
+ * per minute and at most ARGON2_MAX_CONCURRENT at once (beyond that → 429 RATE_LIMITED, nothing verified).
+ */
+export const ARGON2_BUDGET_PER_MINUTE = 600;
+export const ARGON2_MAX_CONCURRENT = 8;
+let windowStart = 0;
+let windowCount = 0;
+let inFlight = 0;
+
+class Throttled extends Error {}
+
 async function credentialOk(client: KavachServiceClient | null | undefined, basic: { id: string; secret: string } | null): Promise<boolean> {
-  if (!client || !basic || !basic.secret) return false;
+  if (!client || !basic || !basic.secret || basic.secret.length > 512) return false;
   const idOk = sameString(basic.id, client.clientId);
+  if (!idOk) return false;
+  const t = Date.now();
+  if (t - windowStart >= 60_000) {
+    windowStart = t;
+    windowCount = 0;
+  }
+  if (windowCount >= ARGON2_BUDGET_PER_MINUTE || inFlight >= ARGON2_MAX_CONCURRENT) throw new Throttled();
+  windowCount++;
+  inFlight++;
   let secretOk = false;
   try {
     secretOk = await argon2.verify(client.secretHash, basic.secret);
   } catch {
     secretOk = false;
+  } finally {
+    inFlight--;
   }
   return idOk && secretOk;
 }
@@ -220,7 +244,14 @@ export function createDelegationTokenRoute(options: DelegationRouteOptions) {
 
     if (typeof b.subjectToken === "string" || hasBasicHeader) {
       // ── (2) exchange: service credential FIRST (a leaked dlg token alone is useless — Gate C F-005) ──
-      if (!(await credentialOk(options.serviceClient, basic))) {
+      let credOk = false;
+      try {
+        credOk = await credentialOk(options.serviceClient, basic);
+      } catch (e) {
+        if (e instanceof Throttled) return { ...err(429, "RATE_LIMITED"), mode: "exchange", audience, target: "unknown" };
+        throw e;
+      }
+      if (!credOk) {
         return { ...err(401, "DELEGATION_EXCHANGE_UNAUTHENTICATED"), mode: "exchange", audience, target: "unknown" };
       }
       if (typeof b.subjectToken !== "string") return { ...err(400, "ADMIN_BODY_INVALID"), mode: "exchange", audience, target: "unknown" };

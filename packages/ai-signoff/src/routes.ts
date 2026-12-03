@@ -67,7 +67,9 @@ function hasAny(roles: readonly string[], wanted: readonly string[]): boolean {
 }
 
 function errorBody(e: SignoffError): Record<string, unknown> {
-  return { error: e.code, message: e.message, statusCode: e.statusCode, ...(e.details ? { details: e.details } : {}) };
+  // security review S8: a 5xx never carries a developer message (WRITE_FAILED keeps its user-facing text)
+  const message = e.statusCode >= 500 && e.code !== "AI_SIGNOFF_WRITE_FAILED" ? "An unexpected error occurred" : e.message;
+  return { error: e.code, message, statusCode: e.statusCode, ...(e.details && e.statusCode < 500 ? { details: e.details } : {}) };
 }
 
 function send(reply: FastifyReply, o: SignoffOutcome): FastifyReply {
@@ -185,7 +187,10 @@ export async function runSignoff(
     };
     opts.log?.info({ app: deps.app, outputId: result.outputId, decision: body.decision, principalSource: principal.source, jti: principal.jti ?? null, metric: "signoff_submitted_total" }, "sign-off recorded");
   } catch (err) {
-    const e = toSignoffError(err);
+    let e = toSignoffError(err);
+    // security review S3 (SR-NODE-DESC): on the subject path a subject outside the caller's jurisdiction is invisible
+    // (404), exactly like an unknown subject — never a 403 that reveals it exists
+    if (!("outputId" in target) && e.code === "AI_SIGNOFF_OUT_OF_SCOPE") e = signoffError("NOT_FOUND");
     if (e.statusCode >= 500) opts.log?.error({ app: deps.app, code: e.code, cause: (e as { cause?: { code?: string } }).cause?.code ?? null }, "sign-off failed");
     else opts.log?.info({ app: deps.app, code: e.code, principalSource: principal.source, metric: "signoff_refused_total" }, "sign-off refused");
     outcome = failure(e);

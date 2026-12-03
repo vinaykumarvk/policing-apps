@@ -53,6 +53,11 @@ function optUrl(env: NodeJS.ProcessEnv, name: string, key: string): Record<strin
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`FATAL: ${name} must be an http(s) URL`);
   if (u.username || u.password) throw new Error(`FATAL: ${name} must not carry credentials`);
+  // security review S5: the service secret and delegation tokens never travel in cleartext outside development/test
+  // (loopback excepted, e.g. a sidecar)
+  const devOrTest = env.NODE_ENV === "development" || env.NODE_ENV === "test";
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if (u.protocol !== "https:" && !devOrTest && !loopback) throw new Error(`FATAL: ${name} must be https outside development/test`);
   return { [key]: raw.replace(/\/+$/, "") };
 }
 

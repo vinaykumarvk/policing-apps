@@ -5,7 +5,7 @@
 //     and one retry on 401 DELEGATION_TOKEN_EXPIRED; no other retry (a POST may have committed).
 // Adapters never reject: list failures become { ok: false, error } so one app down never fails the queue (AT-FR012-32).
 import type { Pool } from "pg";
-import { get, isSignableBy, list, type AiOutput, type VerifiedPrincipal } from "@puda/ai-signoff";
+import { decodeCursor, get, isSignableBy, list, type AiOutput, type VerifiedPrincipal } from "@puda/ai-signoff";
 import { DelegationUnavailable, type DelegationClient, type DelegationSession, type TargetApp } from "./delegation-client";
 import type { SourceApp } from "./queue-cursor";
 
@@ -46,11 +46,24 @@ export interface Relay {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+/** security review S9: a source's cursor must be a D-9 cursor, else that source is treated as unavailable. */
+function validSourceCursor(c: unknown): boolean {
+  if (c === null || c === undefined) return true;
+  if (typeof c !== "string") return false;
+  try {
+    decodeCursor(c);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function isOutputLike(x: unknown): x is AiOutput {
   if (!x || typeof x !== "object") return false;
   const o = x as Record<string, unknown>;
-  return typeof o.outputId === "string" && UUID_RE.test(o.outputId) && typeof o.createdAt === "string" && !Number.isNaN(Date.parse(o.createdAt)) && typeof o.outputType === "string" && typeof o.nodePath === "string";
+  return typeof o.outputId === "string" && UUID_RE.test(o.outputId) && typeof o.createdAt === "string" && ISO_RE.test(o.createdAt) && typeof o.outputType === "string" && typeof o.nodePath === "string";
 }
 
 export function createFederation(deps: FederationDeps) {
@@ -149,7 +162,7 @@ export function createFederation(deps: FederationDeps) {
       !body ||
       !Array.isArray(body.items) ||
       !body.items.every(isOutputLike) ||
-      !(body.nextCursor === null || body.nextCursor === undefined || typeof body.nextCursor === "string")
+      !validSourceCursor(body.nextCursor)
     ) {
       deps.log.warn(
         { app, code: "SIGNOFF_APP_UNAVAILABLE", status: r.kind === "response" ? r.status : r.reason, metric: "signoff_source_unavailable_total" },
