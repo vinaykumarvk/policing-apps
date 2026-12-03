@@ -1,0 +1,232 @@
+{
+  "_generated": "by services/analytics/scripts/sync-thresholds.mjs from docs/spec/ap-kavach/contracts/nfr-thresholds.yaml — do not edit by hand",
+  "label": "synthetic",
+  "sources": {
+    "THR-MODEL-ANOMALY": {
+      "version": 1,
+      "status": "active",
+      "metrics": {
+        "PRECISION": {
+          "min": 0.8
+        },
+        "RECALL": {
+          "min": 0.75
+        },
+        "FPR": {
+          "report": true
+        }
+      }
+    },
+    "THR-MODEL-FORECAST": {
+      "version": 4,
+      "status": "active",
+      "metrics": {
+        "MASE": {
+          "median_max_exclusive": 1,
+          "share_of_series_below_1_min": 0.95,
+          "unit": "per crime head × district series on the held-out period",
+          "report": true
+        }
+      },
+      "passRule": "one kavach.evaluation_metric row per series (metric MASE, series_key '<crime_head>|<district_code>') over the held-out, time-ordered period, against the seasonal-naive baseline. PASS when the MEDIAN series MASE < 1.0 AND ≥ 95 % of series have MASE < 1.0 (operator decision after Gate C att. 3: the earlier 'every series' rule rejects a correct model ~96 % of the time over ~156 noisy series). The aggregate row (series_key 'ALL') stores the median MASE; the share of series below 1.0 is computed by evaluate.py from the per-series rows and reported in the UAT report (no extra metric row, DDL unchanged)"
+    },
+    "THR-MODEL-HOTSPOT": {
+      "version": 2,
+      "status": "active",
+      "metrics": {
+        "PRECISION_TOP_DECILE": {
+          "min": 0.8
+        },
+        "RECALL": {
+          "min": 0.75
+        },
+        "PAI": {
+          "min": 2
+        }
+      }
+    },
+    "THR-MODEL-LLM-ROUTES": {
+      "version": 3,
+      "status": "active",
+      "metrics": {
+        "EXECUTION_ACCURACY": {
+          "min": 0.9,
+          "route": "NL_TO_SQL"
+        },
+        "MIXED_BOTH_CITED": {
+          "min": 1,
+          "route": "HYBRID_ROUTER + DOCS_ANSWER",
+          "note": "stored as evaluation_metric.metric = MIXED_BOTH_CITED (DDL widened)"
+        }
+      }
+    },
+    "THR-MODEL-RISK": {
+      "version": 1,
+      "status": "active",
+      "metrics": {
+        "PRECISION": {
+          "min": 0.8
+        },
+        "RECALL": {
+          "min": 0.75
+        },
+        "AUC": {
+          "report": true
+        },
+        "FPR": {
+          "report": true
+        }
+      }
+    }
+  },
+  "models": {
+    "hotspot_dbscan": {
+      "family": "hotspot-holdout",
+      "thresholdId": "THR-MODEL-HOTSPOT",
+      "version": 2,
+      "metrics": {
+        "PRECISION_TOP_DECILE": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "PAI": {
+          "threshold": 2,
+          "rule": "min"
+        }
+      }
+    },
+    "hotspot_kmeans": {
+      "family": "hotspot-holdout",
+      "thresholdId": "THR-MODEL-HOTSPOT",
+      "version": 2,
+      "metrics": {
+        "PRECISION_TOP_DECILE": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "PAI": {
+          "threshold": 2,
+          "rule": "min"
+        }
+      }
+    },
+    "hotspot_kde": {
+      "family": "hotspot-holdout",
+      "thresholdId": "THR-MODEL-HOTSPOT",
+      "version": 2,
+      "metrics": {
+        "PAI": {
+          "threshold": null,
+          "rule": "report"
+        }
+      }
+    },
+    "forecast_sarima": {
+      "family": "forecast-holdout",
+      "thresholdId": "THR-MODEL-FORECAST",
+      "version": 4,
+      "metrics": {
+        "MASE": {
+          "threshold": 1,
+          "rule": "median_max_exclusive",
+          "shareOfSeriesBelow1Min": 0.95
+        }
+      }
+    },
+    "anomaly_iforest": {
+      "family": "anomaly-holdout",
+      "thresholdId": "THR-MODEL-ANOMALY",
+      "version": 1,
+      "metrics": {
+        "PRECISION": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "FPR": {
+          "threshold": null,
+          "rule": "report"
+        }
+      }
+    },
+    "risk_lr": {
+      "family": "risk-holdout",
+      "thresholdId": "THR-MODEL-RISK",
+      "version": 1,
+      "metrics": {
+        "PRECISION": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "AUC": {
+          "threshold": null,
+          "rule": "report"
+        },
+        "FPR": {
+          "threshold": null,
+          "rule": "report"
+        }
+      }
+    },
+    "risk_rf": {
+      "family": "risk-holdout",
+      "thresholdId": "THR-MODEL-RISK",
+      "version": 1,
+      "metrics": {
+        "PRECISION": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "AUC": {
+          "threshold": null,
+          "rule": "report"
+        },
+        "FPR": {
+          "threshold": null,
+          "rule": "report"
+        }
+      }
+    },
+    "NL_TO_SQL": {
+      "family": "llm-sealed",
+      "thresholdId": "THR-MODEL-LLM-ROUTES",
+      "version": 3,
+      "metrics": {
+        "EXECUTION_ACCURACY": {
+          "threshold": 0.9,
+          "rule": "min"
+        }
+      }
+    },
+    "HYBRID_ROUTER": {
+      "family": "llm-mixed",
+      "thresholdId": "THR-MODEL-LLM-ROUTES",
+      "version": 3,
+      "metrics": {
+        "MIXED_BOTH_CITED": {
+          "threshold": 1,
+          "rule": "min"
+        }
+      }
+    }
+  }
+}
