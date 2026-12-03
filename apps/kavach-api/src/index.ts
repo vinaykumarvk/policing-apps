@@ -56,6 +56,10 @@ async function main(): Promise<void> {
   } catch (err) {
     fatal((err as Error).message); // e.g. ConfigError: "PLATFORM_TOKEN_JWKS_URL missing or invalid" (AM-015-3)
   }
+  // FR-015 WP-9 / FR-006 D-6.9 (AMB-20): the image storage key is field-encrypted — no key, no start
+  const { fieldEncryptionKeyProblem } = await import("@puda/api-core");
+  const keyProblem = fieldEncryptionKeyProblem();
+  if (keyProblem) fatal(keyProblem);
   // FR-012 §4.9: the kavach legacy registry is complete (every entry NO_LEGACY_STATE, no trg_gate table) — else exit 1
   try {
     const { assertRegistryComplete } = await import("@puda/ai-signoff");
@@ -70,6 +74,11 @@ async function main(): Promise<void> {
     requiresPlatformLoginUrl: false,
     dbQuery: (sql) => app.kavach.kavachPool.query(sql),
   });
+  // FR-005 D-5.9: embedding dimension probe (mismatch → exit 1; provider/network failure → warning only)
+  const { probeEmbeddingDimension } = await import("./documents/embed-probe");
+  const probe = await probeEmbeddingDimension(app.kavach.llm);
+  if (!probe.ok && "fatal" in probe) fatal(probe.fatal);
+  if (!probe.ok && "warning" in probe) console.warn(`[KAVACH] ${probe.warning}: retrieval is checked again on first use`);
   await app.listen({ host: "0.0.0.0", port: config.port });
   installShutdown(() => app.close());
 }

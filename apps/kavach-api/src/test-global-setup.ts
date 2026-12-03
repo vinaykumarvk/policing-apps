@@ -13,10 +13,13 @@
  *    teardown. KAFKA_READY=false makes the Kafka-backed tests FAIL, never skip.
  */
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import type { GlobalSetupContext } from "vitest/node";
 
 export default async function setup({ provide }: GlobalSetupContext): Promise<() => Promise<void>> {
+  // env-contract ENV-PII_ENCRYPTION_KEY test value policy: generated randomly per test run (never a fixed key)
+  if (!process.env.PII_ENCRYPTION_KEY) process.env.PII_ENCRYPTION_KEY = randomBytes(32).toString("base64url");
   let ready = false;
   let detail = "";
   const env = await import("./__tests__/db-env");

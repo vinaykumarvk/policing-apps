@@ -79,6 +79,13 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachGetDashboard",
   "kavachGetTrends",
   "kavachListAnomalies",
+  // FR-005 / FR-006 (P14)
+  "kavachListDocuments",
+  "kavachIngestDocument",
+  "kavachGetDocumentExcerpt",
+  "kavachAnalyseImage",
+  "kavachGetImageAnalysis",
+  "kavachGetConfig",
 ];
 /**
  * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
@@ -93,6 +100,9 @@ const AUTHORIZED_NOT_ANSWERED = new Set([
   // services/analytics (recompute → 503 ANALYTICS_UNAVAILABLE); success paths: trends.test.ts TC-034, map.test.ts TC-013
   "kavachListCrimeHeads",
   "kavachComputeHotspots",
+  // P14: a multipart upload / an existing chunk or image id is needed for 2xx — full paths in test/documents.test.ts
+  // (TC-005-24, -29, -32) and test/images.test.ts (TC-006-01, -16, -17)
+  "kavachIngestDocument", "kavachGetDocumentExcerpt", "kavachAnalyseImage", "kavachGetImageAnalysis",
 ]);
 const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includes(r.operationId));
 

@@ -26,7 +26,12 @@ export const REPAIR_PROMPT =
 // ── types ───────────────────────────────────────────────────────────────────
 
 export type JsonFieldType = "string" | "number" | "array" | "object" | "boolean" | "string|null";
-export interface JsonSchemaLite { required: string[]; types: Record<string, JsonFieldType> }
+export interface JsonSchemaLite {
+  required: string[];
+  types: Record<string, JsonFieldType>;
+  /** optional allowed values of a string field (e.g. HYBRID_ROUTER route ∈ SQL|DOCS|BOTH); a miss → repair → BAD_SHAPE */
+  enums?: Record<string, readonly string[]>;
+}
 
 export interface RouteCallRequest<T = unknown> {
   /** not EMBEDDING / VISION_ANALYSIS (own methods) */
@@ -112,6 +117,9 @@ export function matchesSchema(value: unknown, schema: JsonSchemaLite): boolean {
     if (t === "array") { if (!Array.isArray(v)) return false; continue; }
     if (t === "object") { if (typeof v !== "object" || Array.isArray(v)) return false; continue; }
     if (typeof v !== t) return false;
+  }
+  for (const [field, allowed] of Object.entries(schema.enums ?? {})) {
+    if (field in obj && !allowed.includes(obj[field] as string)) return false;
   }
   return true;
 }

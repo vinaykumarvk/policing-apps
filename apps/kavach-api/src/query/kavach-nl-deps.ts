@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Pool } from "pg";
-import type { LlmProvider, LlmUseCase, NlPrincipal, NlQueryRouteDeps, QueryFn } from "@puda/api-core";
+import type { LlmProvider, LlmUseCase, NlHybridHooks, NlPrincipal, NlQueryRouteDeps, QueryFn } from "@puda/api-core";
 import { principalFromSession, KavachHttpError } from "../auth/principal";
 import type { DictionaryService } from "./dictionary";
 import { createScopedExecutor } from "./executor";
@@ -52,6 +52,8 @@ export interface KavachNlAppDeps {
   dictionary: DictionaryService;
   statementTimeoutMs: () => number;
   fewShot?: FewShotItem[];
+  /** FR-005 hybrid hook bundle (query/hybrid.ts buildHybridHooks); absent → route fixed to SQL */
+  hybrid?: NlHybridHooks;
 }
 
 export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
@@ -94,5 +96,6 @@ export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
     repairOnce: true,
     fewShot: few,
     promptVars: (useCase: LlmUseCase): Record<string, string> => (useCase === "NL_TO_SQL" ? { allowed_functions: ALLOWED_FUNCTIONS.join(", ") } : {}),
+    ...(d.hybrid ? { hybrid: d.hybrid } : {}),
   };
 }

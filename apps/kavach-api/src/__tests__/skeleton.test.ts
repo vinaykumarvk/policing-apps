@@ -8,6 +8,7 @@ import { loadConfig } from "../config";
 import { createDelegationStore } from "../auth/delegation-store";
 import { apiReadiness } from "../health/api-readiness";
 import { buildKavachApp } from "../app";
+import { createMemoryObjectStore } from "../storage/object-store";
 import { createKavachSession } from "../auth/session";
 import { buildTestApp, GUNTUR, platformKeys, testConfig, testDb } from "./helpers";
 import { cctnsQueryDb, stubGateway } from "../../test/helpers/query-env";
@@ -59,10 +60,11 @@ describe("readiness (FR-004 §4.6)", () => {
     const gw = stubGateway((t, p) => kavach.query(t, p), () => ({ status: 500 }));
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: sim.query }), {
       logger: false, jwks: null, llmProvider: gw.llm, session: createKavachSession({ secret: new Uint8Array(32) }),
+      objectStore: createMemoryObjectStore(), // FR-005 §4.6: object_store is a critical check (P14)
     });
     const ok = await app.inject({ method: "GET", url: "/ready" });
     expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toMatchObject({ status: "ok", checks: { db: "up", cctns_query_db: "up", dictionary: "up", llm_gateway: "up" }, dictionary: { state: "ready", problems: [] } });
+    expect(ok.json()).toMatchObject({ status: "ok", checks: { db: "up", cctns_query_db: "up", dictionary: "up", object_store: "up", llm_gateway: "up" }, dictionary: { state: "ready", problems: [] } });
     expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
     await app.close();
     await kavach.end();
@@ -71,7 +73,8 @@ describe("readiness (FR-004 §4.6)", () => {
     const broken = await buildKavachApp(bad, { logger: false, jwks: null, session: createKavachSession({ secret: new Uint8Array(32) }) });
     const r = await broken.inject({ method: "GET", url: "/ready" });
     expect(r.statusCode).toBe(503);
-    expect(r.json()).toMatchObject({ status: "down", checks: { db: "up", cctns_query_db: "down", dictionary: "down" } });
+    // no MINIO_ENDPOINT in the test environment: the object store is down too (fail closed, no network call)
+    expect(r.json()).toMatchObject({ status: "down", checks: { db: "up", cctns_query_db: "down", dictionary: "down", object_store: "down" } });
     await broken.close();
   });
 });

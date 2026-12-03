@@ -3,9 +3,14 @@
 // truncation / no-rows lines, meta caption. Errors render inside the card with role=alert and NEVER show SQL, rows or a
 // partial answer: LLM_UNAVAILABLE → Try again (same question); QUERY_REJECTED → reason + Rephrase; RATE_LIMITED,
 // INTERNAL_ERROR (reference id), network failure (distinct wording), other contract codes via errors.<code>.
+// FR-005 (LLD §8): NoticeBanner above the answer (RETRIEVAL_UNAVAILABLE), "[n]" markers as CitationButtons (only when n
+// resolves to a citation of this response), "View sources and steps" opens the trace drawer (also on a rejected card,
+// whose steps stop at VALIDATE).
 import { useTranslation } from "react-i18next";
 import type { AskResult, QueryResponse } from "../../api/query";
 import { errorMessage } from "../../i18n";
+import { AnswerWithCitations } from "./CitationButton";
+import { NoticeBanner } from "./NoticeBanner";
 import { RouteBadge } from "./RouteBadge";
 import { SqlDisclosure } from "./SqlDisclosure";
 
@@ -48,17 +53,21 @@ function RowsTable({ rows, caption }: { rows: Array<Record<string, unknown>>; ca
   );
 }
 
-function Answered({ body }: { body: QueryResponse }): JSX.Element {
+/** Opens the trace drawer: from the "View sources and steps" button (n = null) or from citation [n]. */
+export type OpenTrace = (from: "button" | "citation", n: number | null, opener: HTMLElement) => void;
+
+function Answered({ body, onOpenTrace }: { body: QueryResponse; onOpenTrace: OpenTrace }): JSX.Element {
   const { t } = useTranslation();
   const rows = body.rows ?? [];
   return (
     <>
+      <NoticeBanner notices={body.notices} />
       <div className="kv-q-card__head">
         <h3 className="kv-q-card__heading">{t("query.answer_heading")}</h3>
         <RouteBadge route={body.route} />
       </div>
       <p className="kv-q-card__answer" lang={body.language}>
-        {body.answer}
+        <AnswerWithCitations text={body.answer} citations={body.citations ?? []} onOpen={(n, el) => onOpenTrace("citation", n, el)} />
       </p>
       {body.rationale ? (
         <>
@@ -77,6 +86,11 @@ function Answered({ body }: { body: QueryResponse }): JSX.Element {
           {body.truncated ? <p className="kv-q-card__note">{t("query.rows_truncated", { count: body.rowCount ?? rows.length })}</p> : null}
         </>
       )}
+      <div className="kv-q-card__actions">
+        <button type="button" className="kv-btn kv-btn--secondary" onClick={(e) => onOpenTrace("button", null, e.currentTarget)}>
+          {t("query.view_trace")}
+        </button>
+      </div>
       <p className="kv-q-card__meta">
         {t("query.meta", { seconds: (body.latencyMs / 1000).toFixed(1), model: body.model, version: body.promptVersion })}
       </p>
@@ -90,14 +104,18 @@ export interface AnswerCardProps {
   onRetry: (question: string) => void;
   onRephrase: (question: string) => void;
   disabled?: boolean;
+  /** trace drawer opener (FR-005); without it the card shows no trace controls */
+  onOpenTrace?: OpenTrace;
 }
 
-export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabled }: AnswerCardProps): JSX.Element {
+const noop: OpenTrace = () => undefined;
+
+export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabled, onOpenTrace }: AnswerCardProps): JSX.Element {
   const { t } = useTranslation();
   if (result.ok) {
     return (
       <article className="kv-q-card" aria-label={t("query.answer_heading")}>
-        <Answered body={result.body} />
+        <Answered body={result.body} onOpenTrace={onOpenTrace ?? noop} />
       </article>
     );
   }
@@ -122,9 +140,16 @@ export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabl
           <p>{t("errors.query_rejected")}</p>
           <p className="kv-q-alert__reason">{t(reasonKey, { defaultValue: t("query.reject_reason.PARSE_ERROR") })}</p>
         </div>
-        <button type="button" className="kv-btn kv-btn--secondary" onClick={() => onRephrase(question)}>
-          {t("query.rephrase")}
-        </button>
+        <div className="kv-q-card__actions">
+          <button type="button" className="kv-btn kv-btn--secondary" onClick={() => onRephrase(question)}>
+            {t("query.rephrase")}
+          </button>
+          {e.queryId && onOpenTrace ? (
+            <button type="button" className="kv-btn kv-btn--ghost" onClick={(ev) => onOpenTrace("button", null, ev.currentTarget)}>
+              {t("query.view_trace")}
+            </button>
+          ) : null}
+        </div>
       </article>
     );
   }

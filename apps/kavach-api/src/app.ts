@@ -16,6 +16,11 @@ import { createDictionaryService, type DictionaryService } from "./query/diction
 import { buildKavachNlDeps, type FewShotItem } from "./query/kavach-nl-deps";
 import { initSqlParser } from "./query/sql-validator";
 import { registerQueryRoutes } from "./routes/query.routes";
+import { buildHybridHooks } from "./query/hybrid";
+import { registerDocumentRoutes } from "./routes/documents.routes";
+import { registerImageRoutes } from "./routes/images.routes";
+import { registerConfigRoutes } from "./routes/config.routes";
+import { createObjectStore, type ObjectStore } from "./storage/object-store";
 import { registerAiSignoffRoutes, type SignoffAuditEntry } from "@puda/ai-signoff";
 import { createDelegationClient, type DelegationClient } from "./signoff/delegation-client";
 import { createFederation, type Federation } from "./signoff/federation";
@@ -47,6 +52,8 @@ export interface KavachAppOverrides {
   llmProvider?: LlmProvider;
   /** FR-004: few-shot TUNING examples override (default prompts/fewshot/nl_to_sql.v1.json) */
   fewShot?: FewShotItem[];
+  /** FR-005/006: object store override (tests inject an in-memory store; production uses MinIO, INT-MINIO) */
+  objectStore?: ObjectStore;
   /** FR-012 federation test seams: platform exchange / owning-app fetch, app URLs, timeouts, clock */
   signoff?: {
     fetch?: typeof fetch;
@@ -75,6 +82,8 @@ export interface KavachAppContext {
   llm: LlmProvider;
   dictionary: DictionaryService;
   nlDeps: NlQueryRouteDeps;
+  /** FR-005/006 object store (documents + images buckets) */
+  store: ObjectStore;
   /** FR-012 federated sign-off queue (countSignable is read by the FR-011 dashboard tile) */
   federation: Federation;
   delegationClient: DelegationClient;
@@ -114,9 +123,12 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const llm = overrides.llmProvider ?? createLlmProvider({ queryFn: kavachQueryFn });
   const dictionary = createDictionaryService({ queryPool, ttlSeconds: config.dictionaryTtlSeconds, now: () => now().getTime() });
   await dictionary.refresh();
+  const store = overrides.objectStore ?? createObjectStore();
   const nlDeps = buildKavachNlDeps({
     kavachQueryFn, queryPool, llmProvider: llm, dictionary, statementTimeoutMs: () => config.queryStatementTimeoutMs,
     ...(overrides.fewShot ? { fewShot: overrides.fewShot } : {}),
+    // FR-005: routing rule, hybrid retrieval and docs answers in the one pipeline
+    hybrid: buildHybridHooks({ kavachPool, llm, dictionary: () => dictionary.get() }),
   });
   let federation: Federation | null = null;
   let delegationClient: DelegationClient | null = null;
@@ -139,6 +151,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         return "down";
       },
     },
+    // FR-004 §4.6 / FR-005 §4.6: both MinIO buckets reachable (critical)
+    { name: "object_store", critical: true, run: () => store.check() },
     { name: "llm_gateway", critical: false, run: async () => ((await llm.getActiveProvider()).available ? "up" : "down") },
     ...(overrides.readinessChecks ?? []),
   ], () => {
@@ -174,6 +188,10 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         await registerKavachAuthRoutes(instance, { session, delegationStore, jwks, pool: kavachPool, now, onLogout: (u) => dc.forget(u) });
         registerAuditHook(instance, audit);
         await registerQueryRoutes(instance, { nl: nlDeps, kavachQueryFn });
+        // FR-005 documents, FR-006 images + client config (FR-004 §4.4 step 3 order)
+        await registerDocumentRoutes(instance, { kavachPool, store, llm });
+        await registerImageRoutes(instance, { kavachPool, store, llm, policy: config.imagePolicy, now });
+        await registerConfigRoutes(instance, { llm, policy: config.imagePolicy });
         // FR-004 §4.4 step 3 order: … ai-signoff (FR-012): generic routes (API-SIGN-001..005) + the federated queue
         const options = { modifyValidators: { ...KAVACH_MODIFY_VALIDATORS } };
         await registerAiSignoffRoutes(instance, {
@@ -231,6 +249,7 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
     llm,
     dictionary,
     nlDeps,
+    store,
     federation: federation as unknown as Federation,
     delegationClient: delegationClient as unknown as DelegationClient,
   });

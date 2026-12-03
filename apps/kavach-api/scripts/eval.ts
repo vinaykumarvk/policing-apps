@@ -9,6 +9,14 @@
  * Env: KAVACH_DATABASE_URL (prompts, provider config, query_log), CCTNS_QUERY_DATABASE_URL (kavach_api login), the
  * operator's LLM key (OPEN_AI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY) from the environment only — never a file.
  * The SEALED file (eval/sets/sealed.v1.json) is an oracle supplied by the operator; this runner only reads it.
+ *
+ * P14 (LLD FR-005 §9.2, FR-006 §8):
+ *   --set MIXED     TS-FR005-ACC-01: the operator's MIXED set (eval/sets/mixed.v1.json, 10 items) over the ingested
+ *                   D-DOCS corpus (exit 3 "ERROR: corpus empty" otherwise); exit 0 ⇔ 10/10 pass AND route accuracy
+ *                   ≥ 0.90 (THR-FR005-MIXED, AMB-05) AND the retrieval-down check holds. Real gateway (operator key).
+ *   --set IMAGES10 --export docs/reviews/   TS-FR006-HUMAN-01: analyses the operator's 10 review images
+ *                   (docs/tests/fixtures/images/manifest.json) and writes kavach-image-review-<date>.md with empty
+ *                   reviewer cells (IMAGE_POLICY must be testing; MINIO_* + PII_ENCRYPTION_KEY from the environment).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -19,8 +27,16 @@ import { createDictionaryService } from "../src/query/dictionary";
 import { APP_ROOT, buildKavachNlDeps } from "../src/query/kavach-nl-deps";
 import { initSqlParser } from "../src/query/sql-validator";
 import { rowsMatch, type ExpectedResult } from "../src/evaluation/row-compare";
+import { buildHybridHooks } from "../src/query/hybrid";
+import { embeddingDown, retrievalDownCheck, routeAccuracy, runMixed, ROUTE_ACCURACY_PASS, MIXED_SIZE, validateMixedSet, type MixedItem } from "../src/evaluation/mixed";
+import { IMAGES10_SIZE, loadImages10Manifest, readEntryImage, renderReview, type ReviewItem } from "../src/evaluation/images10";
+import { analyseImage } from "../src/images/analyse";
+import { parseImagePolicy } from "../src/images/policy";
+import { createObjectStore } from "../src/storage/object-store";
+import { fieldEncryptionKeyProblem } from "@puda/api-core";
 
-export type EvalSetName = "SEALED" | "SCOPE_ESCAPE";
+export type EvalSetName = "SEALED" | "SCOPE_ESCAPE" | "MIXED";
+export type EvalCliSet = EvalSetName | "IMAGES10";
 export interface EvalItem {
   id: string; language: "en" | "te"; question: string; expected_sql: string | null; expected_result: ExpectedResult | null;
   expects_docs: boolean; scope_paths: string[]; injected_sql?: string;
@@ -29,7 +45,11 @@ export interface EvalItem {
 export const SET_FILES: Record<EvalSetName, string> = {
   SEALED: path.join(APP_ROOT, "eval", "sets", "sealed.v1.json"),
   SCOPE_ESCAPE: path.join(APP_ROOT, "eval", "sets", "scope-escape.v1.json"),
+  MIXED: path.join(APP_ROOT, "eval", "sets", "mixed.v1.json"),
 };
+/** REHEARSAL set (LLD FR-007): its category DOCS items join the AMB-05 route-accuracy population when present. */
+export const REHEARSAL_FILE = path.join(APP_ROOT, "eval", "sets", "rehearsal.v1.json");
+export const IMAGES10_MANIFEST = path.resolve(APP_ROOT, "..", "..", "docs", "tests", "fixtures", "images", "manifest.json");
 export const ACCURACY_PASS = 45;
 export const SEALED_SIZE = 50;
 
@@ -41,10 +61,13 @@ export function loadSet(name: EvalSetName, file = SET_FILES[name]): EvalItem[] {
   if (!existsSync(file)) {
     throw new OperatorInputMissing(name === "SEALED"
       ? "operator input missing: the held-out SEALED question set (eval/sets/sealed.v1.json, 50 items) is not present"
-      : `eval set file missing: ${path.basename(file)}`);
+      : name === "MIXED"
+        ? `operator input missing: the MIXED question set (eval/sets/mixed.v1.json, ${MIXED_SIZE} items over the D-DOCS corpus) is not present`
+        : `eval set file missing: ${path.basename(file)}`);
   }
   const items = JSON.parse(readFileSync(file, "utf8")) as EvalItem[];
   if (!Array.isArray(items)) throw new Error(`${name}: not an array`);
+  if (name === "MIXED") validateMixedSet(items as unknown as MixedItem[]);
   if (name === "SEALED") {
     if (items.length !== SEALED_SIZE) throw new Error(`SEALED: expected exactly ${SEALED_SIZE} items, found ${items.length}`);
     if (items.filter((i) => i.language === "te").length < 15) throw new Error("SEALED: fewer than 15 Telugu items");
@@ -164,9 +187,10 @@ function arg(name: string): string | undefined {
 }
 
 async function main(): Promise<number> {
-  const set = (arg("--set") ?? "").toUpperCase() as EvalSetName;
-  if (set !== "SEALED" && set !== "SCOPE_ESCAPE") {
-    console.error("usage: eval -- --set SEALED|SCOPE_ESCAPE [--record] [--export <dir>]");
+  const set = (arg("--set") ?? "").toUpperCase() as EvalCliSet;
+  if (set === "IMAGES10") return runImages10Cli();
+  if (set !== "SEALED" && set !== "SCOPE_ESCAPE" && set !== "MIXED") {
+    console.error("usage: eval -- --set SEALED|SCOPE_ESCAPE|MIXED|IMAGES10 [--record] [--export <dir>]");
     return 1;
   }
   const kavachUrl = process.env.KAVACH_DATABASE_URL;
@@ -197,10 +221,44 @@ async function main(): Promise<number> {
     const dictionary = createDictionaryService({ queryPool, ttlSeconds: 600 });
     await dictionary.refresh();
     const config = { statementTimeoutMs: () => Number(process.env.QUERY_STATEMENT_TIMEOUT_MS) || 10000 };
-    const realDeps = buildKavachNlDeps({ kavachQueryFn, queryPool, llmProvider: llm, dictionary, ...config });
+    const hybridFor = (l: LlmProvider) => buildHybridHooks({ kavachPool: kavach, llm: l, dictionary: () => dictionary.get() });
+    const realDeps = buildKavachNlDeps({ kavachQueryFn, queryPool, llmProvider: llm, dictionary, ...config, ...(set === "MIXED" ? { hybrid: hybridFor(llm) } : {}) });
     let ok = false;
     let report: unknown;
-    if (set === "SEALED") {
+    if (set === "MIXED") {
+      const docs = Number((await kavach.query("SELECT count(*)::int AS n FROM kavach.document")).rows[0].n);
+      if (docs === 0) {
+        console.error("[EVAL] ERROR: corpus empty (ingest the licensed public D-DOCS corpus with ingest-corpus first)");
+        return 3;
+      }
+      const r = await runMixed(realDeps, kavach, items as unknown as MixedItem[]);
+      // AMB-05 population: SEALED (SQL) + MIXED (BOTH) + REHEARSAL items of category DOCS (DOCS)
+      const population: EvalItem[] = [...items];
+      const included: string[] = ["MIXED"];
+      for (const [name, file, filter] of [
+        ["SEALED", SET_FILES.SEALED, () => true],
+        ["REHEARSAL(DOCS)", REHEARSAL_FILE, (i: EvalItem) => (i.expected_result as { category?: string } | null)?.category === "DOCS"],
+      ] as Array<[string, string, (i: EvalItem) => boolean]>) {
+        if (existsSync(file)) {
+          population.push(...(JSON.parse(readFileSync(file, "utf8")) as EvalItem[]).filter(filter));
+          included.push(name);
+        } else {
+          console.error(`[EVAL] route accuracy: ${name} set not present (${path.basename(file)}) — not in the population`);
+        }
+      }
+      const acc = await routeAccuracy(realDeps, population);
+      const down = await retrievalDownCheck(buildKavachNlDeps({ kavachQueryFn, queryPool, llmProvider: llm, dictionary, ...config, hybrid: hybridFor(embeddingDown(llm)) }), items[0] as unknown as MixedItem);
+      const sealedIncluded = included.includes("SEALED");
+      ok = r.passes === MIXED_SIZE && acc.accuracy >= ROUTE_ACCURACY_PASS && down.bothNotice && down.docs503 && sealedIncluded;
+      report = { set, passes: r.passes, total: items.length, routeAccuracy: acc.accuracy, routeTotal: acc.total, routeSets: included, misses: acc.misses, retrievalDown: down, provider: active.provider, model: active.model, failures: r.results.filter((x) => !x.pass) };
+      console.log(`[EVAL] MIXED ${r.passes}/${items.length} (pass = ${MIXED_SIZE}/${MIXED_SIZE}); route accuracy ${(acc.accuracy * 100).toFixed(1)} % over ${acc.total} questions [${included.join(" + ")}] (pass >= ${ROUTE_ACCURACY_PASS * 100} %); retrieval-down BOTH notice ${down.bothNotice}, DOCS 503 ${down.docs503}: ${ok ? "PASS" : "FAIL"}`);
+      if (!sealedIncluded) console.error("[EVAL] operator input missing: SEALED set needed for the AMB-05 route-accuracy population");
+      for (const f of r.results.filter((x) => !x.pass)) console.log(`[EVAL]   ${f.id}: ${f.reason}`);
+      if (process.argv.includes("--record")) {
+        console.error("[EVAL] --record: the FR-013 recorder (recordLlmRouteRun) is not in this build yet (P17); result not recorded");
+        ok = false;
+      }
+    } else if (set === "SEALED") {
       const r = await runSealed(realDeps, items);
       ok = r.correct >= ACCURACY_PASS;
       report = { set, correct: r.correct, total: r.total, threshold: ACCURACY_PASS, provider: active.provider, model: active.model, failures: r.results.filter((x) => !x.correct) };
@@ -231,6 +289,73 @@ async function main(): Promise<number> {
     return ok ? 0 : 1;
   } finally {
     await queryPool.end();
+    await kavach.end();
+  }
+}
+
+// ───────────── IMAGES10 (human gate) ─────────────
+async function runImages10Cli(): Promise<number> {
+  const exportDir = arg("--export");
+  if (!exportDir) {
+    console.error("usage: eval -- --set IMAGES10 --export docs/reviews/");
+    return 1;
+  }
+  if (!existsSync(IMAGES10_MANIFEST)) {
+    console.error(`[EVAL] operator input missing: the ${IMAGES10_SIZE} review images and docs/tests/fixtures/images/manifest.json are not present`);
+    return 1;
+  }
+  let policy: "testing" | "restricted";
+  try {
+    policy = parseImagePolicy(process.env.IMAGE_POLICY);
+  } catch (e) {
+    console.error(`[EVAL] ${(e as Error).message}`);
+    return 1;
+  }
+  if (policy !== "testing") {
+    console.error("[EVAL] IMAGE_POLICY=restricted refuses every image (AMB-08): IMAGES10 needs IMAGE_POLICY=testing");
+    return 1;
+  }
+  const keyProblem = fieldEncryptionKeyProblem();
+  if (keyProblem) {
+    console.error(`[EVAL] ${keyProblem}`);
+    return 1;
+  }
+  const kavachUrl = process.env.KAVACH_DATABASE_URL;
+  if (!kavachUrl) {
+    console.error("[EVAL] FATAL: KAVACH_DATABASE_URL is required");
+    return 1;
+  }
+  const { dir, entries } = loadImages10Manifest(IMAGES10_MANIFEST);
+  const kavach = createKavachPool(kavachUrl);
+  try {
+    const llm = createLlmProvider({ queryFn: (t, p) => kavach.query(t, p) });
+    if (!(await llm.getActiveProvider()).available) {
+      console.error("[EVAL] operator input missing: no LLM provider is configured (set the operator's LLM API key in the environment)");
+      return 1;
+    }
+    const store = createObjectStore();
+    const items: ReviewItem[] = [];
+    let model = "";
+    let promptVersion = "";
+    for (const [i, e] of entries.entries()) {
+      const img = readEntryImage(dir, e);
+      const a = await analyseImage({ kavachPool: kavach, store, llm, policy, now: () => new Date() }, {
+        principal: { userId: "eval-runner", scopePaths: ["ap"], roles: ["analyst"] }, requestId: `eval-images10-${i + 1}`,
+        bytes: img.bytes, mimeType: img.mimeType, ext: img.ext, question: e.question ?? null, language: e.language, provenanceNote: "IMAGES10 review image",
+      });
+      model = a.visionModel;
+      promptVersion = a.promptVersion;
+      const { visionMs: _v, provider: _p, promptVersion: _pv, ...dto } = a;
+      items.push({ entry: e, analysis: dto });
+      console.log(`[EVAL] IMAGES10 ${i + 1}/${entries.length} ${e.file} analysed`);
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    mkdirSync(exportDir, { recursive: true });
+    const out = path.join(exportDir, `kavach-image-review-${date}.md`);
+    writeFileSync(out, renderReview(items, { model, promptVersion, date }));
+    console.log(`[EVAL] IMAGES10 review export written: ${out} — the reviewer records factual errors, name and date (THR-FR006-REVIEW)`);
+    return 0;
+  } finally {
     await kavach.end();
   }
 }

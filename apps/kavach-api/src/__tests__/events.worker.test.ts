@@ -278,6 +278,8 @@ describe("TS-FR009-INT-01 worker process", () => {
       CCTNS_SIM_BASE_URL: proxy.baseUrl,
       CCTNS_SIM_CLIENT_ID: sim.clientId,
       CCTNS_SIM_CLIENT_SECRET: sim.clientSecret,
+      // env-contract ENV-PII_ENCRYPTION_KEY: required by kavach-api in api mode since FR-006 / FR-015 WP-9 (P14); random per run
+      PII_ENCRYPTION_KEY: randomBytes(32).toString("base64url"),
     });
     live.push(w);
     await waitFor(async () => /Server listening/.test(w.out() + w.err()), 30_000, "api mode listening");

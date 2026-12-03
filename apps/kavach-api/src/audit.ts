@@ -25,6 +25,8 @@ declare module "fastify" {
   }
   interface FastifyRequest {
     auditDetail?: Record<string, unknown>;
+    /** explicit outcome when the status code alone does not say it (e.g. 422 IMAGE_REJECTED is a DENIED upload, TC-006-20) */
+    auditOutcome?: AuditOutcome;
   }
 }
 
@@ -64,7 +66,7 @@ export function registerAuditHook(app: FastifyInstance, write: AuditWriter): voi
       action,
       resource: `${request.method} ${request.routeOptions.url ?? request.url.split("?")[0]}`,
       scopePaths: principal?.scopePaths ?? [],
-      outcome: outcomeOf(reply.statusCode),
+      outcome: request.auditOutcome ?? outcomeOf(reply.statusCode),
       requestId: request.id,
       detail: request.auditDetail ?? {},
     });
