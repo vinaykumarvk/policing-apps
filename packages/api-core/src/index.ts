@@ -90,7 +90,7 @@ export type { OidcRouteDeps } from "./routes/oidc-routes";
 export { createConfigGovernanceRoutes } from "./routes/config-governance-routes";
 export type { ConfigGovernanceRouteDeps } from "./routes/config-governance-routes";
 export {
-  createNlQueryRoutes, runNlQuery, detectLanguage, isPipelineMode, NlQueryRejectedError, QUERY_REJECTED_MESSAGES,
+  createNlQueryRoutes, runNlQuery, detectLanguage, isPipelineMode, isDbUnavailable, NlQueryRejectedError, QUERY_REJECTED_MESSAGES,
 } from "./routes/nl-query-routes";
 export type {
   NlQueryRouteDeps, NlQueryPattern, NlPrincipal, NlQueryInput, NlQueryOutcome, NlQueryResponse, NlQueryLogEntry,

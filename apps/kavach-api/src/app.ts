@@ -3,7 +3,7 @@
 // FR-004 §4.4 step 3 (query, documents, images/config, map/alerts/dashboards, ai-signoff, evaluation, recommendations).
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
-import { createApp, logWarn, type AuditLogger, type AuthMiddleware } from "@puda/api-core";
+import { createApp, createLlmProvider, logWarn, type AuditLogger, type AuthMiddleware, type LlmProvider, type NlQueryRouteDeps } from "@puda/api-core";
 import { createJwksResolver, type JwksResolver } from "@policing-platform/authz";
 import type { KavachConfig } from "./config";
 import { createKavachPool, createQueryPool } from "./db";
@@ -12,6 +12,10 @@ import { createDelegationStore, type DelegationStore } from "./auth/delegation-s
 import { createKavachSession, registerKavachAuth, type KavachSession } from "./auth/session";
 import { registerKavachAuthRoutes } from "./routes/auth.routes";
 import { apiReadiness, sqlCheck, type ReadinessCheck } from "./health/api-readiness";
+import { createDictionaryService, type DictionaryService } from "./query/dictionary";
+import { buildKavachNlDeps, type FewShotItem } from "./query/kavach-nl-deps";
+import { initSqlParser } from "./query/sql-validator";
+import { registerQueryRoutes } from "./routes/query.routes";
 import { registerAiSignoffRoutes, type SignoffAuditEntry } from "@puda/ai-signoff";
 import { createDelegationClient, type DelegationClient } from "./signoff/delegation-client";
 import { createFederation, type Federation } from "./signoff/federation";
@@ -29,6 +33,10 @@ export interface KavachAppOverrides {
   jwks?: JwksResolver | null;
   /** extra readiness checks (later phases) */
   readinessChecks?: ReadinessCheck[];
+  /** FR-004: gateway override (tests inject a stub provider; production uses the shared gateway) */
+  llmProvider?: LlmProvider;
+  /** FR-004: few-shot TUNING examples override (default prompts/fewshot/nl_to_sql.v1.json) */
+  fewShot?: FewShotItem[];
   /** FR-012 federation test seams: platform exchange / owning-app fetch, app URLs, timeouts, clock */
   signoff?: {
     fetch?: typeof fetch;
@@ -46,6 +54,10 @@ export interface KavachAppContext {
   session: KavachSession;
   delegationStore: DelegationStore;
   audit: AuditWriter;
+  /** FR-004 */
+  llm: LlmProvider;
+  dictionary: DictionaryService;
+  nlDeps: NlQueryRouteDeps;
   /** FR-012 federated sign-off queue (countSignable is read by the FR-011 dashboard tile) */
   federation: Federation;
   delegationClient: DelegationClient;
@@ -78,6 +90,17 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const delegationStore = overrides.delegationStore ?? createDelegationStore({ now: () => now().getTime() });
   const jwks = overrides.jwks !== undefined ? overrides.jwks : jwksFromConfig(config);
   const audit = createAuditWriter((text, params) => kavachPool.query(text, params));
+  const kavachQueryFn = (text: string, params?: unknown[]) => kavachPool.query(text, params);
+
+  // FR-004 §4.4 steps 1-2: gateway, AST parser, live data dictionary (a failed first build fails closed, D-4.9)
+  await initSqlParser();
+  const llm = overrides.llmProvider ?? createLlmProvider({ queryFn: kavachQueryFn });
+  const dictionary = createDictionaryService({ queryPool, ttlSeconds: config.dictionaryTtlSeconds, now: () => now().getTime() });
+  await dictionary.refresh();
+  const nlDeps = buildKavachNlDeps({
+    kavachQueryFn, queryPool, llmProvider: llm, dictionary, statementTimeoutMs: () => config.queryStatementTimeoutMs,
+    ...(overrides.fewShot ? { fewShot: overrides.fewShot } : {}),
+  });
   let federation: Federation | null = null;
   let delegationClient: DelegationClient | null = null;
 
@@ -89,8 +112,22 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const readiness = apiReadiness([
     sqlCheck("db", () => kavachPool.query("SELECT 1")),
     sqlCheck("cctns_query_db", () => queryPool.query("SELECT 1")),
+    {
+      name: "dictionary",
+      critical: true,
+      run: async () => {
+        const st = dictionary.state();
+        if (st.state === "ready") return "up";
+        if (st.state === "building" && st.builtAt) return "up";
+        return "down";
+      },
+    },
+    { name: "llm_gateway", critical: false, run: async () => ((await llm.getActiveProvider()).available ? "up" : "down") },
     ...(overrides.readinessChecks ?? []),
-  ]);
+  ], () => {
+    const st = dictionary.state();
+    return { dictionary: { state: st.state, builtAt: st.builtAt ?? null, problems: st.problems } };
+  });
 
   const app = await createApp(
     {
@@ -119,6 +156,7 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         const dc = delegationClient;
         await registerKavachAuthRoutes(instance, { session, delegationStore, jwks, pool: kavachPool, now, onLogout: (u) => dc.forget(u) });
         registerAuditHook(instance, audit);
+        await registerQueryRoutes(instance, { nl: nlDeps, kavachQueryFn });
         // FR-004 §4.4 step 3 order: … ai-signoff (FR-012): generic routes (API-SIGN-001..005) + the federated queue
         const options = { modifyValidators: { ...KAVACH_MODIFY_VALIDATORS } };
         await registerAiSignoffRoutes(instance, {
@@ -156,6 +194,9 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
     session,
     delegationStore,
     audit,
+    llm,
+    dictionary,
+    nlDeps,
     federation: federation as unknown as Federation,
     delegationClient: delegationClient as unknown as DelegationClient,
   });

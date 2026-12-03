@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { parse } from "yaml";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
 import { raiseIn } from "./helpers/signoff";
@@ -55,7 +55,17 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachSignoffQueue",
   "kavachSignoffQueueItem",
   "kavachForwardSignoff",
+  // FR-004 (P13)
+  "kavachAskQuestion",
+  "kavachQueryHistory",
+  "kavachGetQuery",
 ];
+/**
+ * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
+ * question, an existing query id): their allow/own/scoped cells assert the AUTHORIZATION outcome — never 401/403 — and
+ * deny cells stay 403. The full success paths are asserted in test/query.test.ts (TC-004-48, -53, -54, AT-FR004-28).
+ */
+const AUTHORIZED_NOT_ANSWERED = new Set(["kavachAskQuestion", "kavachQueryHistory", "kavachGetQuery"]);
 const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includes(r.operationId));
 
 let platform: Platform;
@@ -63,6 +73,9 @@ let app: FastifyInstance;
 let owner: pg.Pool;
 
 beforeAll(async () => {
+  // one app answers every row × role cell from one IP within a minute: the global per-IP limit (RATE_LIMIT_MAX,
+  // default 100/min) would turn later cells into 429; rate limiting itself is asserted in test/query.test.ts (TC-004-51)
+  vi.stubEnv("RATE_LIMIT_MAX", "100000");
   platform = await platformKeys();
   app = await buildTestApp(platform);
   await app.ready();
@@ -71,6 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await owner?.end();
+  vi.unstubAllEnvs();
 });
 
 /** Rank ladder of the officer roles (auth-matrix role_level_rules; 1 SHO … 7 DGP). */
@@ -194,6 +208,8 @@ describe("TS-AUTHZ-01 cells (rows × roles) for the implemented kavach-api opera
             // human/principal deny → 403; a service principal without a kavach credential type is refused at auth
             if (ROLE_KIND.get(role) === "service") expect([401, 403]).toContain(res.statusCode);
             else expect(res.statusCode).toBe(403);
+          } else if (AUTHORIZED_NOT_ANSWERED.has(row.operationId)) {
+            expect([401, 403], `${role} ${cell}: ${res.body}`).not.toContain(res.statusCode);
           } else {
             expect(res.statusCode, `${role} ${cell}`).toBeGreaterThanOrEqual(200);
             expect(res.statusCode, `${role} ${cell}`).toBeLessThan(300);
