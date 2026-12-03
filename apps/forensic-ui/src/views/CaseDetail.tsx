@@ -1,7 +1,26 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Badge, Button, Field, Input, ProgressBar, Select, Tabs, Textarea, useToast } from "@puda/shared";
 import { apiBaseUrl, ForensicCase, EvidenceSource, AIFinding, Report } from "../types";
+import { Bilingual } from "../Bilingual";
+import SignoffDecisionForm, { type SignoffBody } from "../components/SignoffDecisionForm";
+
+/** Legal mapping row (API-LEG-018 camelCase, with the legacy snake_case fields as fallback). */
+type LegalMappingRow = Record<string, any>;
+const mappingId = (m: LegalMappingRow): string => m.mappingId ?? m.mapping_id;
+const mappingSource = (m: LegalMappingRow): string => m.mappingSource ?? m.mapping_source ?? "AUTO";
+const mappingStatus = (m: LegalMappingRow): string => m.status ?? m.state_id ?? (m.confirmed ? "CONFIRMED" : "SUGGESTED");
+const mappingLabel = (m: LegalMappingRow): string =>
+  [m.section ?? m.statute_code, m.act_name ?? m.actName ?? m.statute_name].filter(Boolean).join(" — ");
+/** SCR-015: Review only on AI-suggested rows still pending (manual rows need no review). */
+const isPendingAi = (m: LegalMappingRow): boolean =>
+  mappingSource(m) !== "MANUAL" && ["SUGGESTED", "PENDING_APPROVAL"].includes(mappingStatus(m));
+const STATUS_KEY: Record<string, string> = {
+  SUGGESTED: "signoff.status_suggested",
+  PENDING_APPROVAL: "signoff.status_pending",
+  CONFIRMED: "signoff.status_confirmed",
+  REJECTED: "signoff.status_rejected",
+};
 
 type View = Parameters<typeof import("../App")["default"]> extends never[] ? string : string;
 type Props = {
@@ -31,7 +50,30 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const [submittingNote, setSubmittingNote] = useState(false);
   const [classification, setClassification] = useState<any>(null);
   const [classifyLoading, setClassifyLoading] = useState(false);
-  const [legalMappings, setLegalMappings] = useState<any[]>([]);
+  const [legalMappings, setLegalMappings] = useState<LegalMappingRow[]>([]);
+  const [reviewing, setReviewing] = useState<LegalMappingRow | null>(null);
+  const [focusMappingId, setFocusMappingId] = useState<string | null>(null);
+
+  const fetchLegalMappings = useCallback(() => {
+    fetch(`${apiBaseUrl}/api/v1/legal/mappings/case/${id}`, authHeaders())
+      .then((r) => (r.ok ? r.json() : { mappings: [] }))
+      .then((data) => setLegalMappings(data.mappings || []))
+      .catch(() => {});
+  }, [id, authHeaders]);
+
+  // SCR-015 success: focus returns to the decided row.
+  useEffect(() => {
+    if (!focusMappingId) return;
+    document.getElementById(`mapping-row-${focusMappingId}`)?.focus();
+  }, [focusMappingId, legalMappings]);
+
+  /** F-2 / F-3 (API-LEG-009 / -010): approve (CONCUR / MODIFY) or reject a mapping — a sign-off, never rank/node/time. */
+  const submitMappingDecision = (m: LegalMappingRow) => (body: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId(m)}/${body.decision === "REJECT" ? "reject" : "approve"}`, {
+      ...authHeaders(),
+      method: "POST",
+      body: JSON.stringify(body),
+    });
 
   const fetchTransitions = () => {
     fetch(`${apiBaseUrl}/api/v1/cases/${id}/transitions`, authHeaders())
@@ -97,11 +139,8 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/case/${id}`, authHeaders())
-      .then(r => r.ok ? r.json() : { mappings: [] })
-      .then(data => setLegalMappings(data.mappings || []))
-      .catch(() => {});
-  }, [id]);
+    fetchLegalMappings();
+  }, [id, fetchLegalMappings]);
 
   const handleClassify = async () => {
     setClassifyLoading(true);
@@ -193,12 +232,33 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
             </div>
             {legalMappings.length > 0 && (
               <div className="detail-section">
-                <h3 className="detail-section__title">{t("legal.applicable_statutes")}</h3>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)" }}>
-                  {legalMappings.map((m: any, i: number) => (
-                    <Badge key={i} variant="info">{m.statute_code} — {m.statute_name}</Badge>
-                  ))}
-                </div>
+                <h3 className="detail-section__title"><Bilingual tKey="legal.applicable_statutes" /></h3>
+                <ul className="signoff-review-list">
+                  {legalMappings.map((m, i) => {
+                    const mid = mappingId(m);
+                    const status = mappingStatus(m);
+                    return (
+                      <li key={mid || i} id={mid ? `mapping-row-${mid}` : undefined} tabIndex={-1} className="signoff-review-row">
+                        <div className="signoff-review-row__head">
+                          <span className="signoff-review-row__name">{mappingLabel(m)}</span>
+                          <Badge variant={mappingSource(m) === "MANUAL" ? "neutral" : "info"}>
+                            {t(mappingSource(m) === "MANUAL" ? "signoff.source_manual" : "signoff.source_ai")}
+                          </Badge>
+                          <Badge variant={status === "CONFIRMED" ? "success" : status === "REJECTED" ? "danger" : "warning"}>
+                            {STATUS_KEY[status] ? t(STATUS_KEY[status]) : status}
+                          </Badge>
+                        </div>
+                        {isPendingAi(m) && mid ? (
+                          <div className="signoff-review-row__actions">
+                            <Button variant="secondary" onClick={() => setReviewing(m)} disabled={isOffline}>
+                              {t("signoff.review")}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
 
@@ -292,6 +352,26 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
           </div>
         )},
       ]} />
+
+      {reviewing ? (
+        <SignoffDecisionForm
+          open
+          titleKey="signoff.title_legal"
+          titleValues={{ section: mappingLabel(reviewing) }}
+          summary={<span className="signoff-review-row__name">{mappingLabel(reviewing)}</span>}
+          decisions={["CONCUR", "MODIFY", "REJECT"]}
+          isOffline={isOffline}
+          onClose={() => setReviewing(null)}
+          onSubmit={submitMappingDecision(reviewing)}
+          onRecorded={() => {
+            const mid = mappingId(reviewing);
+            setReviewing(null);
+            showToast("success", t("signoff.recorded"));
+            setFocusMappingId(mid);
+            fetchLegalMappings();
+          }}
+        />
+      ) : null}
 
       {availableTransitions.length > 0 && (
         <div className="transition-bar">

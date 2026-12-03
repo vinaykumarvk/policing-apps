@@ -105,7 +105,8 @@ describe("Unocross Drafts — FR-07 AC-03/04/05", () => {
     const res = await authInject(app, token, {
       method: "POST",
       url: `/api/v1/unocross/drafts/${draftId}/approve`,
-      payload: { approved: true },
+      // FR-012-legacy §5 (API-LEG-015): approval is a sign-off (decision + basis)
+      payload: { decision: "CONCUR", basis: "Checked the drafted request against the linked subject records" },
     });
 
     expect(res.statusCode).toBe(403);

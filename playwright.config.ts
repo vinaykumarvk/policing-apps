@@ -12,10 +12,17 @@ const port = Number(process.env.PLATFORM_PREVIEW_PORT || 56777);
 const baseURL = `http://127.0.0.1:${port}`;
 const testMatch = /platform-posting-editor\.spec\.ts$/;
 const stepUpMatch = /stepup-publish\.spec\.ts$/;
+// AP KAVACH P12 (AM-P05-M2): self-contained cookie-only session spec (builds the domain UIs itself; no server needed).
+const cookieOnlyMatch = /session-cookie-only\.spec\.ts$/;
+// AP KAVACH P12 (TS-FR012-E2E-01 forensic part): self-contained forensic legal-mapping sign-off spec (builds forensic-ui).
+const forensicSignoffMatch = /forensic-legal-mapping-signoff\.spec\.ts$/;
+// AP KAVACH P12 (AT-FR012-E07 / E08): self-contained DOPAMS escalation and Social Media legal-mapping sign-off specs.
+const dopamsSignoffMatch = /dopams-escalation-signoff\.spec\.ts$/;
+const smSignoffMatch = /social-media-legal-mapping-signoff\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e/tests",
-  testMatch: [testMatch, stepUpMatch],
+  testMatch: [testMatch, stepUpMatch, cookieOnlyMatch, forensicSignoffMatch, dopamsSignoffMatch, smSignoffMatch],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -41,6 +48,26 @@ export default defineConfig({
       name: "posting-1280x800",
       testMatch,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, baseURL },
+    },
+    {
+      name: "session-cookie-only",
+      testMatch: cookieOnlyMatch,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "forensic-legal-mapping-signoff",
+      testMatch: forensicSignoffMatch,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "dopams-escalation-signoff",
+      testMatch: dopamsSignoffMatch,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "social-media-legal-mapping-signoff",
+      testMatch: smSignoffMatch,
+      use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "stepup",

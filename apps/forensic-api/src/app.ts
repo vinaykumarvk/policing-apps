@@ -9,6 +9,7 @@ import swaggerUi from "@fastify/swagger-ui";
 import { registerAuthMiddleware, registerMfaEnforcement } from "./middleware/auth";
 import { registerForensicPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
+import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff-audit";
 import { setLogContext } from "./log-context";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerCaseRoutes } from "./routes/case.routes";
@@ -168,6 +169,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
   // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
   registerDirectLoginGate(app);
+  // SU-DELEGATION-TOKEN createDelegationAuth (FR-012 §4.10): a platform delegation token is a credential on
+  // /api/v1/ai-outputs* only and is verified BEFORE the session middleware (which then skips that request).
+  registerForensicDelegationAuth(app);
   registerAuthMiddleware(app);
   registerMfaEnforcement(app);
   registerForensicPlatformAuthMiddleware(app);
@@ -231,6 +235,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   await registerEntityOpsRoutes(app);
   await registerDictionaryRoutes(app);
   await registerDataLifecycleRoutes(app);
+  // FR-012 API-SIGN-001..006 (generic sign-off routes; the registry DB check runs in index.ts before listen)
+  await registerForensicAiSignoff(app);
 
   // Config governance routes
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });
@@ -248,6 +254,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "forensic",
     });
     const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
@@ -260,6 +267,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "forensic",
     });
     const oidc = createOidcAuth({
@@ -274,7 +282,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
         unitId: process.env.OIDC_CLAIM_UNIT_ID,
       },
     }, query);
-    const registerOidcRoutes = createOidcRoutes({ auth, oidc });
+    const registerOidcRoutes = createOidcRoutes({ auth, oidc, omitTokenInBody: true }); // AM-P05-M2 cookie-only (P12-R4)
     await registerOidcRoutes(app);
   }
 

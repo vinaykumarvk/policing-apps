@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { unitPathPredicate } from "@puda/api-core";
 
 export interface SearchResult {
   entityType: string;
@@ -14,6 +15,8 @@ interface SearchTableDef {
   idColumn: string;
   titleColumn: string;
   textColumn: string;
+  /** SQL for the owning unit of a row (FR-008 hierarchy scope; AM-P07-NL) */
+  unitSql: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -67,6 +70,7 @@ function getSearchTables(): SearchTableDef[] {
       idColumn: "case_id",
       titleColumn: "title",
       textColumn: "description",
+      unitSql: "forensic_case.unit_id",
     },
     {
       entityType: "forensic_finding",
@@ -74,6 +78,7 @@ function getSearchTables(): SearchTableDef[] {
       idColumn: "finding_id",
       titleColumn: "title",
       textColumn: "description",
+      unitSql: "(SELECT fc.unit_id FROM forensic_case fc WHERE fc.case_id = ai_finding.case_id)",
     },
   ];
 }
@@ -93,6 +98,12 @@ export async function globalSearch(params: {
   riskBands?: string[];
   dateFrom?: string;
   dateTo?: string;
+  /**
+   * AM-P07-NL (P12): hierarchy scope of an SSO session (posting paths). When set, only rows whose owning unit lies
+   * under one of the paths are searched (unmapped units count as the state node 'ap'). Undefined = legacy mode
+   * (direct login without paths), unchanged.
+   */
+  scopePaths?: string[];
 }): Promise<{ results: SearchResult[]; total: number }> {
   const { q, fuzzy = false, limit = 20, offset = 0, entityTypes, artifactTypes, riskBands, dateFrom, dateTo } = params;
   let searchTerm = q.trim();
@@ -109,6 +120,7 @@ export async function globalSearch(params: {
 
     let sql: string;
     let queryParams: unknown[];
+    const scoped = params.scopePaths ? ` AND ${unitPathPredicate(table.unitSql, 4)}` : "";
 
     if (fuzzy) {
       // Trigram similarity search
@@ -117,10 +129,10 @@ export async function globalSearch(params: {
                     LEFT(${table.textColumn}, 200) AS snippet,
                     similarity(${table.textColumn}, $1) AS score
              FROM ${table.tableName}
-             WHERE similarity(${table.textColumn}, $1) > 0.1
+             WHERE similarity(${table.textColumn}, $1) > 0.1${scoped}
              ORDER BY score DESC
              LIMIT $2 OFFSET $3`;
-      queryParams = [searchTerm, limit, offset];
+      queryParams = params.scopePaths ? [searchTerm, limit, offset, params.scopePaths] : [searchTerm, limit, offset];
     } else {
       // Full-text search with ts_rank, falling back to ILIKE
       sql = `SELECT ${table.idColumn} AS entity_id,
@@ -128,11 +140,11 @@ export async function globalSearch(params: {
                     LEFT(${table.textColumn}, 200) AS snippet,
                     ts_rank(search_vector, plainto_tsquery('english', $1)) AS score
              FROM ${table.tableName}
-             WHERE search_vector @@ plainto_tsquery('english', $1)
-                OR ${table.textColumn} ILIKE '%' || $1 || '%'
+             WHERE (search_vector @@ plainto_tsquery('english', $1)
+                OR ${table.textColumn} ILIKE '%' || $1 || '%')${scoped}
              ORDER BY score DESC
              LIMIT $2 OFFSET $3`;
-      queryParams = [searchTerm, limit, offset];
+      queryParams = params.scopePaths ? [searchTerm, limit, offset, params.scopePaths] : [searchTerm, limit, offset];
     }
 
     try {

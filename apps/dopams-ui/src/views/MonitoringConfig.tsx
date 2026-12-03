@@ -224,13 +224,11 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     setImporting(true);
     try {
       const text = await file.text();
-      const token = localStorage.getItem("dopams_auth_token");
+      // AM-P05-M2: cookie-only session (same-origin), never a bearer header
       const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/profiles/import`, {
         method: "POST",
-        headers: {
-          "Content-Type": "text/csv",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        credentials: "include",
+        headers: { "Content-Type": "text/csv" },
         body: text,
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);

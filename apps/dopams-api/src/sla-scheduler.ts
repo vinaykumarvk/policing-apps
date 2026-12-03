@@ -1,12 +1,25 @@
 import { createSlaScheduler, logError } from "@puda/api-core";
 import { query, getClient } from "./db";
 import { executeTransition } from "./workflow-bridge";
+import { raiseAutoEscalation } from "./services/auto-escalation-raise";
+
+/**
+ * FR-012-legacy §5 D-5: a system AUTO_ESCALATE of an alert cannot sign — it is raise-only (no state change); every
+ * other SLA transition is unchanged.
+ */
+export async function slaExecuteTransition(
+  entityId: string, entityType: string, action: string,
+  actorId: string, actorType: string, roles: string[], remarks?: string,
+): Promise<{ success: boolean; error?: string; newStateId?: string }> {
+  if (action === "AUTO_ESCALATE" && entityType === "dopams_alert") return raiseAutoEscalation(entityId);
+  return executeTransition(entityId, entityType, action, actorId, actorType, roles, remarks);
+}
 
 const scheduler = createSlaScheduler({
   lockId: 900_001,
   queryFn: query,
   getClientFn: getClient,
-  executeTransition,
+  executeTransition: slaExecuteTransition,
 });
 
 const _origStart = scheduler.start;

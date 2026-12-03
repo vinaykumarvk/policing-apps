@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { insertAiLegalMapping } from "./legal-ai-raise";
 import { logInfo, logError } from "../logger";
 
 // ── DSL Types ──────────────────────────────────────────────────────────
@@ -275,7 +276,8 @@ export async function autoMapEntityWithRules(
     );
     if (existing.rows.length > 0) continue;
 
-    const insertRes = await query(
+    // S-10 rules (CAV-C03b): RULE_ENGINE rows are AI-originated — INSERT + raise + link in one transaction
+    const insertedRow = await insertAiLegalMapping(
       `INSERT INTO legal_mapping
          (entity_type, entity_id, statute_id, mapping_source, confidence,
           rule_id, provision_code, rationale_text, confidence_score, reviewer_status)
@@ -294,7 +296,7 @@ export async function autoMapEntityWithRules(
     );
 
     mappings.push({
-      ...insertRes.rows[0],
+      ...insertedRow,
       rule_code: result.ruleCode,
       law_name: result.lawName,
     });

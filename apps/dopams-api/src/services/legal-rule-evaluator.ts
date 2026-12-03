@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { insertAiMappingWithOutput, legalEntityAliases } from "./legal-mapper";
 import { logInfo, logError } from "../logger";
 
 // ── DSL Types ──────────────────────────────────────────────────────────
@@ -270,12 +271,13 @@ export async function autoMapEntityWithRules(
 
     // Skip duplicates
     const existing = await query(
-      `SELECT 1 FROM legal_mapping WHERE entity_type = $1 AND entity_id = $2 AND statute_id = $3`,
-      [entityType, entityId, statuteId]
+      `SELECT 1 FROM legal_mapping WHERE lower(btrim(entity_type)) = ANY($1::text[]) AND entity_id = $2 AND statute_id = $3`,
+      [legalEntityAliases(entityType), entityId, statuteId]
     );
     if (existing.rows.length > 0) continue;
 
-    const insertRes = await query(
+    // D-11 (FR-012-legacy §5): RULE_ENGINE rows are AI-originated — insert + raise + link in one transaction
+    const inserted = await insertAiMappingWithOutput(
       `INSERT INTO legal_mapping
          (entity_type, entity_id, statute_id, mapping_source, confidence,
           rule_id, provision_code, rationale_text, confidence_score, reviewer_status)
@@ -290,11 +292,12 @@ export async function autoMapEntityWithRules(
         result.provisionCode,
         result.rationale,
         result.confidence,
-      ]
+      ],
+      `legal-rule-engine:${result.ruleCode}`,
     );
 
     mappings.push({
-      ...insertRes.rows[0],
+      ...inserted,
       rule_code: result.ruleCode,
       law_name: result.lawName,
     });

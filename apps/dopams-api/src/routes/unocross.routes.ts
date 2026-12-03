@@ -1,5 +1,8 @@
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { legacySignoffBodySchema, raiseAndLink, resolveSignoffPrincipal, runLegacySignoff, sendOutcome, type SignoffBody } from "@puda/ai-signoff";
+import { auditRaise, legacyDeps } from "../ai-signoff-audit";
+import { unocrossNodePath, unocrossPayload } from "../ai-signoff-registry";
+import { getClient, query } from "../db";
 import { send404, sendError } from "../errors";
 import {
   generateFinancialAnalysis,
@@ -403,15 +406,47 @@ export async function registerUnocrossRoutes(
           generatedAt: new Date().toISOString(),
         };
 
-        const result = await query(
-          `INSERT INTO unocross_draft (template_id, linked_subjects, content_jsonb, created_by)
-           VALUES ($1, $2, $3, $4)
-           RETURNING *`,
-          [templateId, JSON.stringify(subjectIds), JSON.stringify(content), userId],
-        );
+        // D-12 (FR-012-legacy §5, API-LEG-014, pattern A): INSERT + raise DRAFTED_DOCUMENT (subjectRef
+        // 'unocross_draft:<id>', node = common ancestor of the linked subjects' units, else 'ap', contentHash of the
+        // stored content) + link — one transaction. The creating officer is the requester (four-eyes in the DB).
+        const principal = await resolveSignoffPrincipal(legacyDeps().pool, request);
+        if (!principal) return sendError(reply, 401, "AUTHENTICATION_REQUIRED", "Missing authentication");
+        const client = await getClient();
+        let draft: Record<string, unknown>;
+        let outputId: string;
+        try {
+          await client.query("BEGIN");
+          const result = await client.query(
+            `INSERT INTO unocross_draft (template_id, linked_subjects, content_jsonb, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING *`,
+            [templateId, JSON.stringify(subjectIds), JSON.stringify(content), userId],
+          );
+          draft = result.rows[0];
+          const draftId = draft.draft_id as string;
+          outputId = await raiseAndLink(client, {
+            app: "dopams",
+            outputType: "DRAFTED_DOCUMENT",
+            table: "unocross_draft",
+            pkColumn: "draft_id",
+            pk: draftId,
+            nodePath: await unocrossNodePath(client, draftId),
+            payload: (await unocrossPayload(client, draftId)) ?? {},
+            sources: subjectIds.map((sid) => ({ type: "subject_profile", id: sid })),
+            modelRef: `unocross-template:${templateId}`,
+            requestedBy: principal.username,
+          });
+          await client.query("COMMIT");
+        } catch (e) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw e;
+        } finally {
+          client.release();
+        }
+        await auditRaise({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: `unocross_draft:${draft.draft_id}`, requestedBy: principal.username, requestId: String(request.id), actorUserId: userId });
 
         reply.code(201);
-        return { draft: result.rows[0] };
+        return { draft: { ...draft, ai_output_id: outputId }, outputId, outputIds: [outputId] };
       } catch (err: unknown) {
         request.log.error(err, "Failed to create Unocross draft");
         return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
@@ -516,20 +551,13 @@ export async function registerUnocrossRoutes(
           required: ["id"],
           properties: { id: { type: "string", format: "uuid" } },
         },
-        body: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            approved: { type: "boolean", default: true },
-            rejectionReason: { type: "string" },
-          },
-        },
+        // API-LEG-015: approve (CONCUR) or reject (REJECT, basis = rejection reason) — a sign-off
+        body: legacySignoffBodySchema(),
       },
     },
     async (request, reply) => {
       try {
         const { id } = request.params as { id: string };
-        const { approved, rejectionReason } = (request.body || {}) as { approved?: boolean; rejectionReason?: string };
         const { userId } = request.authUser!;
 
         const current = await query(`SELECT state_id, created_by FROM unocross_draft WHERE draft_id = $1`, [id]);
@@ -542,19 +570,9 @@ export async function registerUnocrossRoutes(
           return sendError(reply, 403, "SELF_APPROVAL_DENIED", "Cannot approve your own draft");
         }
 
-        if (approved !== false) {
-          await query(
-            `UPDATE unocross_draft SET state_id = 'APPROVED', approved_by = $1, approved_at = NOW(), updated_at = NOW() WHERE draft_id = $2`,
-            [userId, id],
-          );
-          return { success: true, newState: "APPROVED" };
-        } else {
-          await query(
-            `UPDATE unocross_draft SET state_id = 'REJECTED', rejection_reason = $1, updated_at = NOW() WHERE draft_id = $2`,
-            [rejectionReason || null, id],
-          );
-          return { success: true, newState: "REJECTED" };
-        }
+        // D-12: thin wrapper over signOffAndApply(); the registry's unocross_draft handler writes APPROVED / REJECTED
+        // (contentHash checked, the DB re-checks four-eyes as AI_SIGNOFF_SELF).
+        return sendOutcome(reply, await runLegacySignoff(legacyDeps(), request, `unocross_draft:${id}`, request.body as SignoffBody));
       } catch (err: unknown) {
         request.log.error(err, "Failed to approve/reject draft");
         return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");

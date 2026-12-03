@@ -1,5 +1,6 @@
 import { query } from "../db";
 import { autoMapEntityWithRules } from "./legal-rule-evaluator";
+import { insertAiLegalMapping } from "./legal-ai-raise";
 
 type DbRow = Record<string, unknown>;
 
@@ -72,51 +73,55 @@ export async function autoMapEntity(entityType: string, entityId: string, text: 
     );
 
     if (existing.rows.length === 0) {
-      const result = await query(
+      // S-10: INSERT + LEGAL_SECTION_SUGGESTION raise + link, one transaction
+      const row = await insertAiLegalMapping(
         `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence,
            confidence_score, reviewer_status)
          VALUES ($1, $2, $3, 'AUTO', $4, $4, 'PENDING') RETURNING *`,
         [entityType, entityId, suggestion.statuteId, suggestion.confidence]
       );
-      mappings.push({ ...result.rows[0], act_name: suggestion.actName, section: suggestion.section });
+      mappings.push({ ...row, act_name: suggestion.actName, section: suggestion.section });
     }
   }
 
   return mappings;
 }
 
+/**
+ * Mappings of an entity. API-LEG-018 adds mappingId, statuteId, section, mappingSource, status (reviewer_status),
+ * confirmed, aiOutputId (null when unlinked) and aiOutputStatus to the existing row fields.
+ */
 export async function getMappings(entityType: string, entityId: string): Promise<DbRow[]> {
   const result = await query(
     `SELECT lm.*, sl.act_name, sl.section, sl.description, sl.penalty_summary,
-            r.rule_code, r.law_name AS rule_law_name
+            r.rule_code, r.law_name AS rule_law_name,
+            CASE WHEN o.status = 'PENDING_REVIEW' AND o.expires_at IS NOT NULL AND o.expires_at <= now() THEN 'EXPIRED'
+                 ELSE o.status END AS ai_output_status
      FROM legal_mapping lm
      JOIN statute_library sl ON sl.statute_id = lm.statute_id
      LEFT JOIN legal_mapping_rule r ON r.rule_id = lm.rule_id
+     LEFT JOIN ai_output o ON o.output_id = lm.ai_output_id
      WHERE lm.entity_type = $1 AND lm.entity_id = $2
      ORDER BY lm.confidence DESC`,
     [entityType, entityId]
   );
-  return result.rows;
+  return result.rows.map((r: DbRow) => ({
+    ...r,
+    mappingId: r.mapping_id,
+    statuteId: r.statute_id ?? null,
+    section: r.section ?? null,
+    mappingSource: r.mapping_source ?? "AUTO",
+    status: r.reviewer_status ?? "PENDING",
+    confirmed: r.confirmed === true,
+    aiOutputId: r.ai_output_id ?? null,
+    aiOutputStatus: r.ai_output_status ?? null,
+  }));
 }
 
-export async function confirmMapping(mappingId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `UPDATE legal_mapping SET confirmed = true, confirmed_by = $2, confirmed_at = now()
-     WHERE mapping_id = $1 RETURNING *`,
-    [mappingId, userId]
-  );
-  return result.rows[0];
-}
+// confirm / review (S-7, S-8) are sign-offs: the legal_mapping LegacyStateHandler (ai-signoff-registry.ts) is the only
+// writer of the confirmed / reviewer_status state; legal.routes.ts wraps signOffAndApply.
 
-export async function addManualMapping(entityType: string, entityId: string, statuteId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence,
-       confidence_score, confirmed, confirmed_by, confirmed_at, reviewer_status)
-     VALUES ($1, $2, $3, 'MANUAL', 100, 100, true, $4, now(), 'APPROVED') RETURNING *`,
-    [entityType, entityId, statuteId, userId]
-  );
-  return result.rows[0];
-}
+// addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).
 
 export async function getStatutes(searchTerm?: string): Promise<DbRow[]> {
   const baseQuery = `SELECT s.*,
@@ -136,22 +141,6 @@ export async function getStatutes(searchTerm?: string): Promise<DbRow[]> {
   }
   const result = await query(`${baseQuery} ORDER BY s.act_name, s.section`);
   return result.rows;
-}
-
-export async function reviewMapping(
-  mappingId: string,
-  userId: string,
-  decision: "APPROVED" | "REJECTED",
-  reason?: string
-): Promise<DbRow | null> {
-  const result = await query(
-    `UPDATE legal_mapping
-     SET reviewer_status = $2, reviewed_by = $3, reviewed_at = NOW(),
-         rationale_text = CASE WHEN $4::text IS NOT NULL THEN COALESCE(rationale_text, '') || ' | Review: ' || $4 ELSE rationale_text END
-     WHERE mapping_id = $1 RETURNING *`,
-    [mappingId, decision, userId, reason || null]
-  );
-  return result.rows[0] || null;
 }
 
 export async function getPendingMappings(limit: number, offset: number): Promise<{ rows: DbRow[]; total: number }> {

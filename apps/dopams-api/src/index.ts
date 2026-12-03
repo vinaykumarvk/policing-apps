@@ -9,6 +9,10 @@ async function main() {
   await assertSecurityConfigAtStartup({ appId: "dopams", requiresPlatformLoginUrl: true });
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
+  // FR-012-legacy §4.2 startup check: every trg_gate table needs a registry handler, else exit 1 before listening.
+  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff-audit");
+  await startupRegistryCheck();
+  let sweep: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.DOPAMS_API_PORT || 8080);
   const host = process.env.DOPAMS_API_HOST || "0.0.0.0";
 
@@ -29,6 +33,7 @@ async function main() {
     try {
       const { stopSlaScheduler } = await import("./sla-scheduler");
       stopSlaScheduler();
+      if (sweep) await sweep.stop();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -59,6 +64,10 @@ async function main() {
 
     const { startSlaScheduler } = await import("./sla-scheduler");
     startSlaScheduler();
+    // FR-012 §4.8: 5-minute ai_output expiry sweep (advisory-locked across replicas)
+    const { startExpirySweep } = await import("@puda/ai-signoff");
+    const { pool } = await import("./db");
+    sweep = startExpirySweep(pool, { app: "dopams", log: app.log, onExpired: auditExpired });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

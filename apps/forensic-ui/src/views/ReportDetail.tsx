@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, Button, ConfirmDialog, Field, Input, Select, Tabs, Textarea, useToast } from "@puda/shared";
 import { goToPlatformStepUp } from "../sso";
 import { apiBaseUrl, Report } from "../types";
+import SignoffDecisionForm, { responseNeedsDecision, transitionDecisions, type SignoffBody } from "../components/SignoffDecisionForm";
 
 type Props = { id: string; authHeaders: () => RequestInit; isOffline: boolean; onBack: () => void };
 
@@ -16,6 +17,8 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
   const [availableTransitions, setAvailableTransitions] = useState<Array<{ transitionId: string; toStateId: string; label: string }>>([]);
   const [remarks, setRemarks] = useState("");
   const [transitioning, setTransitioning] = useState(false);
+  /** FR-012-legacy §5: a gated transition waiting for the officer's decision + basis. */
+  const [gatedTransition, setGatedTransition] = useState<string | null>(null);
   const [notes, setNotes] = useState<Array<{ note_id: string; note_text: string; created_by: string; created_at: string }>>([]);
   const [activity, setActivity] = useState<Array<{ event_id: string; event_type: string; actor_id: string; created_at: string; payload_jsonb?: any }>>([]);
   const [newNote, setNewNote] = useState("");
@@ -82,13 +85,26 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
       .finally(() => setLoading(false));
   }, [id, authHeaders]);
 
+  const postTransition = (signoff?: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/reports/${id}/transition`, {
+      ...authHeaders(), method: "POST",
+      body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
+    });
+
+  const afterTransition = async () => {
+    const entityRes = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders());
+    if (entityRes.ok) { const d = await entityRes.json(); setReport(d.report || d); }
+    setSelectedTransition(""); setRemarks("");
+    fetchTransitions();
+  };
+
   const handleTransition = async () => {
     if (!selectedTransition || isOffline) return;
+    if (Boolean((report as { ai_assisted?: boolean } | null)?.ai_assisted) && ["APPROVE", "REJECT"].includes(selectedTransition)) { setGatedTransition(selectedTransition); return; }
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/transition`, {
-        ...authHeaders(), method: "POST", body: JSON.stringify({ transitionId: selectedTransition, remarks }),
-      });
+      const res = await postTransition();
+      if (await responseNeedsDecision(res)) { setGatedTransition(selectedTransition); return; }
       if (res.status === 403) {
         // FR-015 WP-5: PUBLISH needs a fresh platform authenticator check (step-up); explain, then go to the platform.
         const body = await res.json().catch(() => ({}));
@@ -98,10 +114,7 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
         }
       }
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders());
-      if (entityRes.ok) { const d = await entityRes.json(); setReport(d.report || d); }
-      setSelectedTransition(""); setRemarks("");
-      fetchTransitions();
+      await afterTransition();
       showToast("success", t("transition.success"));
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : t("transition.error"));
@@ -175,6 +188,22 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
           {t("report.export_pdf")}
         </Button>
       </div>
+      <SignoffDecisionForm
+        open={gatedTransition !== null}
+        titleKey="signoff.title_transition"
+        titleValues={{ action: availableTransitions.find((tr) => tr.transitionId === gatedTransition)?.label ?? gatedTransition ?? "" }}
+        summary={<span>{t("signoff.needs_decision")}</span>}
+        decisions={transitionDecisions(gatedTransition ?? "")}
+        initialDecision={transitionDecisions(gatedTransition ?? "")[0]}
+        isOffline={isOffline}
+        onClose={() => setGatedTransition(null)}
+        onSubmit={(b) => postTransition(b)}
+        onRecorded={() => {
+          setGatedTransition(null);
+          showToast("success", t("signoff.recorded"));
+          void afterTransition();
+        }}
+      />
       {availableTransitions.length > 0 && (
         <div className="transition-bar">
           <h2 className="detail-section__title">{t("transition.title")}</h2>

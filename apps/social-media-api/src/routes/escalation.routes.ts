@@ -1,18 +1,41 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyRequest } from "fastify";
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
-import { requestEscalationApproval, approveEscalation, rejectEscalation } from "../services/auto-escalation";
+import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
+import { requestEscalationApproval, approveEscalation, rejectEscalation, escalationStateOf } from "../services/auto-escalation";
+import { legacyDeps, sendGateError } from "../ai-signoff-audit";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
+const idParams = { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } as const;
+
+/**
+ * S-3 / S-4 (FR-012-legacy §5, API-LEG-002/003): an AI-sourced escalation (escalation_source NULL or 'AI') is decided
+ * only through signOffAndApply (thin wrapper; the registry's sm_alert handler does the UPDATE incl. the unit move);
+ * SLA / OFFICER-sourced escalations are not AI outputs and keep the existing UPDATE, with the basis recorded in
+ * escalation_reason. Either way the body is {decision, basis} — the old one-click call is a 400 VALIDATION_ERROR.
+ */
+async function decideEscalation(request: FastifyRequest, id: string, body: SignoffBody) {
+  const st = await escalationStateOf(id);
+  if (!st || !st.pending) return { statusCode: 404, body: { error: "NOT_FOUND", message: "No pending escalation found", statusCode: 404 } };
+  if (st.source === null || st.source === "AI") {
+    return runLegacySignoff(legacyDeps(), request, `sm_alert:${id}`, body, { requirePending: true });
+  }
+  if (body.decision === "MODIFY") throw signoffError("AI_SIGNOFF_MODIFY_NOT_ALLOWED");
+  const { userId } = request.authUser!;
+  const ok = body.decision === "REJECT" ? await rejectEscalation(id, userId, body.basis) : await approveEscalation(id, userId, body.basis);
+  if (!ok) return { statusCode: 404, body: { error: "NOT_FOUND", message: "No pending escalation found", statusCode: 404 } };
+  return { statusCode: 200, body: { success: true, escalationSource: st.source, decision: body.decision } };
+}
 
 export async function registerEscalationRoutes(app: FastifyInstance): Promise<void> {
 
-  // Request escalation for an alert
+  // S-1 (API-LEG-001): an officer requests escalation — escalation_source 'OFFICER', requester recorded, not gated.
+  // An open AI escalation cannot be relabelled (409 AI_GATE_ORIGIN_ONE_WAY).
   app.post("/api/v1/alerts/:id/escalate", {
     schema: {
-      params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", required: ["reason"], properties: { reason: { type: "string" } } },
+      params: idParams,
+      body: { type: "object", additionalProperties: false, required: ["reason"], properties: { reason: { type: "string", minLength: 3, maxLength: 2000 } } },
     },
   }, async (request, reply) => {
     try {
@@ -21,45 +44,40 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
       const { userId } = request.authUser!;
 
       const ok = await requestEscalationApproval(id, userId, reason);
-      if (!ok) return sendError(reply, 409, "ALREADY_PENDING", "Alert already has pending escalation");
-      return { success: true };
+      if (!ok) {
+        const exists = await query(`SELECT 1 FROM sm_alert WHERE alert_id = $1`, [id]);
+        if (exists.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+        return sendError(reply, 409, "CONFLICT", "Alert already has pending escalation");
+      }
+      return { success: true, outputId: null, outputIds: [] };
     } catch (err: unknown) {
-      request.log.error(err, "Failed to request escalation");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 
-  // Approve escalation
+  // S-3 (API-LEG-002): approve — a sign-off for AI-sourced escalations
   app.post("/api/v1/alerts/:id/escalation/approve", {
-    schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+    schema: { params: idParams, body: legacySignoffBodySchema() },
   }, async (request, reply) => {
     if (!requireSupervisor(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
-      const { userId } = request.authUser!;
-      const ok = await approveEscalation(id, userId);
-      if (!ok) return send404(reply, "NOT_FOUND", "No pending escalation found");
-      return { success: true };
+      return sendOutcome(reply, await decideEscalation(request, id, request.body as SignoffBody));
     } catch (err: unknown) {
-      request.log.error(err, "Failed to approve escalation");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 
-  // Reject escalation
+  // S-4 (API-LEG-003): reject — a REJECT sign-off for AI-sourced escalations (own basis)
   app.post("/api/v1/alerts/:id/escalation/reject", {
-    schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+    schema: { params: idParams, body: legacySignoffBodySchema({ rejectOnly: true }) },
   }, async (request, reply) => {
     if (!requireSupervisor(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
-      const { userId } = request.authUser!;
-      const ok = await rejectEscalation(id, userId);
-      if (!ok) return send404(reply, "NOT_FOUND", "No pending escalation found");
-      return { success: true };
+      return sendOutcome(reply, await decideEscalation(request, id, request.body as SignoffBody));
     } catch (err: unknown) {
-      request.log.error(err, "Failed to reject escalation");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 

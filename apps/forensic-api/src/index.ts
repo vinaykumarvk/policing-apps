@@ -9,6 +9,10 @@ async function main() {
   await assertSecurityConfigAtStartup({ appId: "forensic", requiresPlatformLoginUrl: true });
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
+  // FR-012-legacy §4.2 startup check: every trg_gate table must have a LegacyStateHandler, else exit 1.
+  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff-audit");
+  if (!(await startupRegistryCheck(undefined, undefined, undefined, app.log))) return;
+  let expirySweep: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.FORENSIC_API_PORT || 3003);
   const host = process.env.FORENSIC_API_HOST || "0.0.0.0";
 
@@ -29,6 +33,7 @@ async function main() {
     try {
       const { stopSlaScheduler } = await import("./sla-scheduler");
       stopSlaScheduler();
+      if (expirySweep) await expirySweep.stop();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -59,6 +64,11 @@ async function main() {
 
     const { startSlaScheduler } = await import("./sla-scheduler");
     startSlaScheduler();
+
+    // FR-012 §4.8 / AC-012-5: ai_output expiry sweep every 5 minutes (advisory-locked across replicas)
+    const { startExpirySweep } = await import("@puda/ai-signoff");
+    const { pool } = await import("./db");
+    expirySweep = startExpirySweep(pool, { app: "forensic", log: app.log, onExpired: (n) => auditExpired(n) });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

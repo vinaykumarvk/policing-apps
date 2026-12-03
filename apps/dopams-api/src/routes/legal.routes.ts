@@ -1,9 +1,16 @@
 import { FastifyInstance } from "fastify";
-import { suggestStatutes, autoMapEntity, getMappings, confirmMapping, addManualMapping, getStatutes, reviewMapping, getPendingMappings } from "../services/legal-mapper";
+import { addManualMappingGuarded, legalEntityType } from "../services/legal-manual-mapping";
+import { dataScope } from "../scope-filter";
+import { suggestStatutes, autoMapEntity, getMappings, getStatutes, getPendingMappings } from "../services/legal-mapper";
+import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, type SignoffBody } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff-audit";
 import { evaluateRulesForEntity, testRuleExpression } from "../services/legal-rule-evaluator";
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { resolveEntityTable } from "../services/entity-resolver";
+
+/** Roles allowed to add an officer-authored (MANUAL) legal mapping (security review S-01). */
+const MANUAL_MAPPING_ROLES: readonly string[] = ["SUPERVISORY_OFFICER", "INVESTIGATING_OFFICER", "ZONAL_OFFICER", "ADMINISTRATOR"];
 
 export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
   // Get all statutes (with optional search)
@@ -71,8 +78,11 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
         return sendError(reply, 400, "UNKNOWN_ENTITY_TYPE", `Unknown entity type: ${entityType}`);
       }
       const { table: tableName, idCol: idColumn } = resolved;
+      // security repair P12-R2: legal_mapping rows carry the CANONICAL entity type (aliases normalised on write)
+      const canonicalType = legalEntityType(entityType)?.canonical;
+      if (!canonicalType) return sendError(reply, 400, "UNKNOWN_ENTITY_TYPE", `Unknown entity type: ${entityType}`);
       // Legal mapping uses 'summary' for leads (more suitable for statute analysis)
-      const textColumn = entityType === "dopams_lead" ? "summary" : resolved.textCol;
+      const textColumn = canonicalType === "dopams_lead" ? "summary" : resolved.textCol;
 
       const entityResult = await query(`SELECT ${textColumn} FROM ${tableName} WHERE ${idColumn} = $1`, [entityId]);
       if (entityResult.rows.length === 0) {
@@ -80,8 +90,10 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const text = entityResult.rows[0][textColumn] || "";
-      const mappings = await autoMapEntity(entityType, entityId, text);
-      return { mappings };
+      // D-10: each AUTO mapping is inserted, raised (LEGAL_SECTION_SUGGESTION) and linked in one transaction
+      const mappings = await autoMapEntity(canonicalType, entityId, text);
+      const outputIds = mappings.map((m) => m.ai_output_id as string).filter(Boolean);
+      return { mappings, outputId: outputIds[0] ?? null, outputIds };
     } catch (err: unknown) {
       request.log.error(err, "Failed to auto-map entity to legal sections");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
@@ -89,10 +101,31 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Get mappings for an entity
-  app.get("/api/v1/legal/mappings/:entityType/:entityId", async (request, reply) => {
+  // API-LEG-018 (SCR-015): every mapping with its origin, status and linked AI output (null when unlinked)
+  app.get("/api/v1/legal/mappings/:entityType/:entityId", {
+    schema: {
+      params: {
+        type: "object",
+        additionalProperties: false,
+        required: ["entityType", "entityId"],
+        properties: { entityType: { type: "string", maxLength: 64 }, entityId: { type: "string", format: "uuid" } },
+      },
+    },
+  }, async (request, reply) => {
     try {
       const { entityType, entityId } = request.params as { entityType: string; entityId: string };
-      const mappings = await getMappings(entityType, entityId);
+      const rows = await getMappings(entityType, entityId);
+      const mappings = rows.map((m) => ({
+        ...m,
+        mappingId: m.mapping_id,
+        statuteId: m.statute_id ?? null,
+        section: m.section ?? null,
+        mappingSource: m.mapping_source,
+        status: m.reviewer_status ?? "PENDING",
+        confirmed: m.confirmed === true,
+        aiOutputId: m.ai_output_id ?? null,
+        aiOutputStatus: m.ai_output_status ?? null,
+      }));
       return { mappings };
     } catch (err: unknown) {
       request.log.error(err, "Failed to get legal mappings");
@@ -100,18 +133,18 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // Confirm a mapping
-  app.patch("/api/v1/legal/mappings/:mappingId/confirm", async (request, reply) => {
-    try {
-      const { mappingId } = request.params as { mappingId: string };
-      const userId = request.authUser!.userId;
-      const result = await confirmMapping(mappingId, userId);
-      if (!result) return send404(reply, "NOT_FOUND", "Mapping not found");
-      return result;
-    } catch (err: unknown) {
-      request.log.error(err, "Failed to confirm legal mapping");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
-    }
+  // D-7 (API-LEG-007): confirming an AI mapping is a sign-off — thin wrapper over signOffAndApply(); the registry's
+  // legal_mapping handler writes the confirmed state in the sign-off transaction. Unlinked rows are raised lazily.
+  app.patch("/api/v1/legal/mappings/:mappingId/confirm", {
+    schema: {
+      params: { type: "object", additionalProperties: false, required: ["mappingId"], properties: { mappingId: { type: "string", format: "uuid" } } },
+      body: legacySignoffBodySchema(),
+    },
+  }, async (request, reply) => {
+    const { mappingId } = request.params as { mappingId: string };
+    const exists = await query(`SELECT 1 FROM legal_mapping WHERE mapping_id = $1`, [mappingId]);
+    if (exists.rows.length === 0) return send404(reply, "NOT_FOUND", "Mapping not found");
+    return sendOutcome(reply, await runLegacySignoff(legacyDeps(), request, `legal_mapping:${mappingId}`, request.body as SignoffBody));
   });
 
   // Add manual mapping
@@ -129,15 +162,29 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request); // before try: ScopeError reaches the app error handler (403)
     try {
       const { entityType, entityId, statuteId } = request.body as { entityType: string; entityId: string; statuteId: string };
       if (!entityType || !entityId || !statuteId) {
         return sendError(reply, 400, "VALIDATION_ERROR", "entityType, entityId, and statuteId are required");
       }
-      const userId = request.authUser!.userId;
-      const result = await addManualMapping(entityType, entityId, statuteId, userId);
+      // Security review S-01 (P12): a manual (officer-authored, ungated) mapping is an officer/legal action, and it may not
+      // duplicate a pending AI suggestion for the same entity + statute — that suggestion must be signed (or rejected)
+      // through the gate instead, so "copy the AI suggestion as MANUAL" cannot bypass the sign-off (FR-012-legacy §5 D-9/F-4/S-9).
+      const roles: string[] = request.authUser!.roles || [];
+      if (!roles.some((r) => MANUAL_MAPPING_ROLES.includes(r))) {
+        return sendError(reply, 403, "FORBIDDEN", "Only officers or legal reviewers can add a manual legal mapping");
+      }
+      // Security repair P12-R2: canonical entity type (all aliases checked), entity exists + in the caller's
+      // jurisdiction (404 otherwise), and the pending-AI check + insert in one transaction under an advisory lock.
+      const out = await addManualMappingGuarded({ entityType, entityId, statuteId, userId: request.authUser!.userId, scope });
+      if (out.kind === "unknown_type") return sendError(reply, 400, "UNKNOWN_ENTITY_TYPE", `Unknown entity type: ${entityType}`);
+      if (out.kind === "not_found") return send404(reply, "NOT_FOUND", "Entity not found");
+      if (out.kind === "conflict") {
+        return sendError(reply, 409, "CONFLICT", "An AI suggestion for this statute is pending: sign it (approve or reject) instead");
+      }
       reply.code(201);
-      return result;
+      return out.row;
     } catch (err: unknown) {
       request.log.error(err, "Failed to add manual legal mapping");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
@@ -514,31 +561,20 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // PATCH /api/v1/legal/mappings/:mappingId/review — Review decision
+  // PATCH /api/v1/legal/mappings/:mappingId/review — D-8 (API-LEG-008): APPROVE ⇔ CONCUR/MODIFY, REJECT ⇔ REJECT; a
+  // thin wrapper over signOffAndApply(). The basis is stored as rationale_text (reviewer_status, not review_status).
   app.patch("/api/v1/legal/mappings/:mappingId/review", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["mappingId"], properties: { mappingId: { type: "string", format: "uuid" } } },
-      body: {
-        type: "object",
-        additionalProperties: false,
-        required: ["decision"],
-        properties: {
-          decision: { type: "string", enum: ["APPROVED", "REJECTED"] },
-          reason: { type: "string" },
-        },
-      },
+      body: legacySignoffBodySchema(),
     },
   }, async (request, reply) => {
-    try {
-      const { mappingId } = request.params as { mappingId: string };
-      const { decision, reason } = request.body as { decision: "APPROVED" | "REJECTED"; reason?: string };
-      const userId = request.authUser!.userId;
-      const result = await reviewMapping(mappingId, userId, decision, reason);
-      if (!result) return send404(reply, "NOT_FOUND", "Mapping not found");
-      return result;
-    } catch (err: unknown) {
-      request.log.error(err, "Failed to review legal mapping");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
-    }
+    const { mappingId } = request.params as { mappingId: string };
+    const exists = await query(`SELECT 1 FROM legal_mapping WHERE mapping_id = $1`, [mappingId]);
+    if (exists.rows.length === 0) return send404(reply, "NOT_FOUND", "Mapping not found");
+    return sendOutcome(
+      reply,
+      await runLegacySignoff(legacyDeps(), request, `legal_mapping:${mappingId}`, request.body as SignoffBody, { basisAsRationale: true }),
+    );
   });
 }

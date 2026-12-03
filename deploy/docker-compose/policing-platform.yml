@@ -177,7 +177,8 @@ services:
     image: node:22-alpine
     working_dir: /workspace/apps/dopams-ui
     environment:
-      VITE_API_BASE_URL: http://localhost:3011
+      VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
+      VITE_API_PROXY_TARGET: http://dopams-api:8080
       CHOKIDAR_USEPOLLING: "true"
     command: ["npx", "vite", "--host", "0.0.0.0", "--port", "5175", "--strictPort"]
     volumes:
@@ -243,7 +244,8 @@ services:
     image: node:22-alpine
     working_dir: /workspace/apps/forensic-ui
     environment:
-      VITE_API_BASE_URL: http://localhost:3012
+      VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
+      VITE_API_PROXY_TARGET: http://forensic-api:8080
       CHOKIDAR_USEPOLLING: "true"
     command: ["npx", "vite", "--host", "0.0.0.0", "--port", "5178", "--strictPort"]
     volumes:
@@ -309,7 +311,8 @@ services:
     image: node:22-alpine
     working_dir: /workspace/apps/social-media-ui
     environment:
-      VITE_API_BASE_URL: http://localhost:3004
+      VITE_API_BASE_URL: ""   # same-origin /api proxy (AM-P05-M2)
+      VITE_API_PROXY_TARGET: http://social-media-api:8080
       CHOKIDAR_USEPOLLING: "true"
     command: ["npx", "vite", "--host", "0.0.0.0", "--port", "5177", "--strictPort"]
     volumes:

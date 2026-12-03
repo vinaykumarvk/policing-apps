@@ -189,9 +189,16 @@ export function runFr015DirectLoginSuite(cfg: DirectLoginSuiteConfig): void {
       const res = await exchange(app, token);
       expect(res.statusCode).toBe(200);
       expect(sessionCookie(res)).toBe(true);
-      const body = JSON.parse(res.body) as { token: string; user: { username: string; roles: string[] } };
+      const body = JSON.parse(res.body) as { token?: string; user: { username: string; roles: string[] } };
       expect(body.user.username).toBe("admin");
-      const session = jwt.decode(body.token) as Record<string, unknown> & { iat: number; exp: number };
+      // AM-P05-M2 (P12): cookie-only session — no token in the JSON; HttpOnly + SameSite=Strict cookie carries it.
+      expect(body).not.toHaveProperty("token");
+      expect(res.body).not.toMatch(/eyJ[A-Za-z0-9_-]+\./);
+      const setCookie = String(res.headers["set-cookie"]);
+      expect(setCookie).toMatch(/HttpOnly/i);
+      expect(setCookie).toMatch(/SameSite=Strict/i);
+      const sessionToken = decodeURIComponent(setCookie.split(";")[0].slice(cfg.cookieName.length + 1));
+      const session = jwt.decode(sessionToken) as Record<string, unknown> & { iat: number; exp: number };
       expect(session.iss).toBe(appId);
       expect(session.aud).toBe(appId);
       expect(session.exp - session.iat).toBeLessThanOrEqual(900);
@@ -203,11 +210,11 @@ export function runFr015DirectLoginSuite(cfg: DirectLoginSuiteConfig): void {
       expect(me.statusCode).toBe(200);
       expect(JSON.parse(me.body).user).toMatchObject({ scopePaths: ["ap.guntur"] });
 
-      const data = await app.inject({ method: "GET", url: cfg.dataRoute, headers: { authorization: `Bearer ${body.token}` } });
+      const data = await app.inject({ method: "GET", url: cfg.dataRoute, headers: { authorization: `Bearer ${sessionToken}` } });
       expect(data.statusCode, cfg.dataRoute).toBe(200);
 
       // TC-042: logout is reachable with direct login off.
-      const logout = await app.inject({ method: "POST", url: "/api/v1/auth/logout", headers: { authorization: `Bearer ${body.token}` }, payload: {} });
+      const logout = await app.inject({ method: "POST", url: "/api/v1/auth/logout", headers: { authorization: `Bearer ${sessionToken}` }, payload: {} });
       expect(logout.statusCode).toBe(200);
 
       // TC-026: the token never appears in a log line; the jti does.

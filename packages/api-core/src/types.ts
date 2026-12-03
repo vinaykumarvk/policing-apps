@@ -54,5 +54,7 @@ declare module "fastify" {
   interface FastifyRequest {
     authUser?: AuthPayload;
     authToken?: string;
+    /** "delegation" when createDelegationAuth authenticated the request (session auth middleware then skips). */
+    signoffPrincipalSource?: "delegation";
   }
 }

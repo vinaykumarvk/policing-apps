@@ -4,6 +4,9 @@ import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff-audit";
+import { FINDING_APPROVE_TRANSITIONS, FINDING_REJECT_TRANSITIONS } from "../ai-signoff-registry";
 
 const requireFindingWrite = createRoleGuard(["FORENSIC_ANALYST", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -63,16 +66,51 @@ export async function registerFindingRoutes(app: FastifyInstance): Promise<void>
     }
   });
 
+  // F-6 / API-LEG-011: CONFIRM_* / ESCALATE_* are sign-offs (CONCUR), REJECT_FP_* is a REJECT sign-off; each is a thin
+  // wrapper over signOffAndApply whose registry runs the workflow transition on the sign-off's client. NEEDS_REVIEW
+  // (MARK_REVIEW) is routing, not gated, and needs no decision.
   app.post("/api/v1/findings/:id/transition", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, required: ["transitionId"], properties: { transitionId: { type: "string" }, remarks: { type: "string" } } },
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["transitionId"],
+        properties: {
+          transitionId: { type: "string", maxLength: 100 },
+          remarks: { type: "string", maxLength: 2000 },
+          ...LEGACY_SIGNOFF_PROPERTIES,
+        },
+        // contract dependentRequired {decision: [basis]} (draft-07 spelling for Fastify's AJV)
+        dependencies: { decision: ["basis"], basis: ["decision"] },
+      },
     },
   }, async (request, reply) => {
     if (!requireFindingWrite(request, reply)) return;
+    const { id } = request.params as { id: string };
+    const body = request.body as { transitionId: string; remarks?: string; decision?: Decision; basis?: string; modifiedPayload?: object };
+    const gatedApprove = FINDING_APPROVE_TRANSITIONS.test(body.transitionId);
+    const gatedReject = FINDING_REJECT_TRANSITIONS.test(body.transitionId);
+    if (gatedApprove || gatedReject) {
+      if (!body.decision || !body.basis) {
+        return sendError(reply, 400, "VALIDATION_ERROR", "decision and basis are required for this transition");
+      }
+      if (gatedReject !== (body.decision === "REJECT")) {
+        return sendError(reply, 400, "VALIDATION_ERROR", "REJECT_FP_* needs decision REJECT; CONFIRM_* / ESCALATE_* need CONCUR");
+      }
+      const exists = await query(`SELECT 1 FROM ai_finding WHERE finding_id = $1`, [id]);
+      if (exists.rows.length === 0) return send404(reply, "FINDING_NOT_FOUND", "Finding not found");
+      const outcome = await runLegacySignoff(
+        legacyDeps(),
+        request,
+        `ai_finding:${id}`,
+        { decision: body.decision, basis: body.basis, ...(body.modifiedPayload !== undefined ? { modifiedPayload: body.modifiedPayload } : {}) },
+        { transitionId: body.transitionId, ...(body.remarks !== undefined ? { remarks: body.remarks } : {}) },
+      );
+      return sendOutcome(reply, outcome);
+    }
     try {
-      const { id } = request.params as { id: string };
-      const { transitionId, remarks } = request.body as { transitionId: string; remarks?: string };
+      const { transitionId, remarks } = body;
       const { userId, roles } = request.authUser!;
 
       const result = await executeTransition(

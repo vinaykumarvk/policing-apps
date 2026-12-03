@@ -1611,6 +1611,70 @@
         "estimate_method": "turn-count-fallback",
         "trigger_fired": false
       }
+    },
+    "P12": {
+      "name": "Legacy approval enforcement: migration 002 + signOffAndApply wrappers + UI basis fields (FR-012-legacy)",
+      "branch": "ap-kavach-p12",
+      "base": "2dcd64b",
+      "commits": [
+        "a70967a",
+        "aab8288",
+        "bb1503f",
+        "45b112f",
+        "2c2e5b4",
+        "d496947",
+        "d48c281",
+        "56b573f",
+        "4881de1",
+        "e2f4259",
+        "fba2fd1",
+        "c03dd0f"
+      ],
+      "executor_verdict": "p12.sh CHECK_FULL=1 exit 0 GREEN, 34 ok / 0 RED (log p12-20261204-005430); baseline dopams 470, forensic 490, social-media 622, DB_READY x3; verify.sh 238/0 x2; e2e sign-off specs 9/9, session-cookie-only 6/6",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p12.sh",
+        "exit": 0,
+        "criteria": {
+          "P12-X1": "ok",
+          "P12-X2": "ok (INT-01..04)",
+          "P12-X3": "ok",
+          "P12-X4": "ok (0)",
+          "P12-X5": "ok (0/148/23/148)",
+          "P12-X6": "ok (DB_READY x3, verify 238/0)",
+          "P12-V": "ok",
+          "P12-UI": "ok",
+          "AM-P02-B": "ok",
+          "CAV-P02-D": "ok",
+          "AM-P05-M2": "ok",
+          "AM-P07-NL": "ok"
+        }
+      },
+      "security_review": "S-01,S-03,S-04,S-05,S-07,S-08,S-09 fixed (4881de1); S-02,S-06 unrecorded by interrupted executor \u2014 reviewer to confirm",
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P12-evidence.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      },
+      "repair_round": {
+        "commits": [
+          "22db848",
+          "8ddaf77"
+        ],
+        "check": "p12.sh CHECK_FULL=1 exit 0 GREEN 34/0 (log p12-20261204-012847)",
+        "puda_no_new_failures": "821 passed, 11 known, 0 new (p12-puda-20261204-013310)",
+        "fixed": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6"
+        ],
+        "escalated": "docs/reviews/P12-escalation.md E-1..E-4 (non-blocking)"
+      }
     }
   },
   "requirements": {

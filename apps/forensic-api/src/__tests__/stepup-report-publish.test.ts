@@ -219,7 +219,10 @@ describe("TC-057 publish with step-up, single use", () => {
     const second = await approvedReport("TC-057 report B");
     const launch = await stepUpLaunch(20);
     expect(launch.statusCode, launch.body).toBe(200);
-    const ssoToken = JSON.parse(launch.body).token as string; // the session issued by the step-up launch
+    // the session issued by the step-up launch — cookie-only since AM-P05-M2 (no token in the JSON body)
+    expect(JSON.parse(launch.body)).not.toHaveProperty("token");
+    const ssoToken = decodeURIComponent(String(launch.headers["set-cookie"] ?? "").split(";")[0].replace(/^forensic_auth=/, ""));
+    expect(ssoToken).toMatch(/^eyJ/);
 
     const ok = await publish(ssoToken, first);
     expect(ok.statusCode, ok.payload).toBe(200);

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert as AlertUI, Badge, Button, Field, Input, ProgressBar, Select, Tabs, Textarea, useToast } from "@puda/shared";
 import { apiBaseUrl, Alert } from "../types";
+import SignoffDecisionForm, { responseNeedsDecision, transitionDecisions, type SignoffBody } from "../components/SignoffDecisionForm";
 
 type Props = {
   id: string;
@@ -19,6 +20,8 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const [selectedTransition, setSelectedTransition] = useState("");
   const [remarks, setRemarks] = useState("");
   const [transitioning, setTransitioning] = useState(false);
+  /** FR-012-legacy §5: a gated transition waiting for the officer's decision + basis. */
+  const [gatedTransition, setGatedTransition] = useState<string | null>(null);
   const [availableTransitions, setAvailableTransitions] = useState<Array<{ transitionId: string; toStateId: string; label: string }>>([]);
   const [notes, setNotes] = useState<Array<{ note_id: string; note_text: string; created_by: string; created_at: string }>>([]);
   const [activity, setActivity] = useState<Array<{ event_id: string; event_type: string; actor_id: string; created_at: string; payload_jsonb?: any }>>([]);
@@ -118,21 +121,28 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     setTranslating(false);
   };
 
+  const postTransition = (signoff?: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
+      ...authHeaders(), method: "POST",
+      body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
+    });
+
+  const afterTransition = async () => {
+    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
+    setSelectedTransition(""); setRemarks("");
+    fetchTransitions();
+  };
+
   const handleTransition = async () => {
     if (!selectedTransition || isOffline) return;
+    if (selectedTransition === "ESCALATE") { setGatedTransition(selectedTransition); return; }
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
-        ...authHeaders(),
-        method: "POST",
-        body: JSON.stringify({ transitionId: selectedTransition, remarks }),
-      });
+      const res = await postTransition();
+      if (await responseNeedsDecision(res)) { setGatedTransition(selectedTransition); return; }
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
-      if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
-      setSelectedTransition("");
-      setRemarks("");
-      fetchTransitions();
+      await afterTransition();
       showToast("success", t("transition.success"));
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : t("transition.error"));
@@ -289,6 +299,22 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
         )},
       ]} />
 
+      <SignoffDecisionForm
+        open={gatedTransition !== null}
+        titleKey="signoff.title_transition"
+        titleValues={{ action: availableTransitions.find((tr) => tr.transitionId === gatedTransition)?.label ?? gatedTransition ?? "" }}
+        summary={<span>{t("signoff.needs_decision")}</span>}
+        decisions={transitionDecisions(gatedTransition ?? "")}
+        initialDecision={transitionDecisions(gatedTransition ?? "")[0]}
+        isOffline={isOffline}
+        onClose={() => setGatedTransition(null)}
+        onSubmit={(b) => postTransition(b)}
+        onRecorded={() => {
+          setGatedTransition(null);
+          showToast("success", t("signoff.recorded"));
+          void afterTransition();
+        }}
+      />
       {availableTransitions.length > 0 && (
         <div className="transition-bar">
           <h2 className="detail-section__title">{t("transition.title")}</h2>

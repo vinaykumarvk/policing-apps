@@ -43,7 +43,11 @@ async function session(paths: string[], tenant = "ap-police"): Promise<string> {
   });
   const res = await app.inject({ method: "POST", url: SSO, payload: { token } });
   expect(res.statusCode, res.body).toBe(200);
-  return (JSON.parse(res.body) as { token: string }).token;
+  // AM-P05-M2 (P12): the session JWT travels only in the HttpOnly cookie (no token in the JSON body).
+  const cookie = String(res.headers["set-cookie"] ?? "").split(";")[0];
+  const eq = cookie.indexOf("=");
+  expect(eq, "platform-sso set no session cookie").toBeGreaterThan(0);
+  return decodeURIComponent(cookie.slice(eq + 1));
 }
 
 async function ask(token: string, question: string) {

@@ -125,5 +125,9 @@ export type Task = {
   updated_at: string;
 };
 
-export const apiBaseUrl =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:3012";
+/**
+ * API origin. Default "" = same-origin: the UI is served behind a /api reverse proxy (vite dev/preview proxy, nginx in
+ * the image) so the HttpOnly SameSite=Strict session cookie is first-party and no token is ever handled by JS
+ * (AP KAVACH P12, amendment AM-P05-M2). VITE_API_BASE_URL overrides it (tests serving the UI from a synthetic origin).
+ */
+export const apiBaseUrl: string = import.meta.env.VITE_API_BASE_URL ?? "";

@@ -1138,6 +1138,11 @@ textarea.error {
     max-width: 100%;
   }
 
+  /* bottom sheet: anchored to the bottom edge, full width (CLAUDE.md §8; same as forensic-ui) */
+  .ui-modal-backdrop {
+    padding: env(safe-area-inset-top) 0 0;
+  }
+
   .ui-modal {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     width: 100%;

@@ -11,6 +11,8 @@ import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";
 import { createPdfGenerator } from "@puda/api-integrations";
+import { raiseGeneratedDraft } from "../services/report-ai-draft";
+import { sendGateError } from "../ai-signoff-audit";
 
 // ── System prompts per report type ──────────────────────────────────────────
 
@@ -228,7 +230,23 @@ export async function registerReportGenerateRoutes(app: FastifyInstance) {
       return sendError(reply, 502, "LLM generation failed. Please try again or check provider configuration.");
     }
 
+    // S-14 (API-LEG-013): the generated text is a DRAFTED_DOCUMENT output; saving it into a report sends outputId
+    let outputId: string;
+    try {
+      outputId = await raiseGeneratedDraft(request, {
+        caseId,
+        reportType,
+        markdown: result.content,
+        title: caseData.case.title || "Untitled Case",
+        modelRef: `${result.provider}:${result.model}`,
+      });
+    } catch (err) {
+      return sendGateError(reply, err, request.log);
+    }
+
     return reply.send({
+      outputId,
+      outputIds: [outputId],
       markdown: result.content,
       reportType,
       caseRef: caseData.case.case_ref || caseData.case.case_id,

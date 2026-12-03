@@ -29,6 +29,8 @@ export interface MigrationSource {
   transactional: boolean;
   /** legacy prod behaviour; only ever true for the app source in src/migrate-runner.ts */
   tolerateExistingDb: boolean;
+  /** optional per-file SQL transform (e.g. @puda/ai-signoff 002: common + the app's own section) */
+  transform?: (filePath: string, sql: string) => string;
 }
 
 export interface RunMigrationsOptions {
@@ -75,7 +77,8 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<{ appli
       const file = path.basename(filePath);
       const key = source.prefix + file;
       if (appliedSet.has(key)) continue;
-      const sql = await fs.readFile(filePath, "utf-8");
+      const raw = await fs.readFile(filePath, "utf-8");
+      const sql = source.transform ? source.transform(filePath, raw) : raw;
 
       if (source.transactional) {
         const client = await pool.connect();

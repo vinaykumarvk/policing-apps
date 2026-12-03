@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert as AlertUI, Badge, Button, Field, Input, ProgressBar, Select, Tabs, Textarea, useToast } from "@puda/shared";
 import { apiBaseUrl, SMAlert } from "../types";
+import SignoffDecisionForm, { responseNeedsDecision, transitionDecisions, type SignoffBody, type SignoffDecision } from "../components/SignoffDecisionForm";
 import EmptyState from "../components/EmptyState";
 
 type Props = { id: string; authHeaders: () => Record<string, string>; isOffline: boolean; onBack: () => void };
@@ -16,6 +17,8 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const [availableTransitions, setAvailableTransitions] = useState<Array<{ transitionId: string; toStateId: string; label: string }>>([]);
   const [remarks, setRemarks] = useState("");
   const [transitioning, setTransitioning] = useState(false);
+  /** FR-012-legacy §5: a gated transition waiting for the officer's decision + basis. */
+  const [gatedTransition, setGatedTransition] = useState<string | null>(null);
   const [notes, setNotes] = useState<Array<{ note_id: string; note_text: string; created_by: string; created_at: string }>>([]);
   const [activity, setActivity] = useState<Array<{ event_id: string; event_type: string; actor_id: string; created_at: string; payload_jsonb?: any }>>([]);
   const [newNote, setNewNote] = useState("");
@@ -139,19 +142,16 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     finally { setAutoMapping(false); }
   };
 
-  const handleReviewMapping = async (mappingId: string, decision: "APPROVED" | "REJECTED") => {
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/review`, {
-        ...authHeaders(), method: "PATCH",
-        body: JSON.stringify({ decision }),
-      });
-      if (res.ok) {
-        showToast("success", t("legal.mapping_reviewed"));
-        // Refresh mappings
-        const mapRes = await fetch(`${apiBaseUrl}/api/v1/legal/mappings/sm_alert/${id}`, authHeaders());
-        if (mapRes.ok) { const d = await mapRes.json(); setLegalMappings(d.mappings || []); }
-      }
-    } catch { showToast("error", t("common.error")); }
+  /** S-8 (API-LEG-008): mapping approve / reject is a sign-off — the tapped decision preselected, basis required. */
+  const [reviewing, setReviewing] = useState<{ mapping: any; decision: SignoffDecision } | null>(null);
+  const submitReview = (mappingId: string) => (body: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/review`, {
+      ...authHeaders(), method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  const refreshMappings = async () => {
+    const mapRes = await fetch(`${apiBaseUrl}/api/v1/legal/mappings/sm_alert/${id}`, authHeaders());
+    if (mapRes.ok) { const d = await mapRes.json(); setLegalMappings(d.mappings || []); }
   };
 
   const handleEscalate = async () => {
@@ -171,19 +171,27 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     finally { setEscalating(false); }
   };
 
+  const postTransition = (signoff?: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
+      ...authHeaders(), method: "POST",
+      body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
+    });
+
+  const afterTransition = async () => {
+    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
+    setSelectedTransition(""); setRemarks("");
+    fetchTransitions();
+  };
+
   const handleTransition = async () => {
     if (!selectedTransition || isOffline) return;
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
-        ...authHeaders(), method: "POST",
-        body: JSON.stringify({ transitionId: selectedTransition, remarks }),
-      });
+      const res = await postTransition();
+      if (await responseNeedsDecision(res)) { setGatedTransition(selectedTransition); return; }
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
-      if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
-      setSelectedTransition(""); setRemarks("");
-      fetchTransitions();
+      await afterTransition();
       showToast("success", t("transition.success"));
     } catch (err) { showToast("error", err instanceof Error ? err.message : t("transition.error")); }
     finally { setTransitioning(false); }
@@ -299,8 +307,8 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
                       )}
                       {m.reviewer_status === "PENDING" && m.mapping_id && (
                         <div style={{ display: "flex", gap: "var(--space-2)", marginTop: "var(--space-2)" }}>
-                          <Button size="sm" variant="primary" onClick={() => handleReviewMapping(m.mapping_id, "APPROVED")}>{t("legal.approve")}</Button>
-                          <Button size="sm" variant="danger" onClick={() => handleReviewMapping(m.mapping_id, "REJECTED")}>{t("legal.reject")}</Button>
+                          <Button size="sm" variant="primary" onClick={() => setReviewing({ mapping: m, decision: "CONCUR" })} disabled={isOffline}>{t("legal.approve")}</Button>
+                          <Button size="sm" variant="danger" onClick={() => setReviewing({ mapping: m, decision: "REJECT" })} disabled={isOffline}>{t("legal.reject")}</Button>
                         </div>
                       )}
                     </div>
@@ -402,6 +410,40 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
           </div>
         )},
       ]} />
+      {reviewing ? (
+        <SignoffDecisionForm
+          open
+          titleKey="signoff.title_legal"
+          titleValues={{ section: [reviewing.mapping.act_name || reviewing.mapping.statute_code, reviewing.mapping.section].filter(Boolean).join(" §") }}
+          summary={<span>{[reviewing.mapping.act_name || reviewing.mapping.statute_code, reviewing.mapping.section].filter(Boolean).join(" §")}</span>}
+          decisions={["CONCUR", "MODIFY", "REJECT"]}
+          initialDecision={reviewing.decision}
+          isOffline={isOffline}
+          onClose={() => setReviewing(null)}
+          onSubmit={submitReview(reviewing.mapping.mapping_id)}
+          onRecorded={() => {
+            setReviewing(null);
+            showToast("success", t("signoff.recorded"));
+            void refreshMappings();
+          }}
+        />
+      ) : null}
+      <SignoffDecisionForm
+        open={gatedTransition !== null}
+        titleKey="signoff.title_transition"
+        titleValues={{ action: availableTransitions.find((tr) => tr.transitionId === gatedTransition)?.label ?? gatedTransition ?? "" }}
+        summary={<span>{t("signoff.needs_decision")}</span>}
+        decisions={transitionDecisions(gatedTransition ?? "")}
+        initialDecision={transitionDecisions(gatedTransition ?? "")[0]}
+        isOffline={isOffline}
+        onClose={() => setGatedTransition(null)}
+        onSubmit={(b) => postTransition(b)}
+        onRecorded={() => {
+          setGatedTransition(null);
+          showToast("success", t("signoff.recorded"));
+          void afterTransition();
+        }}
+      />
       {availableTransitions.length > 0 && (
         <div className="transition-bar">
           <h2 className="detail-section__title">{t("transition.title")}</h2>
