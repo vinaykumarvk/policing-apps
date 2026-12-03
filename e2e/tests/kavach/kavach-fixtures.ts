@@ -126,6 +126,11 @@ export async function mockKavachApi(page: Page, o: MockOptions = {}): Promise<Mo
   await page.route("**/kavach/api/v1/kavach/config", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(KAVACH_CONFIG) }),
   );
+  // SCR-012 (FR-013): the model-evaluation screen (platform administrator home) loads the version list on open;
+  // default = none registered (model-evaluation.spec.ts registers its own routes after this, which take precedence)
+  await page.route("**/kavach/api/v1/evaluation/models", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) }),
+  );
   // the platform pages a link may lead to (never reached in these tests; answered so nothing leaks to a real host)
   await page.route(/\/domains\/kavach$/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>platform</title>" }));
   return state;
