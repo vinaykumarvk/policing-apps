@@ -73,17 +73,23 @@ describe("issue guard and composite FK (TC-024, TC-026, TC-028, T-RC-04 forbidde
     const A = await directPlan(db, { expiresAt: exp, modelVersionId: kde });
     const B = await directPlan(db, { expiresAt: exp, modelVersionId: kde });
     const sa = await sign(db, A.outputId);
-    // B pending with A's (signoff, output): the guard (output must be B's own)
-    expect(await refused(issueSql, [B.recommendationId, A.outputId, sa])).toEqual(["RECOMMENDATION_OUTPUT_MISMATCH", "RECOMMENDATION_OUTPUT_MISMATCH"]);
-    // B pending with its own output and A's sign-off: B is not usable → the guard refuses before the FK is checked
+    const rows = async () =>
+      (await db.query("SELECT count(*)::int AS n FROM kavach.recommendation_issue WHERE recommendation_id = ANY($1::uuid[])", [[A.recommendationId, B.recommendationId]])).rows[0].n;
+    // (1) B pending with A's sign-off: the issue guard fires before the FK → RECOMMENDATION_NOT_SIGNED, 0 rows
     expect(await refused(issueSql, [B.recommendationId, B.outputId, sa])).toEqual(["RECOMMENDATION_NOT_SIGNED", "RECOMMENDATION_NOT_SIGNED"]);
-    // B signed: its own output with A's sign-off → composite FK fk_issue_signoff → RECOMMENDATION_OUTPUT_MISMATCH
+    expect(await rows()).toBe(0);
+    // (DDL guard order, schema-kavach-post-signoff.sql: an output other than B's own is refused first)
+    expect(await refused(issueSql, [B.recommendationId, A.outputId, sa])).toEqual(["RECOMMENDATION_OUTPUT_MISMATCH", "RECOMMENDATION_OUTPUT_MISMATCH"]);
+    expect(await rows()).toBe(0);
+    // (2) B signed, B's output with A's sign-off → composite FK fk_issue_signoff → RECOMMENDATION_OUTPUT_MISMATCH, 0 rows
     await sign(db, B.outputId);
     const [msg, code] = await refused(issueSql, [B.recommendationId, B.outputId, sa]);
     expect(msg).toContain("fk_issue_signoff");
     expect(code).toBe("RECOMMENDATION_OUTPUT_MISMATCH");
-    expect((await refused(issueSql, [B.recommendationId, B.outputId, "00000000-0000-4000-8000-000000000001"]))[1]).toBe("RECOMMENDATION_OUTPUT_MISMATCH");
-    expect((await db.query("SELECT count(*)::int AS n FROM kavach.recommendation_issue WHERE recommendation_id = ANY($1::uuid[])", [[A.recommendationId, B.recommendationId]])).rows[0].n).toBe(0);
+    expect(await rows()).toBe(0);
+    // (3) B signed, a random sign-off id → FK → RECOMMENDATION_OUTPUT_MISMATCH, 0 rows
+    expect(await refused(issueSql, [B.recommendationId, B.outputId, "00000000-0000-4000-8000-000000000001"])).toEqual([expect.stringContaining("fk_issue_signoff"), "RECOMMENDATION_OUTPUT_MISMATCH"]);
+    expect(await rows()).toBe(0);
   });
 
   it("TC-026 an issue row is immutable; TC-025 a second row → RECOMMENDATION_ALREADY_ISSUED (pkey); issued_at is the server's", async () => {

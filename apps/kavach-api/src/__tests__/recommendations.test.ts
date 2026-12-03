@@ -310,20 +310,21 @@ describe("TC-016 / AT-FR014-08 analytics down, empty, defective", () => {
 });
 
 describe("sign-off through the FR-012 queue (TC-018..TC-021; T-RC-01..03)", () => {
-  it("TC-018 CONCUR by the SP → SIGNED with the sign-off block; the analyst requester, an SDPO and a CI cannot sign", async () => {
+  it("TC-018 (amended 2026-12-03) district SP CONCUR → SIGNED; requesting analyst → AI_SIGNOFF_SELF; sdpo_gnt1 (rank 3, covering) → AI_SIGNOFF_RANK; SP of another district → 404", async () => {
     const d = freshSlot();
     const rec = (await create(analyst, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).json();
+    // the requesting analyst: the sign-off write path (signOffAndApply) refuses AI_SIGNOFF_SELF; the queue route itself
+    // is denied to the analyst role by auth-matrix kavachForwardSignoff (analyst: deny) → 403 FORBIDDEN before it
+    await expect(sign(db, rec.outputId, "CONCUR", undefined, { username: "an_gnt", posting: { path: GNT, rank: null, rank_level: null, designation: null } }))
+      .rejects.toMatchObject({ code: "AI_SIGNOFF_SELF", statusCode: 403 });
     const self = await signQ(analyst, rec.outputId, { decision: "CONCUR", basis: BASIS });
-    expect(self.statusCode).toBe(403);
-    // SDPO GNT1: through the queue the district output is invisible to the SDPO's scope → 404 (LLD FR-012 §API-SIGN-003
-    // step 3, P11 S3); the sign-off write path itself refuses the SDPO's ranked posting with AI_SIGNOFF_OUT_OF_SCOPE
-    const out = await signQ(sdpo, rec.outputId, { decision: "CONCUR", basis: BASIS });
-    expect([out.statusCode, out.json().error]).toEqual([404, "NOT_FOUND"]);
-    await expect(sign(db, rec.outputId, "CONCUR", undefined, { username: "sdpo_gnt1", posting: { path: GNT1, rank: "SDPO", rank_level: 3, designation: "SDPO" } }))
-      .rejects.toMatchObject({ code: "AI_SIGNOFF_OUT_OF_SCOPE", statusCode: 403 });
-    const ciGnt = await officer(app, "ci", GNT, "ci_at_gnt"); // rank 2 covering the district
-    const low = await signQ(ciGnt, rec.outputId, { decision: "CONCUR", basis: BASIS });
+    expect([self.statusCode, self.json().error]).toEqual([403, "FORBIDDEN"]);
+    const sdpoGnt1 = await officer(app, "sdpo", GNT, "sdpo_gnt1"); // rank-3 posting covering the district
+    const low = await signQ(sdpoGnt1, rec.outputId, { decision: "CONCUR", basis: BASIS });
     expect([low.statusCode, low.json().error]).toEqual([403, "AI_SIGNOFF_RANK"]);
+    const other = await signQ(spKrs, rec.outputId, { decision: "CONCUR", basis: BASIS });
+    expect([other.statusCode, other.json().error]).toEqual([404, "NOT_FOUND"]);
+    expect(await count("SELECT count(*)::int AS n FROM ai_signoff WHERE output_id = $1", [rec.outputId])).toBe(0);
     const ok = await signQ(sp, rec.outputId, { decision: "CONCUR", basis: BASIS });
     expect(ok.statusCode, ok.body).toBe(201);
     const g = (await get(sp, rec.recommendationId)).json();

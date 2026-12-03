@@ -129,6 +129,21 @@ Other notes:
 - **C.** integration-map schedules lack `patrol-plan-schedule` (LLD A-7) and AN-005's body uses `actingUserId/scopePaths` like every existing analytics route (the contract writes `actor{}`), unchanged convention — contract amendment candidates.
 - **D.** `requestedBy` for scheduled plans is `system:kavach:patrol-scheduler` (LLD D-16/D-17); AT-FR014-10 says "requester 'system'" — the UI shows "System".
 
+**Amendment round (2026-12-03).** I merged feat/ap-kavach-p01 twice: d161b8d, which amends FR-014-tests TC-018 and TC-024, then the contracts commit, which aligns the auth-matrix (analyst or scheduler only) and the integration-map (`patrol-plan-schedule`). That resolves R1, A, B and the schedule part of C. The tests now assert the exact amended outcomes:
+- **TC-018** (`recommendations.test.ts:313`):
+  - sdpo_gnt1, a rank-3 posting covering the district → 403 `AI_SIGNOFF_RANK`.
+  - SP Krishna → 404 from the queue.
+  - Requesting analyst → `AI_SIGNOFF_SELF` on the write path (`signOffAndApply`). On the queue route the analyst is refused earlier with 403 `FORBIDDEN`, because auth-matrix kavachForwardSignoff denies the analyst role.
+  - 0 `ai_signoff` rows, then the SP's CONCUR returns 201.
+- **TC-024** (`recommendations.state-machines.test.ts:71`):
+  - (1) B pending, A's sign-off → `RECOMMENDATION_NOT_SIGNED`.
+  - (2) B signed, A's sign-off → `RECOMMENDATION_OUTPUT_MISMATCH` (from fk_issue_signoff).
+  - (3) B signed, random sign-off id → `RECOMMENDATION_OUTPUT_MISMATCH`.
+  - 0 issue rows after each case.
+  - Wording note for (1): when A's *output_id* is also passed, the DDL guard checks the output first and answers `RECOMMENDATION_OUTPUT_MISMATCH`. This is asserted separately. Case (1) therefore uses B's own output.
+
+Check re-run on a fresh environment after both merges: `p18-20261203-233051`, exit 0, all criteria GREEN.
+
 Remaining risks / verification gaps: no live analytics service + kavach-api end-to-end run (kavach-api uses a stub; the AN-005 service is tested separately against a real DB); SCR-010 renderer has no map thumbnail (table only); synthetic strength labelling for demos is an operator release item (O-2); token usage not measured (turn-count fallback).
 
 ## 7. Operator items
