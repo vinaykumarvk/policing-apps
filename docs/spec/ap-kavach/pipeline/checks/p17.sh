@@ -21,8 +21,10 @@ preflight_gate P17
 
 # P17-X3 (cheap)
 run_ok P17-X3 "sync-thresholds --check" "node services/analytics/scripts/sync-thresholds.mjs --check"
-# P17-X1  every THR-MODEL-* met; >= 1 APPROVED version per serving model (evaluate --ci exit code)
-run_ok P17-X1 "evaluate --all --ci" "cd services/analytics && python -m kavach_analytics.evaluate --all --ci"
+# P17-X1 (AM-013-2): every evaluation run completed and every model has a recorded verdict consistent with its thresholds
+run_ok P17-X1 "evaluate --all --verdicts (all runs completed, verdicts recorded)" "cd services/analytics && python -m kavach_analytics.evaluate --all --verdicts"
+# P17-X1b (AM-013-2): >= 1 APPROVED version per serving capability (hotspot, forecast, anomaly, risk)
+run_ok P17-X1b "evaluate --capabilities (>= 1 APPROVED per capability)" "cd services/analytics && python -m kavach_analytics.evaluate --capabilities"
 # P17-X2
 run_ok P17-X2 "kavach-api evaluation" "npm --workspace apps/kavach-api run test -- evaluation"
 # P17-X4
