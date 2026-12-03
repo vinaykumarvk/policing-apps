@@ -80,7 +80,21 @@ describe("TC-045 startup guard, kavach-api api and worker modes", () => {
 
   it("worker: starts as kavach_worker in development and serves /ready", async () => {
     const db = testDb();
-    const r = await run({ KAVACH_MODE: "worker", NODE_ENV: "development", KAVACH_WORKER_DATABASE_URL: db.workerUrl, PORT: "56912" }, /Server listening/);
+    // FR-009 §8 step 1: worker mode now also requires the connector/Kafka configuration (values only need to be valid
+    // here — the health server listens before Kafka and the simulator are reached)
+    const r = await run(
+      {
+        KAVACH_MODE: "worker",
+        NODE_ENV: "development",
+        KAVACH_WORKER_DATABASE_URL: db.workerUrl,
+        PORT: "56912",
+        KAFKA_BROKERS: "127.0.0.1:1",
+        CCTNS_SIM_BASE_URL: "http://127.0.0.1:1/cctns/v1",
+        CCTNS_SIM_CLIENT_ID: "kavach-connector",
+        CCTNS_SIM_CLIENT_SECRET: "startup-guard-test-value-0123456789abcdef",
+      },
+      /Server listening/,
+    );
     expect(r.matched).toBe(true);
     expect(r.out).toContain("[AUTH] app=kavach");
   });

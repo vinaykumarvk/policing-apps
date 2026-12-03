@@ -538,9 +538,9 @@ export interface WorkerProcess {
   port: number;
 }
 
-export async function startWorkerProcess(env: Record<string, string>): Promise<WorkerProcess> {
+export async function startWorkerProcess(env: Record<string, string>, entry: string = KAVACH_ENTRY): Promise<WorkerProcess> {
   const port = env.PORT ? Number(env.PORT) : await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", KAVACH_ENTRY], {
+  const child = spawn(process.execPath, ["--import", "tsx", entry], {
     cwd: path.join(REPO, "apps/kavach-api"),
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", NODE_ENV: "test", DATABASE_SSL: "false", KAVACH_MODE: "worker", PORT: String(port), ...env },
     stdio: ["ignore", "pipe", "pipe"],
