@@ -1657,6 +1657,23 @@
         "budget": null,
         "actual": null,
         "trigger_fired": false
+      },
+      "repair_round": {
+        "commits": [
+          "22db848",
+          "8ddaf77"
+        ],
+        "check": "p12.sh CHECK_FULL=1 exit 0 GREEN 34/0 (log p12-20261204-012847)",
+        "puda_no_new_failures": "821 passed, 11 known, 0 new (p12-puda-20261204-013310)",
+        "fixed": [
+          "R1",
+          "R2",
+          "R3",
+          "R4",
+          "R5",
+          "R6"
+        ],
+        "escalated": "docs/reviews/P12-escalation.md E-1..E-4 (non-blocking)"
       }
     }
   },

@@ -2,7 +2,7 @@
 
 Branch `ap-kavach-p12` (base `2dcd64b`; merged `feat/ap-kavach-p01` at `fba2fd1`). Check:
 `CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/p12.sh` → **exit 0, GREEN, 34 ok / 0 RED**
-(2026-12-04 00:54, log dir `docs/spec/ap-kavach/pipeline/logs/checks/p12-20261204-005430`), on a fresh
+(first GREEN 2026-12-04 00:54, log dir `docs/spec/ap-kavach/pipeline/logs/checks/p12-20261204-005430`; **after the security repair round (§7a) GREEN again 2026-12-04 01:28, 34 ok / 0 RED, log dir `docs/spec/ap-kavach/pipeline/logs/checks/p12-20261204-012847`**; PUDA no-new-failures 821 passed / 11 known / 0 new, `p12-puda-20261204-013310`), on a fresh
 `checks/lib/test-env.sh up` environment with `P12_PROBE_{DOPAMS,FORENSIC,SM}_URL` = the owner URLs of the app DBs
 (the P12-X3 query reads `ai_output_use`, which runtime logins cannot read — TC-074).
 
@@ -48,7 +48,8 @@ verification_gaps: §9
 | `07a8c8d` | evidence + manifest |
 | `22db848` | security repair round R1–R6 + escalation E-1..E-4 (§7a) |
 | (merge) | `feat/ap-kavach-p01` again (test-env.sh exports P12_PROBE_*) |
-| (this) | evidence refresh after the repair round |
+| `8ddaf77` | R3 sm test re-runnable (fresh ids); evidence refresh |
+| (this) | final GREEN log dirs |
 
 ## 3. What was built (path:line)
 
