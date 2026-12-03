@@ -121,12 +121,15 @@ for (const id of [...closure].sort()) {
 console.log(`npm: ${workspaces.join(", ")} -> ${closure.size} production package(s) checked, ${failed} violation(s)`);
 
 if (existsSync(path.join(ROOT, "services/analytics"))) {
-  const r = spawnSync("pip-licenses", ["--from=mixed", "--partial-match", `--allow-only=${PIP_ALLOW}`], {
+  // Use the analytics virtualenv when present (P15 builds it at .venv-analytics); otherwise pip-licenses on PATH.
+  const venvBin = path.join(ROOT, ".venv-analytics", "bin", "pip-licenses");
+  const pipLicenses = existsSync(venvBin) ? venvBin : "pip-licenses";
+  const r = spawnSync(pipLicenses, ["--from=mixed", "--partial-match", `--allow-only=${PIP_ALLOW}`], {
     cwd: path.join(ROOT, "services/analytics"),
     stdio: "inherit",
   });
-  if (r.status !== 0) {
-    console.error("pip-licenses: FAILED (services/analytics)");
+  if (r.error || r.status !== 0) {
+    console.error(`pip-licenses: FAILED (services/analytics)${r.error ? ` — ${r.error.message}; build .venv-analytics (see services/analytics/README)` : ""}`);
     failed++;
   }
 } else {
