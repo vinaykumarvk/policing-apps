@@ -5,7 +5,14 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./eligibility": {
+      "types": "./dist/eligibility.d.ts",
+      "default": "./dist/eligibility.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -13,13 +20,17 @@
     "test": "vitest run"
   },
   "peerDependencies": {
+    "fastify": "^5.0.0",
     "pg": "^8.11.0"
   },
   "devDependencies": {
+    "@fastify/rate-limit": "^10.3.0",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.10.9",
+    "fastify": "^5.7.4",
     "pg": "^8.11.5",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "yaml": "^2.8.2"
   }
 }

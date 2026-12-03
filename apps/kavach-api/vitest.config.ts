@@ -7,7 +7,13 @@ import { defineConfig } from "vitest/config";
 // @puda/api-integrations is resolved to its source so the suites always test the current connector code.
 // The resilience (TS-FR009-INT-02) and performance (TS-FR009-INT-03) suites have their own configs.
 export default defineConfig({
-  resolve: { alias: { "@puda/api-integrations": resolve(__dirname, "../../packages/api-integrations/src/index.ts") } },
+  resolve: {
+    alias: {
+      "@puda/api-integrations": resolve(__dirname, "../../packages/api-integrations/src/index.ts"),
+      // FR-012 (P11): the suites always test the current sign-off package source, never a stale dist
+      "@puda/ai-signoff": resolve(__dirname, "../../packages/ai-signoff/src/index.ts"),
+    },
+  },
   test: {
     environment: "node",
     globalSetup: ["./src/test-global-setup.ts"],

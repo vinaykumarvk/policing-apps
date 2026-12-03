@@ -109,9 +109,10 @@ export function navigationFor(user: Pick<SessionUser, "roles" | "scopePaths">): 
   return { roleClass, allowed, home: HOME[roleClass], bottom, more, hasScope: user.scopePaths.length > 0 };
 }
 
-/** `#/<route>` → RouteId; `#/`, empty or unknown → null (the shell redirects to the role home). */
+/** `#/<route>` (or a sub-path such as `#/signoff/<app>/<outputId>`, SCR-010) → RouteId; `#/`, empty or unknown → null
+ * (the shell redirects to the role home). */
 export function routeFromHash(hash: string): RouteId | null {
-  const m = /^#\/([a-z-]+)\/?$/.exec(hash);
+  const m = /^#\/([a-z-]+)(?:\/[^?#]*)?$/.exec(hash);
   if (!m) return null;
   return ROUTES.some((r) => r.id === m[1]) ? (m[1] as RouteId) : null;
 }

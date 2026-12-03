@@ -23,6 +23,7 @@ import { takeCapturedSso } from "./auth/sso";
 import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunch";
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
+import SignOffQueue from "./views/SignOffQueue";
 
 type Phase =
   | { kind: "exchanging" }
@@ -49,7 +50,20 @@ function useOnline(): boolean {
 
 let routeChanges = 0;
 
-function Page({ routeId, allowed, needsScope, onGoHome, scopePaths }: { routeId: RouteId; allowed: boolean; needsScope: boolean; onGoHome: () => void; scopePaths: string[] }): JSX.Element {
+interface PageProps {
+  routeId: RouteId;
+  allowed: boolean;
+  needsScope: boolean;
+  onGoHome: () => void;
+  scopePaths: string[];
+  /** FR-012 SCR-009/010: the sign-off queue needs the session user, the hash and the connection state */
+  user: SessionUser;
+  hash: string;
+  online: boolean;
+  onSessionEnded: () => void;
+}
+
+function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, online, onSessionEnded }: PageProps): JSX.Element {
   const { t } = useTranslation();
   const route = ROUTES.find((r) => r.id === routeId)!;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -68,6 +82,9 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths }: { routeId:
         <PermissionNotice kind="no_access" onGoHome={onGoHome} />
       </div>
     );
+  }
+  if (routeId === "signoff" && !needsScope) {
+    return <SignOffQueue user={user} online={online} hash={hash} headingRef={headingRef} onSessionEnded={onSessionEnded} />;
   }
   return (
     <div className="kv-page">
@@ -211,6 +228,10 @@ export default function App(): JSX.Element {
           needsScope={allowed && route.dataScoped && !nav.hasScope}
           onGoHome={() => navigate(nav.home)}
           scopePaths={user.scopePaths}
+          user={user}
+          hash={hash}
+          online={online}
+          onSessionEnded={() => setPhase({ kind: "session_expired" })}
         />
       </main>
     </AppShell>

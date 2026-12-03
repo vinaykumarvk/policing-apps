@@ -1,12 +1,14 @@
 // Builds the claims-issuer gateway options from the process environment (LLD FR-015 §2.2, WP-3, D-10).
 // Read here: PLATFORM_SESSION_SECRET, PLATFORM_TOKEN_SIGNING_KEY, PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS,
-// PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES, DELEGATION_LAUNCH_TTL_SECONDS. There is deliberately no password-only switch and no
+// PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES, DELEGATION_LAUNCH_TTL_SECONDS, KAVACH_SERVICE_CLIENT_ID and
+// KAVACH_SERVICE_CLIENT_SECRET_HASH (API-PLAT-009 token exchange; argon2id hash, never the plain secret). There is deliberately no password-only switch and no
 // shared TOTP code: the removed demo variables are not read anywhere (TS-FR015-INT-02), and no shared SSO secret
 // exists (CAV-C02).
 import { ConfigError, buildJwks, loadSigningKey } from "../../../../packages/authz/src";
 import type { AdminEvidenceReader, AdminEvidenceSink } from "./admin-routes";
 import type { AuthGatewayOptions } from "./gateway";
 import { delegationLaunchTtl } from "./launch-routes";
+import { kavachServiceClientFromEnv } from "./delegation-routes";
 import type { IdentityAdminStore } from "./identity";
 import type { PostingStore } from "./posting-store";
 
@@ -50,5 +52,6 @@ export async function gatewayOptionsFromEnv(
     // FR-008 §6.2: aud=kavach delegation token minted at a kavach launch (1..900 s, default 900)
     delegationLaunchTtlSeconds: delegationLaunchTtl(env.DELEGATION_LAUNCH_TTL_SECONDS),
     ...(deps.postingStore ? { postingStore: deps.postingStore } : {}),
+    kavachServiceClient: kavachServiceClientFromEnv(env),
   };
 }

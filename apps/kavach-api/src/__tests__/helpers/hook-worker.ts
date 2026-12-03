@@ -4,7 +4,8 @@
 import { loadConfig } from "../../config";
 import { startWorker } from "../../worker";
 
-const sleepMs = Number(process.env.TEST_HOOK_SLEEP_MS || "10000");
+// fixed 10 s (env-contract closure: a test entry reads no undeclared variable — validate.py §7b)
+const sleepMs = 10_000;
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);

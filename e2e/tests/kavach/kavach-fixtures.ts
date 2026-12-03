@@ -12,11 +12,21 @@ export type Lang = keyof typeof LOCALES;
 export const LAUNCH_TOKEN = "launch.token-value-0123456789abcdef";
 export const DLG_TOKEN = "delegation.token-value-fedcba9876543210";
 
+export interface PostingClaim {
+  path: string;
+  rank: string | null;
+  rank_level: number | null;
+  designation: string | null;
+  additionalCharge?: boolean;
+}
+
 export interface Persona {
   username: string;
   displayName: string;
   roles: string[];
   scopePaths: string[];
+  /** session postings (FR-012 sign-off eligibility); [] when absent */
+  postings?: PostingClaim[];
 }
 
 export const PERSONAS = {
@@ -58,7 +68,7 @@ export async function mockKavachApi(page: Page, o: MockOptions = {}): Promise<Mo
     username: persona.username,
     displayName: persona.displayName,
     roles: persona.roles,
-    postings: [],
+    postings: persona.postings ?? [],
     scopePaths: persona.scopePaths,
     ...(o.language ? { language: o.language } : {}),
   };

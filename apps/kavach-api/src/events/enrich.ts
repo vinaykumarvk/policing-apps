@@ -64,7 +64,8 @@ export function buildFirEventRow(d: CctnsFirDetail, scope: { node_path: string }
     registered = istToUtc(d.fir.fir_reg_dt);
     occurred = d.fir.occ_from_dt ? istToUtc(d.fir.occ_from_dt) : null;
   } catch {
-    throw new EnrichmentError("EVENT_ENRICHMENT_FAILED", "DATE_TIME_INVALID", false);
+    // not a declared reason code (error-taxonomy reason_codes): a plain DLQ error_message text (TG-ERROR-CLOSURE)
+    throw new EnrichmentError("EVENT_ENRICHMENT_FAILED", "fir date/time is not an IST timestamp", false);
   }
   const geo = resolveGeo(d.fir, d.station);
   return {
