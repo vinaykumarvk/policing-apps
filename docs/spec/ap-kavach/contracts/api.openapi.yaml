@@ -36,7 +36,7 @@ info:
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 7
+    version: 8
     source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
@@ -616,7 +616,7 @@ paths:
       security: []
       x-service: kavach-api
       x-auth: public
-      x-contract: {id: API-KAV-AUTH-001, version: 5, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_TOKEN_JWKS_URL, SU-SCOPE-BINDER, INT-PLATFORM-SSO, API-PLAT-010], status: active}
+      x-contract: {id: API-KAV-AUTH-001, version: 6, source_requirement: [AC-008-4, AC-008-5, AC-015-2, "architecture.md §4 flow 1", ADR-K8], depends_on: [ENV-PLATFORM_TOKEN_JWKS_URL, SU-SCOPE-BINDER, INT-PLATFORM-SSO, API-PLAT-010], status: active}
       x-error-codes: [VALIDATION_ERROR, PLATFORM_SSO_NOT_CONFIGURED, PLATFORM_SSO_TOKEN_INVALID, PLATFORM_SSO_TOKEN_REPLAYED, PLATFORM_SSO_NO_LOCAL_USER, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, DELEGATION_SUBJECT_MISMATCH, RATE_LIMITED]
       requestBody:
         required: true
@@ -631,7 +631,7 @@ paths:
                 delegationToken: {type: string, minLength: 16, maxLength: 8192, description: "aud=kavach delegation token (TTL 900 s) delivered in the same fragment (#sso=...&dlg=...); OI-01a decision"}
       responses:
         "200":
-          description: Session established (httpOnly cookie set; token also returned for API clients)
+          description: Session established — Set-Cookie only (HttpOnly; Secure; SameSite=Strict; Path=/kavach/); the body carries `user` only, no token (AM-P05-M2)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/SessionResponse"}
@@ -681,13 +681,13 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     get:
       operationId: kavachGetConfig
-      summary: Client configuration for the image-upload notice and pre-checks (image policy, vision model/route, size limit)
+      summary: Client configuration — image-upload notice and pre-checks (image policy, vision model/route, size limit) and platformLaunchUrl for silent re-launch
       description: Lets ImageAnalysis show the external-API notice naming the model BEFORE upload and pre-check the restricted policy (UX handoff Q-004). Contains no secrets.
       tags: [images]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-CFG-001, version: 3, source_requirement: [AC-006-1, AC-006-4, BR-G2, "ux/handoff.md Q-004"], depends_on: [ENV-IMAGE_POLICY, ENV-LLM_VISION_MODEL], status: active}
+      x-contract: {id: API-KAV-CFG-001, version: 4, source_requirement: [AC-006-1, AC-006-4, BR-G2, "ux/handoff.md Q-004"], depends_on: [ENV-IMAGE_POLICY, ENV-LLM_VISION_MODEL], status: active}
       x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
       responses:
         "200":
@@ -3583,7 +3583,7 @@ paths:
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "app-local session JWT (HS256 with that app's own JWT_SECRET, issued and verified only by the same app) minted at platform-sso exchange; never accepted across apps"}
-    cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "httpOnly cookie; each domain app uses its own existing cookie name"}
+    cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "HttpOnly, Secure, SameSite=Strict session cookie (kavach: Path=/kavach/); the only session carrier for browser UIs (AM-P05-M2) — tokens are never returned in JSON bodies; each domain app uses its own cookie name"}
     platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
     delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token: JWS, alg pinned to EdDSA (Ed25519), kid required, signed only by platform-api, verified via the platform JWKS; HS256, alg=none and unknown/foreign keys are rejected. TTL: aud = kavach (launch or session mode) 900 s; app audiences only by exchange, min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
     analyticsServiceToken: {type: http, scheme: bearer, description: "ANALYTICS_SERVICE_TOKEN shared bearer (kavach-api → services/analytics only; network-internal)"}
@@ -3810,10 +3810,11 @@ components:
         language: {type: string, enum: [en, te]}
     SessionResponse:
       type: object
-      required: [user, token]
+      additionalProperties: false
+      required: [user]
+      description: "Cookie-only sessions (operator decision AM-P05-M2, all UIs): the session JWT is set only as an HttpOnly, Secure, SameSite=Strict cookie (path /kavach/ for kavach-api) and is never returned in the JSON body. The domain apps' platform-sso responses follow the same rule (implemented in P12)."
       properties:
         user: {$ref: "#/components/schemas/SessionUser"}
-        token: {type: string}
     # ── query ──
     QueryRequest:
       type: object
@@ -4309,7 +4310,7 @@ components:
     KavachClientConfig:
       type: object
       additionalProperties: false
-      required: [imagePolicy, visionModel, visionRoute, maxImageBytes]
+      required: [imagePolicy, visionModel, visionRoute, maxImageBytes, platformLaunchUrl]
       properties:
         imagePolicy: {type: string, enum: [testing, restricted]}
         visionModel: {type: string, description: "model the VISION_ANALYSIS route currently resolves to (provider config / LLM_VISION_MODEL)"}

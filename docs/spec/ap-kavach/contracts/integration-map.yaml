@@ -3,7 +3,7 @@
 # (BR-G4); cloud LLM/vision/embedding APIs are real but see synthetic or public data only (BR-G1, BR-G2).
 contract:
   id: CONTRACT-INTEGRATION-MAP
-  version: 7
+  version: 8
   source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-009, FR-010, FR-011, FR-012, BR-G1, BR-G2, BR-G4]
   depends_on: [CONTRACT-API, CONTRACT-ENV, CONTRACT-ERROR-TAXONOMY]
   status: active
@@ -242,7 +242,7 @@ integrations:
     audit: "the owning app's sign-off audit records the delegation jti and kavach-api's X-Request-Id; kavach-api's audit_event records the same request id (Gate C att. 3 F-010)"
 
   - id: INT-PLATFORM-SSO
-    version: 6
+    version: 7
     source_requirement: [AC-008-4, AC-008-5, AC-015-2, AC-015-5, ADR-K8]
     depends_on: [ENV-PLATFORM_TOKEN_SIGNING_KEY, ENV-PLATFORM_TOKEN_JWKS_URL, ENV-PLATFORM_LAUNCH_TARGETS, API-PLAT-010]
     status: active
@@ -256,6 +256,7 @@ integrations:
     verification: "every destination app (kavach-api, dopams-api, forensic-api, social-media-api, IQW adapter) verifies with the platform JWKS (GET /api/v1/platform/.well-known/jwks.json via PLATFORM_TOKEN_JWKS_URL, or static PLATFORM_TOKEN_PUBLIC_KEYS) using jose; rejects HS256, alg=none, missing kid, unknown kid (after one refetch), and any key not in the platform JWKS"
     iqw: "IQW (separate repo, domains/iqw-api adapter here) gets the launch token as /sso#token= followed by a POST (fragment, never the query string — LLD FR-015 D-11) and verifies it with PyJWT + cryptography against the platform JWKS (PLATFORM_TOKEN_JWKS_URL / PLATFORM_TOKEN_PUBLIC_KEYS; IQW is out of this repo, recorded in env-contract services)"
     stepup: "GET /domains/{app}?stepup=report_publish (forensic): a stale TOTP sends the browser to /?reverify=1&next=… first; the launch token then carries at (last TOTP epoch) and sa = report_publish (LLD FR-015 A-3/A-4)"
+    session_carrier: "cookie only (operator decision AM-P05-M2): kavach-api and the domain apps' platform-sso exchanges set an HttpOnly, Secure, SameSite=Strict cookie (kavach Path=/kavach/) and return only { user } — never a token in the JSON body (domain apps implemented in P12)"
 
   - id: INT-PLATFORM-SCOPE
     version: 2
