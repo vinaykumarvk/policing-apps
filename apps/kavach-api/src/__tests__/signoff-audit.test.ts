@@ -35,6 +35,8 @@ const CATALOGUE = [
   "analytics.hotspots.compute",
   "recommendation.create",
   "recommendation.issue",
+  // LLD FR-013 §6.3 / §10 (P17): the worker watchdog's T-ER-03 record (no route: not an auth-matrix audit_action)
+  "evaluation.abort",
 ];
 const ALLOWED = new Set([...CATALOGUE, ...KAVACH_ROWS.map((r) => r.audit_action).filter((a): a is string => !!a), "auth.platform_sso"]);
 /** routes whose audit record is written by the @puda/ai-signoff route factory (D-14) instead of the hook */
@@ -85,8 +87,13 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
     expect([...routeConfigs.keys()].sort()).toEqual([
-      "kavachAnalyseImage", "kavachAskQuestion", "kavachForwardSignoff", "kavachIngestDocument", "signOffAiOutput", "updateAiOutputType",
+      "kavachAnalyseImage", "kavachAskQuestion", "kavachCancelEvaluationRun", "kavachForwardSignoff", "kavachIngestDocument",
+      "kavachStartEvaluationRun", "signOffAiOutput", "updateAiOutputType",
     ]);
+    // FR-013 (P17): evaluation.run / evaluation.cancel are audited once, by the hook via their route config
+    const evalSrc = readFileSync(join(SRC, "routes", "evaluation.routes.ts"), "utf8");
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.run"/);
+    expect(evalSrc).toMatch(/auditAction: "evaluation\.cancel"/);
     // FR-005 / FR-006 (P14): document.ingest and image.analyse are audited once, by the hook via their route config
     expect(readFileSync(join(SRC, "routes", "documents.routes.ts"), "utf8")).toMatch(/auditAction: "document\.ingest"/);
     expect(readFileSync(join(SRC, "routes", "images.routes.ts"), "utf8")).toMatch(/auditAction: "image\.analyse"/);

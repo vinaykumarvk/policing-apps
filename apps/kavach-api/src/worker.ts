@@ -23,6 +23,7 @@ import { checkConnectorInProcess, checkDb, checkKafka, consumerLag } from "./hea
 import { createJobRegistry } from "./worker/job-registry";
 import { startHealthServer } from "./worker/health-server";
 import { WORKER_JOBS } from "./worker/jobs";
+import { evaluationRunTimeoutS } from "./evaluation/watchdog-job";
 
 export interface WorkerConfig {
   kafkaBrokers: string;
@@ -56,6 +57,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   const cctnsClientId = need("CCTNS_SIM_CLIENT_ID");
   const cctnsClientSecret = need("CCTNS_SIM_CLIENT_SECRET");
   if (cctnsClientSecret.length < 32) throw new Error("FATAL: CCTNS_SIM_CLIENT_SECRET must be at least 32 characters");
+  evaluationRunTimeoutS(env); // FR-013 §6.3: FATAL naming EVALUATION_RUN_TIMEOUT_S when out of 300..86400
   const rawInterval = env.CCTNS_POLL_INTERVAL_MS;
   let pollIntervalMs = 5000;
   if (rawInterval !== undefined && rawInterval !== "") {

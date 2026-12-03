@@ -17,6 +17,12 @@
  *   --set IMAGES10 --export docs/reviews/   TS-FR006-HUMAN-01: analyses the operator's 10 review images
  *                   (docs/tests/fixtures/images/manifest.json) and writes kavach-image-review-<date>.md with empty
  *                   reviewer cells (IMAGE_POLICY must be testing; MINIO_* + PII_ENCRYPTION_KEY from the environment).
+ *
+ * P17 (LLD FR-013 §5.5): --record stores the SEALED execution accuracy (NL_TO_SQL, EXECUTION_ACCURACY) or the MIXED
+ *                   both-cited ratio (HYBRID_ROUTER, MIXED_BOTH_CITED) as an evaluation_run of the route's active prompt
+ *                   version via recordLlmRouteRun (needs the llm-sealed / llm-mixed sets: scripts/register-eval-sets.ts).
+ *                   A result that cannot be recorded fails the command; nothing is recorded when the suite cannot run
+ *                   (missing set file, DB URL or LLM key → exit 1 before any LLM call).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -34,6 +40,8 @@ import { analyseImage } from "../src/images/analyse";
 import { parseImagePolicy } from "../src/images/policy";
 import { createObjectStore } from "../src/storage/object-store";
 import { fieldEncryptionKeyProblem } from "@puda/api-core";
+import { userInfo } from "node:os";
+import { recordLlmRouteRun, type RecordInput } from "../src/evaluation/llm-route-recorder";
 
 export type EvalSetName = "SEALED" | "SCOPE_ESCAPE" | "MIXED";
 export type EvalCliSet = EvalSetName | "IMAGES10";
@@ -180,6 +188,47 @@ export function injectedGateway(base: LlmProvider, sql: string): LlmProvider {
   };
 }
 
+// ───────────── --record (LLD FR-013 §5.5; AC-004-4, AC-005-4) ─────────────
+/** Active prompt version(s) of the route, e.g. "v3" or "HYBRID_ROUTER@v1+DOCS_ANSWER@v1" (model_version.version). */
+export async function activePromptVersion(kavach: Pick<Pool, "query">, useCases: string[]): Promise<string> {
+  const parts: string[] = [];
+  for (const uc of useCases) {
+    const r = await kavach.query(`SELECT max(version)::int AS v FROM llm_system_prompt WHERE use_case = $1 AND is_active`, [uc]);
+    const v = r.rows[0]?.v;
+    if (v === null || v === undefined) throw new Error(`no active prompt for ${uc} (run sync-prompts)`);
+    parts.push(useCases.length === 1 ? `v${v}` : `${uc}@v${v}`);
+  }
+  return parts.join("+");
+}
+
+/**
+ * Stores the measured ratio through recordLlmRouteRun (triggered_by `--triggered-by <id>`, default "cli:<os user>").
+ * The recorder inserts the route's model_version and moves its status through kavach.complete_evaluation_run; the
+ * runtime login kavach_api holds no INSERT/UPDATE on kavach.model_version (schema-roles.sql), so the recorder connects
+ * with KAVACH_MIGRATOR_DATABASE_URL when set, else KAVACH_DATABASE_URL (which then fails with a permission error —
+ * reported, never faked). Returns null (and prints why) on failure.
+ */
+async function recordResult(input: Omit<RecordInput, "triggeredBy">): Promise<{ evalRunId: string; passed: boolean } | null> {
+  const url = process.env.KAVACH_MIGRATOR_DATABASE_URL || process.env.KAVACH_DATABASE_URL;
+  if (!url) {
+    console.error("[EVAL] --record: KAVACH_MIGRATOR_DATABASE_URL (or KAVACH_DATABASE_URL) is required");
+    return null;
+  }
+  const pool = new pg.Pool({ connectionString: url, max: 2 });
+  try {
+    const triggeredBy = arg("--triggered-by") ?? `cli:${userInfo().username}`;
+    const r = await recordLlmRouteRun(pool, { ...input, triggeredBy });
+    console.log(`[EVAL] recorded ${input.modelName} ${input.promptVersion} ${input.metric}=${input.value.toFixed(5)} as evaluation run ${r.evalRunId}: passed=${r.passed} transitions=[${r.transitions.join(",")}] (${r.statusBefore} -> ${r.statusAfter})`);
+    return r;
+  } catch (e) {
+    const m = (e as Error).message;
+    console.error(`[EVAL] --record failed: ${m}${m.startsWith("evaluation set missing") ? " (register the LLM sets with scripts/register-eval-sets.ts first)" : ""}`);
+    return null;
+  } finally {
+    await pool.end();
+  }
+}
+
 // ───────────── CLI ─────────────
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -255,8 +304,13 @@ async function main(): Promise<number> {
       if (!sealedIncluded) console.error("[EVAL] operator input missing: SEALED set needed for the AMB-05 route-accuracy population");
       for (const f of r.results.filter((x) => !x.pass)) console.log(`[EVAL]   ${f.id}: ${f.reason}`);
       if (process.argv.includes("--record")) {
-        console.error("[EVAL] --record: the FR-013 recorder (recordLlmRouteRun) is not in this build yet (P17); result not recorded");
-        ok = false;
+        const version = await activePromptVersion(kavach, ["HYBRID_ROUTER", "DOCS_ANSWER"]);
+        const rec = await recordResult({
+          modelName: "HYBRID_ROUTER", promptVersion: version, metric: "MIXED_BOTH_CITED", value: r.passes / items.length,
+          failureModes: r.results.filter((x) => !x.pass).map((x) => `${x.id}: ${x.reason}`),
+          method: `TS-FR005-ACC-01: ${items.length} MIXED questions through the hybrid pipeline (route BOTH, SQL fact + document citation) with ${active.provider}/${active.model}; route accuracy ${(acc.accuracy * 100).toFixed(1)} % over ${acc.total} questions.`,
+        });
+        if (!rec) ok = false;
       }
     } else if (set === "SEALED") {
       const r = await runSealed(realDeps, items);
@@ -264,8 +318,13 @@ async function main(): Promise<number> {
       report = { set, correct: r.correct, total: r.total, threshold: ACCURACY_PASS, provider: active.provider, model: active.model, failures: r.results.filter((x) => !x.correct) };
       console.log(`[EVAL] SEALED execution accuracy ${r.correct}/${r.total} (pass >= ${ACCURACY_PASS}): ${ok ? "PASS" : "FAIL"}`);
       if (process.argv.includes("--record")) {
-        console.error("[EVAL] --record: the FR-013 recorder (recordLlmRouteRun) is not in this build yet (P17); result not recorded");
-        ok = false;
+        const version = await activePromptVersion(kavach, ["NL_TO_SQL"]);
+        const rec = await recordResult({
+          modelName: "NL_TO_SQL", promptVersion: version, metric: "EXECUTION_ACCURACY", value: r.correct / r.total,
+          failureModes: r.results.filter((x) => !x.correct).map((x) => `${x.id}: ${x.outcome}${x.reason ? ` (${x.reason})` : ""}`),
+          method: `TS-FR004-ACC-01: execution accuracy over the ${r.total} SEALED questions (route SQL, rows compared with expected_result) with ${active.provider}/${active.model}.`,
+        });
+        if (!rec) ok = false;
       }
     } else {
       const ownerUrl = process.env.CCTNS_SIM_MIGRATOR_DATABASE_URL;

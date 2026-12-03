@@ -27,6 +27,8 @@ import { createFederation, type Federation } from "./signoff/federation";
 import { KAVACH_MODIFY_VALIDATORS } from "./signoff/modify-validators";
 import { KAVACH_REGISTRY } from "./signoff/registry";
 import { registerSignoffQueueRoutes, verifiedPrincipalOf } from "./routes/signoff-queue.routes";
+import { registerEvaluationRoutes } from "./routes/evaluation.routes";
+import type { AnalyticsClient } from "./analytics/client";
 
 export interface KavachAppOverrides {
   now?: () => Date;
@@ -52,6 +54,8 @@ export interface KavachAppOverrides {
     timeoutMs?: number;
     nowMs?: () => number;
   };
+  /** FR-013: analytics AN-006 client override (tests inject a stub; production: ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN) */
+  analytics?: () => AnalyticsClient | null;
 }
 
 /** Decorated on the app as `app.kavach` (FR-012 reads `delegationStore`; tests read the pools). */
@@ -201,6 +205,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
           log: instance.log,
         });
         await registerSignoffQueueRoutes(instance, { kavachPool, federation, delegationStore, options });
+        // FR-004 §4.4 step 3 order: … evaluation (FR-013, API-KAV-EVAL-001..006)
+        await registerEvaluationRoutes(instance, { kavachPool, ...(overrides.analytics ? { analytics: overrides.analytics } : {}) });
       },
     },
     overrides.logger ?? true,

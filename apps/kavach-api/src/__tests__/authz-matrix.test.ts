@@ -66,6 +66,13 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachAnalyseImage",
   "kavachGetImageAnalysis",
   "kavachGetConfig",
+  // FR-013 (P17)
+  "kavachListModelVersions",
+  "kavachListEvaluationRuns",
+  "kavachStartEvaluationRun",
+  "kavachGetEvaluationRun",
+  "kavachCancelEvaluationRun",
+  "kavachGetUatReport",
 ];
 /**
  * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
@@ -77,10 +84,13 @@ const AUTHORIZED_NOT_ANSWERED = new Set([
   // P14: a multipart upload / an existing chunk or image id is needed for 2xx — full paths in test/documents.test.ts
   // (TC-005-24, -29, -32) and test/images.test.ts (TC-006-01, -16, -17)
   "kavachIngestDocument", "kavachGetDocumentExcerpt", "kavachAnalyseImage", "kavachGetImageAnalysis",
+  // P17: a valid body / an existing run id is needed for 2xx — full paths in src/__tests__/evaluation.test.ts (TC-023..038)
+  "kavachStartEvaluationRun", "kavachGetEvaluationRun", "kavachCancelEvaluationRun", "kavachGetUatReport",
 ]);
 const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includes(r.operationId));
 
 let platform: Platform;
+const CI_TOKEN = `ci-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 let app: FastifyInstance;
 let owner: pg.Pool;
 
@@ -88,6 +98,7 @@ beforeAll(async () => {
   // one app answers every row × role cell from one IP within a minute: the global per-IP limit (RATE_LIMIT_MAX,
   // default 100/min) would turn later cells into 429; rate limiting itself is asserted in test/query.test.ts (TC-004-51)
   vi.stubEnv("RATE_LIMIT_MAX", "100000");
+  vi.stubEnv("KAVACH_CI_TOKEN", CI_TOKEN); // FR-013: svc_ci credential (auth-matrix role svc_ci)
   platform = await platformKeys();
   app = await buildTestApp(platform);
   await app.ready();
@@ -156,6 +167,8 @@ async function credentialFor(role: string): Promise<{ cookie?: string; authoriza
   }
   // delegated_officer: a platform delegation token (aud=kavach) presented to kavach-api
   if (kind === "principal") return { authorization: `Bearer ${(await launchPair(platform)).delegationToken}` };
+  // FR-013: svc_ci presents the CI token (KAVACH_CI_TOKEN) as a Bearer header — a credential only on its allow cells
+  if (role === "svc_ci") return { authorization: `Bearer ${CI_TOKEN}` };
   // service principals have no kavach-api credential type yet (client credentials / CI token arrive with FR-012 /
   // FR-013): an opaque service token is no session
   return { authorization: `Bearer svc.${role}.token` };
