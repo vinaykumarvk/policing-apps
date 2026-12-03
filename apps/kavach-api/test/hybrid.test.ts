@@ -14,6 +14,8 @@ import {
   ask, cctnsQueryDb, login, PERSONA, q, scratchKavachDb, startQueryApp, type GatewayCall, type QueryApp, type QueryDb, type Reply,
 } from "./helpers/query-env";
 import { makePdf, SOP_PAGES } from "./helpers/fixtures";
+import { embeddingDown, retrievalDownCheck, routeAccuracy, runMixed, validateMixedSet, type MixedItem } from "../src/evaluation/mixed";
+import { buildHybridHooks } from "../src/query/hybrid";
 
 const GNT_THEFT = "SELECT count(*) AS count FROM cctns.t_fir_registration f JOIN cctns.t_crime_details d ON d.fir_id = f.fir_id WHERE d.crime_head_cd IN ('PRP_THF', 'PRP_BUR', 'PRP_VTH')";
 
@@ -320,5 +322,45 @@ describe("TC-005-18 / AT-FR005-11 PII masked in hybrid payloads (D-PII-CANARY)",
     for (const c of calls) for (const v of [CANARY.name, CANARY.mobile, CANARY.uid, "Zorvath", "Quillane", "జోర్వత్", "Gandhi Nagar"]) {
       expect(c.raw, `${c.useCase} payload leaked "${v}"`).not.toContain(v);
     }
+  });
+});
+
+describe("TS-FR005-ACC-01 runner logic (eval --set MIXED) on a synthetic in-memory item — NOT the operator's MIXED set", () => {
+  const item = (documents: string[]): MixedItem => ({
+    id: "synthetic-1", language: "en", question: "How many theft cases were registered and what does the SOP require?",
+    expected_sql: GNT_THEFT, expects_docs: true, scope_paths: [PERSONA["P-AN-GNT"].paths[0]],
+    expected_result: { columns: ["count"], rows: [[1]], orderSensitive: false, documents },
+  });
+
+  it("item passes ⇔ BOTH, rows match, ≥ 1 resolvable citation from an expected document; fails with the reason otherwise", async () => {
+    qa.gw.setScript(hybridScript({ route: "BOTH" }));
+    const shaOf = (await qa.kavach.query("SELECT sha256 FROM kavach.document WHERE document_id = $1", [docId])).rows[0].sha256.trim();
+    const ok = await runMixed(qa.app.kavach.nlDeps, qa.kavach, [item([shaOf])]);
+    expect(ok.passes, JSON.stringify(ok.results)).toBe(1);
+    const wrongDoc = await runMixed(qa.app.kavach.nlDeps, qa.kavach, [item(["f".repeat(64)])]);
+    expect(wrongDoc.results[0]).toMatchObject({ pass: false, reason: "no citation from an expected document" });
+    qa.gw.setScript(hybridScript({ route: "SQL" }));
+    const wrongRoute = await runMixed(qa.app.kavach.nlDeps, qa.kavach, [item([shaOf])]);
+    expect(wrongRoute.results[0]).toMatchObject({ pass: false, reason: "route SQL" });
+  });
+
+  it("AMB-05 route accuracy uses hybrid.decide on the masked question; retrieval-down check: BOTH → notice, DOCS → 503", async () => {
+    qa.gw.setScript(hybridScript({ route: "BOTH" }));
+    const n0 = qa.gw.calls.length;
+    const acc = await routeAccuracy(qa.app.kavach.nlDeps, [
+      { id: "m", question: "q1 with 9876543210", language: "en", expects_docs: true, expected_sql: "SELECT 1" },
+      { id: "s", question: "q2", language: "en", expects_docs: false, expected_sql: "SELECT 1" },
+    ]);
+    expect(acc).toMatchObject({ accuracy: 0.5, total: 2, misses: [{ id: "s", expected: "SQL", got: "BOTH" }] });
+    for (const c of since(n0)) expect(c.raw).not.toContain("9876543210");
+    const downDeps = { ...qa.app.kavach.nlDeps, hybrid: buildHybridHooks({ kavachPool: qa.kavach, llm: embeddingDown(qa.gw.llm), dictionary: () => qa.app.kavach.dictionary.get() }) };
+    expect(await retrievalDownCheck(downDeps, item([]))).toEqual({ bothNotice: true, docs503: true });
+  });
+
+  it("validateMixedSet: exactly 10 items, ≥ 3 Telugu, each with expects_docs + expected_sql + expected documents", () => {
+    expect(() => validateMixedSet([item(["a"])])).toThrow("exactly 10");
+    const ten = Array.from({ length: 10 }, (_, i) => ({ ...item(["a"]), id: `i${i}`, language: (i < 3 ? "te" : "en") as "en" | "te" }));
+    expect(() => validateMixedSet(ten)).not.toThrow();
+    expect(() => validateMixedSet(ten.map((x, i) => (i === 0 ? { ...x, expected_result: { ...x.expected_result!, documents: [] } } : x)))).toThrow("lacks");
   });
 });
