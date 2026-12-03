@@ -1,9 +1,13 @@
 // kavach-ui session (LLD FR-015 §2.3a/WP-4 "kavach-ui has no direct login", FR-008 §9.4 silent re-launch, AM-P05-M2).
 // Cookie-only: kavach-api sets the httpOnly `kavach_session` cookie on the same origin (/kavach/api proxy); this module
-// never stores, logs or forwards a token. The exchange response's session token is read once, in memory, only for its
-// `exp` (to schedule the silent re-launch) and then dropped; only that number is kept in sessionStorage.
+// never sees, stores, logs or forwards a session token: the exchange answers `{ user }` only (contract amendment, review
+// M-2). The silent re-launch is scheduled from the exchange time + the maximum session life (15 min, ADR-K9); only that
+// number is kept in sessionStorage.
 // A 401 from any API call ends the session in the UI: full-page notice + "Return to the platform", never a login form.
-import { jwtExpMs, readSessionNumber, writeSession } from "./relaunch";
+import { readSessionNumber, writeSession } from "./relaunch";
+
+/** Sessions never outlive 15 min (FR-015 D-6 / ADR-K9); a shorter server value ends in the session-ended notice. */
+export const MAX_SESSION_MS = 15 * 60_000;
 
 /** Same-origin API base: `/kavach/api` behind the proxy (LLD FR-007 §3.3). */
 export const API_BASE = `${import.meta.env.BASE_URL}api`;
@@ -88,12 +92,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
  * the browser exactly once, here; the session arrives as the httpOnly cookie.
  */
 export async function exchangeSso(launchToken: string, delegationToken: string | null): Promise<SessionUser> {
-  const body = await request<{ user: SessionUser; token?: unknown }>("/v1/auth/platform-sso", {
+  const startedAt = Date.now();
+  const body = await request<{ user: SessionUser }>("/v1/auth/platform-sso", {
     method: "POST",
     body: JSON.stringify({ token: launchToken, delegationToken: delegationToken ?? "" }),
   });
-  const expMs = jwtExpMs(body.token);
-  writeSession(SESSION_EXP_KEY, expMs ? String(expMs) : null);
+  const expMs = startedAt + MAX_SESSION_MS;
+  writeSession(SESSION_EXP_KEY, String(expMs));
   return body.user;
 }
 

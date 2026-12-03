@@ -140,7 +140,7 @@ describe("TC-030c delegation token kept server-side", () => {
 });
 
 describe("TC-006 (kavach) valid exchange and session shape", () => {
-  it("200 SessionUser; cookie kavach_session HttpOnly, SameSite=Strict, Max-Age 900; JWT iss = aud = kavach, exp − iat ≤ 900, carries j/postings", async () => {
+  it("200 {user} only (no token in the body); cookie kavach_session HttpOnly, SameSite=Strict, Max-Age 900; JWT iss = aud = kavach, exp − iat ≤ 900, carries j/postings", async () => {
     const app = await freshApp();
     const l = await launchPair(platform, { roles: ["ap_officer", "sp"] });
     const res = await exchange(app, { token: l.token, delegationToken: l.delegationToken });
@@ -160,7 +160,9 @@ describe("TC-006 (kavach) valid exchange and session shape", () => {
     expect(setCookie).toMatch(/Max-Age=900/);
     expect(setCookie).toMatch(/Path=\/kavach\/;/); // never sent to platform-web, platform-api or /domains (review L-1)
     const jwt = sessionCookie(res).slice("kavach_session=".length);
-    expect(jwt).toBe(body.token);
+    // requirement-driven change (contract amendment, review M-2): cookie-only — the body carries the user only
+    expect(Object.keys(body)).toEqual(["user"]);
+    expect(res.body).not.toContain(jwt);
     expect(decodeProtectedHeader(jwt).alg).toBe("HS256");
     const p = decodeJwt(jwt) as Record<string, unknown> & { iat: number; exp: number };
     expect(p.iss).toBe("kavach");
@@ -220,6 +222,23 @@ describe("TC-007 / TC-008 (kavach) single-use launch token", () => {
     for (const r of refused) expect(r.json().error).toBe("PLATFORM_SSO_TOKEN_REPLAYED");
     const rows = await owner.query("SELECT 1 FROM kavach.audit_event WHERE request_id = $1", [l.claims.n]);
     expect(rows.rowCount).toBe(1);
+  });
+});
+
+describe("single-use nonce under concurrency (sso-nonce.ts: advisory lock + existence check in one transaction)", () => {
+  it("20 simultaneous consumes of one launch nonce on separate connections → exactly one true, one audit row", async () => {
+    const { consumeLaunchNonce } = await import("../auth/sso-nonce");
+    const pool = new Pool({ connectionString: testDb().apiUrl, max: 20 });
+    try {
+      const l = await launchPair(platform);
+      const results = await Promise.all(Array.from({ length: 20 }, () => consumeLaunchNonce(pool, l.claims)));
+      expect(results.filter(Boolean)).toHaveLength(1);
+      const rows = await owner.query("SELECT 1 FROM kavach.audit_event WHERE request_id = $1", [l.claims.n]);
+      expect(rows.rowCount).toBe(1);
+      expect(await consumeLaunchNonce(pool, l.claims)).toBe(false);
+    } finally {
+      await pool.end();
+    }
   });
 });
 

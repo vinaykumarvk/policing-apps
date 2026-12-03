@@ -59,6 +59,11 @@ export interface PlatformSsoOptions {
   onIssued?: (issued: { token: string; user: PlatformSsoUser; roles: string[] }, claims: LaunchClaims, verified: unknown) => Promise<void>;
   /** Shape of `user` in the 200 response (kavach: contract SessionUser). Default: the local user row plus roles. */
   responseUser?: (user: PlatformSsoUser, roles: string[], claims: LaunchClaims, verified: unknown) => Record<string, unknown>;
+  /**
+   * Cookie-only session (kavach, contract amendment for review M-2): the 200 body is `{ user }` only — the session token
+   * travels solely in the httpOnly cookie, so no same-origin script can read it. Default false (domain apps unchanged).
+   */
+  omitTokenInBody?: boolean;
   /** Clock (tests). */
   now?: () => Date;
 }
@@ -194,7 +199,7 @@ export function registerPlatformSsoRoute(app: FastifyInstance, o: PlatformSsoOpt
       o.auth.setAuthCookie(reply, token);
       request.log.info({ event: "platform_sso", app: o.appId, jti: claims.n, u: claims.u, outcome: "OK" }, "platform SSO login");
       const responseUser = o.responseUser ? o.responseUser(user, roles, claims, verified) : { ...user, roles };
-      return { user: responseUser, token };
+      return o.omitTokenInBody ? { user: responseUser } : { user: responseUser, token };
     },
   );
 }

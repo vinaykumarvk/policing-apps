@@ -97,6 +97,7 @@ export async function registerKavachAuthRoutes(app: FastifyInstance, deps: Kavac
       queryFn: (text, params) => deps.pool.query(text, params),
       jwks: deps.jwks,
       bodyExtra: "delegationToken",
+      omitTokenInBody: true, // cookie-only session: the 200 body is { user } (review M-2, contract amendment)
       now: deps.now,
       onVerified: async (claims, body): Promise<VerifiedLaunch> => {
         if (claims.j.length === 0 && claims.p !== PLATFORM_ADMIN_PERSONA) {

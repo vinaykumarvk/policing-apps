@@ -1,6 +1,6 @@
 // kavach-ui browser fixtures: the kavach-api is mocked IN THE BROWSER (page.route on the same-origin /kavach/api proxy
 // path), with contract-shaped responses (API-KAV-AUTH-001..003, SessionUser). No backend, database or secret is used;
-// the "tokens" are opaque test strings (the exchange response carries an unsigned JWT-shaped value only for its exp).
+// the "tokens" are opaque test strings; the exchange answers { user } and a Set-Cookie (cookie-only session).
 // The real token chain (platform launch → kavach-api exchange) is covered by apps/kavach-api platform-sso-chain.test.ts.
 import type { Page, Request } from "@playwright/test";
 import en from "../../../apps/kavach-ui/src/locales/en";
@@ -25,15 +25,6 @@ export const PERSONAS = {
   analyst: { username: "p-an-gnt", displayName: "Analyst Guntur", roles: ["ap_analyst", "analyst"], scopePaths: ["ap.rng_guntur.dst_2814"] },
   admin: { username: "p-admin", displayName: "Platform Admin", roles: ["platform_administrator"], scopePaths: [] },
 } satisfies Record<string, Persona>;
-
-function b64url(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
-}
-
-/** Unsigned JWT-shaped session token: the UI reads only its exp (silent re-launch scheduling). */
-export function fakeSessionToken(expSeconds = Math.floor(Date.now() / 1000) + 900): string {
-  return `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({ iss: "kavach", aud: "kavach", exp: expSeconds, jti: "j" })}.sig`;
-}
 
 export interface MockOptions {
   persona?: Persona;
@@ -87,7 +78,7 @@ export async function mockKavachApi(page: Page, o: MockOptions = {}): Promise<Mo
       status: 200,
       contentType: "application/json",
       headers: { "set-cookie": "kavach_session=opaque; Path=/; HttpOnly; SameSite=Strict; Max-Age=900" },
-      body: JSON.stringify({ user, token: fakeSessionToken() }),
+      body: JSON.stringify({ user }), // cookie-only: the exchange answers { user } (contract amendment)
     });
   });
   await page.route("**/kavach/api/v1/auth/me", async (route) => {
