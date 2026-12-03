@@ -185,18 +185,22 @@ def run_compute(conn, district_path: str | None, crime_head: str | None, now=Non
                     fc = forecast(series[(d, h)], 4, f"{h}|{d}")
                     fallbacks += int(fc.fallback)
                     n_series += 1
-                    for i in range(4):
-                        cur.execute(
-                            """INSERT INTO analytics.forecast_result
-                                 (model_version_id, district_path, crime_head_cd, week_start, predicted, lower_80,
-                                  upper_80, computed_at)
-                               VALUES (%s, %s::ltree, %s, %s, %s, %s, %s, %s)
-                               ON CONFLICT (model_version_id, district_path, crime_head_cd, week_start)
-                               DO UPDATE SET predicted = EXCLUDED.predicted, lower_80 = EXCLUDED.lower_80,
-                                             upper_80 = EXCLUDED.upper_80, computed_at = EXCLUDED.computed_at""",
-                            (mv["model_version_id"], d, h, last + timedelta(days=7 * (i + 1)), float(fc.predicted[i]),
-                             float(fc.lower_80[i]), float(fc.upper_80[i]), computed_at),
-                        )
+                    target = [last + timedelta(days=7 * (i + 1)) for i in range(4)]
+                    # upsert as DELETE + INSERT in this transaction: the analytics login holds INSERT, SELECT, DELETE on
+                    # result tables (schema-roles.sql), not UPDATE
+                    cur.execute(
+                        """DELETE FROM analytics.forecast_result WHERE model_version_id = %s AND district_path = %s::ltree
+                             AND crime_head_cd = %s AND week_start = ANY(%s)""",
+                        (mv["model_version_id"], d, h, target),
+                    )
+                    cur.executemany(
+                        """INSERT INTO analytics.forecast_result
+                             (model_version_id, district_path, crime_head_cd, week_start, predicted, lower_80, upper_80,
+                              computed_at)
+                           VALUES (%s, %s::ltree, %s, %s, %s, %s, %s, %s)""",
+                        [(mv["model_version_id"], d, h, target[i], float(fc.predicted[i]), float(fc.lower_80[i]),
+                          float(fc.upper_80[i]), computed_at) for i in range(4)],
+                    )
             nodes = [(d, series) for d in sel_d] + [("ap", None)]
             for node, _ in nodes:
                 for h in heads:
