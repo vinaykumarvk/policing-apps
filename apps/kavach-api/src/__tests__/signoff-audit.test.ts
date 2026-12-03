@@ -85,8 +85,13 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
     expect([...routeConfigs.keys()].sort()).toEqual([
-      "kavachAnalyseImage", "kavachAskQuestion", "kavachForwardSignoff", "kavachIngestDocument", "signOffAiOutput", "updateAiOutputType",
+      "kavachAcknowledgeAlert", "kavachAnalyseImage", "kavachAskQuestion", "kavachCloseAlert", "kavachComputeHotspots", "kavachCreateAlertRule",
+      "kavachForwardSignoff", "kavachIngestDocument", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
     ]);
+    // FR-011 (P16): the five audited FR-011 routes are audited once, by the onResponse hook via their route config
+    for (const [file, action] of [["alert-rules", "alert_rule.create"], ["alert-rules", "alert_rule.update"], ["alerts", "alert.acknowledge"], ["alerts", "alert.close"], ["map", "analytics.hotspots.compute"]]) {
+      expect(readFileSync(join(SRC, "routes", `${file}.routes.ts`), "utf8")).toContain(`auditAction: "${action}"`);
+    }
     // FR-005 / FR-006 (P14): document.ingest and image.analyse are audited once, by the hook via their route config
     expect(readFileSync(join(SRC, "routes", "documents.routes.ts"), "utf8")).toMatch(/auditAction: "document\.ingest"/);
     expect(readFileSync(join(SRC, "routes", "images.routes.ts"), "utf8")).toMatch(/auditAction: "image\.analyse"/);

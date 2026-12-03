@@ -17,7 +17,9 @@ import {
 } from "@puda/api-integrations";
 import type { KavachConfig } from "./config";
 import { createKavachPool } from "./db";
-import { noopAlertHook, type AlertRuleHook } from "./events/alert-hook";
+import type { AlertRuleHook } from "./events/alert-hook";
+import { alertRuleHook } from "./alerts/rule-hook";
+import { alertAutoCloseDays } from "./alerts/auto-close-job";
 import { createFirConsumer } from "./events/fir-consumer";
 import { checkConnectorInProcess, checkDb, checkKafka, consumerLag } from "./health/readiness";
 import { createJobRegistry } from "./worker/job-registry";
@@ -50,6 +52,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (!v || !v.trim()) throw new Error(`FATAL: ${name} is required in worker mode`);
     return v.trim();
   };
+  alertAutoCloseDays(env); // FR-011 §9.5: ALERT_AUTO_CLOSE_DAYS 1..90 (FATAL names the variable)
   const kafkaBrokers = need("KAFKA_BROKERS");
   const cctnsBaseUrl = need("CCTNS_SIM_BASE_URL");
   if (!/^https?:\/\/[^\s]+$/.test(cctnsBaseUrl)) throw new Error("FATAL: CCTNS_SIM_BASE_URL must be an http(s) URL");
@@ -93,7 +96,7 @@ async function untilOk(label: string, fn: () => Promise<unknown>, stopped: () =>
 
 export interface StartWorkerOptions {
   env?: NodeJS.ProcessEnv;
-  /** FR-011 registers its hook here; default noopAlertHook */
+  /** FR-011 alert-rule hook (LLD FR-011 §9.1, D-10); default alertRuleHook (tests inject stubs) */
   alertHook?: AlertRuleHook;
   /** Fastify request logging of the health server (default true; in-process tests pass false) */
   httpLogger?: boolean;
@@ -128,7 +131,7 @@ export async function startWorker(config: KavachConfig, opts: StartWorkerOptions
     intervalMs: wc.pollIntervalMs,
     log,
   });
-  const consumer = createFirConsumer({ kafka, pool, connector, dlqProducer, alertHook: opts.alertHook ?? noopAlertHook, log, groupId: wc.consumerGroup });
+  const consumer = createFirConsumer({ kafka, pool, connector, dlqProducer, alertHook: opts.alertHook ?? alertRuleHook, log, groupId: wc.consumerGroup });
   const abort = new AbortController();
   const registry = createJobRegistry({ pool, log, signal: abort.signal });
 

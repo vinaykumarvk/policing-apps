@@ -13,6 +13,12 @@ export interface FirEventRow {
   lon: number | null;
   lat: number | null;
   geo_precision: "OCCURRENCE" | "STATION" | "NONE";
+  /** LLD FR-011 D-1 / F-014 KPI and grid facts (A-10) */
+  fir_status_cd: string | null;
+  final_report_at_utc: Date | null;
+  arrest_at_utc: Date[];
+  h3_r7: string | null;
+  h3_r8: string | null;
 }
 
 export interface AlertRuleHook {

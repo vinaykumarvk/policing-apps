@@ -69,7 +69,12 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
   const { t } = useTranslation();
   setCacheOwner(userId);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState("");
+  // FR-011 SCR-008 pendency drill-down: #/query?q=<prefilled question> (never auto-submitted)
+  const [draft, setDraft] = useState(() => {
+    const i = window.location.hash.indexOf("?");
+    const q = i >= 0 ? new URLSearchParams(window.location.hash.slice(i + 1)).get("q") : null;
+    return q ? q.slice(0, MAX) : "";
+  });
   const [invalid, setInvalid] = useState(false);
   const [pending, setPending] = useState(false);
   const [step, setStep] = useState(0);

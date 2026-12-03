@@ -22,6 +22,9 @@
   --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.12);
 
   --z-header: 50;
+  /* LLD FR-011 §10.5: shell heights used by the crime map */
+  --app-bar-height: 3.5rem;
+  --bottom-nav-height: 4rem;
   --bp-mobile: 22.5rem;
   --bp-tablet: 48rem;
   --bp-desktop: 80rem;
@@ -2124,4 +2127,11 @@ textarea.error {
 /* FR-016 D-10 / UX Q-010: Telugu glyphs need extra line height (Noto Sans Telugu). */
 :lang(te) {
   line-height: 1.6;
+}
+
+/* LLD FR-011 §10.5: no bottom nav at >= 48rem */
+@media (min-width: 48rem) {
+  :root {
+    --bottom-nav-height: 0rem;
+  }
 }
