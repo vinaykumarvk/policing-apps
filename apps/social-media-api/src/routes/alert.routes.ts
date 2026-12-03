@@ -6,6 +6,13 @@ import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { generateAndLogWatermark } from "../services/watermark";
 import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
+import { pool } from "../db";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
+import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { requestAiEscalation } from "../services/auto-escalation";
+
+/** sm_alert workflow escalations (S-6): entering ESCALATED_* is an approval event of the legacy gate. */
+const ESCALATING_TRANSITIONS = new Set(["ESCALATE_SUP", "ESCALATE_CR", "AUTO_ESCALATE"]);
 
 const requireAnalyst = createRoleGuard(["ANALYST", "SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -104,16 +111,71 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
+  // S-6 (API-LEG-005): workflow transitions. ESCALATE_SUP / ESCALATE_CR by an officer are OFFICER-sourced: the
+  // escalation_source is set in the same transaction as the transition and they are not gated (an open AI escalation
+  // cannot be relabelled → 409 AI_GATE_ORIGIN_ONE_WAY). AUTO_ESCALATE is AI-sourced: without a decision it is raise-only
+  // (pending request + ESCALATION output, no state change); with {decision, basis} it is a sign-off whose registry
+  // handler runs the transition on the sign-off client (signOffAndApply).
   app.post("/api/v1/alerts/:id/transition", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, required: ["transitionId"], properties: { transitionId: { type: "string" }, remarks: { type: "string" } } },
+      body: {
+        type: "object", additionalProperties: false, required: ["transitionId"],
+        properties: { transitionId: { type: "string", maxLength: 100 }, remarks: { type: "string", maxLength: 2000 }, ...LEGACY_SIGNOFF_PROPERTIES },
+        dependencies: { decision: ["basis"], basis: ["decision"], modifiedPayload: ["decision"] },
+      },
     },
   }, async (request, reply) => {
     try {
       const { id } = request.params as { id: string };
-      const { transitionId, remarks } = request.body as { transitionId: string; remarks?: string };
+      const body = request.body as { transitionId: string; remarks?: string } & Partial<SignoffBody>;
+      const { transitionId, remarks } = body;
       const { userId, roles } = request.authUser!;
+
+      if (transitionId === "AUTO_ESCALATE") {
+        if (!body.decision) {
+          const cur = await query(`SELECT state_id FROM sm_alert WHERE alert_id = $1`, [id]);
+          if (cur.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+          if (cur.rows[0].state_id !== "NEW") return sendError(reply, 409, "INVALID_STATE", "AUTO_ESCALATE is not allowed from the current state");
+          const outputId = await requestAiEscalation(id, remarks || "Automatic escalation recommended", "auto-escalate");
+          if (!outputId) return sendError(reply, 409, "CONFLICT", "Alert already has pending escalation");
+          return { success: true, pending: true, newStateId: cur.rows[0].state_id, outputId, outputIds: [outputId] };
+        }
+        return sendOutcome(
+          reply,
+          await runLegacySignoff(legacyDeps(), request, `sm_alert:${id}`, body as SignoffBody, { transitionId, ...(remarks ? { remarks } : {}) }),
+        );
+      }
+
+      if (ESCALATING_TRANSITIONS.has(transitionId)) {
+        // OFFICER-sourced: source + transition in ONE transaction (the source is set before the state entry)
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const cur = await client.query(`SELECT alert_id FROM sm_alert WHERE alert_id = $1 FOR UPDATE`, [id]);
+          if (cur.rows.length === 0) {
+            await client.query("ROLLBACK");
+            return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+          }
+          await client.query(
+            `UPDATE sm_alert SET escalation_source = 'OFFICER', approval_requested_by = $2, approval_requested_at = NOW() WHERE alert_id = $1`,
+            [id, userId],
+          );
+          const result = await executeTransition(id, "sm_alert", transitionId, userId, "OFFICER", roles, remarks, undefined, client);
+          if (!result.success) {
+            await client.query("ROLLBACK");
+            if (result.error && /^AI_GATE_[A-Z_]+/.test(result.error)) return sendGateError(reply, Object.assign(new Error(result.error), { code: "P0001" }));
+            return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Alert transition failed");
+          }
+          await client.query("COMMIT");
+          return { success: true, newStateId: result.newStateId };
+        } catch (err) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
 
       const result = await executeTransition(
         id, "sm_alert", transitionId, userId, "OFFICER", roles, remarks,
@@ -124,8 +186,7 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       }
       return { success: true, newStateId: result.newStateId };
     } catch (err: unknown) {
-      request.log.error(err, "Failed to execute alert transition");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 
@@ -143,7 +204,10 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
           assignTo: { type: "string", format: "uuid" },
           sharedWith: { type: "string" },
           shareType: { type: "string", enum: ["INTERNAL", "EXTERNAL_AGENCY", "PLATFORM_REPORT"] },
+          // API-LEG-004: accepted with ESCALATE; an officer's ESCALATE is OFFICER-sourced and not gated (LLD §5 S-5)
+          ...LEGACY_SIGNOFF_PROPERTIES,
         },
+        dependencies: { decision: ["basis"], basis: ["decision"], modifiedPayload: ["decision"] },
       },
     },
   }, async (request, reply) => {
@@ -156,7 +220,7 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       const { userId } = request.authUser!;
 
       // Verify alert exists
-      const alertResult = await query(`SELECT alert_id, state_id FROM sm_alert WHERE alert_id = $1`, [id]);
+      const alertResult = await query(`SELECT alert_id, state_id, priority FROM sm_alert WHERE alert_id = $1`, [id]);
       if (alertResult.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
 
       switch (actionType) {
@@ -169,11 +233,20 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
           return { success: true, action: "ACKNOWLEDGE", alertId: id };
         }
         case "ESCALATE": {
+          // S-5 (§3.3 residual): no ESCALATE from an escalated alert — a repeat would only raise the priority
+          if (String(alertResult.rows[0].state_id ?? "").startsWith("ESCALATED")) {
+            return sendError(reply, 409, "CONFLICT", "Alert is already escalated");
+          }
+          const { decision } = request.body as { decision?: string };
+          if (decision === "MODIFY") throw signoffError("AI_SIGNOFF_MODIFY_NOT_ALLOWED");
           const newPriority = alertResult.rows[0].priority === "HIGH" ? "CRITICAL" : "HIGH";
+          // OFFICER-sourced (escalation_source + requester in the same statement); an open AI escalation cannot be
+          // relabelled (409 AI_GATE_ORIGIN_ONE_WAY)
           await query(
-            `UPDATE sm_alert SET priority = $1, assigned_to = $2, state_id = 'ESCALATED', updated_at = NOW(), row_version = row_version + 1
+            `UPDATE sm_alert SET priority = $1, assigned_to = $2, state_id = 'ESCALATED', escalation_source = 'OFFICER',
+                    approval_requested_by = $4, approval_requested_at = NOW(), updated_at = NOW(), row_version = row_version + 1
              WHERE alert_id = $3`,
-            [newPriority, assignTo || null, id],
+            [newPriority, assignTo || null, id, userId],
           );
           return { success: true, action: "ESCALATE", alertId: id, newPriority };
         }
@@ -198,8 +271,7 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
           return sendError(reply, 400, "INVALID_ACTION", `Unknown action: ${actionType}`);
       }
     } catch (err: unknown) {
-      request.log.error(err, "Failed to execute alert action");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 

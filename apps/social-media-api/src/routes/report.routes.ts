@@ -10,6 +10,10 @@ import { generateAndLogWatermark } from "../services/watermark";
 import { interpolateTemplate } from "../services/template-interpolator";
 import { getMappings } from "../services/legal-mapper";
 import { dataScope, scopeSlot } from "../scope-filter";
+import { pool } from "../db";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
+import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { linkGeneratedDraft } from "../services/report-ai-draft";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -113,10 +117,11 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   });
 
   app.post("/api/v1/reports", {
-    schema: { body: { type: "object", additionalProperties: false, required: ["caseId", "title"], properties: { caseId: { type: "string", format: "uuid" }, title: { type: "string" }, templateId: { type: "string" } } } },
+    // API-LEG-016: outputId = the DRAFTED_DOCUMENT of POST /reports/generate whose text this report carries
+    schema: { body: { type: "object", additionalProperties: false, required: ["caseId", "title"], properties: { caseId: { type: "string", format: "uuid" }, title: { type: "string" }, templateId: { type: "string" }, content_jsonb: { type: "object" }, outputId: { type: "string", format: "uuid" } } } },
   }, async (request, reply) => {
     try {
-      const { caseId, title, templateId } = request.body as { caseId: string; title: string; templateId?: string };
+      const { caseId, title, templateId, content_jsonb, outputId } = request.body as { caseId: string; title: string; templateId?: string; content_jsonb?: Record<string, unknown>; outputId?: string };
       const { userId } = request.authUser!;
       const unitId = request.authUser?.unitId || null;
 
@@ -127,16 +132,29 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
 
       const refResult = await query(`SELECT 'TEF-RPT-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('sm_report_ref_seq')::text, 6, '0') AS ref`);
       const reportRef = refResult.rows[0].ref;
-      const result = await query(
-        `INSERT INTO report_instance (case_id, title, template_id, created_by, unit_id, report_ref) VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING report_id, report_ref, case_id, title, state_id, created_by, created_at`,
-        [caseId, title, templateId || null, userId, unitId, reportRef],
-      );
-      reply.code(201);
-      return { report: result.rows[0] };
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const result = await client.query(
+          `INSERT INTO report_instance (case_id, title, template_id, created_by, unit_id, report_ref, content_jsonb)
+           VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::jsonb, '{}'::jsonb))
+           RETURNING report_id, report_ref, case_id, title, state_id, created_by, created_at`,
+          [caseId, title, templateId || null, userId, unitId, reportRef, content_jsonb === undefined ? null : JSON.stringify(content_jsonb)],
+        );
+        const report = result.rows[0];
+        let aiOutputId: string | null = null;
+        if (outputId) aiOutputId = await linkGeneratedDraft(client, request, report.report_id, outputId);
+        await client.query("COMMIT");
+        reply.code(201);
+        return { report: { ...report, ai_output_id: aiOutputId, ai_assisted: aiOutputId !== null }, outputId: aiOutputId };
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
     } catch (err: unknown) {
-      request.log.error(err, "Failed to create report");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 
@@ -147,7 +165,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       const { id } = request.params as { id: string };
       const result = await query(
         `SELECT report_id, report_ref, case_id, template_id, title, content_jsonb, state_id, row_version,
-                created_by, approved_by, exported_at, created_at, updated_at
+                created_by, approved_by, exported_at, created_at, updated_at, ai_assisted, ai_output_id
          FROM report_instance WHERE report_id = $1`,
         [id],
       );
@@ -165,15 +183,16 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   app.patch("/api/v1/reports/:id", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, properties: { content_jsonb: { type: "object" }, title: { type: "string" } } },
+      // API-LEG-017: outputId links a generated draft; an edit of an AI-assisted draft raises a fresh output (§5.1)
+      body: { type: "object", additionalProperties: false, properties: { content_jsonb: { type: "object" }, title: { type: "string" }, outputId: { type: "string", format: "uuid" } } },
     },
   }, async (request, reply) => {
     try {
       const { id } = request.params as { id: string };
-      const { content_jsonb, title } = request.body as { content_jsonb?: Record<string, unknown>; title?: string };
+      const { content_jsonb, title, outputId } = request.body as { content_jsonb?: Record<string, unknown>; title?: string; outputId?: string };
       const { userId } = request.authUser!;
 
-      const existing = await query(`SELECT state_id, template_id FROM report_instance WHERE report_id = $1`, [id]);
+      const existing = await query(`SELECT state_id, template_id, ai_assisted FROM report_instance WHERE report_id = $1`, [id]);
       if (existing.rows.length === 0) return send404(reply, "REPORT_NOT_FOUND", "Report not found");
       if (existing.rows[0].state_id !== "DRAFT") {
         return sendError(reply, 409, "NOT_DRAFT", "Only DRAFT reports can be edited");
@@ -191,17 +210,36 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         updates.push(`title = $${paramIdx++}`);
         params.push(title);
       }
-      if (updates.length === 0) {
+      if (updates.length === 0 && !outputId) {
         return sendError(reply, 400, "NO_CHANGES", "No fields to update");
       }
       updates.push(`updated_at = NOW()`);
       params.push(id);
 
-      const result = await query(
-        `UPDATE report_instance SET ${updates.join(", ")} WHERE report_id = $${paramIdx}
-         RETURNING report_id, report_ref, title, content_jsonb, state_id, updated_at`,
-        params,
-      );
+      const client = await pool.connect();
+      let result;
+      try {
+        await client.query("BEGIN");
+        result = await client.query(
+          `UPDATE report_instance SET ${updates.join(", ")} WHERE report_id = $${paramIdx}
+           RETURNING report_id, report_ref, title, content_jsonb, state_id, updated_at, ai_assisted, ai_output_id`,
+          params,
+        );
+        if (outputId) {
+          await linkGeneratedDraft(client, request, id, outputId);
+        } else if (existing.rows[0].ai_assisted === true && content_jsonb !== undefined) {
+          // §5.1: the signed content must equal the stored content — an edited AI draft needs a fresh output
+          await linkGeneratedDraft(client, request, id, null);
+        }
+        const fresh = await client.query(`SELECT ai_assisted, ai_output_id FROM report_instance WHERE report_id = $1`, [id]);
+        result.rows[0] = { ...result.rows[0], ...fresh.rows[0] };
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
 
       // Audit log
       await query(
@@ -212,8 +250,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
 
       return { report: result.rows[0] };
     } catch (err: unknown) {
-      request.log.error(err, "Failed to update report");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 
@@ -536,42 +573,67 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
     }
   });
 
+  // S-13 (API-LEG-012): APPROVE / REJECT of an ai_assisted report are sign-offs (thin wrapper over signOffAndApply; the
+  // report_instance handler stamps approved_by + swaps the link in one statement and runs the transition on the same
+  // client). Non-AI reports keep the route, with the approval stamp and the transition in ONE transaction.
   app.post("/api/v1/reports/:id/transition", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, required: ["transitionId"], properties: { transitionId: { type: "string" }, remarks: { type: "string" } } },
+      body: {
+        type: "object", additionalProperties: false, required: ["transitionId"],
+        properties: { transitionId: { type: "string", maxLength: 100 }, remarks: { type: "string", maxLength: 2000 }, ...LEGACY_SIGNOFF_PROPERTIES },
+        dependencies: { decision: ["basis"], basis: ["decision"], modifiedPayload: ["decision"] },
+      },
     },
   }, async (request, reply) => {
     try {
       const { id } = request.params as { id: string };
-      const { transitionId, remarks } = request.body as { transitionId: string; remarks?: string };
+      const body = request.body as { transitionId: string; remarks?: string } & Partial<SignoffBody>;
+      const { transitionId, remarks } = body;
       const { userId, roles } = request.authUser!;
 
       // FR-08 AC-05: Four-eyes check — approver must differ from report creator
-      const reportData = await query(`SELECT created_by, state_id FROM report_instance WHERE report_id = $1`, [id]);
+      const reportData = await query(`SELECT created_by, state_id, ai_assisted FROM report_instance WHERE report_id = $1`, [id]);
       if (reportData.rows.length === 0) {
         return sendError(reply, 404, "REPORT_NOT_FOUND", "Report not found");
       }
       const availableTransitions = getAvailableTransitions("sm_report", reportData.rows[0].state_id);
       const targetTransition = availableTransitions.find((t: any) => t.transitionId === transitionId);
-      if (targetTransition?.toStateId === "APPROVED") {
-        if (reportData.rows[0].created_by === userId) {
-          return sendError(reply, 403, "FOUR_EYES_VIOLATION", "Report creator cannot approve their own report");
-        }
-        // Set approved_by
-        await query(`UPDATE report_instance SET approved_by = $1, updated_at = NOW() WHERE report_id = $2`, [userId, id]);
+      if (targetTransition?.toStateId === "APPROVED" && reportData.rows[0].created_by === userId) {
+        return sendError(reply, 403, "FOUR_EYES_VIOLATION", "Report creator cannot approve their own report");
       }
 
-      const result = await executeTransition(
-        id, "sm_report", transitionId, userId, "OFFICER", roles, remarks,
-      );
-      if (!result.success) {
-        return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Report transition failed");
+      if (reportData.rows[0].ai_assisted === true && (transitionId === "APPROVE" || transitionId === "REJECT")) {
+        if (!body.decision || !body.basis) throw signoffError("VALIDATION_ERROR", "decision and basis are required to approve or reject an AI-assisted report");
+        if (transitionId === "REJECT" && body.decision !== "REJECT") throw signoffError("VALIDATION_ERROR", "REJECT needs decision REJECT");
+        return sendOutcome(
+          reply,
+          await runLegacySignoff(legacyDeps(), request, `report_instance:${id}`, body as SignoffBody, { transitionId, ...(remarks ? { remarks } : {}) }),
+        );
       }
-      return { success: true, newStateId: result.newStateId };
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        if (targetTransition?.toStateId === "APPROVED") {
+          await client.query(`UPDATE report_instance SET approved_by = $1, updated_at = NOW() WHERE report_id = $2`, [userId, id]);
+        }
+        const result = await executeTransition(id, "sm_report", transitionId, userId, "OFFICER", roles, remarks, undefined, client);
+        if (!result.success) {
+          await client.query("ROLLBACK");
+          if (result.error && /^AI_GATE_[A-Z_]+/.test(result.error)) return sendGateError(reply, Object.assign(new Error(result.error), { code: "P0001" }));
+          return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Report transition failed");
+        }
+        await client.query("COMMIT");
+        return { success: true, newStateId: result.newStateId };
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
     } catch (err: unknown) {
-      request.log.error(err, "Failed to execute report transition");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      return sendGateError(reply, err, request.log);
     }
   });
 }

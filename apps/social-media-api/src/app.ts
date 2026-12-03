@@ -9,6 +9,7 @@ import swaggerUi from "@fastify/swagger-ui";
 import { registerAuthMiddleware } from "./middleware/auth";
 import { registerSocialMediaPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
+import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff-audit";
 import { setLogContext } from "./log-context";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerAlertRoutes } from "./routes/alert.routes";
@@ -177,6 +178,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
   // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
   registerDirectLoginGate(app);
+  // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only, BEFORE the session
+  // middleware (FR-012 §4.10).
+  registerSmDelegationAuth(app);
   registerAuthMiddleware(app);
   registerSocialMediaPlatformAuthMiddleware(app);
   registerAuditLogger(app);
@@ -250,6 +254,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   await registerLlmRoutes(app);
   await registerPipelineRoutes(app);
   await registerReportGenerateRoutes(app);
+  // FR-012 API-SIGN-001..006 with the Social Media legacyStateRegistry (registry DB check: index.ts before listen)
+  await registerSmAiSignoff(app);
 
   // Config governance routes
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });

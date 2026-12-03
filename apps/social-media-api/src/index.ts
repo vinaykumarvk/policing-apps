@@ -9,6 +9,10 @@ async function main() {
   await assertSecurityConfigAtStartup({ appId: "social-media", requiresPlatformLoginUrl: true });
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
+  // FR-012-legacy §4.2 startup check: every trg_gate table needs a LegacyStateHandler, else exit 1 before listening.
+  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff-audit");
+  if (!(await startupRegistryCheck(undefined, undefined, undefined, app.log))) return;
+  let expirySweep: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.SM_API_PORT || 3004);
   const host = process.env.SM_API_HOST || "0.0.0.0";
 
@@ -33,6 +37,7 @@ async function main() {
       await shutdownScreenshotService();
       const { stopSlaScheduler } = await import("./sla-scheduler");
       stopSlaScheduler();
+      if (expirySweep) await expirySweep.stop();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -63,6 +68,11 @@ async function main() {
 
     const { startSlaScheduler } = await import("./sla-scheduler");
     startSlaScheduler();
+
+    // FR-012 §4.8 / AC-012-5: per-app ai_output expiry sweep (5 min, advisory-locked)
+    const { startExpirySweep } = await import("@puda/ai-signoff");
+    const { pool } = await import("./db");
+    expirySweep = startExpirySweep(pool, { app: "social-media", log: app.log, onExpired: (n) => auditExpired(n) });
 
     const { startConnectorScheduler } = await import("./connector-scheduler");
     startConnectorScheduler();
