@@ -141,6 +141,9 @@ export async function newModelVersion(db: pg.Pool, modelName: string, status = "
      VALUES ($1, 'p16-' || gen_random_uuid(), $2, $3, repeat('b', 64), '{}'::jsonb) RETURNING model_version_id::text AS id`,
     [modelName, type, status],
   );
+  // AM-013-1 (P17): a version is born CANDIDATE (insert trigger); the owner moves it to the requested status in place of
+  // the FR-013 harness (test setup only), so APPROVED fixtures really serve
+  if (status !== "CANDIDATE") await db.query("UPDATE kavach.model_version SET status = $2 WHERE model_version_id = $1", [r.rows[0].id, status]);
   return r.rows[0].id;
 }
 

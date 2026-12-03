@@ -3,7 +3,7 @@
 // the MVs carry no RLS). A tile whose source is unavailable (no APPROVED model, no stored batch, query failure) answers
 // value null — never 0 (D-12). Node tiles are cached in process for 30 s keyed (level, node, from, to) (D-14).
 import type { Pool } from "pg";
-import { usablePayload } from "@puda/ai-signoff";
+import { effectiveAreas, type Area } from "../recommendations/read";
 import { addDays, currentShift, istWeekStart } from "../geo/time";
 import { containingDistrict } from "../geo/area";
 import { storedLayer } from "../map/stored-layers";
@@ -188,22 +188,15 @@ async function qh(c: KpiContext): Promise<TileValue> {
     }
     p.areas.push({ rankNo: x.rank_no, psCd: x.ps_cd, beatOfficers: x.beat_officers, vehicles: x.vehicles, cellGeom: x.cell_geom });
   }
-  // SIGNED_MODIFIED: the effective allocation is the signed modified payload (LLD FR-014 §5.4)
+  // SIGNED_MODIFIED: the effective allocation is the signed modified payload — the same effectiveAreas as the
+  // recommendation reads (LLD FR-014 §5.4, D-12; usablePayload is the only downstream read of the gated output)
   const modified = [...plans.values()].filter((p) => p.status === "SIGNED_MODIFIED");
   if (modified.length > 0) {
     const client = await c.pool.connect();
     try {
       for (const p of modified) {
-        const up = (await usablePayload(client, p.outputId)).payload as { areas?: Array<Record<string, unknown>> };
-        const byRank = new Map((up.areas ?? []).map((a) => [Number(a.rankNo ?? a.rank_no), a]));
-        for (const a of p.areas) {
-          const m = byRank.get(Number(a.rankNo));
-          if (!m) continue;
-          const officers = m.beatOfficers ?? m.beat_officers ?? m.officers;
-          const vehicles = m.vehicles;
-          if (typeof officers === "number") a.beatOfficers = officers;
-          if (typeof vehicles === "number") a.vehicles = vehicles;
-        }
+        const eff = await effectiveAreas(client, p.outputId, p.status, p.areas as unknown as Area[], false);
+        p.areas = eff.map((a) => ({ rankNo: a.rankNo, psCd: a.psCd, beatOfficers: a.beatOfficers, vehicles: a.vehicles, cellGeom: a.cellGeom }));
       }
     } finally {
       client.release();

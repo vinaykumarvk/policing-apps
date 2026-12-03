@@ -21,6 +21,7 @@
     "replay-dlq": "tsx scripts/replay-dlq.ts",
     "load-station-scope": "tsx scripts/load-station-scope.ts",
     "load-hierarchy-ref": "tsx scripts/load-hierarchy-ref.ts",
+    "load-station-strength": "tsx scripts/load-station-strength.ts",
     "test:load": "vitest run --config vitest.load.config.ts",
     "reset-connector-cursor": "tsx scripts/reset-connector-cursor.ts",
     "ingest-corpus": "tsx scripts/ingest-corpus.ts",

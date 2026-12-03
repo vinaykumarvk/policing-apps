@@ -10,6 +10,10 @@ import { addDays, currentShift, istDate, periodToUtc } from "../geo/time";
 import { KAVACH_MODIFY_VALIDATORS } from "../signoff/modify-validators";
 import { KAVACH_REGISTRY } from "../signoff/registry";
 import { BASIS, raiseIn } from "./helpers/signoff";
+import { directPlan } from "./fixtures/fr014";
+
+const PALNADU = "ap.rng_guntur.dst_2815";
+const PALNADU_PS_CD = "28150001";
 import {
   CI_GNT1A, DAY, GNT, GNT1, HOUR, KRS, KRS_PS, KRS_PS_CD, PS1, PS1_CD, PS17, PS17_CD, PS9, PS9_CD, RANGE, as, buildFr011App, insertFirEvent, loadReference,
   newModelVersion, officer, owner as ownerPool, refreshKpi, resetFr011, type Officer,
@@ -205,25 +209,13 @@ describe("KPI definitions (TC-021..TC-027)", () => {
   it("TC-026 RECO_STATUS counts the current shift; ISSUED_PLAN shows the MODIFIED allocation to its station only", async () => {
     const { shiftDate, shift } = currentShift(new Date());
     const expiresAt = new Date(Date.now() + 2 * HOUR);
-    const mv = await newModelVersion(db, "hotspot_dbscan", "CANDIDATE");
-    const plan = async () => {
-      const outputId = await raiseIn(db, "kavach", "PATROL_RECOMMENDATION", GNT, "u_analyst", {
-        expiresAt,
-        payload: { areas: [{ rankNo: 1, psCd: PS1_CD, beatOfficers: 2, vehicles: 1 }], stations: { [PS1_CD]: { availableOfficers: 10, availableVehicles: 5 } } },
-      });
-      const rec = await db.query(
-        "INSERT INTO kavach.recommendation (district_path, shift_date, shift, model_version_id, output_id, expires_at) VALUES ($1::ltree, $2, $3, $4, $5, $6) RETURNING recommendation_id",
-        [GNT, shiftDate, shift, mv, outputId, expiresAt],
-      );
-      await db.query(
-        `INSERT INTO kavach.recommendation_area (recommendation_id, rank_no, ps_cd, cell_geom, predicted_risk, beat_officers, vehicles, reasons)
-         VALUES ($1, 1, $2, ST_MakeEnvelope(80.3, 16.18, 80.31, 16.19, 4326), 0.8, 2, 1, '{}'::jsonb)`,
-        [rec.rows[0].recommendation_id, PS1_CD],
-      );
-      return { outputId, recommendationId: rec.rows[0].recommendation_id as string };
-    };
-    await plan(); // stays pending
-    const issued = await plan();
+    const mv = await newModelVersion(db, "hotspot_kde", "CANDIDATE");
+    // P18: plans written the way FR-014 creates them (subject_ref, strength snapshot array; lld/FR-014-tests.md SQL
+    // invariants) and at most one live plan per district × shift (D-9): the pending plan is Palnadu's, in the same range
+    const plan = (district: string, ps: string) =>
+      directPlan(db, { district, shiftDate, shift, expiresAt, modelVersionId: mv, requestedBy: "u_analyst", areas: [{ ps, officers: 2, vehicles: 1 }], strength: { [ps]: [10, 5] } });
+    await plan(PALNADU, PALNADU_PS_CD); // stays pending
+    const issued = await plan(GNT, PS1_CD);
     const c = await db.connect();
     let signoffId: string;
     try {
@@ -235,7 +227,10 @@ describe("KPI definitions (TC-021..TC-027)", () => {
     }
     await db.query("INSERT INTO kavach.recommendation_issue (recommendation_id, output_id, signoff_id, issued_by) VALUES ($1, $2, $3, 'sp_gnt')", [issued.recommendationId, issued.outputId, signoffId]);
     const r = await as(app, sp, "GET", `/api/v1/dashboards/DISTRICT?nodePath=${GNT}&from=${addDays(istDate(new Date()), -5)}`);
-    expect(tileOf(r.json(), "RECO_STATUS")?.value).toMatchObject({ shiftDate, shift, PENDING_SIGNOFF: 1, ISSUED: 1 });
+    expect(tileOf(r.json(), "RECO_STATUS")?.value).toMatchObject({ shiftDate, shift, PENDING_SIGNOFF: 0, ISSUED: 1 });
+    const ig = await officer(app, "range_ig", RANGE);
+    const rr = await as(app, ig, "GET", `/api/v1/dashboards/RANGE?nodePath=${RANGE}&from=${addDays(istDate(new Date()), -5)}`);
+    expect(tileOf(rr.json(), "RECO_STATUS")?.value).toMatchObject({ shiftDate, shift, PENDING_SIGNOFF: 1, ISSUED: 1 });
     const sho = await officer(app, "sho", PS1);
     const st = (await as(app, sho, "GET", `/api/v1/dashboards/POLICE_STATION?nodePath=${PS1}`)).json();
     expect(st.tiles[0].kpi).toBe("ISSUED_PLAN");

@@ -62,6 +62,12 @@ export interface HotspotRequest {
   crimeHead?: string;
   params?: { eps_m?: number; min_pts?: number; k_div?: number; bandwidth_m?: number };
 }
+/** AN-005 answer (api.openapi analyticsComputeRecommendations 200; LLD FR-014 A-1 stations). */
+export interface RecommendationsAnswer {
+  modelVersionId: string;
+  areas: Array<{ rankNo: number; psCd: string; cellGeom: unknown; predictedRisk: number; beatOfficers: number; vehicles: number; reasons: unknown[] }>;
+  stations: Array<{ psCd: string; beatOfficers: number; vehicles: number; isSynthetic: boolean }>;
+}
 export interface CallOptions {
   timeoutMs?: number;
 }
@@ -156,9 +162,13 @@ export function createAnalyticsClient(opts: AnalyticsClientOptions) {
       return call<RiskScoreResponse>("POST", "/v1/risk/score", { ...req, ...context(caller, req.nodePath) },
         o.timeoutMs ?? ANALYTICS_DEFAULT_TIMEOUT_MS);
     },
-    /** AN-005 (FR-014 request shape) */
-    async computeRecommendations(caller: AnalyticsCaller, req: { districtPath: string; shiftDate: string; shift: string; topN: number }, o: CallOptions = {}) {
-      return call<Record<string, unknown>>("POST", "/v1/recommendations/compute", { ...req, ...context(caller, req.districtPath) },
+    /**
+     * AN-005 (LLD FR-014 §4, §5.1 step 5): patrol priority areas + allocation for a district and IST shift. The district
+     * must lie inside the officer's verified scope (OUT_OF_SCOPE before any call) or the caller is the scheduler at state
+     * level. The answer is untrusted: kavach-api re-checks it (recommendations/payload.ts checkAnswer).
+     */
+    async computeRecommendations(caller: AnalyticsCaller, req: { districtPath: string; shiftDate: string; shift: "MORNING" | "EVENING" | "NIGHT"; topN: number }, o: CallOptions = {}) {
+      return call<RecommendationsAnswer>("POST", "/v1/recommendations/compute", { ...req, ...context(caller, req.districtPath) },
         o.timeoutMs ?? ANALYTICS_DEFAULT_TIMEOUT_MS);
     },
     /** AN-006 (FR-013) */
