@@ -1491,14 +1491,14 @@ paths:
         Calls services/analytics, raises a PATROL_RECOMMENDATION ai_output (expires_at = end of shift, node =
         district) through packages/ai-signoff, then inserts recommendation + allocation rows in the same
         transaction. Result status is PENDING_SIGNOFF. Requesters (operator decision, resolves UX Q-013): the kavach-api
-        worker scheduler (requested_by 'system', not this endpoint) or a district analyst / DSP posted at the district
-        via this endpoint; the district SP / CP (rank level 4) signs within the shift, so the requester is never the signer.
+        worker job patrol-plan-schedule (requested_by system:kavach:patrol-scheduler, not this endpoint) or the district crime
+        analyst via this endpoint (requirements v1.9 R-04; SDPO/ACP and ranked officers are denied); the district SP / CP (rank level 4) signs within the shift, so the requester is never the signer.
       tags: [recommendations]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: recommendation.create
-      x-contract: {id: API-KAV-REC-001, version: 2, source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-1, AC-012-5], depends_on: [INT-ANALYTICS, SU-AI-SIGNOFF, SM-RECOMMENDATION], status: active}
+      x-contract: {id: API-KAV-REC-001, version: 3, source_requirement: [AC-014-1, AC-014-2, AC-014-3, AC-012-1, AC-012-5], depends_on: [INT-ANALYTICS, SU-AI-SIGNOFF, SM-RECOMMENDATION], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, OUT_OF_SCOPE, CONFLICT, ANALYTICS_UNAVAILABLE, AI_OUTPUT_EXPIRY_REQUIRED, RECOMMENDATION_OUTPUT_TYPE, RECOMMENDATION_OUTPUT_SCOPE, RECOMMENDATION_EXPIRY_MISMATCH, RECOMMENDATION_OUTPUT_NOT_PENDING, RATE_LIMITED, INTERNAL_ERROR]
       x-states: {recommendation: [PENDING_SIGNOFF], ai_output: [PENDING_REVIEW]}
       requestBody:
