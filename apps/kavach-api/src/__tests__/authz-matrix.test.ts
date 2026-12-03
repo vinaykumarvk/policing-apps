@@ -8,7 +8,9 @@ import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { parse } from "yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildTestApp, GUNTUR, launchPair, platformKeys, type Platform } from "./helpers";
+import pg from "pg";
+import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
+import { raiseIn } from "./helpers/signoff";
 
 interface Row {
   id: string;
@@ -39,8 +41,24 @@ const concretePath = (p: string) => p.replace(/\{[^}]+\}/g, "00000000-0000-4000-
  * exactly those rows (declared here; checked against Fastify in the closure test).
  */
 const IMPLEMENTED_OPERATIONS = [
-  "getHealth", "getReady", "kavachPlatformSso", "kavachGetSession", "kavachLogout",
-  "kavachAskQuestion", "kavachQueryHistory", "kavachGetQuery", // FR-004 (P13)
+  "getHealth",
+  "getReady",
+  "kavachPlatformSso",
+  "kavachGetSession",
+  "kavachLogout",
+  // FR-012 (P11): generic sign-off routes mounted by kavach-api + the federated queue
+  "listAiOutputs",
+  "getAiOutput",
+  "signOffAiOutput",
+  "listAiOutputTypes",
+  "updateAiOutputType",
+  "kavachSignoffQueue",
+  "kavachSignoffQueueItem",
+  "kavachForwardSignoff",
+  // FR-004 (P13)
+  "kavachAskQuestion",
+  "kavachQueryHistory",
+  "kavachGetQuery",
 ];
 /**
  * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
@@ -52,15 +70,55 @@ const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includ
 
 let platform: Platform;
 let app: FastifyInstance;
+let owner: pg.Pool;
 
 beforeAll(async () => {
   platform = await platformKeys();
   app = await buildTestApp(platform);
   await app.ready();
+  owner = new pg.Pool({ connectionString: testDb().migratorUrl, max: 2 });
 });
 afterAll(async () => {
   await app?.close();
+  await owner?.end();
 });
+
+/** Rank ladder of the officer roles (auth-matrix role_level_rules; 1 SHO … 7 DGP). */
+const RANK_LEVEL: Record<string, 1 | 2 | 3 | 4 | 5 | 6 | 7> = { dgp: 7, addl_dgp: 6, range_ig: 5, range_dig: 5, cp: 4, sp: 4, sdpo: 3, acp: 3, ci: 2, sho: 1 };
+const fresh = async (type = "LEGAL_SECTION_SUGGESTION") => raiseIn(owner, "kavach", type, GUNTUR, "u_analyst");
+const SIGN_BODY = { decision: "CONCUR", basis: "Checked the linked case papers and agree" };
+
+interface CellCase {
+  url: string;
+  payload?: object;
+  /** expected answer for a human role whose cell is not deny; defaults to 2xx */
+  ok?: (role: string) => { status: number; error?: string };
+}
+
+/**
+ * FR-012 rows need real resources and valid bodies: an in-scope output (requested by u_analyst, so the analyst's "own"
+ * applies), a type-change body, a fresh pending output per sign-off attempt. "conditional" sign-off cells are satisfied by
+ * a rank >= the type minimum (LEGAL_SECTION_SUGGESTION: 2) — the SHO (1) reaches the sign-off rule and is refused
+ * AI_SIGNOFF_RANK (SR-SIGNER), never FORBIDDEN.
+ */
+const signOk = (role: string) => (RANK_LEVEL[role] >= 2 ? { status: 201 } : { status: 403, error: "AI_SIGNOFF_RANK" });
+const CASES: Record<string, () => Promise<CellCase>> = {
+  listAiOutputs: async () => ({ url: "/api/v1/ai-outputs" }),
+  getAiOutput: async () => ({ url: "/api/v1/ai-outputs/" + (await fresh("RISK_FLAG")) }),
+  signOffAiOutput: async () => ({ url: "/api/v1/ai-outputs/" + (await fresh()) + "/signoff", payload: SIGN_BODY, ok: signOk }),
+  listAiOutputTypes: async () => ({ url: "/api/v1/ai-output-types" }),
+  updateAiOutputType: async () => ({ url: "/api/v1/ai-output-types/TREND_SUMMARY", payload: { minRankLevel: 1 } }),
+  kavachSignoffQueue: async () => ({ url: "/api/v1/signoff/queue" }),
+  kavachSignoffQueueItem: async () => ({ url: "/api/v1/signoff/queue/kavach/" + (await fresh("RISK_FLAG")) }),
+  kavachForwardSignoff: async () => ({ url: "/api/v1/signoff/queue/kavach/" + (await fresh()) + "/signoff", payload: SIGN_BODY, ok: signOk }),
+};
+
+/**
+ * Contract notes (auth-matrix AUTH-SIGN-001..003, Gate C F-005): delegated_officer is "conditional" on the generic
+ * sign-off rows for dopams / forensic / social-media only — kavach-api accepts kavach sessions only, so a delegation
+ * token is refused there with 403 DELEGATION_TOKEN_AUDIENCE.
+ */
+const KAVACH_SESSION_ONLY = new Set(["listAiOutputs", "getAiOutput", "signOffAiOutput"]);
 
 const isRegistered = (row: Row) => app.hasRoute({ method: row.method as "GET", url: fastifyPath(row.path) });
 
@@ -72,7 +130,11 @@ async function credentialFor(role: string): Promise<{ cookie?: string; authoriza
       user_type: "PLATFORM_USER",
       roles: [role],
       scopePaths: role === "platform_administrator" ? [] : [GUNTUR],
-      postings: [],
+      postings: RANK_LEVEL[role]
+        ? [{ path: GUNTUR, rank: role.toUpperCase(), rank_level: RANK_LEVEL[role], designation: role }]
+        : role === "analyst"
+          ? [{ path: GUNTUR, rank: null, rank_level: null, designation: null }]
+          : [],
     });
     return { cookie: `kavach_session=${token}` };
   }
@@ -121,7 +183,23 @@ describe("TS-AUTHZ-01 cells (rows × roles) for the implemented kavach-api opera
       if (row.auth !== "protected") return;
       for (const [role, cell] of Object.entries(row.roles)) {
         it(`${role}: ${cell}`, async () => {
-          const res = await app.inject({ method: row.method as "GET", url: concretePath(row.path), headers: await credentialFor(role) });
+          const fx = CASES[row.operationId] ? await CASES[row.operationId]() : null;
+          const res = await app.inject({
+            method: row.method as "GET",
+            url: fx ? fx.url : concretePath(row.path),
+            headers: await credentialFor(role),
+            ...(fx?.payload ? { payload: fx.payload } : {}),
+          });
+          if (fx && role === "delegated_officer" && KAVACH_SESSION_ONLY.has(row.operationId)) {
+            expect([res.statusCode, res.json().error]).toEqual([403, "DELEGATION_TOKEN_AUDIENCE"]);
+            return;
+          }
+          if (fx?.ok && cell !== "deny" && ROLE_KIND.get(role) === "human") {
+            const want = fx.ok(role);
+            expect(res.statusCode, `${role} ${cell}: ${res.body}`).toBe(want.status);
+            if (want.error) expect(res.json().error).toBe(want.error);
+            return;
+          }
           if (cell === "deny") {
             // human/principal deny → 403; a service principal without a kavach credential type is refused at auth
             if (ROLE_KIND.get(role) === "service") expect([401, 403]).toContain(res.statusCode);

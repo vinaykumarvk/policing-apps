@@ -8,7 +8,7 @@ import { expect, inject } from "vitest";
 import { generateTestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
 import { createPlatformApp } from "../app";
 import { createSessionToken, generateTotpSecret, hashPassword } from "../auth/crypto";
-import { createAuthGateway, type AuthGateway } from "../auth/gateway";
+import { createAuthGateway, type AuthGateway, type AuthGatewayOptions } from "../auth/gateway";
 import type { PlatformUser, UserEntitlement } from "../auth/identity";
 import { createPgEvidenceStore } from "../auth/pg-evidence-store";
 import { createPgIdentityStore } from "../auth/pg-identity-store";
@@ -137,7 +137,12 @@ export interface Harness {
   pair: Awaited<ReturnType<typeof generateTestKeyPair>>;
 }
 
-export async function harness(pool: Pool, clock: FakeClock, launchTargets?: Record<string, string>): Promise<Harness> {
+export async function harness(
+  pool: Pool,
+  clock: FakeClock,
+  launchTargets?: Record<string, string>,
+  extra: Pick<AuthGatewayOptions, "kavachServiceClient"> = {},
+): Promise<Harness> {
   const sessionSecret = randomBytes(16).toString("hex");
   const pair = await generateTestKeyPair();
   const { loadSigningKey } = await import("../../../../packages/authz/src");
@@ -153,6 +158,7 @@ export async function harness(pool: Pool, clock: FakeClock, launchTargets?: Reco
     postingStore: createPgPostingStore(pool),
     signingKey,
     launchTargets,
+    ...extra,
   });
   const app = createPlatformApp({ now: clock.now });
   const serve = async (request: Request): Promise<Response> => {

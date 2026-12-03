@@ -29,6 +29,8 @@ export interface AppDb {
 declare module "vitest" {
   export interface ProvidedContext {
     gateDbs: AppDb[];
+    /** P11: throwaway kavach-shaped gate DB (001 + 003) in a fresh local container — FAIL (never skip) when not ready */
+    gateKavach: import("./__tests__/gate-db").GateDb;
   }
 }
 
@@ -76,10 +78,30 @@ async function probe(spec: (typeof APPS)[number]): Promise<AppDb> {
   }
 }
 
-export default async function setup({ provide }: GlobalSetupContext): Promise<void> {
+export default async function setup({ provide }: GlobalSetupContext): Promise<() => Promise<void>> {
   const dbs = await Promise.all(APPS.map(probe));
   for (const d of dbs) if (!d.ready) console.log(`[ai-signoff test-global-setup] ${d.db}: ${d.reason}`);
   const ready = dbs.every((d) => d.ready);
   console.log(`[test-global-setup] database ${ready ? "ready: DB-backed tests will run" : "not available: DB-backed tests will skip"}`);
   provide("gateDbs", dbs);
+
+  // P11 (LLD FR-012-tests "DB fixtures"): kavach-shaped gate DB, built fresh per run (TH-DB-READY: FAIL when absent)
+  const gate = await import("./__tests__/gate-db");
+  let gateDb: import("./__tests__/gate-db").GateDb;
+  try {
+    gateDb = await gate.startGateDb();
+  } catch (e) {
+    gateDb = { ready: false, reason: (e as Error).message, ownerUrl: "", runtimeUrl: "", adminBase: "" };
+  }
+  console.log(
+    `[test-global-setup] gate DB (${gate.GATE_CONTAINER}) ${gateDb.ready ? "ready: P11 gate tests will run" : `NOT available (${gateDb.reason}): P11 gate tests will FAIL`}`,
+  );
+  provide("gateKavach", gateDb);
+  return async () => {
+    try {
+      gate.removeGateContainer();
+    } catch {
+      // already gone
+    }
+  };
 }

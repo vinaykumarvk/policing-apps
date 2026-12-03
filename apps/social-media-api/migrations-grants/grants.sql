@@ -9,7 +9,12 @@ GRANT SELECT, INSERT ON ai_output_type_audit TO ai_signoff_runtime;           --
 GRANT USAGE ON SEQUENCE ai_output_type_audit_audit_id_seq TO ai_signoff_runtime;
 GRANT SELECT, INSERT ON ai_output TO ai_signoff_runtime;
 GRANT UPDATE (status) ON ai_output TO ai_signoff_runtime;                     -- trg_ai_signoff_apply, expire sweep, FOR UPDATE
-GRANT SELECT, INSERT ON ai_signoff TO ai_signoff_runtime;
+GRANT SELECT ON ai_signoff TO ai_signoff_runtime;
+-- AMB-17 (P11 security review S1): only the API login may sign; workers raise and expire outputs but never sign.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ai_signoff_signer') THEN CREATE ROLE ai_signoff_signer NOLOGIN; END IF;
+END $$;
+GRANT SELECT, INSERT ON ai_signoff TO ai_signoff_signer;
 DO $$ BEGIN
   -- legacy gate (app DBs only): trg_gate functions PERFORM ai_gate_enforce as the caller; the function itself refuses
   -- direct calls (pg_trigger_depth() = 0) and is the only writer of ai_output_use (SECURITY DEFINER, owner = migrator).
@@ -50,6 +55,10 @@ BEGIN
   FOREACH l IN ARRAY ARRAY[p || '_api', p || '_worker'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = l) THEN EXECUTE format('GRANT %I TO %I', g, l); END IF;
   END LOOP;
+  -- only the API login signs (AMB-17)
+  IF to_regclass('public.ai_signoff') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = p || '_api') THEN
+    EXECUTE format('GRANT ai_signoff_signer TO %I', p || '_api');
+  END IF;
   -- the migrator owns every non-extension object (sequences owned by a column follow their table)
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = m) THEN
     EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', m);

@@ -25,6 +25,7 @@ import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
 import QueryConsole from "./views/QueryConsole";
 import { clearQueryCache } from "./api/query";
+import SignOffQueue from "./views/SignOffQueue";
 
 type Phase =
   | { kind: "exchanging" }
@@ -57,12 +58,14 @@ interface PageProps {
   needsScope: boolean;
   onGoHome: () => void;
   scopePaths: string[];
-  userId: string;
+  /** FR-012 SCR-009/010: the sign-off queue needs the session user, the hash and the connection state */
+  user: SessionUser;
+  hash: string;
   online: boolean;
   onSessionEnded: () => void;
 }
 
-function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, userId, online, onSessionEnded }: PageProps): JSX.Element {
+function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, online, onSessionEnded }: PageProps): JSX.Element {
   const { t } = useTranslation();
   const route = ROUTES.find((r) => r.id === routeId)!;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -82,6 +85,9 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, userId, onli
       </div>
     );
   }
+  if (routeId === "signoff" && !needsScope) {
+    return <SignOffQueue user={user} online={online} hash={hash} headingRef={headingRef} onSessionEnded={onSessionEnded} />;
+  }
   return (
     <div className="kv-page">
       <h1 ref={headingRef} tabIndex={-1} className="kv-page__title">
@@ -90,7 +96,7 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, userId, onli
       {needsScope ? (
         <PermissionNotice kind="no_posting" />
       ) : routeId === "query" ? (
-        <QueryConsole userId={userId} online={online} onSessionEnded={onSessionEnded} />
+        <QueryConsole userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>
@@ -238,7 +244,8 @@ export default function App(): JSX.Element {
           needsScope={allowed && route.dataScoped && !nav.hasScope}
           onGoHome={() => navigate(nav.home)}
           scopePaths={user.scopePaths}
-          userId={user.userId}
+          user={user}
+          hash={hash}
           online={online}
           onSessionEnded={() => {
             clearQueryCache();

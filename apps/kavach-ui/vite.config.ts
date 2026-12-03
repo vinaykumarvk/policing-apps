@@ -5,12 +5,17 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// @puda/ai-signoff/eligibility (LLD FR-012 §9.1): the pure, import-free eligibility module is compiled from source
+// (the package dist is a CommonJS server build).
+const eligibility = decodeURIComponent(new URL("../../packages/ai-signoff/src/eligibility.ts", import.meta.url).pathname);
+
 const kavachApi = process.env.VITE_KAVACH_API_PROXY_TARGET ?? "http://localhost:8086";
 const platformApi = process.env.VITE_PLATFORM_API_PROXY_TARGET ?? "http://localhost:8080";
 
 export default defineConfig({
   base: "/kavach/",
   plugins: [react()],
+  resolve: { alias: { "@puda/ai-signoff/eligibility": eligibility } },
   server: {
     port: 5180,
     proxy: {

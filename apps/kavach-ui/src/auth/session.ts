@@ -115,6 +115,12 @@ export async function signOut(): Promise<void> {
     // the server session expires on its own (≤ 15 min); leave anyway
   }
   writeSession(SESSION_EXP_KEY, null);
+  // security review S6: the offline cache (other apps' AI outputs) never outlives the session on a shared terminal
+  try {
+    for (const k of Object.keys(window.sessionStorage)) if (k.startsWith("kavach_cache:")) window.sessionStorage.removeItem(k);
+  } catch {
+    /* storage unavailable */
+  }
   window.location.assign(PLATFORM_HOME);
 }
 

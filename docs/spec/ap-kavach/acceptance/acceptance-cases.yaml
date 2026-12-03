@@ -1,9 +1,9 @@
 # AP KAVACH Phase 0+1 — acceptance cases (machine-readable). Generated from requirements v1.10 (incl. §9, §9.1, §9.2) + UX handoff v1.0.
 # One entry per case under `cases`. Human-readable twin: acceptance-cases.md (same content, plus traceability tables).
-# Source for acceptance-cases.yaml / .md (v1.4). Rendered by the acceptance generator.
+# Source for acceptance-cases.yaml / .md (v1.5). Rendered by the acceptance generator.
 meta:
   title: AP KAVACH Phase 0 + 1 — black-box acceptance and E2E cases
-  version: '1.4'
+  version: '1.5'
   date: '2026-12-02'
   oracle_sources:
   - docs/spec/ap-kavach/requirements.md v1.10 (§9.2 FR-002 generator amendments; §9 acceptance-oracle resolutions AMB-01..30; FR-001..FR-016 AC-*, BR-G1..G7, NFR-1..6, §5 failure handling, §0.5 verb-to-surface map, §0.6 derivation rules)
@@ -80,7 +80,7 @@ meta:
     D-ALT: fixture_cctns_alt schema (docs/tests/fixtures/fixture_cctns_alt.sql, planned)
     D-DOCS: docs/tests/fixtures/kavach-docs/ (public-licence SOP and BNS excerpts with page numbers, planned)
     D-IMG: docs/tests/fixtures/images/ (10 synthetic/licensed JPEG/PNG/WebP images, one 10.1 MB file, one GIF, planned)
-    D-NLSQL: packages/api-core/src/__tests__/fixtures/nl-sql/scope-escape.v1.json (FX-004-01..15, extended to >=20 adversarial items)
+    D-NLSQL: apps/kavach-api/eval/sets/scope-escape.v1.json (FX-004-01..15, extended to >=20 adversarial items)
     D-SEALED50: sealed held-out set of 50 questions with expected result sets (English, Telugu, paraphrases), stored outside the prompt-tuning area
     D-MIXED10: 10 mixed questions each needing a SQL fact and a document citation (AC-005-4)
     D-REHEARSAL: rehearsal set of >= 50 questions with expected answers (AC-007-3)
@@ -98,6 +98,7 @@ meta:
   - 1.2 2026-12-02 applies requirements v1.10 §9.2 (AMB-02 mobiles start with 5, no PAN/vehicle/bank columns; AMB-04 radius_km 2–6 km, planted hotspot scatter exempt, ~1 % coords_withheld stations; --firs range 1,000..2,000,000, smaller exits 2) to AT-FR002-02, -03, -10, -16
   - 1.3 2026-12-02 re-cuts AT-FR005-09, AT-FR007-07/08, AT-FR014-10, AT-FR014-E01, AT-FR006-18 to requirements v1.9 §9.1 (R-02..R-06); R-07 decided (coords_withheld band 0.5–2 %) and applied to AT-FR002-03
   - 1.4 2026-12-03 splits AT-FR009-06 into AT-FR009-06 (consumer DLQ topic) and AT-FR009-06b (connector halts on a malformed change page, no data loss) per conductor decision P10 E-1
+  - 1.5 2026-12-03 moves the scope-escape fixture path to apps/kavach-api/eval/sets/scope-escape.v1.json (conductor decision AM-004-3); no outcome changes
 ambiguities:
 - id: AMB-01
   trace:

@@ -95,3 +95,31 @@ preflight_gate(){
 
 # human_note <text> — a criterion the driver cannot decide; recorded, never counted as GREEN evidence.
 human_note(){ echo "  HUMAN $*"; }
+
+# puda_no_new_failures <id> — PUDA apps/api: no failures beyond docs/reviews/P08-puda-known-failures.txt (P08 escalation;
+# PUDA login returns its token only as a cookie). Needs PUDA_TEST_DATABASE_URL (checks/lib/test-env.sh up).
+puda_no_new_failures(){
+  local id="$1" pj
+  if [ -z "${PUDA_TEST_DATABASE_URL:-}" ]; then red "$id PUDA_TEST_DATABASE_URL not set (use checks/lib/test-env.sh up)"; return; fi
+  pj="$(cd "$CHECK_LOG_DIR" && pwd)/$id.json"
+  ( cd apps/api && env DATABASE_URL="$PUDA_TEST_DATABASE_URL" DATABASE_URL_TEST="$PUDA_TEST_DATABASE_URL" DATABASE_SSL=false NODE_ENV=test VITEST=true \
+      JWT_SECRET="puda-check-$$-$RANDOM-$RANDOM" ALLOWED_ORIGINS=http://localhost:5173 RATE_LIMIT_MAX=10000 AADHAR_OTP_DEV_BYPASS=false \
+      npx vitest run --reporter=json --outputFile="$pj" ) >"$CHECK_LOG_DIR/$id.log" 2>&1
+  if python3 - "$pj" docs/reviews/P08-puda-known-failures.txt <<'PY'
+import json,sys,re
+norm=lambda t: re.sub(r"\s*[›>]\s*"," > ",t.strip())
+d=json.load(open(sys.argv[1]))
+known={norm(l) for l in open(sys.argv[2]) if l.strip() and not l.startswith("#")}
+failed=set(); passed=0
+for f in d["testResults"]:
+    fn="apps/api/"+f["name"].split("apps/api/")[-1]
+    for a in f["assertionResults"]:
+        if a["status"]=="failed": failed.add(norm(fn+" > "+" > ".join(a["ancestorTitles"]+[a["title"]])))
+        elif a["status"]=="passed": passed+=1
+new=sorted(failed-known)
+print(f"  ..   PUDA passed={passed} failed={len(failed)} known={len(known)} new={len(new)}")
+for n in new: print("  ..   NEW:",n)
+sys.exit(0 if passed>500 and not new else 1)
+PY
+  then grn "$id PUDA: no new failures versus base"; else red "$id PUDA: new failures or suite did not run (log: $CHECK_LOG_DIR/$id.log)"; fi
+}
