@@ -18,8 +18,9 @@ import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
 import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
 import { ROLE_TEMPLATES } from "./role-templates";
+import { createDelegationTokenRoute, delegationDecisionEvidence, type KavachServiceClient } from "./delegation-routes";
 import type { JWK } from "jose";
-import type { PlatformClaims, PlatformSigningKey } from "../../../../packages/authz/src";
+import type { PlatformClaims, PlatformSigningKey, PostingClaim } from "../../../../packages/authz/src";
 
 const SESSION_COOKIE = "platform_session";
 const JWKS_PATH = "/api/v1/platform/.well-known/jwks.json";
@@ -51,6 +52,11 @@ export interface AuthGatewayOptions {
   postingStore?: PostingStore;
   /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS; FR-008 §6.2). */
   delegationLaunchTtlSeconds?: number;
+  /**
+   * kavach-api service client for the delegation-token exchange (KAVACH_SERVICE_CLIENT_ID +
+   * KAVACH_SERVICE_CLIENT_SECRET_HASH, API-PLAT-009). Absent → every exchange is refused (fail closed).
+   */
+  kavachServiceClient?: KavachServiceClient | null;
 }
 
 /**
@@ -132,8 +138,35 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     return found ? mintFor(found) : null;
   };
 
+  // API-PLAT-009: session mode (aud = kavach only) or the kavach-api token exchange (LLD FR-012 §5.1)
+  const delegationRoute = createDelegationTokenRoute({
+    signingKey: options.signingKey,
+    jwks: options.jwks,
+    serviceClient: options.kavachServiceClient ?? null,
+    now,
+    sessionSubject: async (request) => {
+      const found = await sessionUserFor(request);
+      if (!found) return null;
+      const claims = (await mintFor(found)) as PlatformClaims & { postings?: PostingClaim[] };
+      const postings = options.postingStore ? await options.postingStore.activePostings(found.user.userId, todayIst(now())) : [];
+      return {
+        userId: found.user.userId,
+        username: found.user.username,
+        postings: claims.postings ?? [],
+        roles: delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate)),
+      };
+    },
+    audit: async (e) => {
+      await options.evidenceSink?.append(delegationDecisionEvidence({ ...e, now: now() }));
+    },
+  });
+
   const handleAuthRoute = async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
+    const delegation = await delegationRoute.handle(request);
+    if (delegation) {
+      return delegation;
+    }
     if (url.pathname === JWKS_PATH) {
       // API-PLAT-010 platformGetJwks: public, public key members only (buildJwks strips everything else).
       if (request.method !== "GET" && request.method !== "HEAD") {

@@ -275,6 +275,45 @@ export async function mintDelegationToken(
   return { token, expiresIn: ttl, jti };
 }
 
+/** TTL cap of an exchanged app-audience token (API-PLAT-009: min(300 s, subject exp - now)). */
+export const EXCHANGED_DELEGATION_TTL_SECONDS = 300;
+/** Audiences an exchange may mint (session mode mints aud = kavach only; Gate C att. 2 F-010). */
+export const EXCHANGE_AUDIENCES: readonly Audience[] = ["dopams", "forensic", "social-media"];
+
+/**
+ * Token exchange (SU-DELEGATION-TOKEN exchangeDelegationToken, minting half; RFC 8693-style): the caller (platform-api)
+ * has ALREADY verified the kavach-api service credential and the aud=kavach subject token. Copies sub, jurisdiction,
+ * postings and roles unchanged (no widening, postings are not re-read); exp = min(iat + 300, subject exp).
+ * A subject with no remaining lifetime → DELEGATION_TOKEN_EXPIRED.
+ */
+export async function mintExchangedDelegationToken(
+  subject: Pick<DelegationClaims, "sub" | "exp" | "jurisdiction" | "postings" | "roles">,
+  aud: Audience,
+  signingKey: CryptoKey,
+  kid: string,
+  now: Date,
+): Promise<{ token: string; expiresIn: number; jti: string }> {
+  if (!EXCHANGE_AUDIENCES.includes(aud)) throw new PlatformTokenError("DELEGATION_TOKEN_AUDIENCE");
+  const iat = Math.floor(now.getTime() / 1000);
+  const exp = Math.min(iat + EXCHANGED_DELEGATION_TTL_SECONDS, Math.floor(subject.exp));
+  if (exp <= iat) throw new PlatformTokenError("DELEGATION_TOKEN_EXPIRED");
+  const jti = randomUUID();
+  const token = await new SignJWT({
+    jurisdiction: [...subject.jurisdiction],
+    postings: subject.postings.map((p) => ({ ...p })),
+    roles: [...subject.roles],
+  })
+    .setProtectedHeader({ alg: "EdDSA", kid, typ: DELEGATION_TOKEN_TYP })
+    .setIssuer(PLATFORM_TOKEN_ISSUER)
+    .setSubject(subject.sub)
+    .setAudience(aud)
+    .setIssuedAt(iat)
+    .setExpirationTime(exp)
+    .setJti(jti)
+    .sign(signingKey);
+  return { token, expiresIn: exp - iat, jti };
+}
+
 export type JwksResolver = ReturnType<typeof createLocalJWKSet> | ReturnType<typeof createRemoteJWKSet>;
 
 const remoteResolvers = new WeakSet<object>();
