@@ -49,7 +49,7 @@ def _cli(stack, *args):
 
 @pytest.fixture()
 def fresh(eval_stack):
-    with migrator(eval_stack) as conn, psycopg.connect(eval_stack.truth_url, autocommit=True) as truth:
+    with analytics(eval_stack) as conn, psycopg.connect(eval_stack.truth_url, autocommit=True) as truth:
         eval_sets.register_sets(conn, truth)
     clean(eval_stack)
     return eval_stack
@@ -62,7 +62,7 @@ def test_tc042_all_pass_exit0(fresh, monkeypatch):
         model_version(fresh, m)
     code, out = _cli(fresh, None, None, True)
     summary = json.loads(out.strip().splitlines()[-1])
-    assert code == 0 and summary["exit"] == 0 and len(summary["runs"]) == 7
+    assert code == 0 and summary["exit"] == 0 and len(summary["runs"]) == len(ALL_ANALYTICS)
     assert all(r["status"] == "COMPLETED" and r["passed"] for r in summary["runs"])
     with admin(fresh) as c:
         assert c.execute("SELECT DISTINCT triggered_by FROM kavach.evaluation_run").fetchall() == [("ci",)]
@@ -203,3 +203,45 @@ def test_an006_worker_process_completes_the_run(fresh, tmp_path):
     assert run_row(fresh, rid)["status"] == "FAILED"
     with admin(fresh) as c:
         assert c.execute("SELECT status FROM kavach.model_version WHERE model_version_id=%s", (mv,)).fetchone()[0] == "CANDIDATE"
+
+
+# ───────────── AM-013-1 (status only via kavach.complete_evaluation_run) ─────────────
+
+@pytest.mark.evaldb
+def test_am0131_runtime_cannot_set_status_and_versions_are_born_candidate(fresh):
+    with analytics(fresh, autocommit=True) as c:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("UPDATE kavach.model_version SET status = 'APPROVED'")
+        r = c.execute("""INSERT INTO kavach.model_version (model_name, version, model_type, status)
+                         VALUES ('anomaly_poisson', 'am0131', 'ANOMALY', 'APPROVED') RETURNING model_version_id::text, status""").fetchone()
+        assert r[1] == "CANDIDATE"
+        c.execute("UPDATE kavach.model_version SET params = '{}'::jsonb WHERE model_version_id = %s", (r[0],))  # allowed columns
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("DELETE FROM kavach.evaluation_set")  # append-only
+    with admin(fresh) as c:
+        sdef = c.execute("""SELECT p.prosecdef, pg_get_userbyid(p.proowner) FROM pg_proc p
+                             WHERE p.proname = 'complete_evaluation_run'""").fetchone()
+    assert sdef[0] is True and sdef[1] == "kavach_migrator"
+
+
+# ───────────── AM-013-2 (--verdicts / --capabilities) ─────────────
+
+@pytest.mark.evaldb
+def test_am0132_verdicts_consistent_then_tampered(fresh, monkeypatch):
+    _stubs(monkeypatch, risk_recall=0.70)
+    ids = {m: model_version(fresh, m) for m in ("risk_lr", "anomaly_iforest")}
+    col: dict = {}
+    code = evaluate.evaluate_cli(settings(fresh), ["risk_lr", "anomaly_iforest"], None, False, out=io.StringIO(), collect=col)
+    assert code == 1  # risk_lr below threshold: a model result
+    assert [v["ok"] for v in col["verdicts"]] == [True, True]
+    out = io.StringIO()
+    assert evaluate.report_verdicts(col["verdicts"], out) == 0
+    rid = next(r["evalRunId"] for r in col["runs"] if r["modelName"] == "risk_lr")
+    with admin(fresh) as c:  # a verdict that no longer matches its metrics must be caught
+        c.execute("UPDATE kavach.evaluation_run SET passed = true WHERE eval_run_id = %s", (rid,))
+    checks = evaluate.verdict_check(settings(fresh), col["runs"])
+    assert [v["ok"] for v in checks if v["modelName"] == "risk_lr"] == [False]
+    assert evaluate.report_verdicts(checks, io.StringIO()) == 2
+    assert evaluate.verdict_check(settings(fresh), [{"modelName": "x", "version": "v", "status": "FAILED", "evalRunId": None}])[0]["ok"] is False
+    approved = evaluate.approved_models(settings(fresh))
+    assert "anomaly_iforest" in approved and "risk_lr" not in approved and ids

@@ -1,9 +1,11 @@
 """Evaluation harness and CI model gate (LLD FR-013 §5; AC-013-1..5, AC-010-5; TS-FR010-EVAL-01; CAV-005).
 
     python -m kavach_analytics.evaluate (--model <model_name> [--model …] | --all) [--eval-set <uuid>] [--ci]
-    python -m kavach_analytics.evaluate --register-sets             (owner-level step: ANALYTICS_DATABASE_URL must be
-                                                                      the kavach migrator — no runtime role may INSERT
-                                                                      kavach.evaluation_set, schema-roles.sql)
+    python -m kavach_analytics.evaluate (--all | --model …) --verdicts  (AM-013-2, P17-X1: exit 0 iff every run COMPLETED
+                                                                      and each recorded verdict matches the thresholds)
+    python -m kavach_analytics.evaluate --capabilities              (AM-013-2, P17-X1b: exit 0 iff >= 1 APPROVED version
+                                                                      per capability: hotspot, forecast, anomaly, risk)
+    python -m kavach_analytics.evaluate --register-sets             (analytics login; append-only, AM-013-1)
     python -m kavach_analytics.evaluate --run-id <evalRunId>        (internal: the AN-006 worker process)
 
 Every model version is evaluated on the HOLD-OUT profile only (FR-010 §7, test period 2025), through the read-only
@@ -16,9 +18,11 @@ with passed = false (none FAILED/ABORTED); 2 at least one FAILED / ABORTED / SKI
 configuration error or nothing to evaluate.
 
 Without ANALYTICS_DATABASE_URL / CCTNS_TRUTH_DATABASE_URL (and NODE_ENV ≠ production) the CLI builds throwaway local
-databases (devenv.py, containers p17-analytics-eval-*): train profile seed 42 and hold-out profile seed 43 at the CI
-gate sizes (LLD §9: 450 000 / 150 000 FIRs), trains every model (train.py), registers the sets and evaluates; the
-containers are removed afterwards.
+databases (devenv.py) at the CI gate sizes (LLD §9: 450 000 / 150 000 FIRs): p17-analytics-eval-* with train seed 42 +
+hold-out seed 43 for every model except anomaly_poisson, and p17-analytics-eval45-* with train seed 42 + fresh hold-out
+seed 45 for anomaly_poisson only (LLD FR-010 AM-010-2); each trains its models on the train profile, registers the sets
+and evaluates; the containers are removed afterwards. Results are deterministic (fixed seeds), so a re-run reproduces
+the same single evaluation.
 """
 from __future__ import annotations
 
@@ -47,11 +51,11 @@ from .config import ConfigError, Settings, load_settings, setup_logging
 from .db import connect, truth_connect
 from .eval_sets import ANALYTICS_MODELS, LLM_MODELS, EvalFrames
 from .evaluation_runs import StartError
-from .protocols import ProtocolResult, anomaly_protocol, forecast_protocol, hotspot_protocol, risk_protocol
+from .protocols import MetricRow, ProtocolResult, anomaly_protocol, forecast_protocol, hotspot_protocol, risk_protocol
 
 log = logging.getLogger("kavach_analytics.evaluate")
 
-SERVING_GROUPS = (("hotspot_kde",), ("forecast_sarima",), ("anomaly_iforest",), ("risk_lr", "risk_rf"))
+SERVING_GROUPS = (("hotspot_kde",), ("forecast_sarima",), ("anomaly_iforest", "anomaly_poisson"), ("risk_lr", "risk_rf"))
 HOTSPOT_FIRST_WINDOW = date(2025, 1, 6)  # first Monday of the hold-out period (FR-010 §7.1)
 HOTSPOT_WINDOWS = 13
 TEST_FIRST_WEEK = date(2025, 1, 6)
@@ -60,6 +64,7 @@ REPORT_URI = "/api/v1/evaluation/runs/{}/report"
 DEFAULT_LOCAL_TRAIN_FIRS = 450_000
 DEFAULT_LOCAL_HOLDOUT_FIRS = 150_000
 TRAIN_SEED, HOLDOUT_SEED = 42, 43
+POISSON_HOLDOUT_SEED = 45  # LLD FR-010 AM-010-2 (fresh hold-out for anomaly_poisson)
 
 
 class RunCancelled(Exception):
@@ -256,12 +261,47 @@ def run_risk(mv: dict, ef: EvalFrames, artifact_base: str, should_stop: Callable
     return res, split
 
 
+FORBIDDEN_HOLDOUT_SEEDS = {"anomaly_poisson": {43, 44}}  # LLD FR-010 AM-010-2: evaluated only on fresh seed 45
+
+
+def run_anomaly_poisson(mv: dict, ef: EvalFrames, artifact_base: str, should_stop: Callable[[], bool]) -> tuple[ProtocolResult, dict]:
+    """FR-010 §7.3 protocol for the seasonal-Poisson detector (AM-010-2): every station × head × week of the hold-out
+    period, flagged iff the Poisson tail score ≥ −log10(α) with α from the TRAIN-selected params; λ uses only earlier weeks."""
+    from . import anomaly_poisson as ap
+
+    _check_train_before_test(mv)
+    if ef.run.seed in FORBIDDEN_HOLDOUT_SEEDS["anomaly_poisson"]:
+        raise ValueError("HOLDOUT_SEED_NOT_ALLOWED")
+    art = load_artifact(mv.get("artifact_uri"), artifact_base)
+    alpha = float(art["alpha"])
+    if abs(alpha - float((mv.get("params") or {}).get("alpha", -1))) > 1e-15:
+        raise ValueError("ARTIFACT_PARAMS_MISMATCH")
+    stations = sorted(frames.station_paths())
+    weeks, keys, cube = anomaly.cell_counts(ef.firs, stations, SERIES_START, TEST_LAST_WEEK)
+    first = weeks.index(TEST_FIRST_WEEK)
+    if should_stop():
+        raise RunCancelled()
+    ps, hd, wk, y, s, _lam = ap.cells(cube, keys, weeks, first)
+    import pandas as pd
+
+    labels = anomaly.label_cells(pd.DataFrame({"ps_cd": ps, "head": hd, "week_start": wk}), ef.labels)
+    z = anomaly.cells_frame(weeks, keys, cube, from_week=TEST_FIRST_WEEK)  # same cells, same order (key, week)
+    if len(z) != len(s) or not (z["ps_cd"].to_numpy() == ps).all():
+        raise ValueError("CELL_ALIGNMENT")
+    res = anomaly_protocol.evaluate(labels, s, ap.level(alpha), z[anomaly.FEATURES[0]].to_numpy(float))
+    split = {"trainPeriod": (mv.get("params") or {}).get("train_period"),
+             "testPeriod": [TEST_FIRST_WEEK.isoformat(), (TEST_LAST_WEEK + timedelta(days=6)).isoformat()],
+             "cells": int(len(s)), "alpha": alpha, "holdoutSeed": ef.run.seed}
+    return res, split
+
+
 PROTOCOL_RUNNERS: dict[str, Callable] = {
     "hotspot-holdout": run_hotspot,
     "forecast-holdout": run_forecast,
     "anomaly-holdout": run_anomaly,
     "risk-holdout": run_risk,
 }
+MODEL_RUNNERS: dict[str, Callable] = {"anomaly_poisson": run_anomaly_poisson}  # family shared with anomaly_iforest
 
 
 # ───────────── DB helpers ─────────────
@@ -359,7 +399,8 @@ def _run_body(settings, eval_run_id, run, mv, st, base, should_stop, t0) -> dict
             raise ValueError("EVAL_SET_HASH_MISMATCH")
         if should_stop():
             raise RunCancelled()
-        result, split = PROTOCOL_RUNNERS[fam](mv, ef, settings.artifact_dir, should_stop)
+        runner = MODEL_RUNNERS.get(mv["model_name"]) or PROTOCOL_RUNNERS[fam]
+        result, split = runner(mv, ef, settings.artifact_dir, should_stop)
         if should_stop():
             raise RunCancelled()
         g = grade(mv["model_name"], result, thresholds)
@@ -490,7 +531,8 @@ def _print_result(settings: Settings, r: dict) -> None:
               f"{len(fr['seriesAtOrAbove1'])} of {fr['seriesEvaluated']} series >= 1.0", file=sys.stderr)
 
 
-def evaluate_cli(settings: Settings, models: list[str] | None, eval_set: str | None, ci: bool, out=sys.stdout) -> int:
+def evaluate_cli(settings: Settings, models: list[str] | None, eval_set: str | None, ci: bool, out=sys.stdout,
+                 collect: dict | None = None, quiet: bool = False, check_serving: bool = True) -> int:
     triggered_by = "ci" if ci else "cli:" + getpass.getuser()
     with connect(settings) as conn:
         versions = select_versions(conn, models)
@@ -555,46 +597,159 @@ def evaluate_cli(settings: Settings, models: list[str] | None, eval_set: str | N
             cur.execute("SELECT DISTINCT model_name FROM kavach.model_version WHERE status = 'APPROVED'")
             approved = {r[0] for r in cur.fetchall()}
     unserved = [" | ".join(g) for g in SERVING_GROUPS if not any(m in approved for m in g)
-                and (models is None or any(m in models for m in g))]
+                and (models is None or any(m in models for m in g))] if check_serving else []
     if unserved:
         print(f"serving models without an APPROVED version: {', '.join(unserved)}", file=sys.stderr)
         if code == 0:
             code = 1
     summary = {"runs": [{k: r.get(k) for k in ("evalRunId", "modelName", "version", "status", "passed", "transitions")}
                         for r in runs], "unservedModels": unserved, "exit": code}
-    print(json.dumps(summary, default=str), file=out, flush=True)
+    if collect is not None:
+        collect["runs"] = runs
+        collect["verdicts"] = verdict_check(settings, runs)
+        collect["approved"] = sorted(approved)
+    if not quiet:
+        print(json.dumps(summary, default=str), file=out, flush=True)
     return code
 
 
-def _local(args) -> int:
+# ───────────── AM-013-2: --verdicts / --capabilities ─────────────
+
+CAPABILITIES = {"hotspot": ("hotspot_dbscan", "hotspot_kmeans", "hotspot_kde"), "forecast": ("forecast_sarima",),
+                "anomaly": ("anomaly_iforest", "anomaly_poisson"), "risk": ("risk_lr", "risk_rf")}
+
+
+def verdict_check(settings: Settings, runs: list[dict]) -> list[dict]:
+    """Per run: COMPLETED, and the recorded verdict (evaluation_run.passed, report verdict, model status) is the one the
+    thresholds give for the STORED metric rows (re-graded from the DB with thresholds.json)."""
+    thresholds = eval_sets.load_thresholds()
+    out = []
+    with connect(settings, autocommit=True) as c:
+        for r in runs:
+            item = {"modelName": r["modelName"], "version": r["version"], "status": r["status"], "ok": False}
+            if r["status"] != "COMPLETED" or not r.get("evalRunId"):
+                item["problem"] = f"run {r['status']}"
+                out.append(item)
+                continue
+            row = c.execute("""SELECT er.passed, er.uat_report, mv.status FROM kavach.evaluation_run er
+                                 JOIN kavach.model_version mv USING (model_version_id) WHERE er.eval_run_id = %s""",
+                            (r["evalRunId"],)).fetchone()
+            mrows = c.execute("""SELECT metric, series_key, value::float8, baseline_value::float8 FROM kavach.evaluation_metric
+                                  WHERE eval_run_id = %s""", (r["evalRunId"],)).fetchall()
+            res = ProtocolResult(metrics=[MetricRow(m, v, b, None, k) for m, k, v, b in mrows])
+            regraded = grade(r["modelName"], res, thresholds).passed
+            verdict = (row[1] or {}).get("verdict", {})
+            expected_status = verdict.get("modelStatusAfter")
+            item.update({"passed": row[0], "regraded": regraded, "modelStatus": row[2], "expectedStatus": expected_status})
+            problems = []
+            if row[0] is not regraded:
+                problems.append("passed differs from the thresholds applied to the stored metrics")
+            if verdict.get("passed") is not row[0]:
+                problems.append("report verdict differs from the run")
+            superseded = expected_status == "APPROVED" and row[2] == "RETIRED"  # a later approval retired it (T-MV-03)
+            if expected_status not in ("APPROVED", "REJECTED", "RETIRED") or (row[2] != expected_status and not superseded):
+                problems.append(f"model status {row[2]} vs recorded verdict {expected_status}")
+            item["ok"] = not problems
+            if problems:
+                item["problem"] = "; ".join(problems)
+            out.append(item)
+    return out
+
+
+def approved_models(settings: Settings) -> set[str]:
+    with connect(settings, autocommit=True) as c:
+        return {r[0] for r in c.execute("SELECT DISTINCT model_name FROM kavach.model_version WHERE status = 'APPROVED'").fetchall()}
+
+
+def capabilities_report(approved: set[str]) -> tuple[int, dict]:
+    cov = {cap: sorted(m for m in names if m in approved) for cap, names in CAPABILITIES.items()}
+    return (0 if all(cov.values()) else 1), cov
+
+
+def report_verdicts(checks: list[dict], out=sys.stdout) -> int:
+    for v in checks:
+        print(f"[verdicts] {v['modelName']} {v['version']}: " + ("ok" if v["ok"] else f"INCONSISTENT ({v.get('problem')})")
+              + (f" passed={v.get('passed')} status={v.get('modelStatus')}" if v.get("status") == "COMPLETED" else ""),
+              file=sys.stderr)
+    code = 0 if checks and all(v["ok"] for v in checks) else (3 if not checks else 2)
+    print(json.dumps({"verdicts": checks, "exit": code}, default=str), file=out, flush=True)
+    return code
+
+
+LOCAL_STACKS = (  # (devenv tag, hold-out seed, models evaluated on it) — LLD FR-010 AM-010-2: anomaly_poisson on seed 45 only
+    ("eval", HOLDOUT_SEED, tuple(m for m in ANALYTICS_MODELS if m != "anomaly_poisson")),
+    ("eval45", POISSON_HOLDOUT_SEED, ("anomaly_poisson",)),
+)
+
+
+def _combine(codes: list[int]) -> int:
+    if 2 in codes:
+        return 2
+    if 3 in codes:
+        return 3
+    return 1 if 1 in codes else 0
+
+
+def _local(args, mode: str) -> int:
+    """Throwaway local gate: one stack per hold-out seed (a cctns_sim database holds one hold-out profile), each with the
+    same train profile; models are trained on TRAIN only, the sets registered and every version evaluated once."""
     from . import devenv, train
 
-    print(f"[evaluate] ANALYTICS_DATABASE_URL / CCTNS_TRUTH_DATABASE_URL not set: throwaway local databases "
-          f"(train seed {TRAIN_SEED} / {args.firs} FIRs, hold-out seed {HOLDOUT_SEED} / {args.holdout_firs} FIRs), "
-          f"train --all, register sets, evaluate", file=sys.stderr)
-    with devenv.local_stack("eval", firs=args.firs, seed=TRAIN_SEED, station_scope=False,
-                            holdout_firs=args.holdout_firs, holdout_seed=HOLDOUT_SEED) as stack:
-        local = Settings(database_url=stack.analytics_url, truth_database_url=stack.truth_url, service_token=None,
-                         artifact_dir=stack.artifact_dir, port=8000, node_env=None)
-        rc = train.run(local, list(ANALYTICS_MODELS), date(2022, 1, 1), date(2024, 12, 31), out=sys.stderr)
-        if rc != 0:
-            print("ERROR: training failed for at least one model", file=sys.stderr)
-        # kavach.evaluation_set INSERT is granted to no runtime role (schema-roles.sql): registration is an owner-level
-        # CI / deploy step, here as the throwaway stack's kavach_migrator
-        with psycopg.connect(stack.migrator_url) as conn, truth_connect(local) as truth:
-            for s in eval_sets.register_sets(conn, truth):
-                print(f"[evaluate] set {s['name']} {s['version']} sha256 {s['sha256']}", file=sys.stderr)
-        if args.register_sets:
-            return 0
-        code = evaluate_cli(local, args.model, args.eval_set, args.ci)
-        if args.dump_reports:
-            with connect(local) as conn:
-                rows = conn.execute("""SELECT eval_run_id::text, status, passed, uat_report FROM kavach.evaluation_run
-                                        ORDER BY started_at""").fetchall()
-            with open(args.dump_reports, "w", encoding="utf-8") as f:
-                for rid, status, passed, rep in rows:
-                    f.write(json.dumps({"evalRunId": rid, "status": status, "passed": passed, "uatReport": rep}, default=str) + "\n")
-        return code
+    wanted = list(ANALYTICS_MODELS) if (args.all or args.capabilities or args.register_sets) else list(args.model)
+    codes, runs, checks, approved = [], [], [], set()
+    reports = []
+    for tag, seed, names in LOCAL_STACKS:
+        models = [m for m in names if m in wanted]
+        if not models:
+            continue
+        print(f"[evaluate] throwaway local databases {tag}: train seed {TRAIN_SEED} / {args.firs} FIRs, hold-out seed "
+              f"{seed} / {args.holdout_firs} FIRs; train {', '.join(models)}; register sets; evaluate", file=sys.stderr)
+        with devenv.local_stack(tag, firs=args.firs, seed=TRAIN_SEED, station_scope=False,
+                                holdout_firs=args.holdout_firs, holdout_seed=seed) as stack:
+            local = Settings(database_url=stack.analytics_url, truth_database_url=stack.truth_url, service_token=None,
+                             artifact_dir=stack.artifact_dir, port=8000, node_env=None)
+            rc = train.run(local, models, date(2022, 1, 1), date(2024, 12, 31), out=sys.stderr)
+            if rc != 0:
+                print("ERROR: training failed for at least one model", file=sys.stderr)
+            # AM-013-1: the analytics login registers sets (append-only INSERT)
+            with connect(local) as conn, truth_connect(local) as truth:
+                for s in eval_sets.register_sets(conn, truth):
+                    print(f"[evaluate] {tag} set {s['name']} {s['version']} sha256 {s['sha256']}", file=sys.stderr)
+            if args.register_sets:
+                continue
+            col: dict = {}
+            codes.append(evaluate_cli(local, models, args.eval_set, args.ci, collect=col, quiet=mode != "gate",
+                                      check_serving=False))
+            runs += col["runs"]
+            checks += col["verdicts"]
+            approved |= set(col["approved"])
+            if args.dump_reports:
+                with connect(local) as conn:
+                    reports += conn.execute("""SELECT eval_run_id::text, status, passed, uat_report FROM kavach.evaluation_run
+                                                ORDER BY started_at""").fetchall()
+    if args.register_sets:
+        return 0
+    if args.dump_reports:
+        with open(args.dump_reports, "w", encoding="utf-8") as f:
+            for rid, status, passed, rep in reports:
+                f.write(json.dumps({"evalRunId": rid, "status": status, "passed": passed, "uatReport": rep}, default=str) + "\n")
+    return _finish(mode, _combine(codes) if codes else 3, checks, approved)
+
+
+def _finish(mode: str, gate_code: int, checks: list[dict], approved: set[str], out=sys.stdout) -> int:
+    cap_code, cov = capabilities_report(approved)
+    for cap, names in cov.items():
+        print(f"[capabilities] {cap}: " + (", ".join(names) + " APPROVED" if names else "NO APPROVED VERSION"), file=sys.stderr)
+    if mode == "verdicts":
+        return report_verdicts(checks, out)
+    if mode == "capabilities":
+        print(json.dumps({"capabilities": cov, "exit": cap_code}), file=out, flush=True)
+        return cap_code
+    # gate (--ci): AC-013-3 — any non-pass fails; a capability without an APPROVED version fails too
+    if gate_code == 0 and cap_code != 0:
+        gate_code = 1
+    print(json.dumps({"gateExit": gate_code, "capabilities": cov}), file=out, flush=True)
+    return gate_code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -603,7 +758,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--model", action="append")
     g.add_argument("--all", action="store_true")
     g.add_argument("--register-sets", action="store_true")
+    g.add_argument("--capabilities", action="store_true",
+                   help="AM-013-2: exit 0 iff >= 1 APPROVED version per capability (hotspot, forecast, anomaly, risk)")
     g.add_argument("--run-id", help=argparse.SUPPRESS)
+    ap.add_argument("--verdicts", action="store_true",
+                    help="AM-013-2: exit 0 iff every run COMPLETED and each recorded verdict matches the thresholds")
     ap.add_argument("--eval-set")
     ap.add_argument("--ci", action="store_true")
     ap.add_argument("--firs", type=int, default=DEFAULT_LOCAL_TRAIN_FIRS, help="local fallback only: train-profile FIRs")
@@ -611,6 +770,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dump-reports", help="local fallback only: write every run's UAT report (JSON lines) to this file")
     a = ap.parse_args(argv)
     setup_logging()
+    mode = "verdicts" if a.verdicts else ("capabilities" if a.capabilities else "gate")
+    if a.verdicts and not (a.all or a.model):
+        print("ERROR: --verdicts needs --all or --model", file=sys.stderr)
+        return 3
     if a.model:
         for m in a.model:
             if m in LLM_MODELS:
@@ -629,7 +792,7 @@ def main(argv: list[str] | None = None) -> int:
             missing = "ANALYTICS_DATABASE_URL" if not settings.database_url else "CCTNS_TRUTH_DATABASE_URL"
             print(f"FATAL: {missing} is required", file=sys.stderr)
             return 3
-        return _local(a)
+        return _local(a, mode)
     try:
         if a.run_id:
             r = run_evaluation(settings, a.run_id)
@@ -640,6 +803,12 @@ def main(argv: list[str] | None = None) -> int:
                 for s in eval_sets.register_sets(conn, truth):
                     print(json.dumps(s), flush=True)
             return 0
+        if a.capabilities:  # deployed databases: read the recorded verdicts, evaluate nothing
+            return _finish("capabilities", 0, [], approved_models(settings))
+        if mode == "verdicts":
+            col: dict = {}
+            evaluate_cli(settings, a.model, a.eval_set, a.ci, collect=col, quiet=True)
+            return _finish("verdicts", 0, col["verdicts"], set(col["approved"]))
         return evaluate_cli(settings, a.model, a.eval_set, a.ci)
     except eval_sets.NoHoldoutRun:
         print("ERROR: no holdout generator run", file=sys.stderr)

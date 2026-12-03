@@ -128,15 +128,25 @@ def run_compute(conn, week: date | None, artifact_base: str, now=None) -> dict:
     from .common.registry import load_artifact, require_serving
     from .common.weeks import last_complete_week
 
-    mv = require_serving(conn, "anomaly_iforest")
+    mv = require_serving(conn, "anomaly")  # anomaly_iforest, else anomaly_poisson (AM-010-2)
     art = load_artifact(mv["artifact_uri"], artifact_base)
     wk = week or last_complete_week(now)
-    first = wk - timedelta(weeks=TRAILING_WEEKS)
-    firs = load_firs_analytics(conn, None, first, wk + timedelta(days=7))
-    weeks, keys, cube = cell_counts(firs, stations(conn), first, wk)
-    cells = cells_frame(weeks, keys, cube, from_week=wk)
-    s = score_cells(art["model"], cells[FEATURES].to_numpy(float)) if len(cells) else np.zeros(0)
-    thr = float(art["threshold"])
+    if mv["model_name"] == "anomaly_poisson":
+        from . import anomaly_poisson as ap
+
+        first = wk - timedelta(weeks=3 * 52 + ap.TRAILING)  # up to three prior years for the seasonal baseline
+        firs = load_firs_analytics(conn, None, first, wk + timedelta(days=7))
+        weeks, keys, cube = cell_counts(firs, stations(conn), first, wk)
+        ps, hd, _wk, _y, s, _lam = ap.cells(cube, keys, weeks, len(weeks) - 1)
+        cells = pd.DataFrame({"ps_cd": ps, "head": hd})
+        thr = ap.level(float(art["alpha"]))
+    else:
+        first = wk - timedelta(weeks=TRAILING_WEEKS)
+        firs = load_firs_analytics(conn, None, first, wk + timedelta(days=7))
+        weeks, keys, cube = cell_counts(firs, stations(conn), first, wk)
+        cells = cells_frame(weeks, keys, cube, from_week=wk)
+        s = score_cells(art["model"], cells[FEATURES].to_numpy(float)) if len(cells) else np.zeros(0)
+        thr = float(art["threshold"])
     flags = s >= thr
     with conn.transaction():
         with conn.cursor() as cur:

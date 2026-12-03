@@ -14,6 +14,7 @@ export const FAMILY_OF: Readonly<Record<string, string>> = {
   hotspot_kde: "hotspot-holdout",
   forecast_sarima: "forecast-holdout",
   anomaly_iforest: "anomaly-holdout",
+  anomaly_poisson: "anomaly-holdout", // LLD FR-010 AM-010-2
   risk_lr: "risk-holdout",
   risk_rf: "risk-holdout",
   NL_TO_SQL: "llm-sealed",
@@ -21,7 +22,7 @@ export const FAMILY_OF: Readonly<Record<string, string>> = {
 };
 
 /** The 7 analytics models the CI gate requires (LLD §5.1 `--ci`). */
-export const ANALYTICS_MODELS = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "risk_lr", "risk_rf"];
+export const ANALYTICS_MODELS = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "anomaly_poisson", "risk_lr", "risk_rf"];
 
 /** LLD §7.1 baselineName per family. */
 export const BASELINE_NAME: Readonly<Record<string, string>> = {

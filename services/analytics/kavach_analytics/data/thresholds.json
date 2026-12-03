@@ -160,6 +160,25 @@
         }
       }
     },
+    "anomaly_poisson": {
+      "family": "anomaly-holdout",
+      "thresholdId": "THR-MODEL-ANOMALY",
+      "version": 1,
+      "metrics": {
+        "PRECISION": {
+          "threshold": 0.8,
+          "rule": "min"
+        },
+        "RECALL": {
+          "threshold": 0.75,
+          "rule": "min"
+        },
+        "FPR": {
+          "threshold": null,
+          "rule": "report"
+        }
+      }
+    },
     "risk_lr": {
       "family": "risk-holdout",
       "thresholdId": "THR-MODEL-RISK",

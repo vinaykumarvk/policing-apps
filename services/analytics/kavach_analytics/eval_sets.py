@@ -31,7 +31,7 @@ THRESHOLDS_FILE = Path(__file__).resolve().parent / "data" / "thresholds.json"
 
 FAMILIES = ("hotspot-holdout", "forecast-holdout", "anomaly-holdout", "risk-holdout")
 LLM_FAMILIES = ("llm-sealed", "llm-mixed")
-ANALYTICS_MODELS = ("hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest",
+ANALYTICS_MODELS = ("hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "anomaly_poisson",
                     "risk_lr", "risk_rf")
 LLM_MODELS = ("NL_TO_SQL", "HYBRID_ROUTER")
 

@@ -18,9 +18,11 @@ from kavach_analytics.config import Settings
 from kavach_analytics.protocols import FairnessRow, MetricRow, ProtocolResult
 
 TRAIN_PERIOD = ["2022-01-01", "2024-12-31"]
-ALL_ANALYTICS = ("hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "risk_lr", "risk_rf")
+ALL_ANALYTICS = ("hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "anomaly_poisson",
+                 "risk_lr", "risk_rf")
 TYPES = {"hotspot_dbscan": "CLUSTERING", "hotspot_kmeans": "CLUSTERING", "hotspot_kde": "CLUSTERING",
-         "forecast_sarima": "FORECAST", "anomaly_iforest": "ANOMALY", "risk_lr": "CLASSIFIER", "risk_rf": "CLASSIFIER"}
+         "forecast_sarima": "FORECAST", "anomaly_iforest": "ANOMALY", "anomaly_poisson": "ANOMALY", "risk_lr": "CLASSIFIER",
+         "risk_rf": "CLASSIFIER"}
 
 
 def settings(stack) -> Settings:
@@ -62,6 +64,8 @@ def model_version(stack, name: str, status: str = "CANDIDATE", version: str | No
                          VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s) RETURNING model_version_id::text""",
                       (name, version or f"t{_tick[0]}", TYPES[name], status, "0" * 64,
                        json.dumps({"train_period": TRAIN_PERIOD}), created)).fetchone()
+        if status != "CANDIDATE":  # AM-013-1: born CANDIDATE (insert trigger); setup moves it as earlier runs would have
+            c.execute("UPDATE kavach.model_version SET status = %s WHERE model_version_id = %s", (status, r[0]))
     return r[0]
 
 
@@ -150,4 +154,6 @@ def stub(monkeypatch, family: str, result: ProtocolResult | Exception, hook=None
         return result, {"trainPeriod": TRAIN_PERIOD, "testPeriod": ["2025-01-01", "2025-12-31"], "stub": True}
 
     monkeypatch.setitem(evaluate.PROTOCOL_RUNNERS, family, runner)
+    if family == "anomaly-holdout":  # anomaly_poisson has its own runner (AM-010-2); the stub replaces both
+        monkeypatch.setitem(evaluate.MODEL_RUNNERS, "anomaly_poisson", runner)
     return calls

@@ -41,7 +41,8 @@ from .protocols import anomaly_protocol, forecast_protocol, hotspot_protocol, ri
 
 log = logging.getLogger("kavach_analytics.train")
 
-ALL_MODELS = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "risk_lr", "risk_rf"]
+ALL_MODELS = ["hotspot_dbscan", "hotspot_kmeans", "hotspot_kde", "forecast_sarima", "anomaly_iforest", "anomaly_poisson", "risk_lr",
+              "risk_rf"]
 HOLDOUT_PRIOR_SERIAL_FROM = 90001
 HOLDOUT_PERIOD_START = date(2025, 1, 1)
 VALIDATION_WEEKS = 52
@@ -229,6 +230,41 @@ def train_risk(name: str, d: TrainData) -> tuple[dict, pd.DataFrame, object]:
     return params, frame, art
 
 
+def train_anomaly_poisson(d: TrainData) -> tuple[dict, pd.DataFrame, object]:
+    """LLD FR-010 AM-010-2: α chosen on the first 80 % of the eligible TRAIN weeks (time-ordered), reported on the last
+    20 %; nothing outside the train period is read."""
+    from . import anomaly_poisson as ap
+
+    stations = sorted(frames.station_paths())
+    weeks, keys, cube = anomaly.cell_counts(d.firs, stations, SERIES_START, d.last_week)
+    eligible = np.arange(ap.FIRST_COL, len(weeks))
+    if len(eligible) < 20:
+        raise ValueError("train period too short for the seasonal baseline")
+    cut = int(eligible[0] + round(len(eligible) * (1 - ap.VALIDATION_FRACTION)))
+    assert_time_ordered(weeks[cut - 1], weeks[cut])
+
+    def part(lo: int, hi: int):
+        ps, hd, wk, y, s, _lam = ap.cells(cube, keys, weeks, lo, hi)
+        lab = anomaly.label_cells(pd.DataFrame({"ps_cd": ps, "head": hd, "week_start": wk}), d.planted_anomalies)
+        return s, lab, y
+
+    s_sel, l_sel, _ = part(ap.FIRST_COL, cut)
+    alpha, grid = ap.select_alpha(s_sel, l_sel)
+    s_val, l_val, _ = part(cut, len(weeks))
+    val = anomaly_protocol.evaluate(l_val, s_val, ap.level(alpha), np.zeros(len(s_val)))
+    params = {"alpha": alpha, "level": round(ap.level(alpha), 6), "window_weeks": ap.WINDOW, "trailing_weeks": ap.TRAILING,
+              "trend_clip": list(ap.TREND_CLIP), "lambda_floor": ap.LAMBDA_FLOOR, "selection_grid": grid,
+              "selection_weeks": [weeks[ap.FIRST_COL].isoformat(), weeks[cut - 1].isoformat()]}
+    params.update(d.base_params())
+    params["validation"] = {"valid_weeks": [weeks[cut].isoformat(), weeks[-1].isoformat()],
+                            "note": "alpha selected on the selection weeks only (train profile)",
+                            **val.as_dict()}
+    art = {"alpha": alpha, "kind": "seasonal_poisson"}
+    frame = pd.DataFrame({"ps_cd": [k[0] for k in keys for _ in weeks], "head": [k[1] for k in keys for _ in weeks],
+                          "week_start": [w for _ in keys for w in weeks], "y": cube.ravel()})
+    return params, frame, art
+
+
 def train_one(name: str, d: TrainData) -> tuple[dict, pd.DataFrame, object | None]:
     if name in METHOD_OF:
         return train_hotspot(name, d)
@@ -236,6 +272,8 @@ def train_one(name: str, d: TrainData) -> tuple[dict, pd.DataFrame, object | Non
         return train_forecast(d)
     if name == "anomaly_iforest":
         return train_anomaly(d)
+    if name == "anomaly_poisson":
+        return train_anomaly_poisson(d)
     if name in ("risk_lr", "risk_rf"):
         return train_risk(name, d)
     raise ValueError(f"unknown model {name}")

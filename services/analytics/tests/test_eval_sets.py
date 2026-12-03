@@ -30,7 +30,7 @@ def _holdout_run_id(stack) -> str:
 
 
 def _register(stack):
-    with migrator(stack) as conn, psycopg.connect(stack.truth_url, autocommit=True) as truth:
+    with analytics(stack) as conn, psycopg.connect(stack.truth_url, autocommit=True) as truth:
         return eval_sets.register_sets(conn, truth)
 
 

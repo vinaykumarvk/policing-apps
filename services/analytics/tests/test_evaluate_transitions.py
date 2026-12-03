@@ -26,7 +26,7 @@ pytestmark = pytest.mark.evaldb
 
 @pytest.fixture(autouse=True)
 def _clean(eval_stack):
-    with migrator(eval_stack) as conn:  # sets exist (test_eval_sets registers them; idempotent here)
+    with analytics(eval_stack) as conn:  # sets exist (test_eval_sets registers them; idempotent here)
         from kavach_analytics import eval_sets
         with psycopg.connect(eval_stack.truth_url, autocommit=True) as truth:
             eval_sets.register_sets(conn, truth)

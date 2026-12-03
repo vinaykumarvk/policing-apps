@@ -27,6 +27,7 @@ const MODELS = [
   { modelName: "hotspot_kde", family: "hotspot-holdout", thresholdId: "THR-MODEL-HOTSPOT", only: ["PAI"], reportOnly: true },
   { modelName: "forecast_sarima", family: "forecast-holdout", thresholdId: "THR-MODEL-FORECAST" },
   { modelName: "anomaly_iforest", family: "anomaly-holdout", thresholdId: "THR-MODEL-ANOMALY" },
+  { modelName: "anomaly_poisson", family: "anomaly-holdout", thresholdId: "THR-MODEL-ANOMALY" }, // LLD FR-010 AM-010-2
   { modelName: "risk_lr", family: "risk-holdout", thresholdId: "THR-MODEL-RISK" },
   { modelName: "risk_rf", family: "risk-holdout", thresholdId: "THR-MODEL-RISK" },
   { modelName: "NL_TO_SQL", family: "llm-sealed", thresholdId: "THR-MODEL-LLM-ROUTES", only: ["EXECUTION_ACCURACY"] },

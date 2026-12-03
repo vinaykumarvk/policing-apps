@@ -108,3 +108,55 @@ def test_forecast_version_params_must_match_the_evaluated_forecaster():
                                                       "train_period": ["2022-01-01", "2024-12-31"]}}
     with pytest.raises(ValueError, match="FORECAST_PARAMS_MISMATCH"):
         evaluate.run_forecast(mv, None, "/nonexistent", lambda: False)
+
+
+# ───────────── anomaly_poisson (LLD FR-010 AM-010-2) ─────────────
+
+def test_poisson_expected_counts_use_only_earlier_weeks():
+    from kavach_analytics import anomaly_poisson as ap
+
+    rng = np.random.default_rng(0)
+    cube = rng.poisson(3.0, size=(4, 160)).astype(float)
+    cols = np.arange(ap.FIRST_COL, 160)
+    base = ap.expected_counts(cube, cols)
+    for c in (ap.FIRST_COL, 100, 159):
+        changed = cube.copy()
+        changed[:, c:] += 50  # the evaluated week and everything after it
+        lam = ap.expected_counts(changed, np.array([c]))
+        assert np.allclose(lam[:, 0], base[:, c - ap.FIRST_COL])
+
+
+def test_poisson_flags_a_spike_and_not_the_baseline():
+    from kavach_analytics import anomaly_poisson as ap
+
+    cube = np.full((1, 120), 4.0)
+    cube[0, 110] = 20.0
+    lam = ap.expected_counts(cube, np.array([100, 110]))
+    s = ap.tail_scores(cube[0, [100, 110]], lam[0])
+    assert s[0] < ap.level(1e-3) <= s[1]
+
+
+def test_poisson_alpha_selection_maximises_the_smaller_margin():
+    from kavach_analytics import anomaly_poisson as ap
+
+    scores = np.array([12.0, 10.0, 9.0, 8.0, 5.2, 4.2, 2.5, 1.0])
+    labels = np.array([True, True, True, True, False, True, False, False])
+    alpha, grid = ap.select_alpha(scores, labels)
+    best = max(grid, key=lambda g: (g["margin"], g["alpha"]))
+    assert alpha == best["alpha"] and len(grid) == len(ap.ALPHA_GRID)
+
+
+def test_poisson_refuses_seeds_43_and_44():
+    from types import SimpleNamespace
+
+    mv = {"model_name": "anomaly_poisson", "params": {"train_period": ["2022-01-01", "2024-12-31"], "alpha": 1e-4}}
+    for seed in (43, 44):
+        with pytest.raises(ValueError, match="HOLDOUT_SEED_NOT_ALLOWED"):
+            evaluate.run_anomaly_poisson(mv, SimpleNamespace(run=SimpleNamespace(seed=seed)), "/nonexistent", lambda: False)
+
+
+def test_capabilities_report():
+    code, cov = evaluate.capabilities_report({"hotspot_kde", "forecast_sarima", "risk_rf"})
+    assert code == 1 and cov["anomaly"] == []
+    code, cov = evaluate.capabilities_report({"hotspot_kde", "forecast_sarima", "risk_rf", "anomaly_poisson"})
+    assert code == 0 and cov["anomaly"] == ["anomaly_poisson"]
