@@ -5,6 +5,8 @@
  */
 export {
   aiSignoffMigrations,
+  aiSignoffMigrationSql,
+  aiSignoffMigrationTransform,
   migratorDatabaseUrl,
   AI_SIGNOFF_MIGRATIONS_DIR,
   AI_SIGNOFF_MIGRATION_PREFIX,
@@ -51,4 +53,17 @@ export {
   SIGNOFF_RATE_LIMIT,
 } from "./routes";
 export type { AiSignoffRouteDeps, SignoffBody, SignoffOutcome } from "./routes";
+export {
+  LEGACY_SIGNOFF_PROPERTIES,
+  legacySignoffBodySchema,
+  resolveSignoffPrincipal,
+  runLegacySignoff,
+  sendOutcome,
+  nodePathForUnit,
+  parentNodePathForUnit,
+  raiseAndLink,
+  dbContentHash,
+  legacyBackfillRequester,
+} from "./legacy";
+export type { LegacySignoffDeps, RaiseAndLinkInput } from "./legacy";
 export { signoffRequestSchema, parseLimit, UUID_PATTERN, LTREE_PATTERN, OUTPUT_TYPE_PATTERN, APP_PATTERN } from "./schemas";

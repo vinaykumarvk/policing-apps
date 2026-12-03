@@ -134,7 +134,18 @@ export async function runSignoff(
   target: { outputId: string } | { subjectRef: string },
   body: SignoffBody,
   requestId: string,
-  opts: { skipAudit?: boolean; log?: FastifyRequest["log"] } = {},
+  opts: {
+    skipAudit?: boolean;
+    log?: FastifyRequest["log"];
+    /** handler-specific data for LegacyStateHandler.apply (e.g. a workflow transitionId) — legacy wrappers only */
+    extra?: Record<string, unknown>;
+    /**
+     * FR-012-legacy §5 wrappers: the caller already authorised the legacy route (existing role guard + the row was
+     * looked up in its own scope), so jurisdiction and rank are judged by the gate and reported as 403
+     * AI_SIGNOFF_OUT_OF_SCOPE / AI_SIGNOFF_RANK (§10) instead of the generic subject route's 404.
+     */
+    legacy?: boolean;
+  } = {},
 ): Promise<SignoffOutcome> {
   let outcome: SignoffOutcome;
   let outputType: string | null = null;
@@ -156,7 +167,7 @@ export async function runSignoff(
         [target.subjectRef],
       );
       if (r.rows[0]) {
-        if (!withinScope(r.rows[0].node_path, principal.scopePaths)) throw signoffError("NOT_FOUND");
+        if (!opts.legacy && !withinScope(r.rows[0].node_path, principal.scopePaths)) throw signoffError("NOT_FOUND");
         outputType = r.rows[0].output_type;
       }
     }
@@ -169,6 +180,7 @@ export async function runSignoff(
         decision: body.decision,
         basis: body.basis,
         ...(body.modifiedPayload !== undefined ? { modifiedPayload: body.modifiedPayload } : {}),
+        ...(opts.extra !== undefined ? { extra: opts.extra } : {}),
         requestId,
       },
       deps.options,
@@ -190,7 +202,7 @@ export async function runSignoff(
     let e = toSignoffError(err);
     // security review S3 (SR-NODE-DESC): on the subject path a subject outside the caller's jurisdiction is invisible
     // (404), exactly like an unknown subject — never a 403 that reveals it exists
-    if (!("outputId" in target) && e.code === "AI_SIGNOFF_OUT_OF_SCOPE") e = signoffError("NOT_FOUND");
+    if (!opts.legacy && !("outputId" in target) && e.code === "AI_SIGNOFF_OUT_OF_SCOPE") e = signoffError("NOT_FOUND");
     if (e.statusCode >= 500) opts.log?.error({ app: deps.app, code: e.code, cause: (e as { cause?: { code?: string } }).cause?.code ?? null }, "sign-off failed");
     else opts.log?.info({ app: deps.app, code: e.code, principalSource: principal.source, metric: "signoff_refused_total" }, "sign-off refused");
     outcome = failure(e);

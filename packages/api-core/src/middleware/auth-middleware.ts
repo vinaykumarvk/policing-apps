@@ -211,6 +211,9 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     app.addHook("onRequest", async (request: FastifyRequest, reply: FastifyReply) => {
       const url = request.url.split("?")[0];
       if (publicRoutes.some((r) => url === r)) return;
+      // SU-DELEGATION-TOKEN createDelegationAuth (dopams/forensic/social-media, /api/v1/ai-outputs* only) runs first and
+      // has already authenticated this request with a verified platform delegation token.
+      if (request.authUser && request.signoffPrincipalSource === "delegation") return;
 
       const authHeader = request.headers.authorization;
       const cookieToken = (request.cookies as Record<string, string> | undefined)?.[cookieName];

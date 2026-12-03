@@ -250,8 +250,15 @@ function appCases(a: AppDb): void {
           expectCode(await attempt(c, `TRUNCATE ${t}`), "AI_GATE_NO_TRUNCATE", `TRUNCATE ${t} as owner`);
         }
         // ai_output_type / ai_output alone are refused earlier by PostgreSQL's FK check (0A000); with their referencing
-        // tables the statement reaches the BEFORE TRUNCATE trigger
-        expectCode(await attempt(c, "TRUNCATE ai_output_type, ai_output_type_audit, ai_output, ai_signoff"), "AI_GATE_NO_TRUNCATE", "TRUNCATE all gate tables as owner");
+        // tables the statement reaches the BEFORE TRUNCATE trigger. From P12 migration 002 adds more referencing tables
+        // (ai_output_use and the legacy link columns), so the statement names the ledger and cascades to the legacy
+        // tables — the gate tables' BEFORE TRUNCATE trigger must still refuse it.
+        expectCode(
+          await attempt(c, "TRUNCATE ai_output_type, ai_output_type_audit, ai_output, ai_signoff, ai_output_use CASCADE"),
+          "AI_GATE_NO_TRUNCATE",
+          "TRUNCATE all gate tables as owner",
+        );
+        expectCode(await attempt(c, "TRUNCATE ai_output_use"), "AI_GATE_NO_TRUNCATE", "TRUNCATE ai_output_use as owner");
         expect((await attempt(c, "UPDATE ai_output_type SET min_rank_level = 2 WHERE output_type = 'TRANSLATION'")).ok).toBe(true);
         expectCode(await attempt(c, "UPDATE ai_output_type_audit SET app_user_id = 'x'"), "AUDIT_APPEND_ONLY", "UPDATE ai_output_type_audit as owner");
         expectCode(await attempt(c, "DELETE FROM ai_output_type_audit"), "AUDIT_APPEND_ONLY", "DELETE ai_output_type_audit as owner");

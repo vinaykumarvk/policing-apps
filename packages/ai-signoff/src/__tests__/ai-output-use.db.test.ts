@@ -1,13 +1,9 @@
 /**
- * P12-PENDING — NOT collected in P02 (vitest includes only src/**\/*.test.ts).
- *
- * Moved out of P02 by amendment AM-P02-B (docs/spec/ap-kavach/phased-plan.yaml; P02 escalation finding B):
- * `ai_output_use` is created by migration 002 (schema-ai-signoff-links.sql), which ships in P12.
+ * AM-P02-B (docs/spec/ap-kavach/phased-plan.yaml; P02 escalation finding B), enabled in P12 together with migration
+ * 002 (schema-ai-signoff-links.sql), which creates `ai_output_use`:
  *   - LLD FR-015-tests.md TC-074 — gate ledger hidden: INSERT INTO / SELECT FROM ai_output_use as <app>_api → 42501
  *   - LLD FR-012-tests.md TC-053 — the ai_output_use clause: INSERT INTO ai_output_use as dopams_api → 42501
- *
- * P12: rename this file to `ai-output-use.db.test.ts` (keeps it in the `test -- db` filter) when
- * aiSignoffMigrations() returns [001, 002, 003] for the domain apps. The cases are written and complete.
+ * Formerly ai-output-use.p12-pending.ts (not collected before aiSignoffMigrations() returned [001, 002, 003]).
  */
 import { describe, it, inject } from "vitest";
 import { asRuntime, attempt, expectDenied } from "./db-helpers";

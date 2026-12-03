@@ -14,7 +14,7 @@
  */
 import path from "path";
 import { runMigrations, SHARED_MIGRATIONS_DIR } from "@puda/api-core";
-import { aiSignoffMigrations, AI_SIGNOFF_MIGRATIONS_DIR, AI_SIGNOFF_MIGRATION_PREFIX, migratorDatabaseUrl } from "@puda/ai-signoff";
+import { aiSignoffMigrations, aiSignoffMigrationTransform, AI_SIGNOFF_MIGRATIONS_DIR, AI_SIGNOFF_MIGRATION_PREFIX, migratorDatabaseUrl } from "@puda/ai-signoff";
 
 async function main(): Promise<void> {
   // The migrate job runs as the migrator login; ./db reads SM_DATABASE_URL, so point it there first.
@@ -28,7 +28,7 @@ async function main(): Promise<void> {
       sources: [
         { dir: path.resolve(__dirname, "..", "migrations"), prefix: "", transactional: false, tolerateExistingDb: true },
         { dir: SHARED_MIGRATIONS_DIR, prefix: "shared/", transactional: true, tolerateExistingDb: false },
-        { dir: AI_SIGNOFF_MIGRATIONS_DIR, files: aiSignoffMigrations("social-media"), prefix: AI_SIGNOFF_MIGRATION_PREFIX, transactional: true, tolerateExistingDb: false },
+        { dir: AI_SIGNOFF_MIGRATIONS_DIR, files: aiSignoffMigrations("social-media"), prefix: AI_SIGNOFF_MIGRATION_PREFIX, transactional: true, tolerateExistingDb: false, transform: aiSignoffMigrationTransform("social-media") },
       ],
       alwaysApply: [path.resolve(__dirname, "..", "migrations-grants", "grants.sql")],
     });

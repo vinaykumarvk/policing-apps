@@ -619,7 +619,8 @@ async function cleanupAllCases() {
   await query(`UPDATE content_item SET linked_case_id = NULL WHERE linked_case_id IS NOT NULL`);
   await query(`DELETE FROM case_task WHERE entity_type = 'sm_case'`);
   await query(`DELETE FROM entity_note WHERE entity_type = 'sm_case'`);
-  await query(`DELETE FROM audit_log WHERE entity_type = 'sm_case'`);
+  // audit_log is append-only (CAV-P02-D, migration 071): its rows are never deleted — the former DELETE here was a
+  // silent no-op under the DO INSTEAD NOTHING rule and now would raise AUDIT_APPEND_ONLY.
   await query(`DELETE FROM case_record`);
 
   console.log("[SEED] All cases and related data cleaned up");
@@ -1155,10 +1156,8 @@ async function fixInvalidStates() {
     console.log(`[SEED] Fixed ${alertFixed.rowCount} alerts: invalid states → IN_REVIEW`);
   }
 
-  await query(`UPDATE audit_log SET to_state = 'IN_REVIEW' WHERE entity_type = 'sm_alert' AND to_state IN ('ESCALATED','ASSIGNED','INVESTIGATING')`);
-  await query(`UPDATE audit_log SET from_state = 'IN_REVIEW' WHERE entity_type = 'sm_alert' AND from_state IN ('ESCALATED','ASSIGNED','INVESTIGATING')`);
-  await query(`UPDATE audit_log SET to_state = 'UNDER_INVESTIGATION' WHERE entity_type = 'sm_case' AND to_state = 'INVESTIGATING'`);
-  await query(`UPDATE audit_log SET from_state = 'UNDER_INVESTIGATION' WHERE entity_type = 'sm_case' AND from_state = 'INVESTIGATING'`);
+  // audit_log rows are history and append-only (CAV-P02-D, migration 071): the former UPDATEs that rewrote their states
+  // were silent no-ops under the DO INSTEAD NOTHING rule and now would raise AUDIT_APPEND_ONLY, so they are gone.
 
   console.log("[SEED] Invalid workflow states cleaned up");
 }
