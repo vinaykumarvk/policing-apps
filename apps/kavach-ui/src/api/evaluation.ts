@@ -32,7 +32,7 @@ export interface EvaluationRun {
   evalSetVersion?: string;
   evalSetSha256?: string;
   /** optional: the set's split rule when the server includes it */
-  splitRule?: string | null;
+  evalSetSplitRule?: string | null;
   datasetProvenance: "synthetic" | "public";
   status: RunStatus;
   passed?: boolean | null;

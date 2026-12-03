@@ -399,7 +399,7 @@ export default function ModelEvaluation({ user, online, hash, headingRef, onSess
         {run.evalSetVersion || run.evalSetSha256 ? (
           <p className="eval-meta eval-mono-wrap">{t("eval.eval_set", { version: run.evalSetVersion ?? "", hash: (run.evalSetSha256 ?? "").slice(0, 8) })}</p>
         ) : null}
-        {run.splitRule ? <p className="eval-meta">{t("eval.split_rule", { rule: run.splitRule })}</p> : null}
+        {run.evalSetSplitRule ? <p className="eval-meta">{t("eval.split_rule", { rule: run.evalSetSplitRule })}</p> : null}
         {run.fairness && run.fairness.length > 0 ? <FairnessTable rows={run.fairness} /> : null}
         {run.status === "COMPLETED" ? (
           <a className="kv-btn kv-btn--secondary eval-action eval-report" href={reportUrl(run.evalRunId)} target="_blank" rel="noopener">
