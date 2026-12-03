@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, Button, useToast } from "@puda/shared";
 import { apiBaseUrl } from "../types";
 import EmptyState from "../components/EmptyState";
+import SignoffDecisionForm, { type SignoffBody, type SignoffDecision } from "../components/SignoffDecisionForm";
 
 type EscalationItem = {
   alert_id: string;
@@ -33,18 +34,15 @@ export default function EscalationQueue({ authHeaders, isOffline }: Props) {
 
   useEffect(() => { fetchQueue(); }, [authHeaders]);
 
-  const handleAction = async (alertId: string, action: "approve" | "reject") => {
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${alertId}/escalation/${action}`, {
-        ...authHeaders(), method: "POST",
-      });
-      if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      showToast("success", t(`escalation.${action}_success`));
-      fetchQueue();
-    } catch {
-      showToast("error", t("common.error"));
-    }
-  };
+  /** SCR-017: Approve / Reject open the decision sheet with the tapped decision; the basis is required (D-2 / D-3). */
+  const [deciding, setDeciding] = useState<{ item: EscalationItem; decision: SignoffDecision } | null>(null);
+
+  const submitDecision = (alertId: string) => (body: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/alerts/${alertId}/escalation/${body.decision === "REJECT" ? "reject" : "approve"}`, {
+      ...authHeaders(),
+      method: "POST",
+      body: JSON.stringify(body),
+    });
 
   if (loading) return <div className="loading-center">{t("common.loading")}</div>;
 
@@ -80,9 +78,9 @@ export default function EscalationQueue({ authHeaders, isOffline }: Props) {
                 <td data-label={t("escalation.requested_by")}>{item.requested_by_name}</td>
                 <td data-label={t("escalation.level")}>{item.escalation_level}</td>
                 <td data-label={t("models.actions")}>
-                  <div style={{ display: "flex", gap: "var(--space-2)" }}>
-                    <Button size="sm" onClick={() => handleAction(item.alert_id, "approve")} disabled={isOffline}>{t("escalation.approve")}</Button>
-                    <Button size="sm" variant="secondary" onClick={() => handleAction(item.alert_id, "reject")} disabled={isOffline}>{t("escalation.reject")}</Button>
+                  <div className="signoff-review-row__actions">
+                    <Button size="sm" onClick={() => setDeciding({ item, decision: "CONCUR" })} disabled={isOffline}>{t("escalation.approve")}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setDeciding({ item, decision: "REJECT" })} disabled={isOffline}>{t("escalation.reject")}</Button>
                   </div>
                 </td>
               </tr>
@@ -91,6 +89,28 @@ export default function EscalationQueue({ authHeaders, isOffline }: Props) {
         </table>
         </div>
       )}
+      {deciding ? (
+        <SignoffDecisionForm
+          open
+          titleKey="signoff.title_escalation"
+          summary={
+            <>
+              <span className="signoff-review-row__name">{deciding.item.title}</span>
+              <span>{deciding.item.escalation_reason}</span>
+            </>
+          }
+          decisions={["CONCUR", "REJECT"]}
+          initialDecision={deciding.decision}
+          isOffline={isOffline}
+          onClose={() => setDeciding(null)}
+          onSubmit={submitDecision(deciding.item.alert_id)}
+          onRecorded={() => {
+            setDeciding(null);
+            showToast("success", t("signoff.recorded"));
+            fetchQueue();
+          }}
+        />
+      ) : null}
     </>
   );
 }

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Card, Button, Alert, Badge, Field, Textarea, SkeletonBlock, useToast } from "@puda/shared";
 import { apiBaseUrl } from "../types";
+import SignoffDecisionForm, { type SignoffBody } from "../components/SignoffDecisionForm";
 
 type Props = {
   id: string;
@@ -215,18 +216,14 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
     }
   };
 
-  const handleConfirmMapping = async (mappingId: string) => {
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/confirm`, {
-        ...authHeaders(),
-        method: "PATCH",
-      });
-      if (res.ok) {
-        await fetchMappings();
-        showToast("success", t("common.success"));
-      }
-    } catch { showToast("error", t("common.error")); }
-  };
+  /** D-7 / S-7 (API-LEG-007): confirming an AI legal mapping is a sign-off — decision + basis, never rank/node/time. */
+  const [confirming, setConfirming] = useState<{ mapping_id: string; act_name?: string; section?: string } | null>(null);
+  const submitConfirm = (mappingId: string) => (body: SignoffBody) =>
+    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/confirm`, {
+      ...authHeaders(),
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
 
   if (loading) return <div className="loading-center"><SkeletonBlock height="20rem" /></div>;
   if (error) return <Alert variant="error">{error}</Alert>;
@@ -390,7 +387,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
                       </td>
                       <td>
                         {!m.confirmed && (
-                          <Button size="sm" variant="secondary" onClick={() => handleConfirmMapping(m.mapping_id)} disabled={isOffline}>
+                          <Button size="sm" variant="secondary" onClick={() => setConfirming(m)} disabled={isOffline}>
                             {t("reports.confirm_mapping")}
                           </Button>
                         )}
@@ -475,6 +472,23 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
           </div>
         </Card>
       )}
+      {confirming ? (
+        <SignoffDecisionForm
+          open
+          titleKey="signoff.title_legal"
+          titleValues={{ section: [confirming.section, confirming.act_name].filter(Boolean).join(" — ") }}
+          summary={<span>{[confirming.section, confirming.act_name].filter(Boolean).join(" — ")}</span>}
+          decisions={["CONCUR", "MODIFY", "REJECT"]}
+          isOffline={isOffline}
+          onClose={() => setConfirming(null)}
+          onSubmit={submitConfirm(confirming.mapping_id)}
+          onRecorded={() => {
+            setConfirming(null);
+            showToast("success", t("signoff.recorded"));
+            void fetchMappings();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

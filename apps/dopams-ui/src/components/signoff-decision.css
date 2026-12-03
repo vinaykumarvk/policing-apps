@@ -1,0 +1,191 @@
+/* FR-012 sign-off decision sheet (SCR-015 / SCR-017, CMP-029). Mobile-first: a bottom sheet below 48rem
+   (design-system.css .ui-modal rules), a centred dialog of min(100%, 36rem) from 48rem. */
+
+.signoff-sheet {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.signoff-sheet__summary {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt, var(--color-bg));
+  min-width: 0;
+}
+
+.signoff-sheet__ai-notice {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.signoff-sheet__decision {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.signoff-sheet__decision legend {
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.signoff-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 2.75rem;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.signoff-option:hover,
+.signoff-option:active {
+  border-color: var(--color-brand);
+}
+
+.signoff-option--selected {
+  border-color: var(--color-brand);
+  box-shadow: var(--shadow-xs);
+}
+
+.signoff-option--reject.signoff-option--selected,
+.signoff-option--reject:hover,
+.signoff-option--reject:active {
+  border-color: var(--color-danger);
+}
+
+.signoff-option input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: var(--space-1);
+  flex: none;
+}
+
+.signoff-option__text {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.signoff-option__label {
+  font-weight: 600;
+}
+
+.signoff-option__hint {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.signoff-sheet__basis {
+  font-size: 1rem;
+  min-height: 7.5rem;
+  width: 100%;
+}
+
+.signoff-sheet__counter,
+.signoff-sheet__note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.signoff-sheet .ui-modal__actions .ui-btn {
+  min-height: 3rem;
+  flex: 1 1 auto;
+}
+
+.signoff-sheet__title {
+  margin: 0;
+  font-size: clamp(1rem, 0.95rem + 0.3vw, 1.15rem);
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.signoff-review-list {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.signoff-review-row {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.signoff-review-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.signoff-review-row__name {
+  font-weight: 600;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.signoff-review-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.signoff-review-row__actions .ui-btn {
+  min-height: 2.75rem;
+}
+
+.signoff-review-row__reason {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+/* Mobile (base): sticky footer (design-system.css) keeps clear of the home indicator; full-width actions. */
+.signoff-sheet .ui-modal__actions {
+  padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+}
+
+.signoff-sheet .ui-modal__actions .ui-btn {
+  width: 100%;
+}
+
+@media (min-width: 48rem) {
+  .signoff-sheet .ui-modal__actions .ui-btn {
+    width: auto;
+    flex: 0 1 auto;
+  }
+
+  .ui-modal-backdrop:has(> .signoff-sheet) {
+    align-items: center;
+  }
+
+  .signoff-sheet {
+    width: min(100%, 36rem);
+    max-height: 90dvh;
+    overflow-y: auto;
+  }
+
+  .signoff-review-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
