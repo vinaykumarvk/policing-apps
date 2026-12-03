@@ -13,12 +13,18 @@
  rejection_reason | text                     |           |          | 
  created_at       | timestamp with time zone |           | not null | now()
  updated_at       | timestamp with time zone |           | not null | now()
+ ai_output_id     | uuid                     |           |          | 
 Indexes:
     "unocross_draft_pkey" PRIMARY KEY, btree (draft_id)
     "idx_unocross_draft_created_by" btree (created_by)
     "idx_unocross_draft_state" btree (state_id)
+    "ux_unocross_draft_ai_output" UNIQUE, btree (ai_output_id) WHERE ai_output_id IS NOT NULL
 Check constraints:
     "unocross_draft_state_id_check" CHECK (state_id::text = ANY (ARRAY['DRAFT'::character varying, 'PENDING_APPROVAL'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying]::text[]))
+Foreign-key constraints:
+    "fk_unocross_draft_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
+Triggers:
+    trg_gate BEFORE INSERT OR UPDATE ON unocross_draft FOR EACH ROW EXECUTE FUNCTION gate_unocross_draft_fn()
 
 
 ## forensic :: ai_finding
@@ -40,17 +46,21 @@ Check constraints:
  updated_at      | timestamp with time zone |           | not null | now()
  search_vector   | tsvector                 |           |          | 
  analysis_source | character varying(20)    |           |          | 'MANUAL'::character varying
+ ai_output_id    | uuid                     |           |          | 
 Indexes:
     "ai_finding_pkey" PRIMARY KEY, btree (finding_id)
     "idx_ai_finding_case" btree (case_id)
     "idx_ai_finding_desc_trgm" gin (description gin_trgm_ops)
     "idx_ai_finding_search" gin (search_vector)
     "idx_ai_finding_state" btree (state_id)
+    "ux_ai_finding_ai_output" UNIQUE, btree (ai_output_id) WHERE ai_output_id IS NOT NULL
 Foreign-key constraints:
     "ai_finding_case_id_fkey" FOREIGN KEY (case_id) REFERENCES forensic_case(case_id)
     "ai_finding_reviewed_by_fkey" FOREIGN KEY (reviewed_by) REFERENCES user_account(user_id)
+    "fk_ai_finding_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
 Triggers:
     trg_ai_finding_search BEFORE INSERT OR UPDATE ON ai_finding FOR EACH ROW EXECUTE FUNCTION ai_finding_search_vector_update()
+    trg_gate BEFORE INSERT OR UPDATE ON ai_finding FOR EACH ROW EXECUTE FUNCTION gate_ai_finding_fn()
 
 
 ## forensic :: report
@@ -74,18 +84,24 @@ Triggers:
  updated_at     | timestamp with time zone |           | not null | now()
  report_ref     | text                     |           |          | 
  approved_at    | timestamp with time zone |           |          | 
+ ai_output_id   | uuid                     |           |          | 
+ ai_assisted    | boolean                  |           | not null | false
 Indexes:
     "report_pkey" PRIMARY KEY, btree (report_id)
     "idx_report_case" btree (case_id)
     "idx_report_state" btree (state_id)
     "report_report_ref_key" UNIQUE CONSTRAINT, btree (report_ref)
+    "ux_report_ai_output" UNIQUE, btree (ai_output_id) WHERE ai_output_id IS NOT NULL
 Foreign-key constraints:
+    "fk_report_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
     "report_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
     "report_case_id_fkey" FOREIGN KEY (case_id) REFERENCES forensic_case(case_id)
     "report_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
     "report_supersedes_id_fkey" FOREIGN KEY (supersedes_id) REFERENCES report(report_id)
 Referenced by:
     TABLE "report" CONSTRAINT "report_supersedes_id_fkey" FOREIGN KEY (supersedes_id) REFERENCES report(report_id)
+Triggers:
+    trg_gate BEFORE INSERT OR UPDATE ON report FOR EACH ROW EXECUTE FUNCTION gate_forensic_report_fn()
 
 
 ## social_media :: classification_result
@@ -111,16 +127,21 @@ Referenced by:
  classified_by_llm   | boolean                  |           |          | false
  llm_confidence      | numeric(5,4)             |           |          | 
  pipeline_metadata   | jsonb                    |           |          | '{}'::jsonb
+ ai_output_id        | uuid                     |           |          | 
 Indexes:
     "classification_result_pkey" PRIMARY KEY, btree (classification_id)
     "idx_classification_entity" btree (entity_type, entity_id)
     "idx_classification_entity_unique" UNIQUE, btree (entity_type, entity_id)
     "idx_classification_review" btree (review_status) WHERE review_status = 'NEEDS_REVIEW'::text
     "idx_classification_risk" btree (risk_score DESC)
+    "ux_classification_result_ai_output" UNIQUE, btree (ai_output_id) WHERE ai_output_id IS NOT NULL
 Check constraints:
     "classification_result_review_status_check" CHECK (review_status = ANY (ARRAY['AUTO_ACCEPTED'::text, 'NEEDS_REVIEW'::text, 'REVIEWED'::text, 'AUTO_REJECTED'::text]))
 Foreign-key constraints:
     "classification_result_taxonomy_version_id_fkey" FOREIGN KEY (taxonomy_version_id) REFERENCES taxonomy_version(version_id)
+    "fk_classification_result_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
+Triggers:
+    trg_gate BEFORE INSERT OR UPDATE ON classification_result FOR EACH ROW EXECUTE FUNCTION gate_sm_classification_fn()
 
 
 ## social_media :: report_instance
@@ -141,16 +162,22 @@ Foreign-key constraints:
  updated_at    | timestamp with time zone |           | not null | now()
  unit_id       | uuid                     |           |          | 
  report_ref    | text                     |           |          | 
+ ai_output_id  | uuid                     |           |          | 
+ ai_assisted   | boolean                  |           | not null | false
 Indexes:
     "report_instance_pkey" PRIMARY KEY, btree (report_id)
     "idx_report_state" btree (state_id)
     "idx_report_unit" btree (unit_id)
     "report_instance_report_ref_key" UNIQUE CONSTRAINT, btree (report_ref)
+    "ux_report_instance_ai_output" UNIQUE, btree (ai_output_id) WHERE ai_output_id IS NOT NULL
 Foreign-key constraints:
+    "fk_report_instance_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
     "report_instance_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES user_account(user_id)
     "report_instance_case_id_fkey" FOREIGN KEY (case_id) REFERENCES case_record(case_id)
     "report_instance_created_by_fkey" FOREIGN KEY (created_by) REFERENCES user_account(user_id)
     "report_instance_template_id_fkey" FOREIGN KEY (template_id) REFERENCES report_template(template_id)
     "report_instance_unit_id_fkey" FOREIGN KEY (unit_id) REFERENCES organization_unit(unit_id)
+Triggers:
+    trg_gate BEFORE INSERT OR UPDATE ON report_instance FOR EACH ROW EXECUTE FUNCTION gate_report_instance_fn()
 
 
