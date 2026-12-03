@@ -11,6 +11,7 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kavach_analytics_runtime') THEN CREATE ROLE kavach_analytics_runtime NOLOGIN; END IF;
 END $$;
 GRANT ai_signoff_runtime TO kavach_api_runtime, kavach_worker_runtime;
+GRANT ai_signoff_signer TO kavach_api_runtime;                                -- AM-012-1: only the API signs (AMB-17)
 GRANT SELECT ON ai_output, ai_output_type, ai_signoff TO kavach_analytics_runtime;     -- v_risk_score_usable / reads only; never writes the gate
 GRANT USAGE ON SCHEMA kavach, analytics TO kavach_api_runtime, kavach_worker_runtime, kavach_analytics_runtime;
 -- objects of migrations 009 (the grants paragraph that follows migration 009 in LLD FR-009) and 010 (LLD FR-010 §3.2 grants), applied here because the roles start here

@@ -224,6 +224,18 @@ function appCases(a: AppDb): void {
       });
     });
 
+    it.skipIf(!READY)("AM-012-1 (AMB-17): the worker login raises but can never sign (42501); the api login signs", async () => {
+      await inBootstrappedTx(a, async (c) => {
+        await c.query(`SET LOCAL ROLE ${a.rolePrefix}_worker`);
+        const out = await raiseOutput(c);
+        expectDenied(await signOff(c, out), "worker INSERT ai_signoff");
+        await c.query("RESET ROLE");
+        await c.query(`SET LOCAL ROLE ${api}`);
+        const s = await signOff(c, out);
+        expect(s.ok, s.message).toBe(true);
+      });
+    });
+
     it.skipIf(!READY)("TC-020 / TC-035 trigger layer as the owner (migrator): the same statements raise the gate codes", async () => {
       await inBootstrappedTx(a, async (c) => {
         await c.query(`SET LOCAL ROLE ${migrator}`);

@@ -99,8 +99,10 @@ export async function startGateDb(): Promise<GateDb> {
   const c = new pg.Client({ connectionString: ownerUrl });
   await c.connect();
   try {
-    await c.query(`CREATE ROLE dopams_api LOGIN PASSWORD ${pg.escapeLiteral(login)} IN ROLE ai_signoff_runtime`);
-    await c.query(`GRANT CONNECT ON DATABASE ${GATE_DB} TO dopams_api`);
+    // AM-012-1: the api login signs (ai_signoff_signer); the worker login only raises / expires
+    await c.query(`CREATE ROLE dopams_api LOGIN PASSWORD ${pg.escapeLiteral(login)} IN ROLE ai_signoff_runtime, ai_signoff_signer`);
+    await c.query(`CREATE ROLE dopams_worker LOGIN PASSWORD ${pg.escapeLiteral(login)} IN ROLE ai_signoff_runtime`);
+    await c.query(`GRANT CONNECT ON DATABASE ${GATE_DB} TO dopams_api, dopams_worker`);
     await c.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
   } finally {
     await c.end();

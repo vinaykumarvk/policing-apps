@@ -134,8 +134,17 @@ describe("TC-052 CAV-B09 grants (kavach_api / kavach_worker) and migration 012",
     const r = await owner.query(
       `SELECT pg_has_role('kavach_api', 'kavach_api_runtime', 'USAGE') AS api, pg_has_role('kavach_worker', 'kavach_worker_runtime', 'USAGE') AS worker,
               pg_has_role('kavach_api', 'ai_signoff_runtime', 'USAGE') AS api_gate, pg_has_role('kavach_worker', 'ai_signoff_runtime', 'USAGE') AS worker_gate,
-              pg_has_role('kavach_analytics', 'ai_signoff_runtime', 'USAGE') AS analytics_gate`,
+              pg_has_role('kavach_analytics', 'ai_signoff_runtime', 'USAGE') AS analytics_gate,
+              pg_has_role('kavach_api', 'ai_signoff_signer', 'USAGE') AS api_signer, pg_has_role('kavach_worker', 'ai_signoff_signer', 'USAGE') AS worker_signer`,
     );
-    expect(r.rows[0]).toEqual({ api: true, worker: true, api_gate: true, worker_gate: true, analytics_gate: false });
+    expect(r.rows[0]).toEqual({ api: true, worker: true, api_gate: true, worker_gate: true, analytics_gate: false, api_signer: true, worker_signer: false });
+    // AM-012-1: the worker login can never sign
+    let code = '';
+    try {
+      await worker.query("insert into ai_signoff (output_id, signer_user_id, signer_rank, signer_rank_level, signer_designation, signer_node_path, decision, basis) values (gen_random_uuid(), 'sp1', 'SP', 4, 'SP', 'ap', 'CONCUR', 'independent review of the record done')");
+    } catch (e) {
+      code = (e as { code?: string }).code ?? '';
+    }
+    expect(code).toBe('42501');
   });
 });

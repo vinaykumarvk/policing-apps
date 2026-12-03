@@ -53,6 +53,8 @@ export function gateEnv() {
 export interface SuiteDb {
   owner: pg.Pool;
   runtime: pg.Pool;
+  /** dopams_worker: ai_signoff_runtime only — never a signer (AM-012-1) */
+  worker: pg.Pool;
   close(): Promise<void>;
 }
 
@@ -65,7 +67,7 @@ export async function freshGateDb(name: string): Promise<SuiteDb> {
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.query(`CREATE DATABASE ${name}`);
-    await admin.query(`GRANT CONNECT ON DATABASE ${name} TO dopams_api`);
+    await admin.query(`GRANT CONNECT ON DATABASE ${name} TO dopams_api, dopams_worker`);
   } finally {
     await admin.end();
   }
@@ -75,11 +77,14 @@ export async function freshGateDb(name: string): Promise<SuiteDb> {
   const owner = new pg.Pool({ connectionString: ownerUrl, max: 4 });
   await owner.query("REVOKE CREATE ON SCHEMA public FROM PUBLIC");
   const runtime = new pg.Pool({ connectionString: runtimeUrl, max: 6 });
+  const worker = new pg.Pool({ connectionString: runtimeUrl.replace("//dopams_api:", "//dopams_worker:"), max: 2 });
   return {
     owner,
     runtime,
+    worker,
     async close() {
       await runtime.end();
+      await worker.end();
       await owner.end();
     },
   };

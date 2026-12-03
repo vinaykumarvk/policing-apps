@@ -554,6 +554,34 @@ export function gateCases(): void {
       }
     });
 
+    it("AM-012-1 (AMB-17): the worker login raises and expires but can never sign — direct INSERT 42501, signOffAndApply refused, nothing written", async () => {
+      const id = await raiseFixture(db.worker, "RISK_FLAG", P.GNT, "system:worker");
+      expectDenied(
+        await attempt(
+          db.worker,
+          `INSERT INTO ai_signoff (output_id, signer_user_id, signer_rank, signer_rank_level, signer_designation, signer_node_path, decision, basis)
+           VALUES ($1, 'sp_gnt', 'SP', 4, 'SP', $2::ltree, 'CONCUR', $3)`,
+          [id, P.GNT, BASIS],
+        ),
+        "worker INSERT ai_signoff",
+      );
+      const c = await db.worker.connect();
+      try {
+        const e = await rejection(signOffAndApply(c, KAVACH_REGISTRY, { outputId: id, principal: PR.sp_gnt(), decision: "CONCUR", basis: BASIS, requestId: "r" }));
+        expect(e.statusCode).toBeGreaterThanOrEqual(500); // a server-side misconfiguration, never a sign-off
+      } finally {
+        c.release();
+      }
+      expect(await signoffCount(id)).toBe(0);
+      const t = (await owner.query("SELECT now() + interval '1 second' AS t")).rows[0].t as Date;
+      const due = await raiseFixture(db.worker, "PATROL_RECOMMENDATION", "ap.am1", "a", { expiresAt: t });
+      await new Promise((r) => setTimeout(r, 1300));
+      expect(await sweepOnce(db.worker)).toBeGreaterThanOrEqual(1);
+      expect(await status(due)).toBe("EXPIRED");
+      // the api login signs
+      expect((await sign(id, PR.sp_gnt())).outputStatus).toBe("SIGNED_CONCUR");
+    });
+
     it("TC-053 runtime role has no destructive privilege (CAV-B05)", async () => {
       const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       expectDenied(await attempt(rt, "DELETE FROM ai_output WHERE output_id = $1", [id]), "DELETE ai_output");
