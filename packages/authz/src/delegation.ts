@@ -495,6 +495,31 @@ export async function verifyPlatformToken(
   return launch ? launchClaimsOf(payload, o.expectedAud, o.now) : delegationClaimsOf(payload);
 }
 
+/**
+ * kavach SSO exchange (LLD FR-015 §2.3a step 2; FR-008 §6.2): verifies the aud=<expectedAud> delegation token delivered
+ * with the launch token and also returns its expiry, so kavach-api keeps the raw token server-side no longer than it is
+ * valid (delegation-store, ≤ 900 s). Same verification and error codes as verifyDelegationToken.
+ */
+export async function verifyDelegationForExchange(
+  token: string,
+  expectedAud: Audience,
+  jwks: JwksResolver,
+  now: Date,
+): Promise<{ principal: VerifiedPrincipal; expMs: number }> {
+  const claims = await verifyPlatformToken(token, { kind: "delegation", expectedAud, jwks, now });
+  return {
+    principal: {
+      username: claims.sub,
+      source: "delegation",
+      scopePaths: [...claims.jurisdiction],
+      postings: claims.postings,
+      roles: claims.roles,
+      jti: claims.jti,
+    },
+    expMs: claims.exp * 1000,
+  };
+}
+
 /** Verifies an aud=<expectedAud> delegation token and returns the principal (claims copied unchanged). */
 export async function verifyDelegationToken(
   token: string,

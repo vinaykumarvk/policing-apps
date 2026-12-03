@@ -1,0 +1,654 @@
+/* kavach-ui shell (UX handoff SCR-001, CMP-001/002/003/038/041). Mobile-first: base styles are phones; desktop
+   enhancements at min-width 48rem / 80rem only. Tokens from design-system.css (copy of dopams-ui); dvh, never vh;
+   every interactive target >= 2.75rem (primary 3rem on mobile); every :hover has an :active twin; fixed/sticky
+   elements respect safe-area insets. */
+
+:lang(te) {
+  line-height: 1.6;
+}
+
+/* ── buttons / links styled as buttons ── */
+.kv-btn {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 700;
+  gap: var(--space-2);
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 var(--space-5);
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.kv-btn--block {
+  width: 100%;
+}
+
+.kv-btn--primary {
+  background: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.kv-btn--primary:hover,
+.kv-btn--primary:active {
+  background: var(--color-brand-hover);
+}
+
+.kv-btn--secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.kv-btn--secondary:hover,
+.kv-btn--secondary:active,
+.kv-btn--ghost:hover,
+.kv-btn--ghost:active {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+}
+
+.kv-btn--ghost {
+  background: transparent;
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+}
+
+.kv-icon-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex;
+  height: 2.75rem;
+  justify-content: center;
+  width: 2.75rem;
+}
+
+.kv-icon-btn:hover,
+.kv-icon-btn:active {
+  background: var(--color-brand-soft);
+}
+
+/* ── SsoGate / full-page notices ── */
+.kv-gate {
+  background: var(--color-bg);
+  display: grid;
+  min-height: 100dvh;
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  place-items: center;
+}
+
+.kv-gate__card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: var(--space-4);
+  justify-items: center;
+  max-width: 65ch;
+  padding: var(--space-6);
+  text-align: center;
+  width: min(100%, 28rem);
+}
+
+.kv-gate__title {
+  font-size: clamp(1.25rem, 2.5vw + 0.75rem, 1.5rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.kv-gate__body {
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.kv-gate__spinner {
+  animation: kv-spin 0.8s linear infinite;
+  border: 3px solid var(--color-brand-soft);
+  border-radius: 50%;
+  border-top-color: var(--color-brand);
+  height: 2.75rem;
+  width: 2.75rem;
+}
+
+.kv-gate__error-icon {
+  align-items: center;
+  background: var(--color-danger-soft);
+  border-radius: 50%;
+  color: var(--color-danger);
+  display: flex;
+  height: 2.75rem;
+  justify-content: center;
+  width: 2.75rem;
+}
+
+@keyframes kv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* reduced motion: the spinner becomes a static ring */
+[data-reduce-motion="true"] .kv-gate__spinner {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-gate__spinner {
+    animation: none;
+  }
+}
+
+/* ── app bar (sticky + safe-area top come from design-system .app-bar) ── */
+/* above the fixed bottom nav, so the language bottom sheet (< 22.5rem) and the account panel are never covered */
+.kv-appbar {
+  z-index: calc(var(--z-header) + 2);
+}
+
+.kv-appbar__inner {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-height: 3.5rem;
+  padding: 0 max(var(--space-3), env(safe-area-inset-right)) 0 max(var(--space-3), env(safe-area-inset-left));
+}
+
+.kv-appbar__brand {
+  align-items: center;
+  color: var(--color-text);
+  display: inline-flex;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  min-height: 2.75rem;
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-appbar__brand:hover,
+.kv-appbar__brand:active {
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+}
+
+.kv-appbar__actions {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+}
+
+/* ── avatar disclosure ── */
+.kv-avatar {
+  position: relative;
+}
+
+.kv-avatar__button {
+  align-items: center;
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 800;
+  height: 2.75rem;
+  justify-content: center;
+  width: 2.75rem;
+}
+
+.kv-avatar__button:hover,
+.kv-avatar__button:active,
+.kv-avatar__button[aria-expanded="true"] {
+  border-color: var(--color-brand);
+}
+
+.kv-avatar__menu {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: var(--space-2);
+  inset-inline-end: 0;
+  margin-top: var(--space-1);
+  min-width: 14rem;
+  padding: var(--space-3);
+  position: absolute;
+  top: 100%;
+  z-index: calc(var(--z-header) + 1);
+}
+
+.kv-avatar__who {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kv-avatar__item {
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  text-align: start;
+}
+
+.kv-avatar__item:hover,
+.kv-avatar__item:active {
+  background: var(--color-brand-soft);
+}
+
+/* ── navigation ── */
+.kv-sidebar {
+  display: none;
+}
+
+.kv-nav__link {
+  align-items: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-weight: 600;
+  gap: var(--space-3);
+  min-height: 2.75rem;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  text-decoration: none;
+}
+
+.kv-nav__link:hover,
+.kv-nav__link:active {
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+}
+
+.kv-nav__link--active,
+.kv-nav__link--active:hover,
+.kv-nav__link--active:active {
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+}
+
+.kv-nav__label {
+  min-width: 0;
+}
+
+/* bottom-nav labels: single line + ellipsis (Telugu runs 20–40 % longer); the full text is the link's aria-label */
+.kv-nav__label--clamp {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv-bottomnav {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  bottom: 0;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  gap: var(--space-2);
+  left: 0;
+  padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right)) max(var(--space-1), env(safe-area-inset-bottom))
+    max(var(--space-2), env(safe-area-inset-left));
+  position: fixed;
+  right: 0;
+  z-index: var(--z-header);
+}
+
+.kv-nav__link--bottom {
+  flex: 1 1 0;
+  flex-direction: column;
+  font-size: 0.75rem;
+  gap: var(--space-1);
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: var(--space-1);
+  text-align: center;
+}
+
+/* ── drawer ("More", < 48rem) ── */
+.kv-drawer-backdrop {
+  background: var(--color-text);
+  opacity: 0.48;
+  inset: 0;
+  position: fixed;
+  z-index: calc(var(--z-header) + 100);
+}
+
+.kv-drawer {
+  background: var(--color-surface);
+  bottom: 0;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  left: 0;
+  overflow-y: auto;
+  padding: env(safe-area-inset-top) 0 max(var(--space-4), env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  position: fixed;
+  top: 0;
+  width: min(18rem, 85%);
+  z-index: calc(var(--z-header) + 101);
+}
+
+.kv-drawer__header {
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+}
+
+.kv-drawer__title {
+  font-weight: 800;
+}
+
+.kv-drawer__nav {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+/* ── content ── */
+.kv-layout {
+  padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+}
+
+.kv-main {
+  margin: 0 auto;
+  padding: var(--space-4) max(var(--space-4), env(safe-area-inset-right)) var(--space-6) max(var(--space-4), env(safe-area-inset-left));
+  width: min(100%, 82rem);
+}
+
+.kv-main:focus {
+  outline: none;
+}
+
+.kv-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.kv-page__title {
+  font-size: clamp(1.25rem, 2.5vw + 0.75rem, 1.75rem);
+  line-height: 1.2;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.kv-page__title:focus {
+  outline: none;
+}
+
+.kv-card,
+.kv-notice {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  max-width: 65ch;
+  padding: var(--space-4);
+}
+
+.kv-card__heading,
+.kv-notice__title {
+  font-size: clamp(1.05rem, 1.5vw + 0.6rem, 1.25rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.kv-card__body,
+.kv-notice__body {
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+.kv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* read-only chips (not interactive) */
+.kv-chip {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.875rem;
+  padding: var(--space-1) var(--space-3);
+  word-break: break-all;
+}
+
+.kv-offline {
+  background: var(--color-warning-soft);
+  border-bottom: 1px solid var(--color-warning);
+  color: var(--color-text);
+  padding: var(--space-3) var(--space-4);
+}
+
+/* ── language switcher (FR-016 §4.2; same rules as platform-web) ── */
+.lang-switcher {
+  flex-shrink: 0;
+  position: relative;
+}
+
+.lang-switcher__button {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  gap: var(--space-1);
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+}
+
+.lang-switcher__button:hover,
+.lang-switcher__button:active,
+.lang-switcher__button[aria-expanded="true"] {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand);
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+}
+
+.lang-switcher__icon {
+  flex-shrink: 0;
+}
+
+.lang-switcher__full {
+  display: none;
+}
+
+.lang-switcher__menu {
+  animation: kv-menu-in 120ms ease-out;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  inset-inline-end: 0;
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  min-width: 10rem;
+  padding: var(--space-1);
+  position: absolute;
+  top: 100%;
+  z-index: calc(var(--z-header) + 1);
+}
+
+.lang-switcher__item {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  font-size: 1rem;
+  gap: var(--space-2);
+  justify-content: space-between;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+}
+
+.lang-switcher__item + .lang-switcher__item {
+  margin-top: var(--space-2);
+}
+
+.lang-switcher__item:hover,
+.lang-switcher__item:active,
+.lang-switcher__item:focus-visible {
+  background: var(--color-brand-soft);
+}
+
+.lang-switcher__item[aria-checked="true"] {
+  color: var(--color-brand-hover); /* AA contrast on --color-brand-soft too */
+  font-weight: 700;
+}
+
+.lang-switcher__check {
+  flex-shrink: 0;
+}
+
+@keyframes kv-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-reduce-motion="true"] .lang-switcher__menu {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lang-switcher__menu {
+    animation: none;
+  }
+}
+
+/* smallest phones: the language menu becomes a bottom sheet above the home indicator */
+@media (max-width: 22.5rem) {
+  .lang-switcher__menu {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    bottom: 0;
+    inset-inline: 0;
+    padding: var(--space-3) var(--space-4);
+    padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    position: fixed;
+    top: auto;
+  }
+}
+
+/* ── desktop (>= 48rem): sidebar 16rem, no bottom nav ── */
+@media (min-width: 48rem) {
+  .kv-btn {
+    min-height: 2.75rem;
+  }
+
+  .kv-btn--block {
+    width: auto;
+  }
+
+  .lang-switcher__full {
+    display: inline;
+  }
+
+  .lang-switcher__short {
+    display: none;
+  }
+
+  .lang-switcher__button {
+    padding: 0 var(--space-3);
+  }
+
+  .kv-sidebar {
+    background: var(--color-surface);
+    border-right: 1px solid var(--color-border);
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    left: 0;
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-3) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
+    position: fixed;
+    top: calc(3.5rem + env(safe-area-inset-top));
+    width: 16rem;
+  }
+
+  .kv-sidebar__group {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .kv-sidebar__heading {
+    color: var(--color-text-subtle);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin: 0;
+    padding: 0 var(--space-3);
+    text-transform: uppercase;
+  }
+
+  .kv-nav__link--active {
+    background: var(--color-brand-soft);
+  }
+
+  .kv-bottomnav,
+  .kv-drawer,
+  .kv-drawer-backdrop {
+    display: none;
+  }
+
+  .kv-layout {
+    padding-bottom: 0;
+    padding-left: 16rem;
+  }
+
+  .kv-main {
+    padding: var(--space-6);
+  }
+}

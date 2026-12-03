@@ -133,6 +133,8 @@ export interface Harness {
   cookie: (userId: string) => Promise<string>;
   get: (path: string, userId?: string) => Promise<Response>;
   send: (method: string, path: string, body: unknown, userId?: string) => Promise<Response>;
+  /** the per-run platform signing key pair (public JWK for verifying minted launch / delegation tokens) */
+  pair: Awaited<ReturnType<typeof generateTestKeyPair>>;
 }
 
 export async function harness(pool: Pool, clock: FakeClock, launchTargets?: Record<string, string>): Promise<Harness> {
@@ -177,7 +179,7 @@ export async function harness(pool: Pool, clock: FakeClock, launchTargets?: Reco
         body: typeof body === "string" ? body : JSON.stringify(body),
       }),
     );
-  return { gateway, serve, cookie, get, send };
+  return { gateway, serve, cookie, get, send, pair };
 }
 
 /** Node ids used across the suites (from apps/cctns-simulator/data/ap-hierarchy.json). */

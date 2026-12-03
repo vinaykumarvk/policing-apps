@@ -1145,6 +1145,84 @@
         },
         "executor_verdict": "both features intact after merge; awaiting conductor re-run and HUMAN gate (O-3 map review, security review)"
       }
+    },
+    "P09": {
+      "name": "kavach-api skeleton + kavach identity + kavach-ui shell + kavach DB role split (+ AM-FLAKY-TC044)",
+      "branch": "ap-kavach-p09",
+      "base": "ccdb2d4",
+      "commits": [
+        "f0a99e0",
+        "2a35185",
+        "8ac96be",
+        "50a6e22",
+        "70c082a",
+        "31c8803"
+      ],
+      "executor_verdict": "checks/p09.sh GREEN (exit 0) on a fresh test-env; awaiting conductor re-run and HUMAN security-review gate",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p09.sh",
+        "exit": 0,
+        "log": "docs/spec/ap-kavach/pipeline/logs/checks/p09-20261203-063659",
+        "criteria": {
+          "P09-X1": "ok (2nd run Applied 0; allow-list skip lines)",
+          "P09-X2": "ok (72/72)",
+          "P09-X3": "ok (42501)",
+          "P09-X4": "ok (42 passed, 3 projects)",
+          "P09-X5": "ok (verify.sh 233/0; validate PASS; locales 0)",
+          "P09-V": "ok",
+          "P09-UI": "ok",
+          "P09-AM-TC044": "ok (x20)"
+        }
+      },
+      "tests": {
+        "apps/kavach-api": "72/72",
+        "apps/platform-api (all)": "all files green incl. delegation-tokens 9/9",
+        "packages/api-core": "131/131",
+        "kavach-ui unit": "11/11",
+        "e2e kavach": "42/42",
+        "a11y config": "30/30",
+        "baseline dopams/forensic/social-media": "420/435/578 DB_READY"
+      },
+      "security_review": {
+        "findings": {
+          "critical": 0,
+          "high": 0,
+          "medium": 3,
+          "low": 4,
+          "info": 4
+        },
+        "fixed": [
+          "M-1",
+          "L-1",
+          "L-2",
+          "L-3",
+          "I-2"
+        ],
+        "open": [
+          "M-2 (contract SessionResponse.token)",
+          "M-3 (LLD FR-004 §4.9 CMD)",
+          "L-4 (trustProxy, P19)",
+          "I-1 (pre-existing idempotency key scope)"
+        ]
+      },
+      "operator_inputs": {
+        "release": {
+          "sticky sessions if > 1 kavach-api replica (FR-015 O-8)": "pending"
+        }
+      },
+      "amendments_requested": [
+        "SessionResponse.token optional for cookie clients",
+        "BlueOak-1.0.0 in DEP-POLICY or confirm compression/swagger-ui opt-out",
+        "KavachClientConfig.platformLaunchUrl (FR-008 A-5)"
+      ],
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P09-evidence.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      }
     }
   },
   "requirements": {

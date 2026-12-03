@@ -1,0 +1,33 @@
+{
+  "name": "@puda/kavach-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AP KAVACH API (api + worker modes). Skeleton per LLD FR-004 D-4.17; platform SSO per FR-015 §2.3a / FR-008 §9.",
+  "type": "commonjs",
+  "main": "dist/src/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/index.js",
+    "start:worker": "KAVACH_MODE=worker node dist/src/index.js",
+    "migrate": "tsx scripts/migrate.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@policing-platform/authz": "^0.1.0",
+    "@puda/ai-signoff": "^0.1.0",
+    "@puda/api-core": "^0.1.0",
+    "fastify": "^5.7.4",
+    "jose": "^6.0.11",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.10.9",
+    "tsx": "^4.7.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.0",
+    "yaml": "^2.8.2"
+  }
+}

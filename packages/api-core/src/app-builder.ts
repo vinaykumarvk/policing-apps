@@ -2,10 +2,8 @@ import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
 import helmet from "@fastify/helmet";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
-import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
-import swaggerUi from "@fastify/swagger-ui";
 import { setLogContext } from "./logging/log-context";
 import type { AuthMiddleware } from "./middleware/auth-middleware";
 import type { AuditLogger } from "./middleware/audit-logger";
@@ -32,6 +30,14 @@ export interface AppBuilderConfig {
   readiness?: () => Promise<{ httpStatus: 200 | 503; body: Record<string, unknown> }>;
   /** Optional Fastify server options merged into the factory call (e.g. ajv customOptions). */
   fastifyOptions?: Partial<FastifyServerOptions>;
+  /**
+   * Response compression via @fastify/compress (default true). The plugin is loaded on demand: services that run
+   * behind a compressing reverse proxy pass false and need not ship it (kavach-api: its production closure must stay
+   * inside the dependency-register licence allow-list, BR-G3 — @fastify/compress pulls BlueOak-1.0.0 packages).
+   */
+  compression?: boolean;
+  /** Swagger UI at /docs outside production via @fastify/swagger-ui (default true; loaded on demand, same reason). */
+  swaggerUi?: boolean;
 }
 
 export async function createApp(config: AppBuilderConfig, logger = true): Promise<FastifyInstance> {
@@ -47,6 +53,8 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     domainRoutes,
     readiness,
     fastifyOptions,
+    compression = true,
+    swaggerUi = true,
   } = config;
 
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
@@ -78,7 +86,10 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
       },
     },
   });
-  await app.register(compress, { global: true, threshold: 1024 });
+  if (compression) {
+    const { default: compress } = await import("@fastify/compress");
+    await app.register(compress, { global: true, threshold: 1024 });
+  }
   await app.register(cors, { origin: allowedOrigins, credentials: true });
   await app.register(cookie);
 
@@ -132,8 +143,9 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
       },
     },
   });
-  if (docsEnabled) {
-    await app.register(swaggerUi, { routePrefix: "/docs" });
+  if (docsEnabled && swaggerUi) {
+    const { default: swaggerUiPlugin } = await import("@fastify/swagger-ui");
+    await app.register(swaggerUiPlugin, { routePrefix: "/docs" });
   }
 
   app.setErrorHandler((error, _request, reply) => {
@@ -143,7 +155,9 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
       app.log.error(err);
       return reply.code(500).send({ error: "INTERNAL_ERROR", message: "An unexpected error occurred", statusCode: 500 });
     }
-    return reply.code(statusCode).send({ error: err.code || "ERROR", message: err.message, statusCode });
+    // Schema validation failures are VALIDATION_ERROR (error-taxonomy MAP strict_bodies; same mapping as the domain apps)
+    const code = err.code === "FST_ERR_VALIDATION" ? "VALIDATION_ERROR" : err.code || "ERROR";
+    return reply.code(statusCode).send({ error: code, message: err.message, statusCode });
   });
 
   authMiddleware.register(app);

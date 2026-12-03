@@ -13,7 +13,9 @@ import {
   type AuthorizationDecisionEvidence,
 } from "../../../../packages/audit-ledger/src";
 import {
+  DELEGATION_TOKEN_TTL_SECONDS,
   evaluateEntitlement,
+  mintDelegationToken,
   mintLaunchToken,
   type PlatformClaims,
   type PlatformSigningKey,
@@ -52,8 +54,15 @@ export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   knowledge: "https://puda-kbase.adssoftek.com",
 };
 
-/** How each destination app receives its SSO launch token. */
-const SSO_REDIRECT_BUILDERS: Readonly<Record<string, (target: string, token: string) => string>> = {
+/**
+ * How each destination app receives its SSO launch token. The optional third argument is the aud=kavach delegation
+ * token (FR-008 §6.2); builders of other apps ignore it.
+ */
+const SSO_REDIRECT_BUILDERS: Readonly<Record<string, (target: string, token: string, dlg?: string) => string>> = {
+  // KAVACH (FR-008 §6.2, OI-01a): launch token + aud=kavach delegation token, both in the fragment. kavach-ui's inline
+  // pre-bundle script removes them from the URL; kavach-api keeps the delegation token server-side.
+  kavach: (target, token, dlg) =>
+    `${target.replace(/\/+$/, "")}/#sso=${encodeURIComponent(token)}&dlg=${encodeURIComponent(dlg ?? "")}`,
   // SPA apps read #sso= and exchange it for a local session via their API
   // (/api/v1/auth/platform-sso). The URL fragment is never sent to a server, so
   // the token stays out of access logs, proxies and Referer headers.
@@ -115,6 +124,24 @@ export interface LaunchRouterOptions {
    * Never enable where real data is reachable.
    */
   demoAllowAllLaunches?: boolean;
+  /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS, ≤ 900, default 900). */
+  delegationLaunchTtlSeconds?: number;
+}
+
+/** The only app whose launch also carries a delegation token (FR-008 §6.2). */
+export const DELEGATION_LAUNCH_APP = "kavach";
+
+/** DELEGATION_LAUNCH_TTL_SECONDS → seconds in 1..900 (default 900); anything else falls back to 900. */
+export function delegationLaunchTtl(raw: string | undefined): number {
+  if (!raw || !/^\d+$/.test(raw.trim())) return DELEGATION_TOKEN_TTL_SECONDS;
+  const n = Number(raw);
+  return n >= 1 && n <= DELEGATION_TOKEN_TTL_SECONDS ? n : DELEGATION_TOKEN_TTL_SECONDS;
+}
+
+/** Context the gateway supplies for a launch (lazy: only a kavach launch needs the delegation roles). */
+export interface LaunchContext {
+  /** the user's role-template id plus each active posting's role_template (FR-008 §6.2) */
+  delegationRoles?: () => Promise<string[]>;
 }
 
 export function isLaunchRoute(pathname: string): boolean {
@@ -128,6 +155,7 @@ export interface LaunchRouter {
     claims: PlatformClaims | null,
     username?: string,
     mfaAtMs?: number,
+    context?: LaunchContext,
   ) => Promise<Response | null>;
 }
 
@@ -141,6 +169,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
     claims: PlatformClaims | null,
     username?: string,
     mfaAtMs?: number,
+    context?: LaunchContext,
   ): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!isLaunchRoute(url.pathname)) {
@@ -222,12 +251,40 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
       stepUp = { at: Math.floor(mfaAtMs / 1000), sa: STEPUP_ACTION };
     }
 
-    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, now(), username, stepUp);
+    const mintedAt = now();
+    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, mintedAt, username, stepUp);
+    // FR-008 §6.2: a kavach launch also mints the aud=kavach delegation token in the same request (SU-DELEGATION-TOKEN
+    // session mode): sub = the launch `u`, jurisdiction/postings = the launch scope, roles from the gateway.
+    let delegation: { token: string; jti: string } | undefined;
+    if (slug === DELEGATION_LAUNCH_APP) {
+      const extended = claims as PlatformClaims & { postings?: PostingClaim[] };
+      const roles = context?.delegationRoles ? await context.delegationRoles() : [];
+      delegation = await mintDelegationToken(
+        { username: username ?? claims.subject.user_id, postings: extended.postings ?? [], roles },
+        DELEGATION_LAUNCH_APP,
+        options.signingKey.key,
+        options.signingKey.kid,
+        mintedAt,
+        options.delegationLaunchTtlSeconds ?? DELEGATION_TOKEN_TTL_SECONDS,
+      );
+    }
     // Log the jti only — never the token (INT-PLATFORM-SSO fragment hygiene).
-    console.log(JSON.stringify({ event: "platform_launch", app: slug, jti: nonce, ...(stepUp ? { sa: stepUp.sa } : {}) }));
+    console.log(
+      JSON.stringify({
+        event: "platform_launch",
+        app: slug,
+        jti: nonce,
+        ...(stepUp ? { sa: stepUp.sa } : {}),
+        ...(delegation ? { dlg_jti: delegation.jti } : {}),
+      }),
+    );
     return new Response(null, {
       status: 302,
-      headers: { location: ssoBuilder(target, token), "cache-control": "no-store", "referrer-policy": "no-referrer" },
+      headers: {
+        location: ssoBuilder(target, token, delegation?.token),
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+      },
     });
   };
 
