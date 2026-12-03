@@ -30,7 +30,10 @@ import psycopg
 
 REPO = Path(__file__).resolve().parents[3]
 IMAGE = "kavach-db:dev"
-PORTS = {"dev": (57510, 57511), "test": (57520, 57521), "train": (57530, 57531)}
+PORTS = {"dev": (57510, 57511), "test": (57520, 57521), "train": (57530, 57531),
+         # FR-013 (P17): the evaluation CLI's local fallback and the evaluation DB suite
+         "eval": (57710, 57711), "evaltest": (57720, 57721)}
+NAME_PREFIX = {"eval": "p17-analytics-eval", "evaltest": "p17-analytics-test"}
 
 
 def _say(msg: str) -> None:
@@ -137,7 +140,7 @@ class LocalStack:
 
 
 def provision(tag: str = "dev", firs: int = 20000, seed: int = 42, station_scope: bool = True,
-              artifact_dir: str | None = None) -> LocalStack:
+              artifact_dir: str | None = None, holdout_firs: int = 0, holdout_seed: int = 43) -> LocalStack:
     if (os.environ.get("NODE_ENV") or "").lower() == "production":
         raise RuntimeError("FATAL: local throwaway databases refused in production")
     if not docker_available():
@@ -145,7 +148,8 @@ def provision(tag: str = "dev", firs: int = 20000, seed: int = 42, station_scope
     _ensure_image()
     _ensure_packages_built()
     kport, cport = PORTS[tag]
-    kname, cname = f"p15-analytics-{tag}-kavach", f"p15-analytics-{tag}-cctns"
+    prefix = NAME_PREFIX.get(tag, f"p15-analytics-{tag}")
+    kname, cname = f"{prefix}-kavach", f"{prefix}-cctns"
     pw = {k: secrets.token_hex(18) for k in ("su_k", "su_c", "migrator", "login", "c_mig", "c_app", "c_query", "c_eval")}
     _say(f"starting throwaway containers {kname} (127.0.0.1:{kport}) and {cname} (127.0.0.1:{cport})")
     kbase = _start(kname, kport, pw["su_k"])
@@ -185,7 +189,12 @@ def provision(tag: str = "dev", firs: int = 20000, seed: int = 42, station_scope
     if firs > 0:
         _run(["npm", "--workspace", "apps/cctns-simulator", "run", "generate", "--", "--seed", str(seed), "--firs", str(firs),
               "--profile", "train"], env=_child_env({"CCTNS_SIM_MIGRATOR_DATABASE_URL": owner_url}))
-    art = artifact_dir or tempfile.mkdtemp(prefix=f"p15-analytics-{tag}-artifacts-")
+    if holdout_firs > 0:
+        # FR-013: the hold-out profile (2025, different generator parameters, AC-002-7) for the evaluation sets
+        _say(f"cctns_sim holdout profile (seed {holdout_seed}, {holdout_firs} FIRs)")
+        _run(["npm", "--workspace", "apps/cctns-simulator", "run", "generate", "--", "--seed", str(holdout_seed), "--firs",
+              str(holdout_firs), "--profile", "holdout"], env=_child_env({"CCTNS_SIM_MIGRATOR_DATABASE_URL": owner_url}))
+    art = artifact_dir or tempfile.mkdtemp(prefix=f"{prefix}-artifacts-")
     return LocalStack(
         tag=tag, kavach_container=kname, cctns_container=cname,
         kavach_admin=kbase + "/kavach", cctns_admin=cbase + "/cctns_sim",
