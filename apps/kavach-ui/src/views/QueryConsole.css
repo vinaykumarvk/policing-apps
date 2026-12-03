@@ -639,3 +639,295 @@
     background: var(--color-surface-muted);
   }
 }
+
+/* ── FR-005 additions: notices, citation buttons, card actions (SCR-002) ── */
+.kv-q-alert--info {
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-info);
+  color: var(--color-text);
+}
+
+.kv-q-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* inline [n] marker: tap area >= 2.75rem through padding */
+.kv-q-cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: 0 var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-hover);
+  font: inherit;
+  font-weight: 700;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.kv-q-cite:hover,
+.kv-q-cite:active {
+  background: var(--color-surface);
+  border-color: var(--color-brand);
+}
+
+/* ── SCR-003 trace drawer: bottom sheet (base, phones) → right panel (>= 48rem) ── */
+.kv-trace-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-header) + 110);
+  display: flex;
+  align-items: flex-end;
+  padding-top: env(safe-area-inset-top);
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.kv-trace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  animation: kv-trace-up 200ms ease-out;
+}
+
+.kv-trace__handle {
+  align-self: center;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: var(--space-1);
+  margin-top: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-border-strong);
+}
+
+.kv-trace__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.kv-trace__title {
+  margin: 0;
+  min-width: 0;
+  font-size: clamp(1.05rem, 1rem + 0.4vw, 1.25rem);
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+
+.kv-trace__title:focus {
+  outline: none;
+}
+
+.kv-trace__close {
+  flex-shrink: 0;
+}
+
+.kv-trace__close svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.kv-trace__body {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.kv-trace__section {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.kv-trace__heading {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.2;
+}
+
+.kv-trace__route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.kv-trace__text {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.kv-trace__steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.kv-trace__step {
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.kv-trace__step-name {
+  font-weight: 600;
+}
+
+.kv-trace__step-time,
+.kv-trace__detail {
+  margin-inline-start: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.kv-trace__step--stopped {
+  color: var(--color-danger);
+}
+
+.kv-trace__sources {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kv-trace__source {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.kv-trace__source-title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  scroll-margin-top: 5rem;
+}
+
+.kv-trace__source-title:focus {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.kv-trace__num {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-soft);
+}
+
+.kv-trace__meta {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-subtle);
+}
+
+.kv-trace__excerpt {
+  margin: 0;
+  max-width: 65ch;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.kv-trace__skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.kv-trace__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kv-trace__offline {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.kv-trace__error {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.kv-trace__error p {
+  margin: 0;
+}
+
+.kv-trace__footer {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+@keyframes kv-trace-up {
+  from { transform: translateY(1rem); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-trace {
+    animation: none;
+  }
+}
+
+[data-reduce-motion="true"] .kv-trace {
+  animation: none;
+}
+
+@media (min-width: 48rem) {
+  .kv-trace-backdrop {
+    align-items: stretch;
+    justify-content: flex-end;
+    padding-top: 0;
+  }
+
+  .kv-trace {
+    width: min(100%, 28rem);
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .kv-trace__handle {
+    display: none;
+  }
+}

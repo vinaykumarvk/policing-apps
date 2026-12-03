@@ -36,6 +36,17 @@ export const PERSONAS = {
   admin: { username: "p-admin", displayName: "Platform Admin", roles: ["platform_administrator"], scopePaths: [] },
 } satisfies Record<string, Persona>;
 
+/** Default GET /api/v1/kavach/config answer (contract KavachClientConfig; IMAGE_POLICY=testing). */
+export const KAVACH_CONFIG = {
+  imagePolicy: "testing",
+  visionModel: "stub-vision-model-v1",
+  visionRoute: "VISION_ANALYSIS",
+  maxImageBytes: 10485760,
+  acceptedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+  uploadsAllowed: true,
+  platformLaunchUrl: "http://127.0.0.1/domains/kavach",
+} as const;
+
 export interface MockOptions {
   persona?: Persona;
   language?: Lang;
@@ -109,6 +120,11 @@ export async function mockKavachApi(page: Page, o: MockOptions = {}): Promise<Mo
   // the console register their own routes after this, which take precedence)
   await page.route("**/kavach/api/v1/query/history*", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], nextCursor: null }) }),
+  );
+  // SCR-004 (FR-006): client configuration (contract KavachClientConfig, IMAGE_POLICY=testing); specs that need another
+  // policy register their own route after this, which takes precedence
+  await page.route("**/kavach/api/v1/kavach/config", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(KAVACH_CONFIG) }),
   );
   // the platform pages a link may lead to (never reached in these tests; answered so nothing leaks to a real host)
   await page.route(/\/domains\/kavach$/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>platform</title>" }));

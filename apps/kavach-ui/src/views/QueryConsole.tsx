@@ -2,9 +2,14 @@
 // column with a sticky input bar (safe-area) and Recent questions in a bottom sheet; ≥ 48rem two columns with the
 // history list on the left. Every string comes from t() (en + te). The console never decides scope: it shows what the
 // API returns for the caller's own session.
+// FR-005 (SCR-003): the trace drawer's state lives in the URL (`#/query?trace=<queryId>&source=<n>`) so Back closes
+// it; Esc / Close go back too and focus returns to the opener (AC-UX-008). Trace data comes from the loaded response
+// (a rejected question's steps are read from GET /query/{id}).
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { askKavach, fetchHistory, fetchQuery, setCacheOwner, type AskResult, type HistoryItem, type Route } from "../api/query";
+import { askKavach, fetchHistory, fetchQuery, setCacheOwner, type AskResult, type HistoryItem, type QueryResponse, type Route } from "../api/query";
+import { track } from "../analytics";
+import { RetrievalTrace, type TraceData } from "../components/RetrievalTrace";
 import { KavachAnswerCard } from "../components/query/KavachAnswerCard";
 import { QueryHistoryList } from "../components/query/QueryHistoryList";
 import { SyntheticDataBadge } from "../components/query/RouteBadge";
@@ -26,6 +31,31 @@ const ROUTES: ReadonlyArray<{ id: Route; key: string }> = [
 interface Turn { id: number; question: string; result: AskResult | null }
 
 let turnSeq = 0;
+
+interface TraceRequest { queryId: string; source: number | null }
+
+/** `#/query?trace=<uuid>&source=<n>` → the drawer request, else null. */
+export function traceFromHash(hash: string): TraceRequest | null {
+  const q = hash.indexOf("?");
+  if (!hash.startsWith("#/query") || q < 0) return null;
+  const params = new URLSearchParams(hash.slice(q + 1));
+  const queryId = params.get("trace");
+  if (!queryId || !/^[0-9a-zA-Z-]{1,64}$/.test(queryId)) return null;
+  const n = Number(params.get("source"));
+  return { queryId, source: Number.isInteger(n) && n > 0 ? n : null };
+}
+
+function toTraceData(body: QueryResponse, rejectedReason?: string | null): TraceData {
+  return {
+    queryId: body.queryId,
+    route: body.route,
+    routeReason: body.routeReason ?? null,
+    trace: body.trace ?? [],
+    citations: body.outcome === "QUERY_REJECTED" || rejectedReason ? [] : body.citations ?? [],
+    latencyMs: body.latencyMs ?? 0,
+    rejectedReason: rejectedReason ?? (body.outcome === "QUERY_REJECTED" ? "PARSE_ERROR" : null),
+  };
+}
 
 export interface QueryConsoleProps {
   /** the signed-in user (owner of the offline cache) */
@@ -54,6 +84,10 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recentBtnRef = useRef<HTMLButtonElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const [traceReq, setTraceReq] = useState<TraceRequest | null>(() => traceFromHash(window.location.hash));
+  const [fetchedTraces, setFetchedTraces] = useState<Record<string, TraceData>>({});
+  const traceOpener = useRef<HTMLElement | null>(null);
+  const tracePushed = useRef(false);
   const ids = { input: useId(), count: useId(), error: useId(), options: useId(), historyDesk: useId(), historySheet: useId(), sheet: useId() };
 
   const loadHistory = useCallback(async () => {
@@ -169,6 +203,85 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
     wasOpen.current = sheetOpen;
   }, [sheetOpen]);
 
+  // ── trace drawer (URL state) ──
+  useEffect(() => {
+    const onHash = () => {
+      const next = traceFromHash(window.location.hash);
+      if (!next) tracePushed.current = false;
+      setTraceReq(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const traceData: TraceData | null = (() => {
+    if (!traceReq) return null;
+    if (fetchedTraces[traceReq.queryId]) return fetchedTraces[traceReq.queryId];
+    for (const turn of turns) {
+      if (turn.result?.ok && turn.result.body.queryId === traceReq.queryId) return toTraceData(turn.result.body);
+    }
+    return null;
+  })();
+
+  // a bookmarked / reloaded trace URL: read the stored response once
+  useEffect(() => {
+    if (!traceReq || traceData) return;
+    let live = true;
+    void fetchQuery(traceReq.queryId).then((r) => {
+      if (!live) return;
+      if (r.ok) setFetchedTraces((m) => ({ ...m, [r.body.queryId]: toTraceData(r.body) }));
+      else if (r.error.status === 401) onSessionEnded();
+    });
+    return () => {
+      live = false;
+    };
+  }, [traceReq, traceData, onSessionEnded]);
+
+  const wasTraceOpen = useRef(false);
+  useEffect(() => {
+    const open = Boolean(traceReq && traceData);
+    if (wasTraceOpen.current && !traceReq) {
+      const el = traceOpener.current;
+      if (el && el.isConnected) el.focus();
+    }
+    wasTraceOpen.current = open;
+  }, [traceReq, traceData]);
+
+  const openTrace = async (turn: Turn, from: "button" | "citation", n: number | null, opener: HTMLElement) => {
+    const r = turn.result;
+    if (!r) return;
+    let queryId: string;
+    if (r.ok) {
+      queryId = r.body.queryId;
+    } else {
+      if (!r.error.queryId) return;
+      queryId = r.error.queryId;
+      if (!fetchedTraces[queryId]) {
+        const got = await fetchQuery(queryId);
+        if (!got.ok) {
+          if (got.error.status === 401) onSessionEnded();
+          return;
+        }
+        setFetchedTraces((m) => ({ ...m, [queryId]: toTraceData(got.body, r.error.reason ?? "PARSE_ERROR") }));
+      }
+    }
+    traceOpener.current = opener;
+    track({ name: "trace_opened", query_id: queryId, from });
+    if (from === "citation" && n !== null) track({ name: "citation_opened", query_id: queryId, n });
+    tracePushed.current = true;
+    window.location.hash = `#/query?trace=${encodeURIComponent(queryId)}${n !== null ? `&source=${n}` : ""}`;
+  };
+
+  const closeTrace = useCallback(() => {
+    if (tracePushed.current) {
+      tracePushed.current = false;
+      window.history.back();
+      return;
+    }
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/query`);
+    setTraceReq(null);
+  }, []);
+
   const length = draft.trim().length;
   const examples = ["query.example_1", "query.example_2", "query.example_3"];
 
@@ -225,7 +338,14 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
                   <p className="kv-q-bubble__text">{turn.question}</p>
                 </div>
                 {turn.result ? (
-                  <KavachAnswerCard question={turn.question} result={turn.result} onRetry={(q) => void submit(q)} onRephrase={rephrase} disabled={askDisabled} />
+                  <KavachAnswerCard
+                    question={turn.question}
+                    result={turn.result}
+                    onRetry={(q) => void submit(q)}
+                    onRephrase={rephrase}
+                    disabled={askDisabled}
+                    onOpenTrace={(from, n, el) => void openTrace(turn, from, n, el)}
+                  />
                 ) : (
                   <div className="kv-q-card kv-q-card--loading" aria-hidden="true">
                     <div className="kv-q-skeleton" />
@@ -310,6 +430,10 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
           </form>
         </div>
       </div>
+
+      {traceReq && traceData ? (
+        <RetrievalTrace data={traceData} source={traceReq.source} online={online} onClose={closeTrace} onSessionEnded={onSessionEnded} />
+      ) : null}
 
       {sheetOpen ? (
         <div className="kv-q-sheet-backdrop" onClick={() => setSheetOpen(false)}>
