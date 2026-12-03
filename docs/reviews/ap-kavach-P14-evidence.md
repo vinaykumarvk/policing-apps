@@ -167,3 +167,15 @@ Checked and found sound by the reviewer: citations only from server-provided chu
 ## 10. Token accounting
 
 Recorded in `docs/spec/ap-kavach/manifest.json` → `phase_runs.P14` (turn-count fallback estimate).
+
+## 11. Round 2 — conductor decisions AM-006-1..4 and the P15 merge (2026-12-03)
+
+Merge `0b4d3b3` (feat/ap-kavach-p01 incl. P15; conflicts kept both: migrate list/count 006 + 010 → 12, manifest P14 + P15). Commit `0292e24` (AM-006-1..3); AM-006-4 accepted without change.
+
+| Amendment | Implementation | Test |
+|---|---|---|
+| AM-006-1 metadata-free vision copy | `src/images/strip-metadata.ts` (JPEG APP1/APP13/COM, PNG eXIf/tEXt/iTXt/zTXt/tIME, WebP EXIF/XMP + VP8X flags; no dependency); `analyse.ts` sends the stripped copy, stores the original (sha256 = upload); unwalkable → 422 CONTENT_MISMATCH, never sent | `test/vision-gateway.test.ts` "AM-006-1 …" (JPEG/PNG/WebP with GPS/XMP/IPTC/serial: no marker in the gateway payload; stored object sha = upload) + stripper identity/refusal |
+| AM-006-2 random storage key | `src/images/storage-key.ts` (UUID v4, object `images/<uuid>`), `analyse.ts` (one object per upload; failed insert removes it), `object-store.ts` key allow-list | `test/images.test.ts` TC-087 (+ TC-006-21 amended: two rows → two keys), `image-sniff.test.ts` |
+| AM-006-3 kavach HKDF + AAD | `packages/api-core/src/security/field-encryption.ts` (salt/info `kavach-field-v1`, AAD `<table>:<column>:<row id>` = `image_upload:storage_key:<image_id>`, id chosen before insert) | `image-sniff.test.ts` (moved row / other column / dopams-style ciphertext / tamper all throw), `images.test.ts` TC-087 (ciphertext moved to another row → not resolved) |
+
+Re-run on a fresh env (`PATH="$PATH:$PWD/.venv-analytics/bin" CHECK_FULL=1 KAVACH_UI_PREVIEW_PORT=57401 bash …/p14.sh`, run `p14-20261203-165443`; analytics venv per P15 evidence §2.10, project package not installed so pip-licenses sees only dependencies): X1 ok, X4 ok, contracts/errors/licences/locales ok, UI ok; RED only file gates mixed.v1.json + images/manifest.json, X2, X3, and perf (only the two NFR-1 real-gateway cases: `operator input missing`; no-model SQL 2.8 s ✓, hybrid 1.96 s ✓, image 20 ms ✓). Full kavach-api suite 680/681 (TC-004-58 operator-blocked); api-core 131/131. Security residuals S-1/S-2/S-6 are now closed by AM-006-1..3.

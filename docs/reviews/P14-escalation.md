@@ -52,7 +52,7 @@ the D-DOCS corpus, the 10 review images or any reviewer entry.
    the existing `VERIFIED_LICENCE` map in `scripts/check-licences.mjs` (the same mechanism as the conductor's png-js
    entry), each verified MIT via `npm view @napi-rs/canvas-<platform>@0.1.100 license` and package-lock. Please accept
    or replace with a checker rule.
-3. **Security review residuals that the spec fixes** (S-1, S-2, S-6 in the evidence): EXIF/GPS metadata travels with
+3. **(RESOLVED by AM-006-1..3, commit 0292e24)** **Security review residuals that the spec fixes** (S-1, S-2, S-6 in the evidence): EXIF/GPS metadata travels with
    the unmasked image (stripping it would change the sha256 that AT-FR006-07/TC-006-10 require to equal the upload);
    the encrypted `storage_key` is derivable from the plain `sha256` + `created_at` columns (D-6.9 fixes the key
    format); `field-encryption.ts` copies the dopams HKDF salt and uses no AAD ("same key decoding and stored format",
