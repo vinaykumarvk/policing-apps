@@ -3,7 +3,7 @@
 // session_expired (full page, no credential form) | network (retry). Route changes re-check the session (a revoked or
 // expired session shows the session-ended notice on the next navigation, AT-FR015-E04), move focus to the page <h1> and
 // set the document title. The silent re-launch fires at exp − 60 s (FR-008 D-10).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import SsoGate from "./SsoGate";
 import { AppShell } from "./components/AppShell";
@@ -26,6 +26,36 @@ import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./ro
 import QueryConsole from "./views/QueryConsole";
 import { clearQueryCache } from "./api/query";
 import SignOffQueue from "./views/SignOffQueue";
+import AlertRules from "./views/AlertRules";
+import Alerts from "./views/Alerts";
+// FR-011: the map (MapLibre) and the dashboard (recharts) load on demand, keeping the first bundle small on low-end phones
+const loadCrimeMap = () => import("./views/CrimeMap");
+const loadRoleDashboard = () => import("./views/RoleDashboard");
+const CrimeMap = lazy(loadCrimeMap);
+const RoleDashboard = lazy(loadRoleDashboard);
+
+/** A lazily loaded screen that cannot be fetched (e.g. first opened while offline) shows a retry, never a blank app. */
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  render(): ReactNode {
+    return this.state.failed ? <ScreenLoadFailed /> : this.props.children;
+  }
+}
+
+function ScreenLoadFailed(): JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <div className="kv-notice" role="alert">
+      <p className="kv-notice__body">{t("common.network_error")}</p>
+      <button type="button" className="kv-btn kv-btn--secondary" onClick={() => window.location.reload()}>
+        {t("common.retry")}
+      </button>
+    </div>
+  );
+}
 
 type Phase =
   | { kind: "exchanging" }
@@ -81,7 +111,7 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
         <h1 ref={headingRef} tabIndex={-1} className="kv-page__title">
           {t("common.no_access_title")}
         </h1>
-        <PermissionNotice kind="no_access" onGoHome={onGoHome} />
+        <PermissionNotice kind="no_access" onGoHome={onGoHome} {...(routeId === "alert-rules" ? { bodyKey: "rules.no_access" } : {})} />
       </div>
     );
   }
@@ -97,6 +127,22 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
         <PermissionNotice kind="no_posting" />
       ) : routeId === "query" ? (
         <QueryConsole userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
+      ) : routeId === "map" ? (
+        <ScreenBoundary>
+          <Suspense fallback={<p className="kv-card__body">{t("common.loading")}</p>}>
+            <CrimeMap user={user} online={online} hash={hash} onSessionEnded={onSessionEnded} />
+          </Suspense>
+        </ScreenBoundary>
+      ) : routeId === "alert-rules" ? (
+        <AlertRules user={user} online={online} onSessionEnded={onSessionEnded} />
+      ) : routeId === "alerts" ? (
+        <Alerts user={user} online={online} hash={hash} onSessionEnded={onSessionEnded} />
+      ) : routeId === "dashboard" ? (
+        <ScreenBoundary>
+          <Suspense fallback={<p className="kv-card__body">{t("common.loading")}</p>}>
+            <RoleDashboard user={user} online={online} hash={hash} onSessionEnded={onSessionEnded} />
+          </Suspense>
+        </ScreenBoundary>
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>
@@ -183,6 +229,22 @@ export default function App(): JSX.Element {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // FR-011: fetch the lazily loaded map and dashboard code while online, so both still open after the connection drops
+  useEffect(() => {
+    if (phase.kind !== "ready") return undefined;
+    const id = window.setTimeout(() => {
+      loadCrimeMap().catch(() => undefined);
+      loadRoleDashboard().catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(id);
+  }, [phase.kind]);
+
+  // stable: the FR-011 views keep it in their load callbacks
+  const endSession = useCallback(() => {
+    clearQueryCache();
+    setPhase({ kind: "session_expired" });
+  }, []);
+
   // silent re-launch at exp − 60 s (visible tab, recent activity, online)
   const ready = phase.kind === "ready";
   useEffect(() => {
@@ -237,8 +299,9 @@ export default function App(): JSX.Element {
       }}
     >
       {!online ? <OfflineBanner since={since} /> : null}
-      <main id="kv-main" className="kv-main" tabIndex={-1}>
+      <main id="kv-main" className={`kv-main kv-main--${current}`} tabIndex={-1}>
         <Page
+          key={current}
           routeId={current}
           allowed={allowed}
           needsScope={allowed && route.dataScoped && !nav.hasScope}
@@ -247,10 +310,7 @@ export default function App(): JSX.Element {
           user={user}
           hash={hash}
           online={online}
-          onSessionEnded={() => {
-            clearQueryCache();
-            setPhase({ kind: "session_expired" });
-          }}
+          onSessionEnded={endSession}
         />
       </main>
     </AppShell>
