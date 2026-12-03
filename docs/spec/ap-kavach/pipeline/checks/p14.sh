@@ -34,7 +34,7 @@ else red "P14-X3 no docs/reviews/kavach-image-review-*.md (run eval --set IMAGES
 run_ok P14-X4 "playwright retrieval-trace + image-analysis" "npx playwright test --config=e2e/playwright.kavach.config.ts retrieval-trace image-analysis"
 
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
-run_ok P14-V "perf query-latency" "npm --workspace apps/kavach-api run test:perf -- query-latency"
+run_ok P14-V-perf "perf query-latency" "npm --workspace apps/kavach-api run test:perf -- query-latency"
 run_ok P14-V "contracts + error codes + licences + locales" \
   "python3 docs/spec/ap-kavach/contracts/validate.py && node scripts/check-error-codes.mjs apps/kavach-api && npm run check:licences && node scripts/check-locales.mjs && node scripts/check-i18n-usage.mjs"
 mobile_first_static P14-UI apps/kavach-ui/src
