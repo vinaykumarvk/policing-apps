@@ -7,7 +7,10 @@
 //  - Gateway: the shared api-core gateway (createLlmProvider: masking, prompt versions, prediction log) with a scripted
 //    fetch — NO network call, no real key. Every outbound provider payload is recorded for the PII assertions.
 // No password, token or secret is written to disk or logged.
+import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import pg, { Pool } from "pg";
 import { createLlmProvider, type LlmProvider, type QueryFn } from "@puda/api-core";
@@ -19,6 +22,7 @@ import { createKavachSession } from "../../src/auth/session";
 import { syncPrompts } from "../../scripts/sync-prompts";
 import { freshSimDb, q } from "../../src/__tests__/helpers/events";
 import { platformKeys, sessionCookie, testConfig, testDb, type Platform } from "../../src/__tests__/helpers";
+import { CONTAINER, REPO } from "../../src/__tests__/db-env";
 import { initSqlParser } from "../../src/query/sql-validator";
 
 export { q };
@@ -56,6 +60,40 @@ export async function cctnsQueryDb(tag: string): Promise<QueryDb> {
   const k = testDb();
   const host = `127.0.0.1:${new URL(k.adminBase).port}/${u.db}`;
   return { db: u.db, admin: u.admin, owner: u.migrator, query: `postgres://kavach_api:${k.passwords.login}@${host}` };
+}
+
+/**
+ * A cctns_sim with `firs` synthetic FIRs (generator --seed 42 --profile train), built the FR-002 §3.5 way in the
+ * throwaway container: bootstrap-roles.sql as superuser, migrate as cctns_sim_migrator, load as the owner. Used by the
+ * NFR-1 perf suite (100k FIRs, nfr-thresholds NFR-1 data).
+ */
+export async function cctnsSizedDb(tag: string, firs: number): Promise<QueryDb> {
+  if (!/^[a-z0-9_]{1,30}$/.test(tag) || !Number.isInteger(firs) || firs < 1) throw new Error("bad sized-db args");
+  const k = testDb();
+  const db = `cs_${tag}`;
+  const host = `127.0.0.1:${new URL(k.adminBase).port}/${db}`;
+  await q(`${k.adminBase}/postgres`, `DROP DATABASE IF EXISTS ${db} WITH (FORCE)`); // throwaway test container only
+  await q(`${k.adminBase}/postgres`, `CREATE DATABASE ${db}`);
+  const script =
+    `\\set db ${db}\n\\set migrator_pw '${k.passwords.migrator}'\n\\set app_pw '${k.passwords.login}'\n` +
+    `\\set query_pw '${k.passwords.login}'\n\\set eval_pw '${k.passwords.login}'\n` +
+    readFileSync(path.join(REPO, "apps/cctns-simulator/scripts/bootstrap-roles.sql"), "utf8");
+  execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-q", "-X"], { input: script, stdio: ["pipe", "ignore", "pipe"] });
+  const owner = `postgres://cctns_sim_migrator:${k.passwords.migrator}@${host}`;
+  const { runMigrations } = await import("../../../cctns-simulator/scripts/migrate");
+  await runMigrations(owner, () => undefined);
+  const { generate } = await import("../../../cctns-simulator/src/generator");
+  const { loadRun } = await import("../../../cctns-simulator/src/generator/load");
+  const c = new pg.Client({ connectionString: owner });
+  c.on("notice", () => undefined);
+  await c.connect();
+  try {
+    await loadRun(c, generate({ seed: 42, firs, profile: "train" }));
+    await c.query("ANALYZE");
+  } finally {
+    await c.end();
+  }
+  return { db, admin: `${k.adminBase}/${db}`, owner, query: `postgres://kavach_api:${k.passwords.login}@${host}` };
 }
 
 let promptsSynced = false;
