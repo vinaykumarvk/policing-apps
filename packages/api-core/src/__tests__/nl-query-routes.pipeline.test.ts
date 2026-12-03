@@ -98,7 +98,7 @@ describe("runNlQuery — SQL route", () => {
     expect(out.body.sql).toBe(`SELECT name_en, mobile_no FROM cctns.t_person WHERE mobile_no = '${CANARY_PHONE}'`);
     expect(out.body.promptVersion).toBe("NL_TO_SQL@1,ANSWER_RATIONALE@3");
     expect(out.body.model).toBe("openai:stub-model");
-    expect(out.body.trace.map((t) => t.step)).toEqual(["DICTIONARY", "MASK", "ROUTE", "NL_TO_SQL", "VALIDATE", "EXECUTE", "ANSWER_RATIONALE"]);
+    expect(out.body.trace.map((t) => t.step)).toEqual(["DICTIONARY", "MASK", "ROUTE", "NL_TO_SQL", "VALIDATE", "EXECUTE", "RATIONALE"]);
     expect(JSON.stringify(out.body.trace)).not.toContain(CANARY_PHONE);
 
     // query log: stored answer and rows masked (D-4.12)

@@ -85,7 +85,7 @@ describe("TS-FR004-INT-01 pipeline", () => {
     const r = await ask(qa, cookie, { question: "List three accused persons with phone numbers" });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const ex = r.body.trace.find((t: { step: string }) => t.step === "EXECUTE");
-    const ra = r.body.trace.find((t: { step: string }) => t.step === "ANSWER_RATIONALE");
+    const ra = r.body.trace.find((t: { step: string }) => t.step === "RATIONALE");
     executeEnd = Date.parse(ex.startedAt) + ex.durationMs;
     expect(Date.parse(ra.startedAt)).toBeGreaterThanOrEqual(executeEnd);
     const call = qa.gw.calls.filter((c) => c.useCase === "ANSWER_RATIONALE").at(-1)!;
@@ -301,8 +301,16 @@ describe("TS-FR004-INT-01 pipeline", () => {
     } catch {
       srcHits = "";
     }
-    // the only kavach-side mention of the generation use case is the hook bundle; no second pipeline calls llmRoute
-    expect(srcHits.split("\n").filter(Boolean).filter((f) => !f.endsWith("kavach-nl-deps.ts"))).toEqual([]);
+    // the only kavach-side mention of the generation use case is the hook bundle; no second pipeline calls llmRoute.
+    // FR-005 (P14, LLD FR-005 §3/§5): the hybrid hooks of the SAME pipeline call the gateway routes HYBRID_ROUTER
+    // (query/router.ts) and DOCS_ANSWER (query/hybrid.ts) — never NL_TO_SQL (asserted below), so still one NL→SQL pipeline
+    const others = srcHits.split("\n").filter(Boolean).filter((f) => !f.endsWith("kavach-nl-deps.ts")).sort();
+    expect(others).toEqual(["apps/kavach-api/src/query/hybrid.ts", "apps/kavach-api/src/query/router.ts"]);
+    for (const f of others) {
+      const text = readFileSync(path.join(REPO, f), "utf8");
+      expect(text, f).not.toMatch(/NL_TO_SQL/);
+      expect(text, f).toMatch(/useCase: "(HYBRID_ROUTER|DOCS_ANSWER)"/);
+    }
   });
 });
 
@@ -543,7 +551,7 @@ describe("TC-004-12 / TC-004-13 sync-prompts (fresh kavach DB)", () => {
       await runKavachMigrations(mig, () => undefined);
       cpSync(path.join(REPO, "apps/kavach-api/prompts"), dir, { recursive: true });
       const first = await syncPrompts(mig, { dir, log: () => undefined });
-      expect(first.inserted.sort()).toEqual(["ANSWER_RATIONALE@1", "NL_TO_SQL@1"]);
+      expect(first.inserted.sort()).toEqual(["ANSWER_RATIONALE@1", "DOCS_ANSWER@1", "HYBRID_ROUTER@1", "NL_TO_SQL@1", "VISION_ANALYSIS@1"]); // + FR-005/006 prompts (P14)
       expect((await syncPrompts(mig, { dir, log: () => undefined })).inserted).toEqual([]);
       // edited without a version bump
       const v1 = path.join(dir, "NL_TO_SQL.v1.txt");

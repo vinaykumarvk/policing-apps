@@ -117,6 +117,9 @@ export async function embedImpl(g: GatewayInternals, req: EmbedRequest): Promise
     latencyMs, fallbackUsed: cause !== null, promptVersion: EMBEDDING_PROMPT_VERSION, inputSha256,
   });
   logInfo("llm_call", { useCase: "EMBEDDING", promptVersion: EMBEDDING_PROMPT_VERSION, provider: target.provider, model: target.model, latencyMs, ok: cause === null, cause: cause ?? undefined });
-  if (cause !== null || !vectors) throw new LlmUnavailableError("EMBEDDING", EMBEDDING_PROMPT_VERSION, target.provider, target.model, cause ?? "BAD_SHAPE");
+  if (cause !== null || !vectors) {
+    const dims = vectors?.[0]?.length;
+    throw new LlmUnavailableError("EMBEDDING", EMBEDDING_PROMPT_VERSION, target.provider, target.model, cause ?? "BAD_SHAPE", typeof dims === "number" ? { dimensions: dims } : undefined);
+  }
   return { vectors, model: target.model, dimensions: EMBEDDING_DIMENSIONS, latencyMs, promptVersion: EMBEDDING_PROMPT_VERSION };
 }

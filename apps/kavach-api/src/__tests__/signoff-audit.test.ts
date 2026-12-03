@@ -84,7 +84,12 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       if (!app.hasRoute({ method: r.method as "POST", url })) continue;
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
-    expect([...routeConfigs.keys()].sort()).toEqual(["kavachAskQuestion", "kavachForwardSignoff", "signOffAiOutput", "updateAiOutputType"]);
+    expect([...routeConfigs.keys()].sort()).toEqual([
+      "kavachAnalyseImage", "kavachAskQuestion", "kavachForwardSignoff", "kavachIngestDocument", "signOffAiOutput", "updateAiOutputType",
+    ]);
+    // FR-005 / FR-006 (P14): document.ingest and image.analyse are audited once, by the hook via their route config
+    expect(readFileSync(join(SRC, "routes", "documents.routes.ts"), "utf8")).toMatch(/auditAction: "document\.ingest"/);
+    expect(readFileSync(join(SRC, "routes", "images.routes.ts"), "utf8")).toMatch(/auditAction: "image\.analyse"/);
     // FR-004 (P13): POST /api/v1/query is audited once, by the onResponse hook via its route config (api-core pipeline)
     const nlSrc = readFileSync(resolve(__dirname, "../../../../packages/api-core/src/routes/nl-query-routes.ts"), "utf8");
     expect(nlSrc).toMatch(/auditAction: "query\.run"/);

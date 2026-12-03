@@ -23,6 +23,8 @@ export class LlmUnavailableError extends Error {
     readonly provider: string,
     readonly model: string,
     readonly cause: LlmUnavailableCause,
+    /** optional non-secret detail (e.g. EMBEDDING BAD_SHAPE: { dimensions } observed — start-up probe, LLD FR-005 D-5.9) */
+    readonly detail?: Record<string, unknown>,
   ) {
     super(`LLM_UNAVAILABLE: ${useCase} ${cause}`);
     this.name = "LlmUnavailableError";

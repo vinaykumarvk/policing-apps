@@ -66,10 +66,13 @@ export async function getOwnQuery(queryFn: QueryFn, queryId: string, userId: str
   const r = res.rows[0] as Record<string, any> | undefined;
   if (!r) return null;
   const rowCount = r.row_count === null || r.row_count === undefined ? null : Number(r.row_count);
+  const trace = Array.isArray(r.trace) ? (r.trace as Array<{ step?: string; detail?: { error?: string } }>) : [];
+  // LLD FR-005 §5 step 7: notices are not a column — reconstructed from the trace (AMB-06)
+  const notices = trace.some((t) => t.step === "RETRIEVE" && t.detail?.error === "RETRIEVAL_UNAVAILABLE") ? ["RETRIEVAL_UNAVAILABLE"] : [];
   return {
     queryId: r.query_id, route: r.route, routeReason: r.route_reason ?? null, outcome: r.outcome, answer: r.answer ?? "",
     sql: r.sql_text ?? null, rows: Array.isArray(r.rows_sample) ? r.rows_sample : [], rowCount, truncated: rowCount !== null && rowCount > 200,
-    rationale: r.rationale ?? null, citations: Array.isArray(r.citations) ? r.citations : [], trace: Array.isArray(r.trace) ? r.trace : [],
-    promptVersion: r.prompt_version, model: r.model, latencyMs: Number(r.latency_ms), language: r.language, dataLabel: "synthetic", notices: [],
+    rationale: r.rationale ?? null, citations: Array.isArray(r.citations) ? r.citations : [], trace,
+    promptVersion: r.prompt_version, model: r.model, latencyMs: Number(r.latency_ms), language: r.language, dataLabel: "synthetic", notices,
   } as NlQueryResponse;
 }

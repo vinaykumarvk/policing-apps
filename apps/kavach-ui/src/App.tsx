@@ -24,6 +24,7 @@ import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunc
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
 import QueryConsole from "./views/QueryConsole";
+import ImageAnalysis from "./views/ImageAnalysis";
 import { clearQueryCache } from "./api/query";
 import SignOffQueue from "./views/SignOffQueue";
 
@@ -97,6 +98,8 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
         <PermissionNotice kind="no_posting" />
       ) : routeId === "query" ? (
         <QueryConsole userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
+      ) : routeId === "images" ? (
+        <ImageAnalysis userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>

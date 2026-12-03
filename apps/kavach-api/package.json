@@ -20,10 +20,15 @@
     "test:perf": "vitest run --config vitest.perf.config.ts",
     "replay-dlq": "tsx scripts/replay-dlq.ts",
     "load-station-scope": "tsx scripts/load-station-scope.ts",
-    "reset-connector-cursor": "tsx scripts/reset-connector-cursor.ts"
+    "reset-connector-cursor": "tsx scripts/reset-connector-cursor.ts",
+    "ingest-corpus": "tsx scripts/ingest-corpus.ts",
+    "reembed-corpus": "tsx scripts/reembed-corpus.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.998.0",
+    "@aws-sdk/s3-request-presigner": "~3.1000.0",
     "@fastify/cookie": "^11.0.2",
+    "@fastify/multipart": "^9.4.0",
     "@policing-platform/authz": "^0.1.0",
     "@puda/ai-signoff": "^0.1.0",
     "@puda/api-core": "^0.1.0",
@@ -34,6 +39,7 @@
     "jose": "^6.0.11",
     "kafkajs": "^2.2.4",
     "libpg-query": "^16.2.0",
+    "pdfjs-dist": "^4.10.38",
     "pg": "^8.11.5"
   },
   "devDependencies": {

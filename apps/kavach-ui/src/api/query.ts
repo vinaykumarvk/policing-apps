@@ -10,6 +10,9 @@ export type Route = "AUTO" | "SQL" | "DOCS" | "BOTH";
 
 export interface TraceStep { step: string; startedAt: string; durationMs: number; detail?: Record<string, unknown> }
 
+/** Contract Citation (FR-005): the answer's "[n]" marker resolves to this chunk of a public document. */
+export interface Citation { n: number; documentId: string; chunkId: string; title: string; page?: number | null; excerpt: string; docType?: string }
+
 export interface QueryResponse {
   queryId: string;
   route: "SQL" | "DOCS" | "BOTH";
@@ -21,7 +24,7 @@ export interface QueryResponse {
   rowCount: number | null;
   truncated: boolean;
   rationale: string | null;
-  citations: unknown[];
+  citations: Citation[];
   trace: TraceStep[];
   promptVersion: string;
   model: string;
@@ -31,7 +34,7 @@ export interface QueryResponse {
   notices?: string[];
 }
 
-export interface QueryError { code: string; reason?: string; requestId?: string; retryAfterS?: number; status?: number }
+export interface QueryError { code: string; reason?: string; requestId?: string; retryAfterS?: number; status?: number; queryId?: string }
 
 export type AskResult = { ok: true; body: QueryResponse } | { ok: false; error: QueryError };
 
@@ -106,6 +109,8 @@ function errorOf(res: Response, body: Record<string, unknown>): QueryError {
     status: res.status,
     ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
     ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
+    // QUERY_REJECTED / LLM_UNAVAILABLE carry the logged queryId (LLD FR-004 §10): the trace drawer reads its steps
+    ...(body.details && typeof (body.details as Record<string, unknown>).queryId === "string" ? { queryId: (body.details as Record<string, string>).queryId } : {}),
     ...(Number.isFinite(retry) && retry > 0 ? { retryAfterS: retry } : {}),
   };
 }

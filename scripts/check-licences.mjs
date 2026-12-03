@@ -36,6 +36,13 @@ const DEFAULT_WORKSPACES = ["packages/ai-signoff", "apps/kavach-api", "apps/kava
 // Packages whose package.json declares no SPDX licence; verified by reading their LICENSE file (record who/when).
 const VERIFIED_LICENCE = {
   "png-js@1.0.0": "MIT", // LICENSE: "MIT License, Copyright (c) 2017 Devon Govett" — verified 2026-12-03 (conductor)
+  // pdfjs-dist (DEP-NPM-PDFJS) → optional @napi-rs/canvas (MIT, installed) → its per-platform prebuilt binaries, which
+  // npm installs only on their own OS/CPU, so license-checker cannot read them here. Each verified MIT 2026-12-03 by
+  // the P14 executor: `npm view @napi-rs/canvas-<platform>@0.1.100 license` = MIT and package-lock.json "license": "MIT".
+  ...Object.fromEntries([
+    "android-arm64", "darwin-x64", "linux-arm-gnueabihf", "linux-arm64-gnu", "linux-arm64-musl", "linux-riscv64-gnu",
+    "linux-x64-gnu", "linux-x64-musl", "win32-arm64-msvc", "win32-x64-msvc",
+  ].map((p) => [`@napi-rs/canvas-${p}@0.1.100`, "MIT"])),
 };
 
 function licenceOk(name, licence) {

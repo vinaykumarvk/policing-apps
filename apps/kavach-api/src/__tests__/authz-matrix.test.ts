@@ -59,13 +59,25 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachAskQuestion",
   "kavachQueryHistory",
   "kavachGetQuery",
+  // FR-005 / FR-006 (P14)
+  "kavachListDocuments",
+  "kavachIngestDocument",
+  "kavachGetDocumentExcerpt",
+  "kavachAnalyseImage",
+  "kavachGetImageAnalysis",
+  "kavachGetConfig",
 ];
 /**
  * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
  * question, an existing query id): their allow/own/scoped cells assert the AUTHORIZATION outcome — never 401/403 — and
  * deny cells stay 403. The full success paths are asserted in test/query.test.ts (TC-004-48, -53, -54, AT-FR004-28).
  */
-const AUTHORIZED_NOT_ANSWERED = new Set(["kavachAskQuestion", "kavachQueryHistory", "kavachGetQuery"]);
+const AUTHORIZED_NOT_ANSWERED = new Set([
+  "kavachAskQuestion", "kavachQueryHistory", "kavachGetQuery",
+  // P14: a multipart upload / an existing chunk or image id is needed for 2xx — full paths in test/documents.test.ts
+  // (TC-005-24, -29, -32) and test/images.test.ts (TC-006-01, -16, -17)
+  "kavachIngestDocument", "kavachGetDocumentExcerpt", "kavachAnalyseImage", "kavachGetImageAnalysis",
+]);
 const IMPLEMENTED_ROWS = KAVACH_ROWS.filter((r) => IMPLEMENTED_OPERATIONS.includes(r.operationId));
 
 let platform: Platform;

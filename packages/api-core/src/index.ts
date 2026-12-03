@@ -95,7 +95,7 @@ export {
 export type {
   NlQueryRouteDeps, NlQueryPattern, NlPrincipal, NlQueryInput, NlQueryOutcome, NlQueryResponse, NlQueryLogEntry,
   NlDictionary, NlMaskingHooks, NlSqlValidation, NlScopedResult, NlAuditEntry, NlLanguage, NlRoute, NlRequestedRoute,
-  SqlRejectReasonAll, TraceStep,
+  SqlRejectReasonAll, TraceStep, NlHybridHooks, NlRetrievedChunk, NlCall,
 } from "./routes/nl-query-routes";
 export { createPageAgentRoutes } from "./routes/page-agent-routes";
 export type { PageAgentRouteDeps } from "./routes/page-agent-routes";
@@ -133,6 +133,8 @@ export { EMBEDDING_DIMENSIONS, MAX_EMBED_BATCH, EMBEDDING_PROMPT_VERSION } from 
 export type { EmbedRequest, EmbedResult } from "./llm/embed";
 export { normaliseVision } from "./llm/vision";
 export type { VisionRequest, VisionResult, VisionObject, VisionCategory, VisionMime } from "./llm/vision";
+// Field encryption (LLD FR-015 WP-9, AMB-20)
+export { encryptField, decryptField, fieldAad, isEncryptedField, fieldEncryptionKeyProblem, FieldEncryptionError, FIELD_ENC_PREFIX, FIELD_HKDF_SALT } from "./security/field-encryption";
 
 // App builder
 export { createApp } from "./app-builder";
