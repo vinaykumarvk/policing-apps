@@ -2,6 +2,7 @@ import { query } from "../db";
 import { logInfo, logWarn, logError } from "../logger";
 import { resolveEntityTable } from "./entity-resolver";
 import { isLlmAvailable, llmCompleteJson, type LlmMessage } from "./llm-provider";
+import { pathPredicate, type DataScope } from "../scope-filter";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -19,7 +20,8 @@ export interface QueryResult {
 
 interface QueryPattern {
   regex: RegExp;
-  buildSql: (matches: RegExpMatchArray, userId: string) => { sql: string; params: unknown[] };
+  /** `paths` non-null = FR-008 path mode (AM-P07-NL): the SQL must carry the hierarchy predicate; null = legacy SQL unchanged */
+  buildSql: (matches: RegExpMatchArray, userId: string, paths: string[] | null) => { sql: string; params: unknown[] };
   entityType: string;
   summarize: (rows: DbRow[]) => string;
 }
@@ -421,6 +423,28 @@ function detectFamilyQuery(text: string): string | null {
 }
 
 // ---------------------------------------------------------------------------
+// FR-008 path scoping (AM-P07-NL). Path mode never runs LLM-generated SQL (it cannot be proven scoped: the dopams
+// database has no RLS); only the fixed pattern SQL below runs, each with the hierarchy predicate on the unit that owns
+// the rows — the unit the P07 routes scope by. alert / dopams_case / lead / subject_profile carry unit_id; memo scopes
+// through its lead (NULL lead → unmapped → `ap`); person-centred patterns (FIR, transactions, family, network, cases
+// of a person) scope through subject_profile. Unmapped/NULL units are the state node `ap` (D-9, in the predicate).
+// ---------------------------------------------------------------------------
+
+const UNIT_EXPR: Record<string, string> = {
+  alert: "alert.unit_id",
+  dopams_case: "dopams_case.unit_id",
+  lead: "lead.unit_id",
+  subject_profile: "subject_profile.unit_id",
+  memo: "(SELECT ml.unit_id FROM lead ml WHERE ml.lead_id = memo.lead_id)",
+};
+
+/** Path predicate for `table` (qualified by the table name) at `$param`; a table without unit linkage matches nothing. */
+function scopePred(table: string, param: number): string {
+  const unitExpr = UNIT_EXPR[table];
+  return unitExpr ? pathPredicate(unitExpr, param) : "FALSE";
+}
+
+// ---------------------------------------------------------------------------
 // DOPAMS-specific regex query patterns (fallback)
 // ---------------------------------------------------------------------------
 
@@ -428,8 +452,9 @@ const PATTERNS: QueryPattern[] = [
   // ── Count queries ──────────────────────────────────────────────────────
   {
     regex: /how many (alerts?|cases?|leads?|subjects?|profiles?)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const { table } = resolveEntityTable(matches[1].toLowerCase());
+      if (paths) return { sql: `SELECT COUNT(*) AS count FROM ${table} WHERE ${scopePred(table, 1)}`, params: [paths] };
       return { sql: `SELECT COUNT(*) AS count FROM ${table}`, params: [] };
     },
     entityType: "count",
@@ -439,8 +464,18 @@ const PATTERNS: QueryPattern[] = [
   // ── Subject search / who is X ──────────────────────────────────────────
   {
     regex: /(?:who\s+is|find\s+subject|search\s+(?:for\s+)?(?:subject|person)?|show\s+(?:me\s+)?(?:subject|profile)(?:\s+(?:of|for))?)\s+(.+?)(?:\?|$)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const name = matches[1].replace(/[''`]/g, "").trim();
+      if (paths) {
+        return {
+          sql: `SELECT subject_id, full_name AS title, aliases, gender, risk_score, state_id, created_at
+              FROM subject_profile
+              WHERE (full_name % $1 OR aliases::text ILIKE '%' || $1 || '%') AND ${scopePred("subject_profile", 2)}
+              ORDER BY similarity(full_name, $1) DESC, risk_score DESC NULLS LAST
+              LIMIT 20`,
+          params: [name, paths],
+        };
+      }
       return {
         sql: `SELECT subject_id, full_name AS title, aliases, gender, risk_score, state_id, created_at
               FROM subject_profile
@@ -460,8 +495,20 @@ const PATTERNS: QueryPattern[] = [
   // ── Cases for a person ─────────────────────────────────────────────────
   {
     regex: /(?:cases?|investigations?)\s+(?:of|for|involving|against|linked\s+to|related\s+to)\s+(.+?)(?:\?|$)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const name = matches[1].replace(/[''`]/g, "").trim();
+      if (paths) {
+        return {
+          sql: `SELECT dopams_case.case_id, dopams_case.case_number, dopams_case.title, dopams_case.case_type, dopams_case.priority, dopams_case.state_id, cs.role, dopams_case.created_at
+              FROM subject_profile
+              JOIN case_subject cs ON subject_profile.subject_id = cs.subject_id
+              JOIN dopams_case ON cs.case_id = dopams_case.case_id
+              WHERE subject_profile.full_name % $1 AND ${scopePred("subject_profile", 2)} AND ${scopePred("dopams_case", 2)}
+              ORDER BY similarity(subject_profile.full_name, $1) DESC, dopams_case.created_at DESC
+              LIMIT 20`,
+          params: [name, paths],
+        };
+      }
       return {
         sql: `SELECT dc.case_id, dc.case_number, dc.title, dc.case_type, dc.priority, dc.state_id, cs.role, dc.created_at
               FROM subject_profile sp
@@ -483,8 +530,20 @@ const PATTERNS: QueryPattern[] = [
   // ── FIR / criminal history for a person ────────────────────────────────
   {
     regex: /(?:fir|criminal\s+history|criminal\s+record|arrest|charge\s*sheet)\s+(?:of|for|against|history\s+of)\s+(.+?)(?:\?|$)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const name = matches[1].replace(/[''`]/g, "").trim();
+      if (paths) {
+        return {
+          sql: `SELECT fr.fir_record_id, fr.fir_number, fr.fir_date, fr.police_station, fr.district,
+                     fr.sections_of_law, fr.role_in_case, fr.case_stage, fr.verdict
+              FROM subject_profile
+              JOIN fir_record fr ON subject_profile.subject_id = fr.subject_id
+              WHERE subject_profile.full_name % $1 AND ${scopePred("subject_profile", 2)}
+              ORDER BY similarity(subject_profile.full_name, $1) DESC, fr.fir_date DESC NULLS LAST
+              LIMIT 20`,
+          params: [name, paths],
+        };
+      }
       return {
         sql: `SELECT fr.fir_record_id, fr.fir_number, fr.fir_date, fr.police_station, fr.district,
                      fr.sections_of_law, fr.role_in_case, fr.case_stage, fr.verdict
@@ -506,8 +565,20 @@ const PATTERNS: QueryPattern[] = [
   // ── Financial transactions for a person ────────────────────────────────
   {
     regex: /(?:transactions?|financial|payments?|money)\s+(?:of|for|by|involving)\s+(.+?)(?:\?|$)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const name = matches[1].replace(/[''`]/g, "").trim();
+      if (paths) {
+        return {
+          sql: `SELECT ft.txn_id, ft.txn_type, ft.amount, ft.currency, ft.counterparty, ft.bank_ref,
+                     ft.occurred_at, ft.is_suspicious
+              FROM subject_profile
+              JOIN financial_transaction ft ON subject_profile.subject_id = ft.subject_id
+              WHERE subject_profile.full_name % $1 AND ${scopePred("subject_profile", 2)}
+              ORDER BY similarity(subject_profile.full_name, $1) DESC, ft.occurred_at DESC NULLS LAST
+              LIMIT 30`,
+          params: [name, paths],
+        };
+      }
       return {
         sql: `SELECT ft.txn_id, ft.txn_type, ft.amount, ft.currency, ft.counterparty, ft.bank_ref,
                      ft.occurred_at, ft.is_suspicious
@@ -529,11 +600,17 @@ const PATTERNS: QueryPattern[] = [
   // ── Open / pending / active items ──────────────────────────────────────
   {
     regex: /(?:show|list|find)\s+(?:all\s+)?(?:open|pending|active)\s+(alerts?|cases?|leads?)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const NL_TITLE_COL: Record<string, string> = { alert: "title", dopams_case: "title", lead: "summary" };
       const { table, idCol } = resolveEntityTable(matches[1].toLowerCase());
       const titleCol = NL_TITLE_COL[table] || "title";
       const priorityCol = table === "alert" ? "severity" : "priority";
+      if (paths) {
+        return {
+          sql: `SELECT ${idCol}, ${titleCol} AS title, state_id, ${priorityCol} AS priority, created_at FROM ${table} WHERE state_id NOT IN ('CLOSED', 'RESOLVED', 'ARCHIVED') AND ${scopePred(table, 1)} ORDER BY created_at DESC LIMIT 20`,
+          params: [paths],
+        };
+      }
       return {
         sql: `SELECT ${idCol}, ${titleCol} AS title, state_id, ${priorityCol} AS priority, created_at FROM ${table} WHERE state_id NOT IN ('CLOSED', 'RESOLVED', 'ARCHIVED') ORDER BY created_at DESC LIMIT 20`,
         params: [],
@@ -546,10 +623,16 @@ const PATTERNS: QueryPattern[] = [
   // ── High / critical severity alerts ────────────────────────────────────
   {
     regex: /(?:alerts?)\s+(?:with|having)\s+(?:high|critical)\s+(?:severity|priority)/i,
-    buildSql: () => ({
-      sql: `SELECT alert_id, title, state_id, severity, created_at FROM alert WHERE severity IN ('HIGH', 'CRITICAL') ORDER BY created_at DESC LIMIT 20`,
-      params: [],
-    }),
+    buildSql: (_matches, _userId, paths) =>
+      paths
+        ? {
+            sql: `SELECT alert_id, title, state_id, severity, created_at FROM alert WHERE severity IN ('HIGH', 'CRITICAL') AND ${scopePred("alert", 1)} ORDER BY created_at DESC LIMIT 20`,
+            params: [paths],
+          }
+        : {
+            sql: `SELECT alert_id, title, state_id, severity, created_at FROM alert WHERE severity IN ('HIGH', 'CRITICAL') ORDER BY created_at DESC LIMIT 20`,
+            params: [],
+          },
     entityType: "alert",
     summarize: (rows) => `Found ${rows.length} high/critical severity alerts`,
   },
@@ -557,10 +640,16 @@ const PATTERNS: QueryPattern[] = [
   // ── High-risk subjects ─────────────────────────────────────────────────
   {
     regex: /(?:high[- ]?risk|risky)\s+(subjects?|profiles?)/i,
-    buildSql: () => ({
-      sql: `SELECT subject_id, full_name AS title, state_id, risk_score, created_at FROM subject_profile WHERE risk_score >= 70 ORDER BY risk_score DESC LIMIT 20`,
-      params: [],
-    }),
+    buildSql: (_matches, _userId, paths) =>
+      paths
+        ? {
+            sql: `SELECT subject_id, full_name AS title, state_id, risk_score, created_at FROM subject_profile WHERE risk_score >= 70 AND ${scopePred("subject_profile", 1)} ORDER BY risk_score DESC LIMIT 20`,
+            params: [paths],
+          }
+        : {
+            sql: `SELECT subject_id, full_name AS title, state_id, risk_score, created_at FROM subject_profile WHERE risk_score >= 70 ORDER BY risk_score DESC LIMIT 20`,
+            params: [],
+          },
     entityType: "subject_profile",
     summarize: (rows) => `Found ${rows.length} high-risk subject profiles`,
   },
@@ -568,13 +657,19 @@ const PATTERNS: QueryPattern[] = [
   // ── Recent / latest ────────────────────────────────────────────────────
   {
     regex: /(?:recent|latest|new)\s+(alerts?|cases?|leads?|subjects?|profiles?|memos?)/i,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const NL_TITLE_COL: Record<string, string> = {
         alert: "title", dopams_case: "title", lead: "summary",
         subject_profile: "full_name", memo: "subject",
       };
       const { table, idCol } = resolveEntityTable(matches[1].toLowerCase());
       const titleCol = NL_TITLE_COL[table] || "title";
+      if (paths) {
+        return {
+          sql: `SELECT ${idCol}, ${titleCol} AS title, state_id, created_at FROM ${table} WHERE ${scopePred(table, 1)} ORDER BY created_at DESC LIMIT 10`,
+          params: [paths],
+        };
+      }
       return {
         sql: `SELECT ${idCol}, ${titleCol} AS title, state_id, created_at FROM ${table} ORDER BY created_at DESC LIMIT 10`,
         params: [],
@@ -587,8 +682,14 @@ const PATTERNS: QueryPattern[] = [
   // ── Fallback: cross-table search (subjects, alerts, cases, leads) ─────
   {
     regex: /.+/,
-    buildSql: (matches) => {
+    buildSql: (matches, _userId, paths) => {
       const term = matches[0].trim();
+      if (paths) {
+        return {
+          sql: `SELECT subject_id AS entity_id, 'subject_profile' AS entity_type, full_name AS title, 'Risk: ' || COALESCE(risk_score::text, 'N/A') AS snippet FROM subject_profile WHERE (full_name % $1 OR aliases::text ILIKE '%' || $1 || '%') AND ${scopePred("subject_profile", 2)} ORDER BY similarity(full_name, $1) DESC LIMIT 10`,
+          params: [term, paths],
+        };
+      }
       return {
         sql: `SELECT subject_id AS entity_id, 'subject_profile' AS entity_type, full_name AS title, 'Risk: ' || COALESCE(risk_score::text, 'N/A') AS snippet FROM subject_profile WHERE full_name % $1 OR aliases::text ILIKE '%' || $1 || '%' ORDER BY similarity(full_name, $1) DESC LIMIT 10`,
         params: [term],
@@ -648,17 +749,22 @@ export async function executeNlQuery(
   queryText: string,
   userId: string,
   _unitId: string | null,
+  scope?: DataScope,
 ): Promise<QueryResult> {
   const startTime = Date.now();
+  // AM-P07-NL: path mode = hierarchy-scoped pattern SQL only; legacy mode (no scope / legacy) is unchanged.
+  const paths = scope?.mode === "paths" ? scope.paths : null;
 
-  // ── 1. Try LLM-powered path first ──────────────────────────────────────
-  try {
-    const llmResult = await tryLlmQuery(queryText, userId);
-    if (llmResult) return llmResult;
-  } catch (err) {
-    logWarn("NL query LLM path failed, falling back to patterns", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  // ── 1. Try LLM-powered path first (legacy mode only: free SQL cannot be proven scoped) ──
+  if (!paths) {
+    try {
+      const llmResult = await tryLlmQuery(queryText, userId);
+      if (llmResult) return llmResult;
+    } catch (err) {
+      logWarn("NL query LLM path failed, falling back to patterns", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   // ── 2. Smart intent detectors (network, family) ────────────────────────
@@ -685,9 +791,23 @@ export async function executeNlQuery(
                      ORDER BY similarity(sp1.full_name, $1) DESC, ssl.strength DESC NULLS LAST
                      LIMIT 30`;
 
-    for (const sql of [graphSql, linkSql]) {
+    // Path mode: the graph layer (network_node / network_edge) has no unit linkage, so only the subject link table runs,
+    // with BOTH ends of every link inside the caller's scope.
+    const scopedLinkSql = `SELECT sp2.subject_id, sp2.full_name AS title, ssl.relationship, ssl.strength, ssl.evidence_count
+                     FROM subject_profile sp1
+                     JOIN subject_subject_link ssl ON (sp1.subject_id = ssl.subject_id_a OR sp1.subject_id = ssl.subject_id_b)
+                     JOIN subject_profile sp2 ON sp2.subject_id = CASE
+                       WHEN sp1.subject_id = ssl.subject_id_a THEN ssl.subject_id_b
+                       ELSE ssl.subject_id_a END
+                     WHERE sp1.full_name % $1 AND ${pathPredicate("sp1.unit_id", 2)} AND ${pathPredicate("sp2.unit_id", 2)}
+                     ORDER BY similarity(sp1.full_name, $1) DESC, ssl.strength DESC NULLS LAST
+                     LIMIT 30`;
+    const attempts = paths ? [scopedLinkSql] : [graphSql, linkSql];
+    const attemptParams = paths ? [networkName, paths] : [networkName];
+
+    for (const sql of attempts) {
       try {
-        const result = await query(sql, [networkName]);
+        const result = await query(sql, attemptParams);
         if (result.rows.length > 0) {
           const executionTime = Date.now() - startTime;
           const citations = buildCitations(result.rows, "subject_profile");
@@ -701,7 +821,7 @@ export async function executeNlQuery(
     }
     // Both returned 0 rows — report that
     const summary = `No network connections found for ${networkName}`;
-    await logQuery(userId, queryText, graphSql, summary, [], Date.now() - startTime, "COMPLETED");
+    await logQuery(userId, queryText, attempts[0], summary, [], Date.now() - startTime, "COMPLETED");
     return { summary, data: [], table: null, citations: [], source: "pattern" };
   }
 
@@ -714,14 +834,21 @@ export async function executeNlQuery(
                  WHERE sp.full_name % $1
                  ORDER BY similarity(sp.full_name, $1) DESC, sfm.relationship_type
                  LIMIT 30`;
+    const scopedSql = `SELECT sfm.family_member_id, sfm.full_name AS title, sfm.relationship_type, sfm.age, sfm.gender, sfm.occupation,
+                        sfm.is_involved, sfm.is_dependent
+                 FROM subject_profile sp
+                 JOIN subject_family_member sfm ON sp.subject_id = sfm.subject_id
+                 WHERE sp.full_name % $1 AND ${pathPredicate("sp.unit_id", 2)}
+                 ORDER BY similarity(sp.full_name, $1) DESC, sfm.relationship_type
+                 LIMIT 30`;
     try {
-      const result = await query(sql, [familyName]);
+      const result = paths ? await query(scopedSql, [familyName, paths]) : await query(sql, [familyName]);
       const executionTime = Date.now() - startTime;
       const citations = buildCitations(result.rows, "subject_family_member");
       const summary = result.rows.length > 0
         ? `Found ${result.rows.length} family members of ${familyName}`
         : `No family members found for ${familyName}`;
-      await logQuery(userId, queryText, sql, summary, citations, executionTime, "COMPLETED");
+      await logQuery(userId, queryText, paths ? scopedSql : sql, summary, citations, executionTime, "COMPLETED");
       return { summary, data: result.rows, table: toTable(result.rows), citations, source: "pattern" };
     } catch (err) {
       logWarn("Family pattern SQL failed", { error: err instanceof Error ? err.message : String(err) });
@@ -734,7 +861,7 @@ export async function executeNlQuery(
     const matches = queryText.match(pattern.regex);
     if (!matches) continue;
 
-    const { sql, params } = pattern.buildSql(matches, userId);
+    const { sql, params } = pattern.buildSql(matches, userId, paths);
 
     try {
       const result = await query(sql, params);
