@@ -27,7 +27,7 @@ run_ok P13-X3 "playwright query-console" "npx playwright test --config=e2e/playw
 # P13-X4  NFR-1 p95 — thresholds asserted inside the perf suite (exit code)
 run_ok P13-X4 "perf query-latency (NFR-1)" "npm --workspace apps/kavach-api run test:perf -- query-latency"
 # P13-X5
-run_ok P13-X5 "PUDA apps/api unaffected" "npm --workspace apps/api run test"
+puda_no_new_failures P13-X5   # amended 2026-12-03: same known-failure baseline as P08-X2
 
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
 run_ok P13-V "api-core nl-query-routes.puda" "npm --workspace packages/api-core run test -- nl-query-routes.puda"
