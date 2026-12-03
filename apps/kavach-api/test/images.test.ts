@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
-import { decryptField, encryptField } from "@puda/api-core";
+import { revealStorageKey } from "../src/images/storage-key";
 import { requireDbReady } from "../src/__tests__/helpers";
 import type { KavachTestDb } from "../src/__tests__/db-env";
 import { loadConfig } from "../src/config";
@@ -103,7 +103,7 @@ describe("POST /api/v1/images — accepted uploads", () => {
     }
   });
 
-  it("TC-006-21 same bytes by two users → two rows, one object; each uploader reads own", async () => {
+  it("TC-006-21 (as amended by AM-006-2) same bytes by two users → two rows with two random storage keys (no derivable shared key); each uploader reads own", async () => {
     const jpg = makeJpeg(5000, 33);
     const u1 = await login(qa, PERSONA["P-AN-GNT"]);
     const u2 = await login(qa, PERSONA["P-AN-KRS"]);
@@ -111,26 +111,36 @@ describe("POST /api/v1/images — accepted uploads", () => {
     const b = await uploadImage(qa, u2.cookie, { data: jpg });
     expect([a.status, b.status]).toEqual([201, 201]);
     expect(a.body.imageId).not.toBe(b.body.imageId);
-    expect(imageObjects(qa).filter((k) => k.includes(sha(jpg)))).toHaveLength(1);
+    const keys = (await owner.query("SELECT image_id, storage_key FROM kavach.image_upload WHERE image_id = ANY($1::uuid[])", [[a.body.imageId, b.body.imageId]])).rows
+      .map((x) => revealStorageKey(x.storage_key, x.image_id));
+    expect(new Set(keys).size).toBe(2);
+    for (const k of keys) expect(imageObjects(qa)).toContain(`images/images/${k}`);
     expect((await qa.app.inject({ method: "GET", url: `/api/v1/images/${a.body.imageId}`, headers: { cookie: u1.cookie } })).statusCode).toBe(200);
     expect((await qa.app.inject({ method: "GET", url: `/api/v1/images/${b.body.imageId}`, headers: { cookie: u2.cookie } })).statusCode).toBe(200);
   });
 
-  it("TC-087 / AT-FR015-18 (image part) storage_key is AES-256-GCM encrypted: ≠ object key, decrypts to it; a flipped byte fails authentication", async () => {
+  it("TC-087 / AT-FR015-18 (image part) + AM-006-2/3: storage_key = encrypted random UUID v4 bound to its row; ≠ object key, no sha256; tamper or a move to another row fails", async () => {
     const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
     const jpg = makeJpeg(2222, 44);
     const r = await uploadImage(qa, cookie, { data: jpg });
-    const stored = (await owner.query("SELECT storage_key, created_at FROM kavach.image_upload WHERE image_id = $1", [r.body.imageId])).rows[0];
-    const at = new Date(stored.created_at);
-    const key = `images/${at.getUTCFullYear()}/${String(at.getUTCMonth() + 1).padStart(2, "0")}/${sha(jpg)}.jpg`;
-    expect(stored.storage_key).not.toBe(key);
-    expect(stored.storage_key).not.toContain(sha(jpg));
-    expect(stored.storage_key.startsWith("enc:v1:")).toBe(true);
-    expect(decryptField(stored.storage_key)).toBe(key);
-    expect(imageObjects(qa)).toContain(`images/${key}`);
-    const raw = Buffer.from(stored.storage_key.slice(7), "base64url");
+    const r2 = await uploadImage(qa, cookie, { data: makeJpeg(2223, 45) });
+    const stored = (await owner.query("SELECT storage_key FROM kavach.image_upload WHERE image_id = $1", [r.body.imageId])).rows[0].storage_key as string;
+    expect(stored.startsWith("enc:v1:")).toBe(true);
+    expect(stored).not.toContain(sha(jpg));
+    const uuid = revealStorageKey(stored, r.body.imageId);
+    expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(imageObjects(qa)).toContain(`images/images/${uuid}`);
+    const raw = Buffer.from(stored.slice(7), "base64url");
     raw[raw.length - 1] ^= 0x01;
-    expect(() => decryptField(`enc:v1:${raw.toString("base64url")}`)).toThrow();
+    expect(() => revealStorageKey(`enc:v1:${raw.toString("base64url")}`, r.body.imageId)).toThrow();
+    // AM-006-3: the ciphertext moved to another row does not decrypt (AAD image_upload:storage_key:<image_id>)
+    expect(() => revealStorageKey(stored, r2.body.imageId)).toThrow();
+    const own2 = (await owner.query("SELECT storage_key FROM kavach.image_upload WHERE image_id = $1", [r2.body.imageId])).rows[0].storage_key;
+    await owner.query("UPDATE kavach.image_upload SET storage_key = $1 WHERE image_id = $2", [stored, r2.body.imageId]); // scratch DB
+    const moved = await qa.app.inject({ method: "GET", url: `/api/v1/images/${r2.body.imageId}`, headers: { cookie } });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json().imageUrl).toBeNull(); // the moved key is refused, never resolved to the other row's object
+    await owner.query("UPDATE kavach.image_upload SET storage_key = $1 WHERE image_id = $2", [own2, r2.body.imageId]); // restored
   });
 });
 
@@ -214,47 +224,19 @@ describe("POST /api/v1/images — rejections (nothing stored, no vision call)", 
     expect((await uploadImage(qa, cookie, { data: jpg }, { question: "What is visible?" })).status).toBe(201);
   });
 
-  it("TC-006-22 DB insert fails after put → 500 INTERNAL_ERROR; the new object is removed; a pre-existing object (same bytes uploaded earlier) is kept", async () => {
+  it("TC-006-22 DB insert fails after put → 500 INTERNAL_ERROR; the upload's own object is removed; other rows' objects are kept", async () => {
     const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
     const earlier = makeJpeg(4444, 14);
     expect((await uploadImage(qa, cookie, { data: earlier })).status).toBe(201);
-    const fresh = makeJpeg(4445, 15);
     await owner.query("REVOKE INSERT ON kavach.image_upload FROM kavach_api_runtime"); // scratch DB, throwaway container
     try {
       const before = imageObjects(qa);
-      const a = await uploadImage(qa, cookie, { data: fresh });
+      const a = await uploadImage(qa, cookie, { data: makeJpeg(4445, 15) });
       expect([a.status, a.body.error]).toEqual([500, "INTERNAL_ERROR"]);
-      expect(imageObjects(qa)).toEqual(before); // new object removed
-      const b = await uploadImage(qa, cookie, { data: earlier });
+      const b = await uploadImage(qa, cookie, { data: earlier }); // same bytes as a stored upload
       expect(b.status).toBe(500);
-      expect(imageObjects(qa).some((k) => k.includes(sha(earlier)))).toBe(true); // pre-existing object kept
+      expect(imageObjects(qa)).toEqual(before); // both new objects removed, the earlier upload's object kept
     } finally {
-      await owner.query("GRANT INSERT ON kavach.image_upload TO kavach_api_runtime");
-    }
-  });
-
-  it("security review S-3: a failed insert never deletes an object that a concurrently committed row (same bytes, same month) maps to", async () => {
-    const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
-    const bytes = makeJpeg(4446, 16);
-    const now = new Date();
-    const key = `images/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${sha(bytes)}.jpg`;
-    await owner.query("REVOKE INSERT ON kavach.image_upload FROM kavach_api_runtime");
-    // the "concurrent" upload: its row commits while this request is between put and insert
-    const orig = qa.store.put.bind(qa.store);
-    qa.store.put = async (...a: Parameters<typeof orig>) => {
-      await orig(...a);
-      await owner.query(
-        `INSERT INTO kavach.image_upload (user_id, sha256, mime_type, size_bytes, storage_key, image_policy, vision_route, vision_model, result, uploader_scope_paths)
-         VALUES ('other_user', $1, 'image/jpeg', $2, $3, 'testing', 'VISION_ANALYSIS@1', 'm', '{"description":"d","objects":[],"text":[],"plates":[]}', '{}')`,
-        [sha(bytes), bytes.length, encryptField(key)],
-      );
-    };
-    try {
-      const r = await uploadImage(qa, cookie, { data: bytes });
-      expect(r.status).toBe(500);
-      expect(imageObjects(qa)).toContain(`images/${key}`);
-    } finally {
-      qa.store.put = orig;
       await owner.query("GRANT INSERT ON kavach.image_upload TO kavach_api_runtime");
     }
   });
@@ -430,7 +412,7 @@ describe("lld/FR-006-tests.md SQL + object-store invariants", () => {
     await zero("SELECT count(*) FROM kavach.image_upload WHERE result IS NULL OR vision_route IS NULL OR vision_model IS NULL");
     await zero("SELECT count(*) FROM kavach.image_upload WHERE vision_route !~ '^VISION_ANALYSIS@[0-9]+$'");
     await zero("SELECT count(*) FROM kavach.image_upload WHERE NOT (result ? 'description' AND result ? 'objects' AND result ? 'text' AND result ? 'plates')");
-    const keys = (await owner.query("SELECT storage_key FROM kavach.image_upload")).rows.map((x) => `images/${decryptField(x.storage_key)}`);
+    const keys = (await owner.query("SELECT image_id, storage_key FROM kavach.image_upload")).rows.map((x) => `images/images/${revealStorageKey(x.storage_key, x.image_id)}`);
     for (const k of keys) expect(imageObjects(qa)).toContain(k);
     for (const o of imageObjects(qa)) expect(keys).toContain(o); // no object without a row
   });

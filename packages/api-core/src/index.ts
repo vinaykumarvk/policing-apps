@@ -134,7 +134,7 @@ export type { EmbedRequest, EmbedResult } from "./llm/embed";
 export { normaliseVision } from "./llm/vision";
 export type { VisionRequest, VisionResult, VisionObject, VisionCategory, VisionMime } from "./llm/vision";
 // Field encryption (LLD FR-015 WP-9, AMB-20)
-export { encryptField, decryptField, isEncryptedField, fieldEncryptionKeyProblem, FieldEncryptionError, FIELD_ENC_PREFIX } from "./security/field-encryption";
+export { encryptField, decryptField, fieldAad, isEncryptedField, fieldEncryptionKeyProblem, FieldEncryptionError, FIELD_ENC_PREFIX, FIELD_HKDF_SALT } from "./security/field-encryption";
 
 // App builder
 export { createApp } from "./app-builder";

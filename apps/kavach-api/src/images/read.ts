@@ -6,7 +6,7 @@ import { logWarn, type NlPrincipal, type VisionObject } from "@puda/api-core";
 import type { ObjectStore } from "../storage/object-store";
 import { PRESIGN_TTL_S, type ImageAnalysisDto } from "./analyse";
 import type { ImageMime } from "./sniff";
-import { revealStorageKey } from "./storage-key";
+import { imageObjectKey, revealStorageKey } from "./storage-key";
 
 interface Row {
   image_id: string; user_id: string; sha256: string; mime_type: ImageMime; size_bytes: number; storage_key: string;
@@ -26,7 +26,7 @@ export async function readImageAnalysis(d: { kavachPool: Pool; store: ObjectStor
   if (!x) return null;
   let imageUrl: string | null = null;
   try {
-    const key = revealStorageKey(x.storage_key);
+    const key = imageObjectKey(revealStorageKey(x.storage_key, x.image_id));
     imageUrl = (await d.store.exists("images", key)) ? await d.store.presignGet("images", key, PRESIGN_TTL_S) : null;
     if (!imageUrl) logWarn("IMAGE_OBJECT_ABSENT", { imageId: x.image_id });
   } catch (err) {

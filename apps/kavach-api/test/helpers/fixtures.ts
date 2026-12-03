@@ -88,24 +88,69 @@ export function makePng(size?: number, seed = 0): Buffer {
   return Buffer.concat([head, pngChunk("zzTs", Buffer.alloc(pad, 0x41)), iend]);
 }
 
-/** A JPEG-shaped file (SOI … EOI) of an exact size; the server checks signature + trailer only (vision is stubbed). */
+const JPEG_HEAD = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+const JPEG_SOS = Buffer.from([0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00]);
+
+/** A JPEG-shaped file (SOI, APP0, SOS, scan bytes, EOI) of an exact size; segment-walkable; vision is stubbed. */
 export function makeJpeg(size = 2048, seed = 0): Buffer {
-  const parts: Buffer[] = [Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00])];
-  let used = parts[0].length + 2;
-  let s = seed;
-  while (used < size) {
-    const room = size - used;
-    if (room < 4) { parts.push(Buffer.alloc(room, 0x00)); used += room; break; } // padding before EOI is fine for size only…
-    const body = Math.min(room - 4, 65533);
-    const seg = Buffer.alloc(4 + body, 0x20 + (s++ % 64));
-    seg[0] = 0xff; seg[1] = 0xfe; seg.writeUInt16BE(body + 2, 2);
-    parts.push(seg);
-    used += seg.length;
-  }
-  parts.push(Buffer.from([0xff, 0xd9]));
-  const out = Buffer.concat(parts);
-  if (out.length !== size) throw new Error(`jpeg size ${out.length} ≠ ${size}`);
-  return out;
+  const fill = size - JPEG_HEAD.length - JPEG_SOS.length - 2;
+  if (fill < 0) throw new Error("jpeg too small");
+  const scan = Buffer.alloc(fill);
+  for (let i = 0; i < fill; i++) scan[i] = 0x20 + ((i + seed) % 64); // never 0xFF
+  return Buffer.concat([JPEG_HEAD, JPEG_SOS, scan, Buffer.from([0xff, 0xd9])]);
+}
+
+const seg = (marker: number, body: Buffer) => {
+  const h = Buffer.from([0xff, marker, 0, 0]);
+  h.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([h, body]);
+};
+/** Metadata a phone photo carries: GPS (EXIF), XMP, IPTC, a comment with a serial — AM-006-1 test material. */
+export const META_MARKERS = ["Exif", "GPSLatitude", "17.3850N", "ns.adobe.com/xap", "Photoshop 3.0", "SN-CAM-0042", "Officer Author"];
+export function makeJpegWithMetadata(seed = 0): Buffer {
+  const plain = makeJpeg(4096, seed);
+  return Buffer.concat([
+    plain.subarray(0, JPEG_HEAD.length),
+    seg(0xe1, Buffer.from("Exif\0\0MM\0*GPSLatitude=17.3850N;GPSLongitude=78.4867E;DateTimeOriginal=2026:12:03", "latin1")),
+    seg(0xe1, Buffer.from("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><dc:creator>Officer Author</dc:creator></x:xmpmeta>", "latin1")),
+    seg(0xed, Buffer.from("Photoshop 3.0\x008BIM\x04\x04 IPTC byline Officer Author", "latin1")),
+    seg(0xfe, Buffer.from("camera serial SN-CAM-0042", "latin1")),
+    plain.subarray(JPEG_HEAD.length),
+  ]);
+}
+export function makePngWithMetadata(): Buffer {
+  const png = makePng(undefined, 9);
+  const iend = png.subarray(png.length - 12);
+  return Buffer.concat([
+    png.subarray(0, png.length - 12),
+    pngChunk("tEXt", Buffer.from("Author\0Officer Author", "latin1")),
+    pngChunk("eXIf", Buffer.from("MM\0*GPSLatitude=17.3850N", "latin1")),
+    pngChunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0http://ns.adobe.com/xap/1.0/ SN-CAM-0042", "latin1")),
+    iend,
+  ]);
+}
+
+/** A WebP with VP8X (EXIF + XMP flags) and EXIF / "XMP " chunks. */
+export function makeWebpWithMetadata(): Buffer {
+  const chunk = (type: string, body: Buffer) => {
+    const h = Buffer.alloc(8);
+    h.write(type, 0, "latin1");
+    h.writeUInt32LE(body.length, 4);
+    return Buffer.concat([h, body, body.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
+  };
+  const vp8x = Buffer.alloc(10);
+  vp8x[0] = 0x08 | 0x04;
+  const body = Buffer.concat([
+    Buffer.from("WEBP", "latin1"),
+    chunk("VP8X", vp8x),
+    chunk("VP8L", Buffer.from([0x2f, 0x00, 0x00, 0x00, 0x00, 0x88, 0x88, 0x08, 0x00, 0x00])),
+    chunk("EXIF", Buffer.from("Exif\0\0GPSLatitude=17.3850N", "latin1")),
+    chunk("XMP ", Buffer.from("http://ns.adobe.com/xap/1.0/ Officer Author", "latin1")),
+  ]);
+  const riff = Buffer.alloc(8);
+  riff.write("RIFF", 0, "latin1");
+  riff.writeUInt32LE(body.length, 4);
+  return Buffer.concat([riff, body]);
 }
 
 /** A WebP (RIFF/WEBP, VP8L 1×1); `badSize` writes a wrong RIFF size. */

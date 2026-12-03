@@ -10,7 +10,9 @@ import { requireDbReady, testDb } from "../src/__tests__/helpers";
 import { analyseImage } from "../src/images/analyse";
 import { createMemoryObjectStore } from "../src/storage/object-store";
 import { ensurePromptsSynced, stubGateway, type StubGateway } from "./helpers/query-env";
-import { makeJpeg, makePng } from "./helpers/fixtures";
+import { makeJpeg, makeJpegWithMetadata, makePng, makePngWithMetadata, makeWebp, makeWebpWithMetadata, META_MARKERS } from "./helpers/fixtures";
+import { ImageStructureError, stripImageMetadata } from "../src/images/strip-metadata";
+import { checkImage } from "../src/images/sniff";
 import { VISION_JSON, visionScript } from "./helpers/image-env";
 
 let kavach: Pool;
@@ -53,6 +55,42 @@ describe("VISION_ANALYSIS via the gateway", () => {
     const url = gw.calls.slice(n0)[0].images![0];
     expect(url.startsWith("data:image/png;base64,")).toBe(true);
     expect(sha(Buffer.from(url.slice("data:image/png;base64,".length), "base64"))).toBe(sha(png));
+  });
+
+  it("AM-006-1 no EXIF / XMP / IPTC (GPS, author, serial) reaches the gateway for JPEG, PNG and WebP; the stored object stays byte-identical (sha256 = upload)", async () => {
+    const cases: Array<[Buffer, "image/jpeg" | "image/png" | "image/webp", "jpg" | "png" | "webp"]> = [
+      [makeJpegWithMetadata(3), "image/jpeg", "jpg"], [makePngWithMetadata(), "image/png", "png"], [makeWebpWithMetadata(), "image/webp", "webp"],
+    ];
+    for (const [bytes, mimeType, ext] of cases) {
+      for (const m of META_MARKERS.slice(0, 3)) if (mimeType !== "image/png" || m !== "Exif") expect(bytes.toString("latin1")).toContain(m.replace("Exif", mimeType === "image/png" ? "GPS" : "Exif"));
+      const store = createMemoryObjectStore();
+      const n0 = gw.calls.length;
+      const out = await analyseImage({ ...deps(), store }, { principal: PRINCIPAL, requestId: `v-am1-${ext}`, bytes, mimeType, ext, question: null, language: "en", provenanceNote: null });
+      const call = gw.calls.slice(n0)[0];
+      const url = call.images![0];
+      const sent = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+      for (const m of META_MARKERS) {
+        expect(sent.toString("latin1"), `${mimeType} sent "${m}"`).not.toContain(m);
+        expect(call.raw, `${mimeType} payload "${m}"`).not.toContain(m);
+      }
+      expect(checkImage(sent, {}, false)).toMatchObject({ ok: true, mimeType }); // still a well-formed image
+      expect(out.sha256).toBe(sha(bytes));
+      const obj = [...store.objects.values()][0];
+      expect(sha(obj.body)).toBe(sha(bytes)); // stored upload unchanged
+    }
+  });
+
+  it("AM-006-1 stripper: images without metadata are passed unchanged; WebP VP8X flags cleared; an unwalkable JPEG is refused (never sent)", async () => {
+    for (const [b, m] of [[makeJpeg(3000, 1), "image/jpeg"], [makePng(undefined, 3), "image/png"], [makeWebp(), "image/webp"]] as const) {
+      expect(stripImageMetadata(b, m).equals(b)).toBe(true);
+    }
+    const w = stripImageMetadata(makeWebpWithMetadata(), "image/webp");
+    expect(w[20] & 0x0c).toBe(0);
+    const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff]), Buffer.from("Exif GPS"), Buffer.from([0xff, 0xd9])]);
+    expect(() => stripImageMetadata(broken, "image/jpeg")).toThrow(ImageStructureError);
+    const n0 = gw.calls.length;
+    await expect(analyseImage(deps(), { principal: PRINCIPAL, requestId: "v-am1-bad", bytes: broken, mimeType: "image/jpeg", ext: "jpg", question: null, language: "en", provenanceNote: null })).rejects.toThrow(ImageStructureError);
+    expect(gw.calls.length).toBe(n0);
   });
 
   it("TC-006-11 / AT-FR006-10 text masked, note never sent; the HTTP answer restores the phone for the uploader", async () => {

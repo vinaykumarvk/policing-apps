@@ -1,14 +1,17 @@
-// Image object key and its at-rest protection (LLD FR-006 D-6.9; AMB-20; LLD FR-015 WP-9). The key is
-// images/<yyyy>/<mm>/<sha256>.<ext> (UTC upload month; same bytes → same object). The DB column holds
-// encryptField(key) (AES-256-GCM, PII_ENCRYPTION_KEY); reads use decryptField, which throws on tampering.
-import { decryptField, encryptField } from "@puda/api-core";
-import type { ImageExt } from "./sniff";
+// Image storage key and its at-rest protection (LLD FR-006 AM-006-2 / AM-006-3, replacing the D-6.9 key format;
+// AMB-20; LLD FR-015 WP-9). The storage key is a random UUID v4 per upload — never derived from sha256 or the upload
+// time — and the MinIO object is `images/<uuid>`. The DB column holds encryptField(uuid) bound with the AAD
+// `image_upload:storage_key:<image_id>`, so a value copied to another row does not decrypt.
+import { randomUUID } from "node:crypto";
+import { decryptField, encryptField, fieldAad } from "@puda/api-core";
 
-export function imageObjectKey(sha256: string, ext: ImageExt, at: Date): string {
-  const yyyy = String(at.getUTCFullYear()).padStart(4, "0");
-  const mm = String(at.getUTCMonth() + 1).padStart(2, "0");
-  return `images/${yyyy}/${mm}/${sha256}.${ext}`;
-}
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-export const protectStorageKey = (key: string): string => encryptField(key);
-export const revealStorageKey = (stored: string): string => decryptField(stored);
+export const newStorageKey = (): string => randomUUID();
+export const imageObjectKey = (storageKey: string): string => {
+  if (!UUID_V4.test(storageKey)) throw new Error("storage key invalid");
+  return `images/${storageKey}`;
+};
+const aadFor = (imageId: string) => fieldAad("image_upload", "storage_key", imageId);
+export const protectStorageKey = (storageKey: string, imageId: string): string => encryptField(storageKey, aadFor(imageId));
+export const revealStorageKey = (stored: string, imageId: string): string => decryptField(stored, aadFor(imageId));

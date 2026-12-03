@@ -11,6 +11,7 @@ import { analyseImage } from "../images/analyse";
 import type { ImagePolicy } from "../images/policy";
 import { readImageAnalysis } from "../images/read";
 import { checkImage, MAX_IMAGE_BYTES, REJECT_MESSAGES } from "../images/sniff";
+import { ImageStructureError } from "../images/strip-metadata";
 import { QUERY_ROLES } from "../query/kavach-nl-deps";
 import type { ObjectStore } from "../storage/object-store";
 import { MultipartError, readMultipart, registerMultipart } from "./multipart";
@@ -128,6 +129,13 @@ export async function registerImageRoutes(app: FastifyInstance, deps: ImageRoute
         return reply.code(201).send(dto);
       } catch (err) {
         const sha256 = createHash("sha256").update(bytes).digest("hex");
+        if (err instanceof ImageStructureError) {
+          // AM-006-1: metadata cannot be removed from an unwalkable structure → never sent, nothing stored
+          request.auditOutcome = "DENIED";
+          request.auditDetail = { reason: "CONTENT_MISMATCH", sizeBytes: bytes.length, sha256 };
+          line("REJECTED", { reason: "CONTENT_MISMATCH", sizeBucket: sizeBucket(bytes.length) });
+          return sendApiError(reply, 422, "IMAGE_REJECTED", REJECT_MESSAGES.CONTENT_MISMATCH, { reason: "CONTENT_MISMATCH", requestId });
+        }
         if (isLlmUnavailableError(err)) {
           request.auditDetail = { reason: "LLM_UNAVAILABLE", sha256 };
           line("LLM_UNAVAILABLE", { mimeType: check.mimeType, sizeBucket: sizeBucket(bytes.length), cause: err.cause });

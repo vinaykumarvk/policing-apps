@@ -3,10 +3,11 @@
 // (FR-005 §4.6: SSE AES256 on put, presigned GET ≤ 300 s, key allow-list, no public-endpoint fallback). No network.
 import { describe, expect, it, vi } from "vitest";
 import { S3Client } from "@aws-sdk/client-s3";
-import { decryptField, encryptField } from "@puda/api-core";
+import { createCipheriv, hkdfSync, randomBytes } from "node:crypto";
+import { decryptField, encryptField, fieldAad, FIELD_HKDF_SALT } from "@puda/api-core";
 import { checkImage, MAX_IMAGE_BYTES } from "../src/images/sniff";
 import { parseImagePolicy } from "../src/images/policy";
-import { imageObjectKey, protectStorageKey, revealStorageKey } from "../src/images/storage-key";
+import { imageObjectKey, newStorageKey, protectStorageKey, revealStorageKey } from "../src/images/storage-key";
 import { assertObjectKey, createObjectStore } from "../src/storage/object-store";
 import { makeGif, makeJpeg, makePdf, makePng, makeWebp } from "./helpers/fixtures";
 
@@ -50,28 +51,45 @@ describe("D-6.2 IMAGE_POLICY", () => {
   });
 });
 
-describe("D-6.9 storage key + field encryption (TC-087, AMB-20)", () => {
-  it("key = images/<yyyy>/<mm>/<sha256>.<ext> in UTC", () => {
-    expect(imageObjectKey("a".repeat(64), "webp", new Date("2026-01-31T23:30:00-05:00"))).toBe(`images/2026/02/${"a".repeat(64)}.webp`);
-  });
-  it("encrypted with a random IV (two encryptions differ), round-trips, tamper and foreign values throw", () => {
-    const key = `images/2026/12/${"b".repeat(64)}.jpg`;
-    const a = protectStorageKey(key);
-    const b = protectStorageKey(key);
+describe("AM-006-2 / AM-006-3 storage key + field encryption (TC-087, AMB-20)", () => {
+  it("storage key = random UUID v4 (never derived from content or time); object key images/<uuid>", () => {
+    const a = newStorageKey();
+    const b = newStorageKey();
     expect(a).not.toBe(b);
-    expect(a).not.toContain("b".repeat(16));
-    expect(revealStorageKey(a)).toBe(key);
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(imageObjectKey(a)).toBe(`images/${a}`);
+    expect(() => imageObjectKey("../x")).toThrow("storage key invalid");
+  });
+  it("encrypted with a random IV, round-trips with the same row, tamper / another row / another column / another key derivation all throw", () => {
+    const id1 = "11111111-1111-4111-8111-111111111111";
+    const id2 = "22222222-2222-4222-8222-222222222222";
+    const key = newStorageKey();
+    const a = protectStorageKey(key, id1);
+    expect(a).not.toBe(protectStorageKey(key, id1));
+    expect(revealStorageKey(a, id1)).toBe(key);
+    expect(() => revealStorageKey(a, id2)).toThrow(); // moved to another row
+    expect(() => decryptField(a, fieldAad("image_upload", "question", id1))).toThrow(); // another column
     const raw = Buffer.from(a.slice("enc:v1:".length), "base64url");
     raw[14] ^= 0xff; // inside the GCM tag
-    expect(() => revealStorageKey(`enc:v1:${raw.toString("base64url")}`)).toThrow();
-    expect(() => decryptField(key)).toThrow("value is not field-encrypted"); // no plaintext pass-through
+    expect(() => revealStorageKey(`enc:v1:${raw.toString("base64url")}`, id1)).toThrow();
+    expect(() => decryptField(key, fieldAad("image_upload", "storage_key", id1))).toThrow("value is not field-encrypted");
+    expect(FIELD_HKDF_SALT).toBe("kavach-field-v1");
+    // a dopams-style ciphertext (salt dopams-pii-field-v1, no AAD) under the same key never decrypts here
+    const secret = process.env.PII_ENCRYPTION_KEY!;
+    const dk = Buffer.from(hkdfSync("sha256", secret, "dopams-pii-field-v1", "field-encryption", 32));
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", dk, iv);
+    const ct = Buffer.concat([c.update(key, "utf8"), c.final()]);
+    const foreign = `enc:v1:${Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url")}`;
+    expect(() => revealStorageKey(foreign, id1)).toThrow();
   });
-  it("no key → encryptField refuses (fail closed); a short key is refused", () => {
+  it("no key → encryptField refuses (fail closed); a short key is refused; AAD is mandatory", () => {
+    expect(() => encryptField("x", "")).toThrow("AAD is required");
     vi.stubEnv("PII_ENCRYPTION_KEY", "");
     try {
-      expect(() => encryptField("x")).toThrow("PII_ENCRYPTION_KEY is required");
+      expect(() => encryptField("x", "t:c:1")).toThrow("PII_ENCRYPTION_KEY is required");
       vi.stubEnv("PII_ENCRYPTION_KEY", "short");
-      expect(() => encryptField("x")).toThrow("at least 32 characters");
+      expect(() => encryptField("x", "t:c:1")).toThrow("at least 32 characters");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -80,7 +98,7 @@ describe("D-6.9 storage key + field encryption (TC-087, AMB-20)", () => {
 
 describe("INT-MINIO object-store adapter (FR-005 §4.6)", () => {
   const ENV = { MINIO_ENDPOINT: "http://127.0.0.1:1", MINIO_ACCESS_KEY: "test-access", MINIO_SECRET_KEY: "test-secret-not-real", MINIO_REGION: "us-east-1" };
-  const KEY = `images/2026/12/${"c".repeat(64)}.png`;
+  const KEY = "images/3b0c9f5e-6a2d-4c1e-9f7a-2d4e6b8a0c1f";
 
   it("put sends ServerSideEncryption AES256 to the images bucket; HeadObject 404 → exists false", async () => {
     const sent: Array<{ name: string; input: Record<string, unknown> }> = [];
@@ -104,7 +122,7 @@ describe("INT-MINIO object-store adapter (FR-005 §4.6)", () => {
 
   it("only kavach-generated keys are accepted (no traversal / foreign prefixes)", () => {
     expect(() => assertObjectKey("images", KEY)).not.toThrow();
-    for (const bad of ["images/../documents/x.pdf", `documents/${"d".repeat(64)}.pdf`, "images/2026/12/x.jpg", `/images/2026/12/${"c".repeat(64)}.png`]) {
+    for (const bad of ["images/../documents/x.pdf", `documents/${"d".repeat(64)}.pdf`, `images/2026/12/${"c".repeat(64)}.png`, "images/3b0c9f5e-6a2d-1c1e-9f7a-2d4e6b8a0c1f", `/${KEY}`]) {
       expect(() => assertObjectKey("images", bad)).toThrow("object key invalid");
     }
   });
