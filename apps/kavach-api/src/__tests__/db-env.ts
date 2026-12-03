@@ -9,8 +9,9 @@ import { resolve } from "node:path";
 import { Client, Pool } from "pg";
 
 export const IMAGE = "kavach-db:dev";
-export const CONTAINER = "p09-kavach-api-test";
-export const PORT = 56910;
+// Overridable so two executors on one machine do not share a container (defaults unchanged).
+export const CONTAINER = process.env.KAVACH_TEST_DB_CONTAINER || "p09-kavach-api-test";
+export const PORT = Number(process.env.KAVACH_TEST_DB_PORT || 56910);
 export const REPO = resolve(__dirname, "../../../..");
 
 export interface KavachTestDb {

@@ -10,6 +10,10 @@
     "start": "node dist/src/index.js",
     "start:worker": "KAVACH_MODE=worker node dist/src/index.js",
     "migrate": "tsx scripts/migrate.ts",
+    "sync-prompts": "tsx scripts/sync-prompts.ts",
+    "load-eval-sets": "tsx scripts/load-eval-sets.ts",
+    "discover-schema": "tsx scripts/discover-schema.ts",
+    "eval": "tsx scripts/eval.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:resilience": "vitest run --config vitest.resilience.config.ts",
@@ -29,6 +33,7 @@
     "fastify": "^5.7.4",
     "jose": "^6.0.11",
     "kafkajs": "^2.2.4",
+    "libpg-query": "^16.2.0",
     "pg": "^8.11.5"
   },
   "devDependencies": {
