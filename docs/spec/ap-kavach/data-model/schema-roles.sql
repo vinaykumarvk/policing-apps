@@ -122,7 +122,8 @@ GRANT SELECT ON analytics.fir_event, analytics.fir_current, analytics.fir_accuse
 GRANT SELECT, INSERT, DELETE ON analytics.hotspot_result, analytics.forecast_result, analytics.anomaly_result, analytics.risk_score,
                 analytics.trend_component TO kavach_analytics_runtime;
 GRANT UPDATE (score, contributions, node_path, computed_at) ON analytics.risk_score TO kavach_analytics_runtime;   -- never output_id
-GRANT SELECT, INSERT, UPDATE ON kavach.model_version TO kavach_analytics_runtime;
+GRANT SELECT, INSERT ON kavach.model_version TO kavach_analytics_runtime;                    -- AM-013-1: born CANDIDATE (trigger)
+GRANT UPDATE (training_data_sha256, params, artifact_uri) ON kavach.model_version TO kavach_analytics_runtime;  -- never status
 -- FR-011 (LLD FR-011 §3.2 grant block, verbatim)
 GRANT SELECT ON analytics.fir_event, analytics.fir_current, analytics.mv_fir_kpi, analytics.mv_weekly_node_counts, analytics.mv_refresh_log,
                 analytics.hotspot_result, analytics.forecast_result, analytics.anomaly_result, analytics.trend_component, analytics.area_boundary,
@@ -159,7 +160,7 @@ GRANT EXECUTE ON FUNCTION kavach.complete_evaluation_run(uuid, boolean, jsonb, t
 GRANT SELECT ON kavach.evaluation_set, kavach.fairness_metric TO kavach_api_runtime;
 GRANT SELECT, INSERT, UPDATE ON kavach.evaluation_run TO kavach_api_runtime, kavach_analytics_runtime;
 GRANT SELECT, INSERT ON kavach.evaluation_metric TO kavach_api_runtime, kavach_analytics_runtime;
-GRANT SELECT ON kavach.evaluation_set TO kavach_analytics_runtime;
+GRANT SELECT, INSERT ON kavach.evaluation_set TO kavach_analytics_runtime;                   -- AM-013-1: registration, append-only (no UPDATE/DELETE)
 GRANT SELECT, INSERT ON kavach.fairness_metric TO kavach_analytics_runtime;
 GRANT SELECT ON kavach.evaluation_run TO kavach_worker_runtime;
 GRANT UPDATE (status, finished_at) ON kavach.evaluation_run TO kavach_worker_runtime;
