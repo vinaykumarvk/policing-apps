@@ -1,0 +1,49 @@
+# services/analytics — AP KAVACH crime pattern analytics (LLD FR-010 §2, §10).
+# Dependencies: contracts/dependency-register.yaml DEP-PY-* only (joblib = DEP-PY-JOBLIB, via scikit-learn).
+# requirements.lock is the hash-pinned resolution of [project.dependencies] + the "dev" extra:
+#   uv pip compile pyproject.toml --extra dev -c constraints.txt --python-version 3.12 --generate-hashes -o requirements.lock
+# (constraints.txt pins three transitive packages whose newest releases drop the licence classifier TG-LICENCE reads)
+# Environment (repository root .venv-analytics, gitignored; outside services/ because contracts/validate.py scans
+# services/* for environment-variable reads):
+#   uv venv --python 3.12 .venv-analytics && uv pip sync --python .venv-analytics/bin/python services/analytics/requirements.lock
+#   export PATH="$PATH:$PWD/.venv-analytics/bin"   # APPEND: pytest, python, pip-licenses for checks/p15.sh while
+#                                                  # python3 stays the system one (contracts/validate.py needs PyYAML)
+# The package itself is NOT installed into the environment (pytest uses pythonpath ".", the CLIs run as
+# `python -m kavach_analytics.<module>` from services/analytics), so TG-LICENCE (pip-licenses) lists only third-party
+# distributions.
+[project]
+name = "kavach-analytics"
+version = "0.1.0"
+description = "AP KAVACH analytics service: hotspots, trends/forecasts, anomalies, risk scoring (FR-010)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi==0.115.*",
+  "uvicorn==0.32.*",
+  "pydantic==2.9.*",
+  "psycopg[binary]==3.2.*",
+  "numpy==2.1.*",
+  "pandas==2.2.*",
+  "scipy==1.14.*",
+  "scikit-learn==1.5.*",
+  "joblib>=1.4,<2",
+  "statsmodels==0.14.*",
+  "fairlearn==0.11.*",
+  "shapely==2.0.*",
+  "httpx==0.27.*",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.*",
+  "pip-licenses>=4.4,<6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+# `pytest -q` = TS-FR010-UNIT-01 (no database); `pytest -q -m db` = the DB cases (a later -m wins over addopts).
+addopts = "-m 'not db'"
+markers = [
+  "db: needs the kavach and cctns_sim databases (TH-DB-READY: fails, never skips, when they cannot be provided)",
+  "slow: longer statistical unit cases (still part of the default run)",
+]

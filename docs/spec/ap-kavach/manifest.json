@@ -1355,6 +1355,39 @@
         "actual": null,
         "trigger_fired": false
       }
+    },
+    "P15": {
+      "name": "Crime pattern analytics service: hotspots, trends/forecast, anomalies, risk scoring (FR-010)",
+      "branch": "ap-kavach-p15",
+      "base": "feat/ap-kavach-p01 (incl. 2dcd64b)",
+      "commits": [
+        "59f3352",
+        "90b2f88",
+        "aade229",
+        "ee9904c"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p15.sh",
+        "exit": 0,
+        "criteria": {
+          "P15-X1": "ok (69 unit + 15 db)",
+          "P15-X2": "ok (17)",
+          "P15-X3": "ok (7 JSON lines)",
+          "P15-X4": "ok",
+          "P15-V": "ok (auth; verify.sh 235/0; validate PASS; error closure)"
+        },
+        "env_note": "PATH must APPEND .venv-analytics/bin (pytest, python, pip-licenses); DBs self-provisioned"
+      },
+      "evidence": "docs/reviews/ap-kavach-P15-evidence.md",
+      "executor_verdict": "p15.sh exit 0 GREEN (log p15-20261203-103507). Train-profile validation (not holdout) predicts P17 misses for hotspot_kmeans, hotspot_dbscan recall, forecast >=95% share; recorded, not retuned (O-2).",
+      "security_review": "no HIGH; M2, M3, L1, L2, L5, L6, L7 fixed; M1 amendment requested (conflicts with TC-036); L3 contract grant; L4 accepted",
+      "escalated": false,
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      }
     }
   },
   "requirements": {

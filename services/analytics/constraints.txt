@@ -1,0 +1,7 @@
+# Transitive pins for TG-LICENCE (pip-licenses --from=mixed --partial-match --allow-only=...):
+# newer releases of these packages publish only a PEP 639 License-Expression ("LGPL-3.0-only", "PSF-2.0") and no
+# licence classifier, which the contract's allow-only list ("GNU Lesser General Public License", "Python Software
+# Foundation") does not match. The licences are unchanged (LGPL-3.0 = DEP-PY-PSYCOPG; PSF via pydantic/fastapi).
+psycopg==3.2.10
+psycopg-binary==3.2.10
+typing-extensions==4.12.2
