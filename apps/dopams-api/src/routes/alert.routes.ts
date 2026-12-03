@@ -1,10 +1,15 @@
 import { FastifyInstance } from "fastify";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision, type SignoffBody } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff-audit";
 import { query } from "../db";
 import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
+
+/** Officer workflow transitions that enter ESCALATED and therefore need a sign-off (D-5). */
+const GATED_ALERT_TRANSITIONS = new Set(["ESCALATE"]);
 
 export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
   const requireAlertAction = createRoleGuard([
@@ -100,14 +105,38 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/v1/alerts/:id/transition", {
     schema: {
       params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
-      body: { type: "object", additionalProperties: false, required: ["transitionId"], properties: { transitionId: { type: "string" }, remarks: { type: "string" } } },
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["transitionId"],
+        properties: { transitionId: { type: "string", maxLength: 100 }, remarks: { type: "string", maxLength: 2000 }, ...LEGACY_SIGNOFF_PROPERTIES },
+        dependencies: { decision: ["basis"], basis: ["decision"] },
+      },
     },
   }, async (request, reply) => {
     if (!requireAlertAction(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
-      const { transitionId, remarks } = request.body as { transitionId: string; remarks?: string };
+      const { transitionId, remarks, decision, basis, modifiedPayload } = request.body as {
+        transitionId: string; remarks?: string; decision?: Decision; basis?: string; modifiedPayload?: object;
+      };
       const { userId, roles } = request.authUser!;
+
+      // D-5 (FR-012-legacy §5, API-LEG-005): an officer ESCALATE is a sign-off — signOffAndApply() runs the workflow
+      // transition on its own client (registry alert handler, mode 'transition'). AUTO_ESCALATE is system-only and
+      // raise-only (sla-scheduler, see sla-scheduler.ts).
+      if (GATED_ALERT_TRANSITIONS.has(transitionId)) {
+        if (!decision || !basis) {
+          return sendError(reply, 400, "VALIDATION_ERROR", "ESCALATE requires decision and basis (sign-off)");
+        }
+        const exists = await query(`SELECT 1 FROM alert WHERE alert_id = $1`, [id]);
+        if (exists.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+        const body: SignoffBody = { decision, basis, ...(modifiedPayload !== undefined ? { modifiedPayload } : {}) };
+        return sendOutcome(
+          reply,
+          await runLegacySignoff(legacyDeps(), request, `alert:${id}`, body, { mode: "transition", transitionId, actorRoles: roles, remarks: remarks ?? null }),
+        );
+      }
 
       const result = await executeTransition(
         id, "dopams_alert", transitionId, userId, "OFFICER", roles, remarks,
@@ -248,15 +277,19 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
           assignTo: { type: "string", format: "uuid" },
           sharedWith: { type: "string", maxLength: 200 },
           shareType: { type: "string", enum: ["INTERNAL", "EXTERNAL_AGENCY"] },
+          // API-LEG-004: ESCALATE is a sign-off (decision + basis required for it only)
+          ...LEGACY_SIGNOFF_PROPERTIES,
         },
+        dependencies: { decision: ["basis"], basis: ["decision"] },
       },
     },
   }, async (request, reply) => {
     if (!requireAlertAction(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
-      const { actionType, notes, assignTo, sharedWith, shareType } = request.body as {
+      const { actionType, notes, assignTo, sharedWith, shareType, decision, basis, modifiedPayload } = request.body as {
         actionType: string; notes?: string; assignTo?: string; sharedWith?: string; shareType?: string;
+        decision?: Decision; basis?: string; modifiedPayload?: object;
       };
       const { userId } = request.authUser!;
 
@@ -275,14 +308,24 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
           return { success: true, action: "ACKNOWLEDGE", alertId: id };
         }
         case "ESCALATE": {
+          // D-4 (FR-012-legacy §5, API-LEG-004): never from ESCALATED (§3.3 residual), and a sign-off otherwise —
+          // signOffAndApply() runs the existing ESCALATE UPDATE (registry alert handler, mode 'action').
+          if (typeof alertResult.rows[0].state_id === "string" && alertResult.rows[0].state_id.startsWith("ESCALATED")) {
+            return sendError(reply, 409, "CONFLICT", "Alert is already escalated");
+          }
+          if (!decision || !basis) return sendError(reply, 400, "VALIDATION_ERROR", "ESCALATE requires decision and basis (sign-off)");
           const newSeverity = alertResult.rows[0].severity === "HIGH" ? "CRITICAL" : "HIGH";
-          await query(
-            `UPDATE alert SET severity = $1, assigned_to = $2, state_id = 'ESCALATED',
-                    updated_at = NOW(), row_version = row_version + 1
-             WHERE alert_id = $3`,
-            [newSeverity, assignTo || null, id],
+          const outcome = await runLegacySignoff(
+            legacyDeps(),
+            request,
+            `alert:${id}`,
+            { decision, basis, ...(modifiedPayload !== undefined ? { modifiedPayload } : {}) },
+            { mode: "action", severity: newSeverity, assignTo: assignTo || null },
           );
-          return { success: true, action: "ESCALATE", alertId: id, newSeverity };
+          if (outcome.statusCode === 200) {
+            return reply.code(200).send({ ...outcome.body, success: true, action: "ESCALATE", alertId: id, newSeverity });
+          }
+          return sendOutcome(reply, outcome);
         }
         case "SHARE": {
           if (!sharedWith) return sendError(reply, 400, "MISSING_FIELD", "sharedWith is required for SHARE action");

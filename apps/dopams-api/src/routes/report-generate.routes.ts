@@ -5,7 +5,10 @@
  * POST /api/v1/reports/generate/pdf — convert markdown to PDF
  */
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { createHash } from "node:crypto";
+import { nodePathForUnit, raiseOutput, resolveSignoffPrincipal } from "@puda/ai-signoff";
+import { getClient, query } from "../db";
+import { auditRaise, legacyDeps } from "../ai-signoff-audit";
 import { sendError, send404 } from "../errors";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
@@ -252,7 +255,44 @@ export async function registerReportGenerateRoutes(app: FastifyInstance) {
       return sendError(reply, 502, "LLM_GENERATION_FAILED", "LLM generation failed. Please try again or check provider configuration.");
     }
 
+    // D-14 (FR-012-legacy §5, API-LEG-013): the generated text is an AI output — raise a DRAFTED_DOCUMENT (payload =
+    // contentHash + title, sources = the case; requested by the officer) and return its outputId. It is not linked to
+    // any row (DOPAMS persists no generated report); a sign-off happens through the generic sign-off routes.
+    const principal = await resolveSignoffPrincipal(legacyDeps().pool, request);
+    let outputId: string | null = null;
+    if (principal) {
+      const client = await getClient();
+      try {
+        await client.query("BEGIN");
+        const unit = await client.query(`SELECT unit_id FROM dopams_case WHERE case_id = $1`, [caseId]);
+        const raised = await raiseOutput(client, {
+          app: "dopams",
+          outputType: "DRAFTED_DOCUMENT",
+          subjectRef: null,
+          nodePath: await nodePathForUnit(client, unit.rows[0]?.unit_id ?? null),
+          payload: {
+            contentHash: createHash("sha256").update(result.content, "utf8").digest("hex"),
+            title: `${reportType}: ${caseData.case.title || caseData.case.case_id}`,
+          },
+          sources: [{ type: "dopams_case", id: caseId }],
+          modelRef: `${result.provider ?? "llm"}:${result.model ?? "unknown"}`,
+          requestedBy: principal.username,
+        });
+        outputId = raised.outputId;
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        request.log.error({ code: (err as { code?: string }).code }, "Failed to raise DRAFTED_DOCUMENT output");
+        return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+      } finally {
+        client.release();
+      }
+      await auditRaise({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: "", requestedBy: principal.username, requestId: String(request.id), actorUserId: request.authUser?.userId ?? null });
+    }
+
     return reply.send({
+      outputId,
+      outputIds: outputId ? [outputId] : [],
       markdown: result.content,
       reportType,
       caseRef: caseData.case.case_number || caseData.case.case_id,

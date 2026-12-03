@@ -59,6 +59,7 @@ import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
 import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate } from "@puda/api-core";
 import { query } from "./db";
+import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
 
 
 export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
@@ -206,6 +207,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
   // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
   registerDirectLoginGate(app);
+  // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only (before the
+  // session middleware, which then skips requests it has authenticated).
+  registerDopamsDelegationAuth(app);
   registerAuthMiddleware(app);
   registerDopamsPlatformAuthMiddleware(app);
   registerAuditLogger(app);
@@ -287,6 +291,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   await registerQueueRoutingRoutes(app);
   await registerReportTemplateRoutes(app);
   await registerReportGenerateRoutes(app);
+  // FR-012: universal sign-off routes API-SIGN-001..006 with the DOPAMS legacyStateRegistry (FR-012-legacy §4.3).
+  await registerDopamsAiSignoff(app);
 
   // Config governance routes (always available)
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });

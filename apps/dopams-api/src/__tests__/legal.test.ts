@@ -125,6 +125,8 @@ describe("Legal Routes", () => {
     const res = await authInject(app, token, {
       method: "PATCH",
       url: "/api/v1/legal/mappings/00000000-0000-0000-0000-000000000099/confirm",
+      // FR-012-legacy §5 (API-LEG-007): confirm is a sign-off and needs decision + basis
+      payload: { decision: "CONCUR", basis: "Verified the statute text against the case diary entries" },
     });
 
     expect(res.statusCode).toBe(404);

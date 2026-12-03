@@ -1,7 +1,9 @@
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { getClient, query } from "../db";
 import { sendError, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
+import { legacySignoffBodySchema, parentNodePathForUnit, raiseAndLink, resolveSignoffPrincipal, runLegacySignoff, sendOutcome, type SignoffBody } from "@puda/ai-signoff";
+import { auditRaise, legacyDeps } from "../ai-signoff-audit";
 
 const requireSupervisor = createRoleGuard(["SUPERVISORY_OFFICER", "ADMINISTRATOR"]);
 
@@ -28,32 +30,62 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
       const { id } = request.params as { id: string };
       const { reason } = request.body as { reason: string };
       const { userId } = request.authUser!;
+      const principal = await resolveSignoffPrincipal(legacyDeps().pool, request);
+      if (!principal) return sendError(reply, 401, "AUTHENTICATION_REQUIRED", "Missing authentication");
 
       // Check alert exists and doesn't already have pending escalation
-      const alertCheck = await query(
-        `SELECT alert_id, pending_approval FROM alert WHERE alert_id = $1`,
-        [id],
-      );
+      const alertCheck = await query(`SELECT alert_id, pending_approval FROM alert WHERE alert_id = $1`, [id]);
       if (alertCheck.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
       if (alertCheck.rows[0].pending_approval) {
         return sendError(reply, 409, "ALREADY_PENDING", "Alert already has pending escalation");
       }
 
-      await query(
-        `UPDATE alert SET pending_approval = TRUE, escalation_reason = $2,
-                approval_requested_by = $3, approval_requested_at = NOW(), updated_at = NOW()
-         WHERE alert_id = $1`,
-        [id, reason, userId],
-      );
-
-      return { success: true };
+      // D-1 (FR-012-legacy §5, pattern A): the request UPDATE, raiseOutput(ESCALATION, node = parent unit, requested by
+      // the requesting officer) and the link commit together. The request itself is not gated (pending = TRUE).
+      const client = await getClient();
+      let outputId: string;
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT set_config('app.user_id', $1, true)", [principal.username]);
+        const upd = await client.query(
+          `UPDATE alert SET pending_approval = TRUE, escalation_reason = $2,
+                  approval_requested_by = $3, approval_requested_at = NOW(), updated_at = NOW()
+           WHERE alert_id = $1 AND pending_approval IS NOT TRUE RETURNING unit_id, escalation_level`,
+          [id, reason, userId],
+        );
+        if (!upd.rows[0]) {
+          await client.query("ROLLBACK");
+          return sendError(reply, 409, "ALREADY_PENDING", "Alert already has pending escalation");
+        }
+        const unitId = (upd.rows[0].unit_id as string | null) ?? null;
+        outputId = await raiseAndLink(client, {
+          app: "dopams",
+          outputType: "ESCALATION",
+          table: "alert",
+          pkColumn: "alert_id",
+          pk: id,
+          nodePath: await parentNodePathForUnit(client, unitId),
+          payload: { alertId: id, reason, fromUnitId: unitId, toUnitId: unitId, level: Number(upd.rows[0].escalation_level ?? 0) + 1 },
+          modelRef: "legacy:dopams:escalation-request",
+          requestedBy: principal.username,
+        });
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+      await auditRaise({ outputId, outputType: "ESCALATION", subjectRef: `alert:${id}`, requestedBy: principal.username, requestId: String(request.id), actorUserId: userId });
+      return { success: true, outputId, outputIds: [outputId] };
     } catch (err: unknown) {
       request.log.error(err, "Failed to request escalation");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
     }
   });
 
-  // POST /api/v1/alerts/:id/escalation/approve — Approve escalation
+  // POST /api/v1/alerts/:id/escalation/approve — D-2: a sign-off (API-LEG-002). Thin wrapper over signOffAndApply();
+  // the registry's alert handler applies the approve UPDATE in the sign-off transaction (trg_gate checks the output).
   app.post("/api/v1/alerts/:id/escalation/approve", {
     schema: {
       params: {
@@ -62,30 +94,17 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
         required: ["id"],
         properties: { id: { type: "string", format: "uuid" } },
       },
+      body: legacySignoffBodySchema(),
     },
   }, async (request, reply) => {
     if (!requireSupervisor(request, reply)) return;
-    try {
-      const { id } = request.params as { id: string };
-      const { userId } = request.authUser!;
-
-      const result = await query(
-        `UPDATE alert SET pending_approval = FALSE, state_id = 'ESCALATED',
-                escalation_level = COALESCE(escalation_level, 0) + 1,
-                approved_by = $2, approved_at = NOW(), updated_at = NOW()
-         WHERE alert_id = $1 AND pending_approval = TRUE RETURNING alert_id`,
-        [id, userId],
-      );
-      if (result.rowCount === 0) return send404(reply, "NOT_FOUND", "No pending escalation found");
-
-      return { success: true };
-    } catch (err: unknown) {
-      request.log.error(err, "Failed to approve escalation");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
-    }
+    const { id } = request.params as { id: string };
+    const pending = await query(`SELECT 1 FROM alert WHERE alert_id = $1 AND pending_approval = TRUE`, [id]);
+    if (pending.rows.length === 0) return send404(reply, "NOT_FOUND", "No pending escalation found");
+    return sendOutcome(reply, await runLegacySignoff(legacyDeps(), request, `alert:${id}`, request.body as SignoffBody));
   });
 
-  // POST /api/v1/alerts/:id/escalation/reject — Reject escalation
+  // POST /api/v1/alerts/:id/escalation/reject — D-3: a REJECT sign-off (API-LEG-003); the legacy reject is recorded.
   app.post("/api/v1/alerts/:id/escalation/reject", {
     schema: {
       params: {
@@ -94,25 +113,14 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
         required: ["id"],
         properties: { id: { type: "string", format: "uuid" } },
       },
+      body: legacySignoffBodySchema({ rejectOnly: true }),
     },
   }, async (request, reply) => {
     if (!requireSupervisor(request, reply)) return;
-    try {
-      const { id } = request.params as { id: string };
-      const { userId } = request.authUser!;
-
-      const result = await query(
-        `UPDATE alert SET pending_approval = FALSE, approved_by = $2, approved_at = NOW(), updated_at = NOW()
-         WHERE alert_id = $1 AND pending_approval = TRUE RETURNING alert_id`,
-        [id, userId],
-      );
-      if (result.rowCount === 0) return send404(reply, "NOT_FOUND", "No pending escalation found");
-
-      return { success: true };
-    } catch (err: unknown) {
-      request.log.error(err, "Failed to reject escalation");
-      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
-    }
+    const { id } = request.params as { id: string };
+    const pending = await query(`SELECT 1 FROM alert WHERE alert_id = $1 AND pending_approval = TRUE`, [id]);
+    if (pending.rows.length === 0) return send404(reply, "NOT_FOUND", "No pending escalation found");
+    return sendOutcome(reply, await runLegacySignoff(legacyDeps(), request, `alert:${id}`, request.body as SignoffBody));
   });
 
   // GET /api/v1/escalation/queue — Get escalation queue (pending approvals)
@@ -132,7 +140,7 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
     try {
       const result = await query(
         `SELECT a.alert_id, a.title, a.severity, a.escalation_reason,
-                a.approval_requested_by, a.approval_requested_at, a.escalation_level,
+                a.approval_requested_by, a.approval_requested_at, a.escalation_level, a.ai_output_id,
                 u.full_name AS requested_by_name
          FROM alert a
          LEFT JOIN user_account u ON u.user_id = a.approval_requested_by
