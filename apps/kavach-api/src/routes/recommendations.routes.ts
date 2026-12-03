@@ -29,7 +29,8 @@ export interface RecommendationRouteDeps {
   now: () => Date;
 }
 
-const STATUSES = ["PENDING_SIGNOFF", "SIGNED", "REJECTED", "EXPIRED", "ISSUED"] as const;
+const OFFICER_ROLES: ReadonlySet<string> = new Set<string>(READ_ROLES.filter((r) => r !== ANALYST_ROLE));
+const STATUSES =["PENDING_SIGNOFF", "SIGNED", "REJECTED", "EXPIRED", "ISSUED"] as const;
 const createSchema = {
   type: "object",
   additionalProperties: false,
@@ -99,7 +100,8 @@ export async function registerRecommendationRoutes(app: FastifyInstance, deps: R
         req.auditDetail = { districtPath: b.districtPath, shiftDate: b.shiftDate, shift: b.shift };
         const { principal, scope: sc } = scoped(req);
         // step 0 (D-17, R-04): a district crime analyst only; SP/CP and above sign, they never request
-        if (!principal.roles.includes(ANALYST_ROLE) || principal.roles.some((r) => (ISSUE_ROLES as readonly string[]).includes(r)) || principal.isPlatformAdmin) {
+        // (an account that also holds any officer role — sign-off ranks or below-district ranks — never requests, D-17)
+        if (!principal.roles.includes(ANALYST_ROLE) || principal.roles.some((r) => OFFICER_ROLES.has(r)) || principal.isPlatformAdmin) {
           throw new KavachHttpError(403, "FORBIDDEN", "Patrol plans are requested by the district crime analyst or the scheduler");
         }
         if (!isIsoDate(b.shiftDate)) throw new KavachHttpError(400, "VALIDATION_ERROR", "shiftDate must be a calendar date");

@@ -290,8 +290,10 @@ export default function Recommendations({ user, online, hash, onSessionEnded }: 
         setGenError({ kind: "analytics", message: t("reco.analytics_down") });
       } else if (code === "CONFLICT" && details && typeof details.recommendationId === "string") {
         show(t("reco.exists"));
-        await loadList();
-        setSelectedId(details.recommendationId);
+        const items = await loadList();
+        // an analyst sees only own requests: a scheduler / other analyst plan is not selectable (it would answer 404)
+        if (items.some((p) => p.recommendationId === details.recommendationId)) setSelectedId(details.recommendationId);
+        else setGenError({ kind: "other", message: t("reco.exists") });
       } else if (code === "CONFLICT" && details?.noCandidateCells) {
         setGenError({ kind: "no_candidates", message: t("reco.no_candidates") });
       } else if (code === "OUT_OF_SCOPE") {

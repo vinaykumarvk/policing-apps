@@ -196,6 +196,9 @@ describe("TC-013 / AT-FR014-02 / AT-FR014-10 who may request", () => {
     // an account holding both the analyst and the SP role is an SP: refused
     const token = await app.kavach.session.generateToken({ user_id: "an_sp", user_type: "PLATFORM_USER", roles: ["analyst", "sp"], scopePaths: [GNT], postings: [{ path: GNT, rank: "SP", rank_level: 4, designation: "SP" }] });
     expect((await create({ ...analyst, username: "an_sp", cookie: `kavach_session=${token}` }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
+    // … and so is one holding the analyst and a below-district officer role (review finding 5)
+    const t2 = await app.kavach.session.generateToken({ user_id: "an_sdpo", user_type: "PLATFORM_USER", roles: ["analyst", "sdpo"], scopePaths: [GNT], postings: [{ path: GNT, rank: null, rank_level: null, designation: null }] });
+    expect((await create({ ...analyst, username: "an_sdpo", cookie: `kavach_session=${t2}` }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
     expect(await plansFor(d)).toBe(0);
   });
 
@@ -293,7 +296,7 @@ describe("TC-016 / AT-FR014-08 analytics down, empty, defective", () => {
     expect([r.statusCode, r.json().error, r.json().details]).toEqual([409, "CONFLICT", { noCandidateCells: true }]);
     answer = () => ({ status: 200, body: an005(kde.id, [{ ps: "28120001", officers: 1, vehicles: 0 }], { "28120001": [4, 1] }) }); // a Krishna station
     r = await create(analyst, { districtPath: GNT, shiftDate: d, shift: "EVENING" });
-    expect([r.statusCode, r.json().error]).toEqual([500, "INTERNAL_ERROR"]);
+    expect([r.statusCode, r.json().error, r.json().message]).toEqual([500, "INTERNAL_ERROR", "Unexpected analytics answer"]); // no internal detail
     // allocation above the snapshot strength / a non-KDE model version are analytics defects too
     answer = () => ({ status: 200, body: an005(kde.id, [{ ps: PS1_CD, officers: 4, vehicles: 1 }, { ps: PS1_CD, officers: 4, vehicles: 1 }], { [PS1_CD]: [6, 2] }) });
     expect((await create(analyst, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(500);
@@ -495,8 +498,8 @@ describe("TC-032 visibility (D-13, SR-RECO-SHO, A-5) and TC-033 list filters / p
     const sd = (await get(sdpo, issued.recommendationId)).json();
     expect(new Set(sd.areas.map((a: { psCd: string }) => a.psCd))).toEqual(new Set([PS1_CD, PS17_CD]));
     const cv = (await get(ci, issued.recommendationId)).json();
-    expect(cv.areas.every((a: { psCd: string }) => a.psCd === PS1_CD || a.psCd === PS17_CD)).toBe(true);
-    expect((await get(sho1, issued.recommendationId)).json().areas.every((a: { psCd: string }) => a.psCd === PS1_CD)).toBe(true);
+    expect(new Set(cv.areas.map((a: { psCd: string }) => a.psCd))).toEqual(new Set([PS1_CD, PS17_CD]));
+    expect(new Set((await get(sho1, issued.recommendationId)).json().areas.map((a: { psCd: string }) => a.psCd))).toEqual(new Set([PS1_CD]));
     for (const who of [sdpo, ci, sho1]) expect((await get(who, pending.recommendationId)).statusCode).toBe(404);
     expect((await get(spKrs, issued.recommendationId)).statusCode).toBe(404);
     expect((await list(spKrs, `shiftDate=${d}`)).json().items).toEqual([]);

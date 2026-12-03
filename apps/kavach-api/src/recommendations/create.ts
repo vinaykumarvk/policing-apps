@@ -8,7 +8,7 @@ import type { Pool } from "pg";
 import { raiseOutput } from "@puda/ai-signoff";
 import { AnalyticsError, type AnalyticsCaller, type AnalyticsClient } from "../analytics/client";
 import { levelOf } from "../geo/area";
-import { ANALYTICS_TIMEOUT_MS, DEFAULT_TOP_N, KDE_MODEL, OUTPUT_TYPE, RETRY_AFTER_S } from "./constants";
+import { ANALYTICS_TIMEOUT_MS, DEFAULT_BANDWIDTH_M, DEFAULT_TOP_N, KDE_MODEL, OUTPUT_TYPE, RETRY_AFTER_S } from "./constants";
 import { checkAnswer, outputExplanation, outputPayload, outputSources, RecoHttpError } from "./payload";
 import { livePlan } from "./read";
 import { plannable, shiftWindow, type Shift } from "./shift";
@@ -88,8 +88,9 @@ export async function createPlan(input: CreateInput, ctx: CreateContext): Promis
   try {
     res = checkAnswer(raw, topN, new Set(st.rows.map((x: { ps_cd: string }) => x.ps_cd)));
   } catch (e) {
+    // the reason stays in the log; the client gets a generic 500 (no internal validation detail)
     ctx.log?.error({ code: "ANALYTICS_DEFECT", why: (e as Error).message }, "AN-005 answer rejected");
-    throw e;
+    throw new RecoHttpError(500, "INTERNAL_ERROR", "Unexpected analytics answer");
   }
   if (res.areas.length === 0) {
     throw new RecoHttpError(409, "CONFLICT", "No located FIRs for this shift in the lookback", { details: { noCandidateCells: true } });
@@ -117,7 +118,9 @@ export async function createPlan(input: CreateInput, ctx: CreateContext): Promis
       subjectRef: `recommendation:${recommendationId}`,
       nodePath: input.districtPath,
       payload: outputPayload({ recommendationId, ...input, modelVersionId: res.modelVersionId, areas: res.areas, stations: res.stations }),
-      explanation: outputExplanation(typeof m.params?.bandwidth_m === "number" ? m.params.bandwidth_m : null, topN),
+      // same fallback as recommend.py run_compute (500 m when the version carries no bandwidth_m), so the explanation
+      // the signer sees is the bandwidth that was used
+      explanation: outputExplanation(typeof m.params?.bandwidth_m === "number" && m.params.bandwidth_m > 0 ? m.params.bandwidth_m : DEFAULT_BANDWIDTH_M, topN),
       sources: outputSources(res.modelVersionId, m.version),
       modelRef: `${KDE_MODEL}@${m.version}`,
       requestedBy: ctx.requestedBy,

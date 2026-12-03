@@ -24,3 +24,5 @@ export const READ_ROLES = ["dgp", "addl_dgp", "range_ig", "range_dig", "cp", "sp
 /** API-KAV-REC-001: every role reaches the handler so that a non-analyst gets the contract's 403 FORBIDDEN after auth. */
 export const OUTPUT_TYPE = "PATROL_RECOMMENDATION";
 export const KDE_MODEL = "hotspot_kde";
+/** recommend.py run_compute fallback when the serving version has no params.bandwidth_m */
+export const DEFAULT_BANDWIDTH_M = 500;
