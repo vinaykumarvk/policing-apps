@@ -26,12 +26,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
 
 const ALLOW_LINKED = [
-  "MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "PostgreSQL", "0BSD", "Python-2.0", "MPL-2.0",
+  "MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "PostgreSQL", "0BSD", "BlueOak-1.0.0", "Zlib", "Python-2.0", "MPL-2.0",
   "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
 ];
 const FONT_ONLY = { "OFL-1.1": (name) => name.startsWith("@fontsource/"), "CC0-1.0": (name) => /sprite/i.test(name) };
 const PIP_ALLOW = "MIT;BSD;Apache;PostgreSQL;ISC;Python Software Foundation;Mozilla Public License 2.0;GNU Lesser General Public License";
 const DEFAULT_WORKSPACES = ["packages/ai-signoff", "apps/kavach-api", "apps/kavach-ui", "apps/cctns-simulator"];
+
+// Packages whose package.json declares no SPDX licence; verified by reading their LICENSE file (record who/when).
+const VERIFIED_LICENCE = {
+  "png-js@1.0.0": "MIT", // LICENSE: "MIT License, Copyright (c) 2017 Devon Govett" — verified 2026-12-03 (conductor)
+};
 
 function licenceOk(name, licence) {
   if (!licence || /UNKNOWN|UNLICENSED|Custom/i.test(licence) || licence.trim().endsWith("*")) return false;
@@ -105,7 +110,8 @@ const closure = productionClosure(workspaces);
 const table = await licenceTable();
 for (const id of [...closure].sort()) {
   const info = table[id];
-  const lic = info ? (Array.isArray(info.licenses) ? info.licenses.join(" OR ") : info.licenses) : undefined;
+  const declared = info ? (Array.isArray(info.licenses) ? info.licenses.join(" OR ") : info.licenses) : undefined;
+  const lic = VERIFIED_LICENCE[id] ?? declared;
   const name = id.slice(0, id.lastIndexOf("@"));
   if (!licenceOk(name, lic)) {
     console.error(`  NOT ALLOWED  ${id}  licence=${lic ?? "<not installed / unknown>"}`);

@@ -16,14 +16,14 @@ licence_policy:
   source_requirement: [BR-G3]
   depends_on: []
   status: active
-  allow_list_linked: [MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, PostgreSQL, 0BSD, BlueOak-1.0.0, Python-2.0, MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
+  allow_list_linked: [MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, PostgreSQL, 0BSD, BlueOak-1.0.0, Zlib, Python-2.0, MPL-2.0, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later]
   lgpl_rule: "LGPL is OSI-approved and allowed when used as an unmodified library (import / dynamic linking); a modified LGPL library must have its changes published. Decision 2026-12-02 (OI-18)." 
   allow_list_fonts: [OFL-1.1, CC0-1.0]
   fonts_rule: "SIL Open Font License 1.1 (OSI-approved) is allowed for font assets only (bundled or self-hosted font files), not for code (Gate C F-011); CC0-1.0 is allowed for map sprite assets only (LLD FR-011 A-3)."
   allow_list_separate_process: [GPL-2.0-only, GPL-2.0-or-later, GPL-3.0, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0, AGPL-3.0-only, AGPL-3.0-or-later]
   deny: ["Timescale License (TSL)", "BSL-1.1 (e.g. Redpanda)", "SSPL", "Elastic License", "Commons Clause", "proprietary / unlicensed", "Oracle Database Free"]
   ci_check:
-    npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;BlueOak-1.0.0;MPL-2.0;Python-2.0;OFL-1.1' --excludePrivatePackages (OFL-1.1 accepted only for @fontsource/* font packages; script asserts that)"
+    npm: "npx license-checker --production --onlyAllow 'MIT;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;BlueOak-1.0.0;Zlib;MPL-2.0;Python-2.0;OFL-1.1' --excludePrivatePackages (OFL-1.1 accepted only for @fontsource/* font packages; script asserts that)"
     python: "pip-licenses --from=mixed --partial-match --allow-only=\"MIT;BSD;Apache;PostgreSQL;ISC;Python Software Foundation;Mozilla Public License 2.0;GNU Lesser General Public License\" (= allow_list_linked as pip-licenses names them; any other licence, incl. UNKNOWN, fails — Gate C F-010)"
     containers: "deploy image list checked against this register by scripts/check-licences.mjs (fails on an unregistered image)"
   existing_dependencies_note: "Already-present packages (fastify, pg, jsonwebtoken, @fastify/multipart, @aws-sdk/client-s3, vitest, @playwright/test, zod) are not re-registered unless newly used by a new service."
