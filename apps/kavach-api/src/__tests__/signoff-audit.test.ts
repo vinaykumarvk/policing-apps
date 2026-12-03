@@ -88,9 +88,13 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
     }
     expect([...routeConfigs.keys()].sort()).toEqual([
       "kavachAcknowledgeAlert", "kavachAnalyseImage", "kavachAskQuestion", "kavachCancelEvaluationRun", "kavachCloseAlert",
-      "kavachComputeHotspots", "kavachCreateAlertRule", "kavachForwardSignoff", "kavachIngestDocument",
-      "kavachStartEvaluationRun", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
+      "kavachComputeHotspots", "kavachCreateAlertRule", "kavachCreateRecommendation", "kavachForwardSignoff", "kavachIngestDocument",
+      "kavachIssueRecommendation", "kavachStartEvaluationRun", "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
     ]);
+    // FR-014 (P18): recommendation.create / recommendation.issue are audited once, by the hook via their route config
+    const recoSrc = readFileSync(join(SRC, "routes", "recommendations.routes.ts"), "utf8");
+    expect(recoSrc).toMatch(/auditAction: "recommendation\.create"/);
+    expect(recoSrc).toMatch(/auditAction: "recommendation\.issue"/);
     // FR-013 (P17): evaluation.run / evaluation.cancel are audited once, by the hook via their route config
     const evalSrc = readFileSync(join(SRC, "routes", "evaluation.routes.ts"), "utf8");
     expect(evalSrc).toMatch(/auditAction: "evaluation\.run"/);

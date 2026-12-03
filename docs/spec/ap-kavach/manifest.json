@@ -1567,6 +1567,50 @@
         "anomaly_poisson": "designed on train only (validation P 0.944 R 0.856, alpha 3e-6); hold-out seed 45 once: P 0.819 R 0.845 -> APPROVED",
         "executor_verdict": "all criteria GREEN except the operator-input criterion (recorded SEALED/MIXED)"
       }
+    },
+    "P18": {
+      "name": "Patrol and resource recommendations (FR-014)",
+      "branch": "ap-kavach-p18",
+      "base": "feat/ap-kavach-p01 (incl. e009ea9)",
+      "commits": [
+        "19195e1",
+        "d541b31",
+        "c85a69b",
+        "a53fa74"
+      ],
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p18.sh",
+        "run": "p18-20261203-231648",
+        "exit": 0,
+        "criteria": {
+          "P18-X1": "ok",
+          "P18-X2": "ok",
+          "P18-X3": "ok (incl. AT-FR011-E09)",
+          "P18-X4": "ok",
+          "P18-V analytics auth + client + authz/audit": "ok",
+          "P18-V contracts + locales": "ok",
+          "P18-UI": "ok"
+        }
+      },
+      "evidence": "docs/reviews/ap-kavach-P18-evidence.md",
+      "escalated": false,
+      "security_review": "fresh-context review: no CRITICAL/HIGH; R2-R6 fixed (a53fa74); R1 contract amendment requested (auth-matrix sdpo/acp create cells vs R-04)",
+      "amendment_requests": [
+        "auth-matrix AUTH-KAV-REC-001 / SR-RECO-DISTRICT: sdpo/acp deny (R-04)",
+        "integration-map schedule patrol-plan-schedule (LLD A-7)",
+        "FR-014-tests TC-018 SDPO via queue = 404 (FR-012 API-SIGN-003)",
+        "FR-014-tests TC-024 guard precedes composite FK"
+      ],
+      "operator_release_items": [
+        "synthetic station-strength labelling accepted for demos (FR-014 O-2)"
+      ],
+      "executor_verdict": "all exit criteria GREEN",
+      "tokens": {
+        "actual": null,
+        "budget": null,
+        "estimate_method": "turn-count-fallback",
+        "trigger_fired": false
+      }
     }
   },
   "requirements": {
@@ -1658,6 +1702,15 @@
         "overage_ratio": null,
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback"
+      }
+    },
+    "FR-014": {
+      "tokens": {
+        "actual": null,
+        "budget": null,
+        "estimate_method": "turn-count-fallback",
+        "overage_ratio": null,
+        "trigger_fired": false
       }
     }
   },

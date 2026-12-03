@@ -8,6 +8,7 @@ import { evaluationWatchdogJob } from "../evaluation/watchdog-job";
 import { alertRuleSweepJob, kpiViewsRefreshJob } from "../alerts/rule-sweep-job";
 import { anomalyAlertsJob } from "../alerts/anomaly-alerts-job";
 import { alertAutoCloseJob } from "../alerts/auto-close-job";
+import { patrolScheduleJob } from "../recommendations/schedule-job";
 
 export const WORKER_JOBS: WorkerJob[] = [
   aiOutputExpireJob, // FR-012 §6 / D-12 (AC-012-5)
@@ -17,4 +18,5 @@ export const WORKER_JOBS: WorkerJob[] = [
   alertRuleSweepJob, // FR-011 §9.1: every enabled rule every 5 min (AT-FR011-06)
   anomalyAlertsJob, // FR-011 §9.2 / D-11: ANOMALY alerts every 15 min
   alertAutoCloseJob, // FR-011 §9.5: SM-ALERT T-AL-04/05 hourly, actor 'system'
+  patrolScheduleJob, // FR-014 §5.1a / D-17: next shift's patrol plan per district every 15 min (requester = scheduler)
 ];

@@ -84,6 +84,26 @@ describe("SR-SERVICE-SCOPE: only server-verified scope paths are forwarded", () 
   });
 });
 
+describe("AN-005 computeRecommendations (FR-014, AUTH-AN-005)", () => {
+  it("bearer token + audit context; a district outside the officer's scope is refused before any call; the scheduler acts at state level", async () => {
+    const c = client();
+    const req = { districtPath: "ap.rng_guntur.dst_2814", shiftDate: "2026-12-03", shift: "EVENING" as const, topN: 10 };
+    const analyst: AnalyticsCaller = { kind: "officer", userId: "an_gnt", scopePaths: ["ap.rng_guntur.dst_2814"] };
+    await refused(c.computeRecommendations(analyst, { ...req, districtPath: "ap.rng_eluru.dst_2812" }), "OUT_OF_SCOPE", 403);
+    await refused(c.computeRecommendations(officer, req), "OUT_OF_SCOPE", 403); // the district lies above an SDPO's scope
+    expect(stub.hits).toHaveLength(0);
+    await c.computeRecommendations(analyst, req);
+    await c.computeRecommendations({ kind: "system", actor: "system:patrol-scheduler" }, req);
+    expect(stub.hits.map((h) => [h.method, h.path, h.authorization])).toEqual([
+      ["POST", "/v1/recommendations/compute", `Bearer ${TOKEN}`], ["POST", "/v1/recommendations/compute", `Bearer ${TOKEN}`],
+    ]);
+    expect(stub.hits[0].body).toEqual({ ...req, actingUserId: "an_gnt", scopePaths: ["ap.rng_guntur.dst_2814"] });
+    expect(stub.hits[1].body).toEqual({ ...req, actingUserId: "system:patrol-scheduler", scopePaths: ["ap"] });
+    stub.answer = () => ({ status: 503, body: { error: "ANALYTICS_UNAVAILABLE", message: "x", statusCode: 503, reason: "NO_APPROVED_MODEL" } });
+    await refused(c.computeRecommendations(analyst, req), "ANALYTICS_UNAVAILABLE", 503, "NO_APPROVED_MODEL");
+  });
+});
+
 describe("INT-ANALYTICS failure mapping", () => {
   it("5xx, connection reset, refused connection and timeout → ANALYTICS_UNAVAILABLE (UPSTREAM_DOWN)", async () => {
     stub.answer = () => ({ status: 500, body: { error: "INTERNAL_ERROR" } });

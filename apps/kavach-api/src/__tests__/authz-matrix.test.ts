@@ -12,6 +12,8 @@ import pg from "pg";
 import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
 import { raiseIn } from "./helpers/signoff";
 import { loadReference } from "./fixtures/fr011";
+import { approvedKde, atIst, directPlan, freshDate, reserveDates, sign } from "./fixtures/fr014";
+import { currentShift } from "../geo/time";
 
 interface Row {
   id: string;
@@ -93,6 +95,11 @@ const IMPLEMENTED_OPERATIONS = [
   "kavachGetEvaluationRun",
   "kavachCancelEvaluationRun",
   "kavachGetUatReport",
+  // FR-014 (P18)
+  "kavachCreateRecommendation",
+  "kavachListRecommendations",
+  "kavachGetRecommendation",
+  "kavachIssueRecommendation",
 ];
 /**
  * Operations whose successful answer needs request data or a CCTNS database this generic suite does not build (a valid
@@ -130,6 +137,7 @@ beforeAll(async () => {
   await app.ready();
   owner = new pg.Pool({ connectionString: testDb().migratorUrl, max: 2 });
   await loadReference(owner); // FR-011: hierarchy reference + station scope for the map / dashboard / rule cells
+  await reserveDates(owner); // FR-014: far-future plan dates after any stored ones (one live plan per slot)
 });
 afterAll(async () => {
   await app?.close();
@@ -188,7 +196,35 @@ const CASES: Record<string, () => Promise<CellCase>> = {
   kavachGetDashboard: async () => ({ url: `/api/v1/dashboards/DISTRICT?nodePath=${GUNTUR}` }),
   kavachGetTrends: async () => ({ url: `/api/v1/analytics/trends?nodePath=${GUNTUR}&crimeHead=PRP` }),
   kavachListAnomalies: async () => ({ url: `/api/v1/analytics/anomalies?areaPath=${GUNTUR}` }),
+  // FR-014 (P18). Create: requirements v1.9 §9.1 R-04 / LLD D-17 / AT-FR014-10 — only a district crime analyst requests
+  // (SP/CP and above sign; SDPO/ACP/CI/SHO never request), so the "conditional" sdpo / acp cells resolve to 403 FORBIDDEN
+  // and the analyst cell reaches AN-005, which this generic app does not run (503 ANALYTICS_UNAVAILABLE; success paths:
+  // recommendations.test.ts TC-012). Get: a plan requested by u_analyst ("analyst: own requests"). Issue: a fresh plan
+  // signed by the Guntur SP per cell (district level and above → 201).
+  kavachCreateRecommendation: async () => {
+    const { shiftDate, shift } = currentShift(new Date());
+    return {
+      url: "/api/v1/recommendations",
+      payload: { districtPath: GUNTUR, shiftDate, shift },
+      ok: (role) => (role === "analyst" ? { status: 503, error: "ANALYTICS_UNAVAILABLE" } : { status: 403, error: "FORBIDDEN" }),
+    };
+  },
+  kavachListRecommendations: async () => ({ url: "/api/v1/recommendations" }),
+  kavachGetRecommendation: async () => ({
+    url: "/api/v1/recommendations/" + (await directPlan(owner, { expiresAt: atIst(freshDate(), 22), modelVersionId: await kdeId(), requestedBy: "u_analyst" })).recommendationId,
+  }),
+  kavachIssueRecommendation: async () => {
+    const p = await directPlan(owner, { expiresAt: atIst(freshDate(), 22), modelVersionId: await kdeId(), requestedBy: "u_analyst" });
+    await sign(owner, p.outputId);
+    return { url: `/api/v1/recommendations/${p.recommendationId}/issue` };
+  },
 };
+
+let kde: string | null = null;
+async function kdeId(): Promise<string> {
+  kde ??= (await approvedKde(owner)).id;
+  return kde;
+}
 
 async function freshRule(): Promise<string> {
   const r = await owner.query(

@@ -12,7 +12,7 @@ from kavach_analytics import app as app_module
 from kavach_analytics.config import Settings
 
 TOKEN = secrets.token_hex(24)  # per-run test secret (48 chars)
-ROUTES = ["/v1/hotspots/compute", "/v1/trends/compute", "/v1/anomalies/compute", "/v1/risk/score"]
+ROUTES = ["/v1/hotspots/compute", "/v1/trends/compute", "/v1/anomalies/compute", "/v1/risk/score", "/v1/recommendations/compute"]
 CTX = {"actingUserId": "u-test", "scopePaths": ["ap"]}
 VALID = {
     "/v1/hotspots/compute": {"areaPath": "ap.rng_gnt", "windowFrom": "2025-01-01T00:00:00Z", "windowTo": "2025-02-01T00:00:00Z",
@@ -20,6 +20,8 @@ VALID = {
     "/v1/trends/compute": {**CTX},
     "/v1/anomalies/compute": {**CTX},
     "/v1/risk/score": {"nodePath": "ap", **CTX},
+    # FR-014 (P18): AN-005 (TS-AN-AUTH-01 FR-014 part)
+    "/v1/recommendations/compute": {"districtPath": "ap.rng_gnt.dst_2807", "shiftDate": "2026-12-03", "shift": "EVENING", **CTX},
 }
 
 
@@ -39,6 +41,8 @@ def client(monkeypatch):
                             {"modelVersionId": "m", "flagged": 0})
     monkeypatch.setattr(app_module.risk, "run_score", lambda *a, **k: calls.append("AN-004") or
                         {"modelVersionId": "m", "modelName": "risk_rf", "version": "v", "threshold": 0.5, "scores": []})
+    monkeypatch.setattr(app_module.recommend, "run_compute", lambda *a, **k: calls.append("AN-005") or
+                        {"modelVersionId": "m", "version": "v", "bandwidthM": 500.0, "areas": [], "stations": []})
 
     class _Conn:
         def __enter__(self):
@@ -116,6 +120,11 @@ def test_tc031_other_routes_validation(client):
     _err(client.post("/v1/anomalies/compute", json={**CTX, "weekStart": "2025-01-07"}, headers=AUTH), 400, "VALIDATION_ERROR")
     _err(client.post("/v1/trends/compute", json={**CTX, "crimeHead": "PRP_THF"}, headers=AUTH), 400, "VALIDATION_ERROR")
     _err(client.post("/v1/risk/score", json={"nodePath": "ap"}, headers=AUTH), 400, "VALIDATION_ERROR")  # no audit context
+    reco = VALID["/v1/recommendations/compute"]
+    for patch in ({"topN": 0}, {"topN": 51}, {"shift": "NOON"}, {"shiftDate": "2026-13-01"}, {"districtPath": "AP.GNT"},
+                  {"actor": {"userId": "x", "scopePaths": ["ap"]}}):
+        _err(client.post("/v1/recommendations/compute", json={**reco, **patch}, headers=AUTH), 400, "VALIDATION_ERROR")
+    _err(client.post("/v1/recommendations/compute", json={**reco, "scopePaths": ["ap.rng_krs"]}, headers=AUTH), 400, "VALIDATION_ERROR")
     assert client.calls == []
 
 

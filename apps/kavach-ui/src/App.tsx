@@ -30,6 +30,7 @@ import SignOffQueue from "./views/SignOffQueue";
 import ModelEvaluation from "./views/ModelEvaluation";
 import AlertRules from "./views/AlertRules";
 import Alerts from "./views/Alerts";
+import Recommendations from "./views/Recommendations";
 // FR-011: the map (MapLibre) and the dashboard (recharts) load on demand, keeping the first bundle small on low-end phones
 const loadCrimeMap = () => import("./views/CrimeMap");
 const loadRoleDashboard = () => import("./views/RoleDashboard");
@@ -113,7 +114,11 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
         <h1 ref={headingRef} tabIndex={-1} className="kv-page__title">
           {t("common.no_access_title")}
         </h1>
-        <PermissionNotice kind="no_access" onGoHome={onGoHome} {...(routeId === "alert-rules" ? { bodyKey: "rules.no_access" } : {})} />
+        <PermissionNotice
+          kind="no_access"
+          onGoHome={onGoHome}
+          {...(routeId === "alert-rules" ? { bodyKey: "rules.no_access" } : routeId === "recommendations" ? { bodyKey: "reco.no_access" } : {})}
+        />
       </div>
     );
   }
@@ -149,6 +154,8 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
             <RoleDashboard user={user} online={online} hash={hash} onSessionEnded={onSessionEnded} />
           </Suspense>
         </ScreenBoundary>
+      ) : routeId === "recommendations" ? (
+        <Recommendations user={user} online={online} hash={hash} onSessionEnded={onSessionEnded} />
       ) : routeId === "images" ? (
         <ImageAnalysis userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
       ) : (

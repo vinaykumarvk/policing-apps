@@ -38,6 +38,7 @@ import { registerAlertRuleRoutes } from "./routes/alert-rules.routes";
 import { registerAlertRoutes } from "./routes/alerts.routes";
 import { registerDashboardRoutes } from "./routes/dashboards.routes";
 import { registerAnalyticsReadRoutes } from "./routes/analytics-read.routes";
+import { registerRecommendationRoutes } from "./routes/recommendations.routes";
 
 export interface KavachAppOverrides {
   now?: () => Date;
@@ -240,6 +241,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         await registerAlertRoutes(instance, { pool: kavachPool });
         await registerDashboardRoutes(instance, { pool: kavachPool, federation, delegationStore, now });
         await registerAnalyticsReadRoutes(instance, { pool: kavachPool, crimeHeads, now });
+        // FR-014 (LLD §5, FR-004 §4.4 step 3 order: … recommendations): API-KAV-REC-001..004 over AN-005
+        await registerRecommendationRoutes(instance, { pool: kavachPool, analytics: () => analytics, now });
       },
     },
     overrides.logger ?? true,
