@@ -22,6 +22,16 @@ import { createFederation, type Federation } from "./signoff/federation";
 import { KAVACH_MODIFY_VALIDATORS } from "./signoff/modify-validators";
 import { KAVACH_REGISTRY } from "./signoff/registry";
 import { registerSignoffQueueRoutes, verifiedPrincipalOf } from "./routes/signoff-queue.routes";
+import { createKafka } from "@puda/api-integrations";
+import { analyticsClientFromEnv, type AnalyticsClient } from "./analytics/client";
+import { cctnsCrimeHeadSource, createCrimeHeadService, type CrimeHeadSource } from "./geo/crime-heads";
+import { consumerLag } from "./health/readiness";
+import { registerMapRoutes } from "./routes/map.routes";
+import { registerKavachConfigRoutes } from "./routes/kavach-config.routes";
+import { registerAlertRuleRoutes } from "./routes/alert-rules.routes";
+import { registerAlertRoutes } from "./routes/alerts.routes";
+import { registerDashboardRoutes } from "./routes/dashboards.routes";
+import { registerAnalyticsReadRoutes } from "./routes/analytics-read.routes";
 
 export interface KavachAppOverrides {
   now?: () => Date;
@@ -44,6 +54,13 @@ export interface KavachAppOverrides {
     appUrls?: Partial<Record<"dopams" | "forensic" | "social-media", string>>;
     timeoutMs?: number;
     nowMs?: () => number;
+  };
+  /** FR-011 seams: AN-001 client (default from ANALYTICS_URL + ANALYTICS_SERVICE_TOKEN; null = analytics down),
+   *  crime-head master source (default cctns.m_crime_head via the query pool), consumer lag (default from KAFKA_BROKERS) */
+  fr011?: {
+    analytics?: AnalyticsClient | null;
+    crimeHeadSource?: CrimeHeadSource;
+    consumerLag?: (() => Promise<{ consumerLagSeconds: number | null; dlqSize: number | null }>) | null;
   };
 }
 
@@ -183,6 +200,23 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
           log: instance.log,
         });
         await registerSignoffQueueRoutes(instance, { kavachPool, federation, delegationStore, options });
+
+        // FR-011 (LLD §5–§9): map, configuration reads, alert rules, alerts, dashboards, trends / anomalies
+        const f11 = overrides.fr011 ?? {};
+        const analytics = f11.analytics !== undefined ? f11.analytics : analyticsClientFromEnv();
+        const crimeHeads = createCrimeHeadService(f11.crimeHeadSource ?? cctnsCrimeHeadSource(queryPool), config.dictionaryTtlSeconds, () => now().getTime());
+        let lag = f11.consumerLag !== undefined ? f11.consumerLag : null;
+        if (f11.consumerLag === undefined && process.env.KAFKA_BROKERS) {
+          const kafka = createKafka(process.env, { connectionTimeout: 1500, retry: { retries: 0 } });
+          const group = process.env.KAFKA_CONSUMER_GROUP || "kavach-enrichment";
+          lag = () => consumerLag(kafka, kavachPool, group);
+        }
+        await registerMapRoutes(instance, { pool: kavachPool, analytics, consumerLag: lag, now });
+        await registerKavachConfigRoutes(instance, { pool: kavachPool, crimeHeads });
+        await registerAlertRuleRoutes(instance, { pool: kavachPool, crimeHeads });
+        await registerAlertRoutes(instance, { pool: kavachPool });
+        await registerDashboardRoutes(instance, { pool: kavachPool, federation, delegationStore, now });
+        await registerAnalyticsReadRoutes(instance, { pool: kavachPool, crimeHeads, now });
       },
     },
     overrides.logger ?? true,

@@ -84,7 +84,14 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       if (!app.hasRoute({ method: r.method as "POST", url })) continue;
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
-    expect([...routeConfigs.keys()].sort()).toEqual(["kavachAskQuestion", "kavachForwardSignoff", "signOffAiOutput", "updateAiOutputType"]);
+    expect([...routeConfigs.keys()].sort()).toEqual([
+      "kavachAcknowledgeAlert", "kavachAskQuestion", "kavachCloseAlert", "kavachComputeHotspots", "kavachCreateAlertRule", "kavachForwardSignoff",
+      "kavachUpdateAlertRule", "signOffAiOutput", "updateAiOutputType",
+    ]);
+    // FR-011 (P16): the five audited FR-011 routes are audited once, by the onResponse hook via their route config
+    for (const [file, action] of [["alert-rules", "alert_rule.create"], ["alert-rules", "alert_rule.update"], ["alerts", "alert.acknowledge"], ["alerts", "alert.close"], ["map", "analytics.hotspots.compute"]]) {
+      expect(readFileSync(join(SRC, "routes", `${file}.routes.ts`), "utf8")).toContain(`auditAction: "${action}"`);
+    }
     // FR-004 (P13): POST /api/v1/query is audited once, by the onResponse hook via its route config (api-core pipeline)
     const nlSrc = readFileSync(resolve(__dirname, "../../../../packages/api-core/src/routes/nl-query-routes.ts"), "utf8");
     expect(nlSrc).toMatch(/auditAction: "query\.run"/);
