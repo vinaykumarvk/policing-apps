@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 8
+  version: 9
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -347,17 +347,19 @@ scope_rules:
   rule: SR-NODE-DESC on nodePath AND hierarchy_node(nodePath).level matches the requested {level} (COMMISSIONERATE maps to RANGE, police district
     to DISTRICT).
 - id: SR-RECO-DISTRICT
-  version: 2
+  version: 3
   source_requirement:
   - AC-014-1
   - AC-014-2
   - 'operator decision: patrol plans'
+  - requirements v1.9 R-04
   depends_on:
   - SR-NODE-DESC
   status: active
-  rule: 'districtPath is a DISTRICT-level node and districtPath <@ ANY(caller.scope_paths). Create: a district analyst or a DSP whose posting
-    covers the district (the worker scheduler creates with requested_by system without this endpoint). Issue: officers at district level and above
-    in scope. The PATROL_RECOMMENDATION signer is the district SP/CP (rank 4) within the shift.'
+  rule: 'districtPath is a DISTRICT-level node and districtPath <@ ANY(caller.scope_paths). Create (R-04): only the district crime analyst (analyst
+    posting covering the district) through the API, or the kavach worker job patrol-plan-schedule (requester system:kavach:patrol-scheduler) internally;
+    SDPO/ACP and every ranked officer are denied. Issue: officers at district level and above in scope. Signer: the district SP/CP (rank 4) within
+    the shift (SR-SIGNER).'
 - id: SR-RECO-SHO
   version: 2
   source_requirement:
@@ -3102,11 +3104,11 @@ rows:
     svc_ci: deny
   notes: null
 - id: AUTH-KAV-REC-001
-  version: 3
+  version: 4
   source_requirement:
   - AC-014-1
   - AC-014-2
-  - 'operator decision: patrol plans (UX Q-013)'
+  - requirements v1.9 R-04
   depends_on:
   - API-KAV-REC-001
   - SR-RECO-DISTRICT
@@ -3125,8 +3127,8 @@ rows:
     range_dig: deny
     cp: deny
     sp: deny
-    sdpo: conditional
-    acp: conditional
+    sdpo: deny
+    acp: deny
     ci: deny
     sho: deny
     analyst: conditional
@@ -3136,9 +3138,9 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'Requesters: the worker scheduler (requested_by system, not this endpoint) or a district analyst / DSP whose posting covers the district
-    (sdpo/acp only when posted at the district node). The district SP/CP (rank 4) signs within the shift; officers of rank ≥ 4 do not request,
-    so requester ≠ signer.'
+  notes: 'Only the district crime analyst (analyst posting covering the district) via this endpoint; the worker scheduler (system:kavach:patrol-scheduler)
+    creates plans internally without this endpoint. SDPO/ACP and all ranked officers are denied. Signing stays SR-SIGNER: the district SP/CP (rank
+    4) within the shift.'
 - id: AUTH-KAV-REC-002
   version: 2
   source_requirement:
