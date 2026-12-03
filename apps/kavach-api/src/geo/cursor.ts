@@ -26,7 +26,9 @@ export function decodeCursor<K extends string>(raw: string, shape: Record<K, (v:
   return o as Record<K, string | number>;
 }
 
-export const isIsoInstant = (v: unknown): boolean => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
+/** strict ISO 8601 instant with zone (security review S3: a loose Date.parse string would fail the ::timestamptz cast → 500) */
+export const isIsoInstant = (v: unknown): boolean =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(v) && !Number.isNaN(Date.parse(v));
 export const isUuid = (v: unknown): boolean => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 export const isDateStr = (v: unknown): boolean => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 export const isFiniteNum = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v);

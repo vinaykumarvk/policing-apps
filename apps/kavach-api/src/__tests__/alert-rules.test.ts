@@ -106,6 +106,10 @@ describe("list, get, editable flag and patch (TC-050, TC-051, TC-052 rule rows)"
     expect(r.json()).toMatchObject({ enabled: false, crimeHeads: ["PRP"], ownerUserId: "sp_gnt" });
     r = await as(app, sdpo, "PATCH", `/api/v1/alert-rules/${g.ruleId}`, { areaPath: PS9 });
     expect([r.statusCode, r.json().error]).toEqual([422, "ALERT_RULE_AREA_OUTSIDE_NODE"]);
+    // security review S4: narrowing the area re-checks the existing polygon against the new area
+    const withGeom = (await as(app, sdpo, "POST", "/api/v1/alert-rules", rule({ areaGeom: box([80.25, 16.15, 80.35, 16.25]) }))).json();
+    r = await as(app, sdpo, "PATCH", `/api/v1/alert-rules/${withGeom.ruleId}`, { areaPath: PS1 });
+    expect([r.statusCode, r.json().error]).toEqual([422, "ALERT_RULE_AREA_OUTSIDE_NODE"]);
     r = await as(app, sdpo, "PATCH", `/api/v1/alert-rules/${g.ruleId}`, {});
     expect([r.statusCode, r.json().error]).toEqual([400, "VALIDATION_ERROR"]);
     const c = await auditRow(db, "SELECT actor_user_id, outcome FROM kavach.audit_event WHERE action = 'alert_rule.create' AND actor_user_id = 'sp_gnt' AND detail->>'ruleId' = $1", [g.ruleId]);
@@ -126,5 +130,8 @@ describe("list, get, editable flag and patch (TC-050, TC-051, TC-052 rule rows)"
     expect(p2.nextCursor).toBeNull();
     expect(new Set([...p1.items, ...p2.items].map((x: { ruleId: string }) => x.ruleId)).size).toBe(5);
     expect((await as(app, sp, "GET", "/api/v1/alert-rules?cursor=bad!")).statusCode).toBe(400);
+    // security review S3: a loose time value in an otherwise well-formed cursor is a 400, never a 500
+    const loose = Buffer.from(JSON.stringify({ t: "1", i: "00000000-0000-4000-8000-000000000000" })).toString("base64url");
+    expect((await as(app, sp, "GET", `/api/v1/alert-rules?cursor=${loose}`)).statusCode).toBe(400);
   });
 });

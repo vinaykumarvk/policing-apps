@@ -237,6 +237,9 @@ export async function registerAlertRuleRoutes(app: FastifyInstance, deps: AlertR
         if (b.areaGeom !== undefined) {
           if (b.areaGeom === null) sets.push("area_geom = NULL");
           else add("area_geom = ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($?), 4326))", await validateGeom(deps.pool, b.areaGeom, b.areaPath ?? rule.area_path ?? rule.node_path));
+        } else if (b.areaPath !== undefined && rule.area_geom) {
+          // security review S4: a narrowed area must still contain the rule's existing polygon
+          await validateGeom(deps.pool, rule.area_geom as Record<string, unknown>, b.areaPath);
         }
         if (b.windowMinutes !== undefined) add("window_minutes = $?", b.windowMinutes);
         if (b.threshold !== undefined) add("threshold = $?", b.threshold);

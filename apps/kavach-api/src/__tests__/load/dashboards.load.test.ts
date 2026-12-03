@@ -184,7 +184,7 @@ const ENDPOINTS: Endpoint[] = [
   { name: "GET /api/v1/map/incidents", share: 0.2, path: (u) => `/api/v1/map/incidents?areaPath=${u.path}` },
   { name: "GET /api/v1/map/grid-counts", share: 0.15, path: (u, r) => `/api/v1/map/grid-counts?areaPath=${u.path}&windowDays=${r() < 0.5 ? 30 : 7}` },
   { name: "GET /api/v1/map/heatmap", share: 0.1, path: (u) => `/api/v1/map/heatmap?areaPath=${u.path}` },
-  { name: "GET /api/v1/analytics/trends", share: 0.1, path: (u, r) => `/api/v1/analytics/trends?nodePath=${u.path}&crimeHead=${["PRP", "BOD", "WOM"][Math.floor(r() * 3)]}` },
+  { name: "GET /api/v1/analytics/trends", share: 0.1, path: (u, r) => `/api/v1/analytics/trends?nodePath=${u.path}&crimeHead=${["PRP", "BOD", "PRP_THF"][Math.floor(r() * 3)]}` },
   { name: "GET /api/v1/alerts", share: 0.05, path: () => "/api/v1/alerts?status=OPEN&limit=50", users: (u) => u.path.startsWith("ap.rng_guntur") || u.path === "ap" },
 ];
 

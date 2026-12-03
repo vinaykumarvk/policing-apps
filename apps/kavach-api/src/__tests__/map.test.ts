@@ -84,6 +84,11 @@ describe("GET /api/v1/map/incidents (TC-001..TC-003, AT-FR011-01, AT-FR009-10)",
     const body = (await as(app, sp, "GET", `/api/v1/map/incidents?areaPath=${GNT}`)).json();
     expect(body.features).toHaveLength(1);
     expect(body.features[0].properties.crime_head_cd).toBe("PRP_THF");
+    // security review S1: a FIR whose latest version moved out of the caller's jurisdiction is not served at all
+    const moved = await insertFirEvent(db, { registeredAt: t, version: 1 });
+    await insertFirEvent(db, { firId: moved, registeredAt: t, version: 2, node: KRS_PS, psCd: KRS_PS_CD, lon: 81.1, lat: 16.2 });
+    const after = (await as(app, sp, "GET", `/api/v1/map/incidents?areaPath=${GNT}`)).json();
+    expect(after.features.map((f: { properties: { fir_id: number } }) => f.properties.fir_id)).toEqual([id]);
   });
 
   it("TC-003 from > to and an 8-day window → 400 VALIDATION_ERROR; crime-head filter", async () => {

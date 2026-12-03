@@ -144,18 +144,29 @@ export async function storedLayer(db: Db, i: StoredLayerInput): Promise<StoredLa
   // multi-district: state / range / commissionerate / statewide unit
   if (lvl !== "DISTRICT" && lvl !== "SUB_DIVISION" && lvl !== "CIRCLE" && lvl !== "POLICE_STATION") {
     const districts = await districtsUnder(db, i.area);
-    const used: Batch[] = [];
-    let missing = districts.length === 0;
-    const rows: RawRow[] = [];
-    for (const d of districts) {
-      const b = await latestBatch(db, d, i.method, i.head, i.windowDays);
-      if (!b) {
-        missing = true;
-        continue;
-      }
-      used.push(b);
-      rows.push(...(await batchRows(db, b, i.method, i.head)));
-    }
+    // latest batch per district in one statement (NFR-3: a state request must not loop 26 round trips)
+    const lb = await db.query(
+      `SELECT DISTINCT ON (h.area_path) h.area_path::text AS area, h.model_version_id, h.computed_at
+         FROM analytics.hotspot_result h
+        WHERE h.area_path = ANY ($1::ltree[]) AND h.method = $2 AND h.crime_head_cd IS NOT DISTINCT FROM $3::varchar
+          AND h.window_to - h.window_from = make_interval(days => $4::int)
+        ORDER BY h.area_path, h.computed_at DESC`,
+      [districts, i.method, i.head, i.windowDays],
+    );
+    const used: Batch[] = lb.rows.map((x: { area: string; model_version_id: string; computed_at: Date }) => ({ area: x.area, modelVersionId: x.model_version_id, computedAt: x.computed_at }));
+    const missing = districts.length === 0 || used.length < districts.length;
+    const rows: RawRow[] = used.length
+      ? (
+          await db.query(
+            `SELECT h.result_id, h.cluster_no, h.fir_count, h.window_from, h.window_to, h.computed_at, h.model_version_id, ST_AsGeoJSON(h.geom, 6)::json AS geometry
+               FROM analytics.hotspot_result h
+               JOIN unnest($1::text[], $2::timestamptz[]) AS b(area, at) ON h.area_path = b.area::ltree AND h.computed_at = b.at
+              WHERE h.method = $3 AND h.crime_head_cd IS NOT DISTINCT FROM $4::varchar
+              ORDER BY h.area_path, h.cluster_no`,
+            [used.map((b) => b.area), used.map((b) => b.computedAt), i.method, i.head],
+          )
+        ).rows
+      : [];
     const stale = missing || used.some((b) => !fresh(b));
     return { features: toFeatures(rows, i.method), provenance: provenanceOf(used, stale), found: used.length > 0 };
   }

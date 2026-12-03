@@ -137,13 +137,18 @@ export async function registerMapRoutes(app: FastifyInstance, deps: MapRouteDeps
         const heads = q.crimeHead ? q.crimeHead.split(",").map((h) => h.trim()) : null;
         if (heads && (heads.length > 20 || heads.some((h) => !HEAD_FORMAT.test(h)))) throw badRequest("crimeHead must be crime-head codes");
         const r = await deps.pool.query(
-          `SELECT cur.fir_id, cur.crime_head_cd, cur.ps_cd, cur.geo_precision, cur.registered_at_utc, ST_AsGeoJSON(cur.geom, 6)::json AS geometry
-             FROM (SELECT DISTINCT ON (e.fir_id) e.fir_id, e.crime_head_cd, e.ps_cd, e.geo_precision, e.registered_at_utc, e.geom
-                     FROM analytics.fir_event e
-                    WHERE e.registered_at_utc >= $1 AND e.registered_at_utc < $2
-                      AND e.node_path <@ $3::ltree AND e.node_path <@ ANY ($4::ltree[])
+          // security review S1: the LATEST version of each candidate FIR is chosen first and only then filtered by window
+          // and scope — a FIR transferred out of the caller's jurisdiction (or re-dated) never shows an older in-scope version
+          `WITH cand AS (SELECT DISTINCT e.fir_id FROM analytics.fir_event e
+                          WHERE e.registered_at_utc >= $1 AND e.registered_at_utc < $2
+                            AND e.node_path <@ $3::ltree AND e.node_path <@ ANY ($4::ltree[]))
+           SELECT cur.fir_id, cur.crime_head_cd, cur.ps_cd, cur.geo_precision, cur.registered_at_utc, ST_AsGeoJSON(cur.geom, 6)::json AS geometry
+             FROM (SELECT DISTINCT ON (e.fir_id) e.fir_id, e.crime_head_cd, e.ps_cd, e.geo_precision, e.registered_at_utc, e.geom, e.node_path
+                     FROM analytics.fir_event e JOIN cand USING (fir_id)
                     ORDER BY e.fir_id, e.record_version DESC) cur
-            WHERE cur.geo_precision <> 'NONE' AND cur.geom IS NOT NULL
+            WHERE cur.registered_at_utc >= $1 AND cur.registered_at_utc < $2
+              AND cur.node_path <@ $3::ltree AND cur.node_path <@ ANY ($4::ltree[])
+              AND cur.geo_precision <> 'NONE' AND cur.geom IS NOT NULL
               AND ($5::text[] IS NULL OR cur.crime_head_cd = ANY ($5) OR split_part(cur.crime_head_cd, '_', 1) = ANY ($5))
             ORDER BY cur.registered_at_utc DESC
             LIMIT 10000`,

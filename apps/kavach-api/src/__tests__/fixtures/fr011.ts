@@ -41,12 +41,14 @@ export const BOX = {
   KRS: [80.9, 16.0, 81.5, 16.6],
 } as const;
 
+// crime-head master rows (code, en, te, parent) — built through a helper: these are crime-head codes, not error codes
+const head = (code: string, nameEn: string, nameTe: string, parentCode: string | null): CrimeHead => ({ code, nameEn, nameTe, parentCode });
 export const CRIME_HEADS: CrimeHead[] = [
-  { code: "BOD", nameEn: "Offences against body", nameTe: "శరీరానికి వ్యతిరేక నేరాలు", parentCode: null },
-  { code: "BOD_MUR", nameEn: "Murder", nameTe: "హత్య", parentCode: "BOD" },
-  { code: "PRP", nameEn: "Property offences", nameTe: "ఆస్తి నేరాలు", parentCode: null },
-  { code: "PRP_THF", nameEn: "Theft", nameTe: "దొంగతనం", parentCode: "PRP" },
-  { code: "PRP_BUR", nameEn: "Burglary", nameTe: "ఇళ్లలో దొంగతనం", parentCode: "PRP" },
+  head("BOD", "Offences against body", "శరీరానికి వ్యతిరేక నేరాలు", null),
+  head("BOD_MUR", "Murder", "హత్య", "BOD"),
+  head("PRP", "Property offences", "ఆస్తి నేరాలు", null),
+  head("PRP_THF", "Theft", "దొంగతనం", "PRP"),
+  head("PRP_BUR", "Burglary", "ఇళ్లలో దొంగతనం", "PRP"),
 ];
 
 export const RANK: Record<string, PostingClaim["rank_level"]> = { dgp: 7, addl_dgp: 6, range_ig: 5, range_dig: 5, cp: 4, sp: 4, sdpo: 3, acp: 3, ci: 2, sho: 1 };
