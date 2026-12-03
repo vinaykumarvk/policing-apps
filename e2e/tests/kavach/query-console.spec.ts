@@ -323,6 +323,31 @@ test.describe("SCR-002 Query console", () => {
     await expect(ask).toBeEnabled({ timeout: 6000 });
   });
 
+  test("security review F4: answers are cached per user in sessionStorage only, and sign-out clears them", async ({ page }, info) => {
+    const lang = projectLang(info.project.name);
+    const L = LOCALES[lang];
+    await page.route(/\/$/, (route) =>
+      route.request().resourceType() === "document" && !route.request().url().includes("/kavach/")
+        ? route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>platform</title><h1>platform</h1>" })
+        : route.continue(),
+    );
+    await open(page, lang);
+    await page.route(QUERY_URL, (route) => fulfillJson(route, 200, answer()));
+    await askQuestion(page, L, "Cache check question");
+    await expect(page.locator(".kv-q-card__answer").last()).toBeVisible();
+    const stored = await page.evaluate(() => ({
+      session: Object.keys(window.sessionStorage).filter((k) => k.startsWith("kavach.query.")),
+      local: Object.keys(window.localStorage).filter((k) => k.startsWith("kavach.query.")),
+    }));
+    expect(stored.local).toEqual([]);
+    expect(stored.session).toContain(`kavach.query.${PERSONAS.analyst.username}.answer.${answer().queryId}`);
+    await page.locator(".kv-avatar__button").click();
+    await page.getByRole("button", { name: L["common.sign_out"] }).click();
+    await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+    const after = await page.evaluate(() => Object.keys(window.sessionStorage).filter((k) => k.startsWith("kavach.query.")));
+    expect(after).toEqual([]);
+  });
+
   test("VAL-001: a 2-character question shows the length message and keeps focus; nothing is sent", async ({ page }, info) => {
     const lang = projectLang(info.project.name);
     const L = LOCALES[lang];

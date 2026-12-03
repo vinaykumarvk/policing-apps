@@ -19,6 +19,7 @@ export async function withBoundScope<T>(pool: Pool, scopePaths: string[], timeou
   const ms = Math.trunc(Number(timeoutMs));
   if (!Number.isFinite(ms) || ms < 1) throw new Error("withBoundScope: bad timeout");
   const c = await pool.connect();
+  let broken: Error | undefined;
   try {
     await c.query("BEGIN");
     await c.query({ text: "SELECT cctns_scope.bind_scope($1::ltree[])", values: [scopePaths] });
@@ -29,9 +30,12 @@ export async function withBoundScope<T>(pool: Pool, scopePaths: string[], timeou
     await c.query("COMMIT");
     return r;
   } catch (e) {
-    await c.query("ROLLBACK").catch(() => undefined);
+    // a connection whose ROLLBACK fails is destroyed, never returned to the pool (security review F5)
+    await c.query("ROLLBACK").catch((rb: Error) => {
+      broken = rb;
+    });
     throw e;
   } finally {
-    c.release();
+    c.release(broken);
   }
 }

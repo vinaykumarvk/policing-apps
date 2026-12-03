@@ -1,7 +1,9 @@
 // SCR-002 data layer (LLD FR-004 §12.2; contracts kavachAskQuestion / kavachQueryHistory / kavachGetQuery). Same-origin
 // cookie session (credentials same-origin, never a token in JS). Non-2xx answers become a typed `error` on the result,
 // a fetch rejection becomes { code: "NETWORK" } (worded differently from server errors, CLAUDE.md §15). History and
-// answered queries are cached (readCached / writeCached, per-tab localStorage) so they stay readable offline.
+// answered queries are cached (readCached / writeCached) so they stay readable offline. Security review F4: the cache
+// is sessionStorage (this tab only, gone when it closes), keyed by the signed-in user, entries expire after 12 h, and it
+// is cleared on sign-out / session end — a shared field device never shows one officer's answers to the next.
 import { API_BASE } from "../auth/session";
 
 export type Route = "AUTO" | "SQL" | "DOCS" | "BOTH";
@@ -38,21 +40,54 @@ export interface HistoryItem { queryId: string; question: string; route: string;
 // ───────────── cache ─────────────
 interface Cached<T> { savedAt: string; value: T }
 const PREFIX = "kavach.query.";
+const MAX_AGE_MS = 12 * 60 * 60 * 1000;
+let owner = "";
+
+/** The signed-in user whose cache entries are read and written (set by the console from the session). */
+export function setCacheOwner(userId: string): void {
+  owner = userId;
+}
+
+const keyOf = (key: string) => `${PREFIX}${encodeURIComponent(owner)}.${key}`;
 
 export function readCached<T>(key: string): Cached<T> | null {
+  if (!owner) return null;
   try {
-    const raw = window.localStorage.getItem(PREFIX + key);
-    return raw ? (JSON.parse(raw) as Cached<T>) : null;
+    const raw = window.sessionStorage.getItem(keyOf(key));
+    if (!raw) return null;
+    const c = JSON.parse(raw) as Cached<T>;
+    if (!(Date.now() - Date.parse(c.savedAt) < MAX_AGE_MS)) {
+      window.sessionStorage.removeItem(keyOf(key));
+      return null;
+    }
+    return c;
   } catch {
     return null;
   }
 }
 
 export function writeCached<T>(key: string, value: T): void {
+  if (!owner) return;
   try {
-    window.localStorage.setItem(PREFIX + key, JSON.stringify({ savedAt: new Date().toISOString(), value }));
+    window.sessionStorage.setItem(keyOf(key), JSON.stringify({ savedAt: new Date().toISOString(), value }));
   } catch {
     // storage full or unavailable: the console still works online
+  }
+}
+
+/** Removes every cached question / answer (sign-out, session end). */
+export function clearQueryCache(): void {
+  try {
+    for (const store of [window.sessionStorage, window.localStorage]) {
+      const keys: string[] = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k && k.startsWith(PREFIX)) keys.push(k);
+      }
+      keys.forEach((k) => store.removeItem(k));
+    }
+  } catch {
+    // storage unavailable: nothing cached
   }
 }
 

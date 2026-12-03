@@ -4,11 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { Kafka, logLevel } from "kafkajs";
 
-export const OWN_KAFKA = {
-  name: process.env.KAVACH_TEST_KAFKA_CONTAINER || "p10-kafka-test",
-  port: Number(process.env.KAVACH_TEST_KAFKA_PORT || 57093),
-  image: "apache/kafka:3.8.1",
-} as const;
+export const OWN_KAFKA = { name: "p10-kafka-test", port: 57093, image: "apache/kafka:3.8.1" } as const;
 let ownStarted = false;
 
 function docker(args: string[]): string {

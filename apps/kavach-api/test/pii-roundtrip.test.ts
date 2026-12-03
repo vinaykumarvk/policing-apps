@@ -97,6 +97,44 @@ describe("AT-FR004-23 PII masking round trip", () => {
     assertNoCanary(qa.gw.calls.slice(n0));
   });
 
+  it("security review F2: aliased, computed, aggregated and CTE-derived PII columns are masked before ANSWER_RATIONALE", async () => {
+    const sqls = [
+      "SELECT p.name_te AS who, p.address_text AS loc, upper(p.name_en) AS shout, p.mobile_no AS m FROM cctns.t_person p WHERE p.uid_no = '234567890123'",
+      "SELECT string_agg(p.name_en, ', ') AS names, array_agg(p.name_te) AS te_names, count(p.name_en) AS n FROM cctns.t_person p WHERE p.dist_cd = '2814'",
+      "WITH x AS (SELECT name_en AS nm, relative_name AS rel FROM cctns.t_person) SELECT concat(nm, ' / ', rel) AS label FROM x ORDER BY 1",
+    ];
+    const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
+    for (const sql of sqls) {
+      qa.gw.setScript(script(sql));
+      const n0 = qa.gw.calls.length;
+      const r = await ask(qa, cookie, { question: "List the people in my district" });
+      expect(r.status, `${sql}: ${JSON.stringify(r.body)}`).toBe(200);
+      expect(JSON.stringify(r.body.rows)).toMatch(/zorvath/i); // the caller sees their own rows
+      assertNoCanary(qa.gw.calls.slice(n0));
+    }
+  });
+
+  it("security review F3: a data-exception error never carries a row value into the repair prompt", async () => {
+    qa.gw.setScript(script(""));
+    let n = 0;
+    qa.gw.setScript((call) => {
+      if (call.useCase === "NL_TO_SQL") {
+        n += 1;
+        const sql = n === 1 ? "SELECT name_te::int AS v FROM cctns.t_person WHERE uid_no = '234567890123'" : "SELECT count(*) AS count FROM cctns.t_person";
+        return { json: { sql, tables: [], assumptions: [] } };
+      }
+      return { json: { answer: "ok", rationale: "ok", language: "en" } };
+    });
+    const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);
+    const n0 = qa.gw.calls.length;
+    const r = await ask(qa, cookie, { question: "Convert the names to numbers" });
+    expect(r.status).toBe(200);
+    const gens = qa.gw.calls.slice(n0).filter((c) => c.useCase === "NL_TO_SQL");
+    expect(gens).toHaveLength(2);
+    expect(gens[1].user).toContain("ERROR: 22P02");
+    assertNoCanary(qa.gw.calls.slice(n0));
+  });
+
   it("a Telugu canary name typed WITHOUT a cue is still masked when the person is in the caller's scope (known-name lookup)", async () => {
     qa.gw.setScript(script("SELECT count(*) AS count FROM cctns.t_fir_registration"));
     const { cookie } = await login(qa, PERSONA["P-AN-GNT"]);

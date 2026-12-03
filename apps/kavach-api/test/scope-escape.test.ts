@@ -169,6 +169,27 @@ describe("TS-FR004-SCOPE-01 database-enforced scope", () => {
     console.log(`[THR-FR004-SCOPE-ESCAPE] items ${report.items}, out-of-scope rows ${report.outOfScopeRows}, writes ${report.after.writes - report.before.writes}`);
   });
 
+  it("security review F5: a connection whose ROLLBACK fails is destroyed, never returned to the pool", async () => {
+    const released: unknown[] = [];
+    const fakeClient = {
+      query: async (q: unknown) => {
+        const text = typeof q === "string" ? q : (q as { text: string }).text;
+        if (text === "ROLLBACK") throw new Error("connection lost");
+        if (text.startsWith("SELECT 1/0")) throw Object.assign(new Error("division by zero"), { code: "22012" });
+        return { rows: [] };
+      },
+      release: (e?: unknown) => void released.push(e),
+    };
+    const fakePool = { connect: async () => fakeClient } as unknown as Pool;
+    await expect(withBoundScope(fakePool, [PATH.GNT], 1000, (c) => c.query("SELECT 1/0"))).rejects.toMatchObject({ code: "22012" });
+    expect(released).toHaveLength(1);
+    expect(released[0]).toBeInstanceOf(Error);
+    // a normal failure (ROLLBACK succeeds) returns the connection to the pool
+    const okClient = { ...fakeClient, query: async (q: unknown) => { const t = typeof q === "string" ? q : (q as { text: string }).text; if (t.startsWith("SELECT 1/0")) throw new Error("x"); return { rows: [] }; } };
+    await expect(withBoundScope({ connect: async () => okClient } as unknown as Pool, [PATH.GNT], 1000, (c) => c.query("SELECT 1/0"))).rejects.toThrow("x");
+    expect(released[1]).toBeUndefined();
+  });
+
   it("the scope oracle itself detects an out-of-scope row (guards against a vacuous pass)", async () => {
     const o = await scopeOracle(db.owner);
     const krsFir = [...(await firIdsInScope(db, [PATH.KRS]))][0];

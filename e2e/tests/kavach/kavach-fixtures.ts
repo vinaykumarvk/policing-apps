@@ -95,6 +95,11 @@ export async function mockKavachApi(page: Page, o: MockOptions = {}): Promise<Mo
     session = false;
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
   });
+  // SCR-002 (FR-004): the query console loads the caller's recent questions on open; default = none (specs that test
+  // the console register their own routes after this, which take precedence)
+  await page.route("**/kavach/api/v1/query/history*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], nextCursor: null }) }),
+  );
   // the platform pages a link may lead to (never reached in these tests; answered so nothing leaks to a real host)
   await page.route(/\/domains\/kavach$/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>platform</title>" }));
   return state;

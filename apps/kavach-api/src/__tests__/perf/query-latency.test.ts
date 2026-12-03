@@ -5,7 +5,7 @@
 //      question set (SQL items, cycled). Without either, that case FAILS (never skips) with "operator input missing".
 //   2. A second case measures the pipeline WITHOUT the model (zero-latency scripted gateway returning the TUNING SQL)
 //      under the same load, so a breach can be attributed (database / pipeline vs model) — it is not NFR-1 evidence.
-// Data: generator --seed 42 --firs PERF_FIRS (default 100000) in the throwaway test container.
+// Data: generator --seed 42 --firs 100000 in the throwaway test container.
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
@@ -17,7 +17,7 @@ import { SET_FILES, loadSet } from "../../../scripts/eval";
 import { cctnsSizedDb, ensurePromptsSynced, login, startQueryApp, type QueryApp, type QueryDb } from "../../../test/helpers/query-env";
 import { randomBytes } from "node:crypto";
 
-const FIRS = Number(process.env.PERF_FIRS || 100_000);
+const FIRS = 100_000; // nfr-thresholds NFR-1 data: synthetic 100k FIRs (generator --firs 100000 --seed 42)
 const CONCURRENCY = 10;
 const SQL_P95_MS = 15_000; // NFR-1 sql_questions_p95_s
 const PROVIDER_KEYS = ["OPEN_AI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"] as const;

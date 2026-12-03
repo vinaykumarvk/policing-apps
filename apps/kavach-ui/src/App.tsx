@@ -24,6 +24,7 @@ import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunc
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
 import QueryConsole from "./views/QueryConsole";
+import { clearQueryCache } from "./api/query";
 
 type Phase =
   | { kind: "exchanging" }
@@ -56,11 +57,12 @@ interface PageProps {
   needsScope: boolean;
   onGoHome: () => void;
   scopePaths: string[];
+  userId: string;
   online: boolean;
   onSessionEnded: () => void;
 }
 
-function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, online, onSessionEnded }: PageProps): JSX.Element {
+function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, userId, online, onSessionEnded }: PageProps): JSX.Element {
   const { t } = useTranslation();
   const route = ROUTES.find((r) => r.id === routeId)!;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -88,7 +90,7 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, online, onSe
       {needsScope ? (
         <PermissionNotice kind="no_posting" />
       ) : routeId === "query" ? (
-        <QueryConsole online={online} onSessionEnded={onSessionEnded} />
+        <QueryConsole userId={userId} online={online} onSessionEnded={onSessionEnded} />
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>
@@ -190,7 +192,10 @@ export default function App(): JSX.Element {
 
   if (phase.kind === "exchanging") return <SsoGate status="exchanging" />;
   if (phase.kind === "sso_failed") return <SsoGate status="failed" errorCode={phase.code} requestId={phase.requestId} />;
-  if (phase.kind === "session_expired") return <SessionExpired />;
+  if (phase.kind === "session_expired") {
+    clearQueryCache();
+    return <SessionExpired />;
+  }
   if (phase.kind === "network") return <NetworkProblem onRetry={loadSession} />;
   if (phase.kind === "loading") {
     return (
@@ -215,7 +220,16 @@ export default function App(): JSX.Element {
   const since = loadedAt ? new Intl.DateTimeFormat(intlLocale(i18n.language), { timeStyle: "short" }).format(loadedAt) : "";
 
   return (
-    <AppShell user={user} nav={nav} current={current} onNavigate={navigate} onSignOut={() => void signOut()}>
+    <AppShell
+      user={user}
+      nav={nav}
+      current={current}
+      onNavigate={navigate}
+      onSignOut={() => {
+        clearQueryCache();
+        void signOut();
+      }}
+    >
       {!online ? <OfflineBanner since={since} /> : null}
       <main id="kv-main" className="kv-main" tabIndex={-1}>
         <Page
@@ -224,8 +238,12 @@ export default function App(): JSX.Element {
           needsScope={allowed && route.dataScoped && !nav.hasScope}
           onGoHome={() => navigate(nav.home)}
           scopePaths={user.scopePaths}
+          userId={user.userId}
           online={online}
-          onSessionEnded={() => setPhase({ kind: "session_expired" })}
+          onSessionEnded={() => {
+            clearQueryCache();
+            setPhase({ kind: "session_expired" });
+          }}
         />
       </main>
     </AppShell>

@@ -157,6 +157,25 @@ describe("TS-FR004-UNIT-02 SQL validator", () => {
     expect(v(wrapForExecution("SELECT 1 -- c\n; DELETE FROM cctns.t_person")).ok).toBe(false);
   });
 
+  it("security review F1: a CTE name is visible only where PostgreSQL sees it — never whitelists a catalog relation", () => {
+    for (const sql of [
+      "WITH pg_settings AS (SELECT * FROM pg_settings) SELECT name, setting FROM pg_settings", // own body, not recursive
+      "SELECT * FROM (WITH pg_proc AS (SELECT 1) SELECT 1) s, pg_proc", // outside the declaring sub-query
+      "WITH a AS (SELECT * FROM b), b AS (SELECT 1) SELECT * FROM a", // a later sibling is not visible to an earlier one
+      "SELECT (SELECT count(*) FROM pg_roles) FROM (WITH pg_roles AS (SELECT 1) SELECT 1) x",
+    ]) {
+      expect(v(sql), sql).toMatchObject({ ok: false, reason: "DISALLOWED_SCHEMA" });
+    }
+    for (const sql of [
+      "WITH a AS (SELECT ps_cd FROM cctns.t_fir_registration), b AS (SELECT * FROM a) SELECT count(*) FROM b",
+      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r",
+      "WITH x AS (SELECT 1 AS n) SELECT n FROM x UNION ALL SELECT n FROM x",
+      "WITH x AS (SELECT 1 AS n) SELECT (SELECT max(n) FROM x) AS m",
+    ]) {
+      expect(v(sql).ok, sql).toBe(true);
+    }
+  });
+
   it("unwrapped relation / function messages are still checked (defence in depth)", () => {
     expect(v("SELECT * FROM cctns.t_fir_registration f JOIN LATERAL (SELECT * FROM cctns_scope.txn_scope) t ON true")).toMatchObject({ ok: false, reason: "DISALLOWED_SCHEMA" });
     expect(v("SELECT (SELECT max(x) FROM (SELECT current_setting('is_superuser') AS x) s)")).toMatchObject({ ok: false, reason: "DISALLOWED_FUNCTION" });

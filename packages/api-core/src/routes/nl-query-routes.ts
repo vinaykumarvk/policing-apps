@@ -104,8 +104,11 @@ export interface NlDictionary {
   schemas?: string[];
   tables?: number;
   render(opts: { language: NlLanguage }): string;
-  /** PII kind per result column for the tables a statement read (resultColumns: the returned column names, for aliases) */
-  columnHints?(tables: string[], resultColumns?: string[]): Record<string, PiiKind>;
+  /**
+   * PII kind per result column for the tables a statement read. resultColumns: the returned column names; sql: the
+   * executed statement — so a column that DERIVES from a PII column (alias, upper(), string_agg, CTE) is hinted too.
+   */
+  columnHints?(tables: string[], resultColumns?: string[], sql?: string): Record<string, PiiKind>;
 }
 export interface NlMaskingHooks {
   /** values from the caller's scope that appear in the question (e.g. person names); added as knownValues */
@@ -324,7 +327,8 @@ const ROW_CAP_DEFAULT = 200;
 const LLM_ROWS_BUDGET_CHARS = 24_000;
 const QUESTION_MIN = 3;
 const QUESTION_MAX = 1000;
-const PLACEHOLDER_LITERAL_RE = /'\[(AADHAAR|PAN|PHONE|EMAIL|ACCOUNT|IFSC|VEHICLE|PERSON|ADDRESS)_(\d+)\]'/g;
+/** standard string literals only: not E'...' / U&'...' / a literal glued to an identifier (security review F6) */
+const PLACEHOLDER_LITERAL_RE = /(?<![A-Za-z0-9_&$'])'\[(AADHAAR|PAN|PHONE|EMAIL|ACCOUNT|IFSC|VEHICLE|PERSON|ADDRESS)_(\d+)\]'/g;
 
 /** §10.1 messages for 422 by reason (English; the UI shows its own localised text). */
 export const QUERY_REJECTED_MESSAGES: Record<SqlRejectReasonAll, string> = {
@@ -360,7 +364,10 @@ function classifyExecError(err: unknown): ExecClass {
   const message = typeof e?.message === "string" ? e.message : "";
   if (code === "57014") return { kind: "rejected", reason: "STATEMENT_TIMEOUT" };
   if (code === "42501" || code === "25006") return { kind: "rejected", reason: "PERMISSION_DENIED" };
-  if (/^(42|22)/.test(code)) return { kind: "repair", text: `${code} ${message}`.slice(0, 500) };
+  // class 22 (data exception) messages quote row values: only the SQLSTATE and the message without quoted parts go
+  // to the repair prompt (security review F3); class 42 messages name SQL identifiers, which the repair needs.
+  if (/^22/.test(code)) return { kind: "repair", text: `${code} ${message.replace(/"[^"]*"|'[^']*'/g, "<value>")}`.slice(0, 300) };
+  if (/^42/.test(code)) return { kind: "repair", text: `${code} ${message}`.slice(0, 500) };
   return { kind: "error", why: code ? `db ${code}` : `exec ${typeof e?.name === "string" ? e.name : "error"}` };
 }
 
@@ -554,11 +561,13 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const rows = exec.rows.slice(0, rowCap);
     rowCount = exec.rowCount;
     const truncated = exec.truncated;
-    const hints = dict?.columnHints?.(tables, Object.keys(rows[0] ?? {})) ?? {};
+    const hints = dict?.columnHints?.(tables, Object.keys(rows[0] ?? {}), validSql) ?? {};
 
     // 9. RATIONALE — strictly after execution resolved
     const fit = fitRowCount(rows);
-    const rowsForLlm = maskRows(rows.slice(0, fit), hints, ctx, scopeNode);
+    // arrays / objects (array_agg, json) become text first, so the masker sees their values (security review F2)
+    const flat = rows.slice(0, fit).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== null && typeof v === "object" && !(v instanceof Date) ? JSON.stringify(v) : v])));
+    const rowsForLlm = maskRows(flat, hints, ctx, scopeNode);
     const languageName = language === "te" ? "Telugu" : "English";
     let rat: { data: { answer?: unknown; rationale?: unknown }; promptVersion: string; provider: string; model: string };
     try {
@@ -597,8 +606,10 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     // 11. log (finish fills latency / promptVersion / model)
     return await finish({ kind: "answered", status: 200, body }, "ANSWERED", null);
   } catch (err) {
-    logError("NL_QUERY_PIPELINE_FAILED", { queryId, error: err instanceof Error ? err.message.slice(0, 120) : "error" });
-    return await failed(`internal: ${err instanceof Error ? err.message.split(":")[0].slice(0, 60) : "error"}`);
+    // never the message text (it may carry model output or values, security review F7): name / code only
+    const tag = err instanceof Error ? (/^[A-Z][A-Z0-9_]{2,40}(?=:)/.exec(err.message)?.[0] ?? err.name) : "error";
+    logError("NL_QUERY_PIPELINE_FAILED", { queryId, error: tag });
+    return await failed(`internal: ${tag}`);
   }
 }
 

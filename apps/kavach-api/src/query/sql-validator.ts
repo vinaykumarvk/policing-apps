@@ -60,36 +60,29 @@ function nameParts(list: unknown): string[] {
   return list.map((n) => (isObj(n) && isObj(n.String) ? String(n.String.sval ?? "") : "")).map((s) => s.toLowerCase());
 }
 
-/** CTE names declared anywhere in the statement (an unqualified reference to one of them is not a table). */
-function collectCteNames(node: unknown, out: Set<string>): void {
-  if (Array.isArray(node)) {
-    for (const x of node) collectCteNames(x, out);
-    return;
-  }
-  if (!isObj(node)) return;
-  for (const [k, v] of Object.entries(node)) {
-    if (k === "CommonTableExpr" && isObj(v) && typeof v.ctename === "string") out.add(v.ctename);
-    collectCteNames(v, out);
-  }
-}
-
 const FORBIDDEN_NODES = new Set(["RangeTableSample", "XmlExpr", "XmlSerialize", "RangeTableFunc", "RangeTableFuncCol"]);
 
 interface WalkCtx {
   policy: SqlValidationPolicy;
-  ctes: Set<string>;
   tables: Set<string>;
   allowedSchemas: Set<string>;
   allowedTables: Set<string>;
   allowedFunctions: Set<string>;
 }
 
-function checkRangeVar(rv: Json, c: WalkCtx): void {
+/**
+ * Unqualified names resolve to a CTE only where PostgreSQL itself would see that CTE (lexical scoping): inside the
+ * SelectStmt that declares the WITH (its body, set-operation arms and sub-queries) and in LATER sibling CTEs — in its
+ * own body only when the WITH is RECURSIVE. Anything else unqualified is a table reached through search_path
+ * (e.g. pg_catalog.pg_settings) and is rejected (security review F1: a CTE named like a catalog relation must not
+ * whitelist the catalog relation elsewhere in the statement).
+ */
+function checkRangeVar(rv: Json, c: WalkCtx, visible: ReadonlySet<string>): void {
   const relname = str(rv.relname) ?? "";
   const schema = str(rv.schemaname);
   if (str(rv.catalogname)) throw new Reject("DISALLOWED_SCHEMA", `database-qualified relation ${relname}`);
   if (!schema) {
-    if (c.ctes.has(relname)) return;
+    if (visible.has(relname)) return;
     throw new Reject("DISALLOWED_SCHEMA", `unqualified table ${relname}`, true);
   }
   if (!c.allowedSchemas.has(schema)) throw new Reject("DISALLOWED_SCHEMA", `schema ${schema} is not allowed`);
@@ -106,10 +99,38 @@ function checkFuncName(funcname: unknown, c: WalkCtx): void {
   if (!c.allowedFunctions.has(name)) throw new Reject("DISALLOWED_FUNCTION", `function ${name} is not allowed`);
 }
 
+/** One SelectStmt: its WITH list scopes the CTE names for the rest of the statement (see checkRangeVar). */
+function walkSelect(sel: Json, c: WalkCtx, visible: ReadonlySet<string>): void {
+  if (sel.intoClause) throw new Reject("NOT_SELECT", "SELECT INTO");
+  if (Array.isArray(sel.lockingClause) && sel.lockingClause.length > 0) throw new Reject("NOT_SELECT", "FOR UPDATE/SHARE");
+  let inner = new Set(visible);
+  const withClause = isObj(sel.withClause) ? sel.withClause : null;
+  if (withClause) {
+    const ctes = (Array.isArray(withClause.ctes) ? withClause.ctes : [])
+      .map((x) => (isObj(x) && isObj(x.CommonTableExpr) ? x.CommonTableExpr : null))
+      .filter((x): x is Json => x !== null);
+    const names = ctes.map((x) => String(x.ctename ?? ""));
+    const recursive = withClause.recursive === true;
+    ctes.forEach((cte, i) => {
+      const q = cte.ctequery;
+      if (!isObj(q) || !isObj(q.SelectStmt)) throw new Reject("NOT_SELECT", "data-modifying CTE");
+      const seen = new Set(inner);
+      for (const n of recursive ? names : names.slice(0, i)) seen.add(n);
+      walkSelect(q.SelectStmt, c, seen);
+      // every other part of the CTE node (search/cycle clauses, column aliases) holds no relation
+    });
+    inner = new Set([...inner, ...names]);
+  }
+  for (const [key, value] of Object.entries(sel)) {
+    if (key === "withClause") continue;
+    walk(value, c, inner);
+  }
+}
+
 /** Depth-first over every object and array of the AST (first failure wins). */
-function walk(node: unknown, c: WalkCtx): void {
+function walk(node: unknown, c: WalkCtx, visible: ReadonlySet<string>): void {
   if (Array.isArray(node)) {
-    for (const x of node) walk(x, c);
+    for (const x of node) walk(x, c, visible);
     return;
   }
   if (!isObj(node)) return;
@@ -117,24 +138,21 @@ function walk(node: unknown, c: WalkCtx): void {
     if (FORBIDDEN_NODES.has(key)) throw new Reject("DISALLOWED_FUNCTION", `${key} is not allowed`);
     if (key === "ParamRef") throw new Reject("PARSE_ERROR", "parameters are not allowed");
     if (key === "SelectStmt" && isObj(value)) {
-      if (value.intoClause) throw new Reject("NOT_SELECT", "SELECT INTO");
-      if (Array.isArray(value.lockingClause) && value.lockingClause.length > 0) throw new Reject("NOT_SELECT", "FOR UPDATE/SHARE");
+      walkSelect(value, c, visible);
+      continue;
     }
-    if (key === "CommonTableExpr" && isObj(value)) {
-      const q = value.ctequery;
-      if (!isObj(q) || !("SelectStmt" in q)) throw new Reject("NOT_SELECT", "data-modifying CTE");
-    }
-    if (key === "RangeVar" && isObj(value)) checkRangeVar(value, c);
+    if (key === "CommonTableExpr") throw new Reject("NOT_SELECT", "CTE outside a SELECT"); // only reachable via walkSelect
+    if (key === "RangeVar" && isObj(value)) checkRangeVar(value, c, visible);
     if (key === "FuncCall" && isObj(value)) checkFuncName(value.funcname, c);
     // Operators named with a schema (OPERATOR(s.op)) — only pg_catalog operators are allowed.
     if (key === "A_Expr" && isObj(value)) {
       const parts = nameParts(value.name);
       if (parts.length > 1 && parts[0] !== "pg_catalog") throw new Reject("DISALLOWED_FUNCTION", `operator ${parts.join(".")}`);
     }
-    walk(value, c);
+    walk(value, c, visible);
   }
   // Defence in depth: a relation or function message emitted without its Node wrapper is still checked.
-  if (typeof node.relname === "string" && !("RangeVar" in node)) checkRangeVar(node, c);
+  if (typeof node.relname === "string" && !("RangeVar" in node)) checkRangeVar(node, c, visible);
   if (Array.isArray(node.funcname) && !("FuncCall" in node)) checkFuncName(node.funcname, c);
 }
 
@@ -169,18 +187,15 @@ export function validateGeneratedSql(sql: string, policy: SqlValidationPolicy): 
     const kind = isObj(stmt) ? Object.keys(stmt)[0] ?? "unknown" : "unknown";
     return { ok: false, reason: "NOT_SELECT", detail: kind, repairable: false };
   }
-  const ctes = new Set<string>();
-  collectCteNames(stmt, ctes);
   const ctx: WalkCtx = {
     policy,
-    ctes,
     tables: new Set(),
     allowedSchemas: new Set(policy.allowedSchemas),
     allowedTables: new Set(policy.allowedTables),
     allowedFunctions: new Set(policy.allowedFunctions.map((f) => f.toLowerCase())),
   };
   try {
-    walk(stmt, ctx);
+    walk(stmt, ctx, new Set());
   } catch (e) {
     if (e instanceof Reject) return { ok: false, reason: e.reason, detail: e.detail, repairable: e.repairable };
     throw e;

@@ -4,7 +4,7 @@
 // API returns for the caller's own session.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { askKavach, fetchHistory, fetchQuery, type AskResult, type HistoryItem, type Route } from "../api/query";
+import { askKavach, fetchHistory, fetchQuery, setCacheOwner, type AskResult, type HistoryItem, type Route } from "../api/query";
 import { KavachAnswerCard } from "../components/query/KavachAnswerCard";
 import { QueryHistoryList } from "../components/query/QueryHistoryList";
 import { SyntheticDataBadge } from "../components/query/RouteBadge";
@@ -28,13 +28,16 @@ interface Turn { id: number; question: string; result: AskResult | null }
 let turnSeq = 0;
 
 export interface QueryConsoleProps {
+  /** the signed-in user (owner of the offline cache) */
+  userId: string;
   online: boolean;
   /** a 401 from the API ends the session in the shell (full-page notice, never a login form) */
   onSessionEnded: () => void;
 }
 
-export default function QueryConsole({ online, onSessionEnded }: QueryConsoleProps): JSX.Element {
+export default function QueryConsole({ userId, online, onSessionEnded }: QueryConsoleProps): JSX.Element {
   const { t } = useTranslation();
+  setCacheOwner(userId);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState(false);

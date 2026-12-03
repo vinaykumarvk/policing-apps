@@ -3,12 +3,14 @@
 // with ONE extended-protocol statement inside withBoundScope — so the server itself refuses a second command even if
 // the validator were bypassed. Error mapping (§9.3) is applied by runNlQuery (api-core classifyExecError).
 import type { Pool } from "pg";
-import { NlQueryRejectedError, type NlPrincipal, type NlScopedResult } from "@puda/api-core";
+import { NlQueryRejectedError, type NlPrincipal, type NlScopedResult, type SqlRejectReasonAll } from "@puda/api-core";
 import { validateGeneratedSql, wrapForExecution, type SqlValidationPolicy } from "./sql-validator";
 import { withBoundScope } from "./scope-binder";
 
 export const ROW_CAP = 200;
 const TOTAL_COL = "kavach_total_rows";
+/** §9.2 step 1: a wrapper that does not re-validate → QUERY_REJECTED reason PARSE_ERROR (error-taxonomy reason_codes.QUERY_REJECTED) */
+const WRAPPER_REJECTION: SqlRejectReasonAll = "PARSE_ERROR";
 
 function plain(v: unknown): unknown {
   if (v instanceof Date) return v.toISOString();
@@ -20,7 +22,7 @@ export function createScopedExecutor(opts: { queryPool: Pool; timeoutMs: () => n
   return async function executeScoped(sql: string, principal: Pick<NlPrincipal, "scopePaths">): Promise<NlScopedResult> {
     const wrapped = wrapForExecution(sql);
     const v = validateGeneratedSql(wrapped, await opts.policy());
-    if (!v.ok) throw new NlQueryRejectedError("PARSE_ERROR", `wrapper: ${v.reason}`);
+    if (!v.ok) throw new NlQueryRejectedError(WRAPPER_REJECTION, `wrapper: ${v.reason}`);
     const res = await withBoundScope(opts.queryPool, principal.scopePaths, opts.timeoutMs(), (c) =>
       c.query({ text: v.normalizedSql, values: [], queryMode: "extended" } as never),
     );

@@ -4,6 +4,7 @@
 // tables (RLS enabled) contribute columns, comments and CHECK enumerations only — never rows. Fail closed: no table,
 // an unreadable table, a dangling FK, no RLS anywhere or > 200 relations → state "failed" (no LLM call, /ready 503).
 import { createHash } from "node:crypto";
+import { parseSync } from "libpg-query";
 import type { Pool } from "pg";
 import type { NlDictionary, NlLanguage, PiiKind } from "@puda/api-core";
 import { logError } from "@puda/api-core";
@@ -170,11 +171,86 @@ export function allowTermsOf(tables: DictTable[]): string[] {
   return [...out].sort();
 }
 
+type Ast = Record<string, unknown>;
+const isAst = (v: unknown): v is Ast => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function columnRefNames(node: unknown, out: string[]): void {
+  if (Array.isArray(node)) { node.forEach((x) => columnRefNames(x, out)); return; }
+  if (!isAst(node)) return;
+  for (const [k, v] of Object.entries(node)) {
+    // count(x) / length(x) yield numbers, never the value itself
+    if (k === "FuncCall" && isAst(v) && /^(count|length)$/.test(defaultName({ FuncCall: v }))) continue;
+    if (k === "ColumnRef" && isAst(v) && Array.isArray(v.fields)) {
+      const last = v.fields[v.fields.length - 1];
+      if (isAst(last) && isAst(last.String)) out.push(String(last.String.sval ?? "").toLowerCase());
+      if (isAst(last) && "A_Star" in last) out.push("*");
+    }
+    columnRefNames(v, out);
+  }
+}
+
+/** PostgreSQL's output name of an unaliased target (column name, function name, else ?column?). */
+function defaultName(val: unknown): string {
+  if (!isAst(val)) return "?column?";
+  if (isAst(val.ColumnRef) && Array.isArray(val.ColumnRef.fields)) {
+    const last = val.ColumnRef.fields[val.ColumnRef.fields.length - 1];
+    return isAst(last) && isAst(last.String) ? String(last.String.sval ?? "").toLowerCase() : "?column?";
+  }
+  if (isAst(val.FuncCall) && Array.isArray(val.FuncCall.funcname)) {
+    const last = val.FuncCall.funcname[val.FuncCall.funcname.length - 1];
+    return isAst(last) && isAst(last.String) ? String(last.String.sval ?? "").toLowerCase() : "?column?";
+  }
+  if (isAst(val.TypeCast)) return defaultName(val.TypeCast.arg);
+  if (isAst(val.CoalesceExpr)) return "coalesce";
+  return "?column?";
+}
+
 /**
- * PII kind per result column (D-4.12): hinted columns of the transactional tables the statement read, plus result
- * columns (e.g. an alias like accused_name) whose own name matches a hint rule and is not a code-master column.
+ * Columns that DERIVE from a PII column anywhere in the statement (security review F2): every target list entry whose
+ * expression references a PII column (or a name already derived from one — CTEs, sub-queries, aliases) passes the kind
+ * on to its output name; repeated to a fixpoint. Over-approximates (a name collision only masks more). null when the
+ * statement cannot be parsed (caller then masks every non-master string column).
  */
-export function columnHintsFor(d: DataDictionary, tables: string[], resultColumns: string[] = []): Record<string, PiiKind> {
+export function derivedPiiColumns(sql: string, pii: ReadonlyMap<string, PiiKind>): Map<string, PiiKind> | null {
+  let tree: unknown;
+  try {
+    tree = parseSync(sql);
+  } catch {
+    return null;
+  }
+  const targets: Array<{ name: string; refs: string[] }> = [];
+  const collect = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(collect); return; }
+    if (!isAst(node)) return;
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "ResTarget" && isAst(v)) {
+        const refs: string[] = [];
+        columnRefNames(v.val, refs);
+        targets.push({ name: typeof v.name === "string" ? v.name.toLowerCase() : defaultName(v.val), refs });
+      }
+      collect(v);
+    }
+  };
+  collect(tree);
+  const tainted = new Map<string, PiiKind>(pii);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const t of targets) {
+      if (tainted.has(t.name)) continue;
+      const src = t.refs.find((r) => tainted.has(r));
+      if (src) { tainted.set(t.name, tainted.get(src)!); changed = true; }
+    }
+  }
+  return tainted;
+}
+
+/**
+ * PII kind per result column (D-4.12): hinted columns of the transactional tables the statement read; result columns
+ * whose own name matches a hint rule (not a code-master column); and, from the executed SQL, every result column
+ * DERIVED from a PII column (alias, function, aggregate, CTE). If the SQL cannot be analysed, every result column that
+ * is not a code-master column is treated as a person name (default deny: string values are masked).
+ */
+export function columnHintsFor(d: DataDictionary, tables: string[], resultColumns: string[] = [], sql?: string): Record<string, PiiKind> {
   const read = d.tables.filter((t) => tables.includes(t.qualified));
   const hints: Record<string, PiiKind> = {};
   for (const t of read) for (const c of t.columns) if (c.piiHint) hints[c.name] = c.piiHint;
@@ -183,6 +259,20 @@ export function columnHintsFor(d: DataDictionary, tables: string[], resultColumn
     if (hints[col] || masterCols.has(col)) continue;
     const h = piiHintFor(col, false);
     if (h) hints[col] = h;
+  }
+  if (sql !== undefined) {
+    const pii = new Map<string, PiiKind>();
+    for (const t of d.tables) for (const c of t.columns) if (c.piiHint) pii.set(c.name.toLowerCase(), c.piiHint);
+    const derived = derivedPiiColumns(sql, pii);
+    for (const col of resultColumns) {
+      if (hints[col]) continue;
+      if (derived === null) {
+        if (!masterCols.has(col)) hints[col] = "PERSON_NAME";
+        continue;
+      }
+      const k = derived.get(col.toLowerCase());
+      if (k) hints[col] = k;
+    }
   }
   return hints;
 }
@@ -241,7 +331,7 @@ export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: num
     return {
       state: "ready", problems: [], allowTerms: d.allowTerms, sha256: d.sha256, schemas: d.schemas, tables: d.tables.length,
       render: (o) => renderDictionary(d, o),
-      columnHints: (tables: string[], resultColumns?: string[]) => columnHintsFor(d, tables, resultColumns),
+      columnHints: (tables: string[], resultColumns?: string[], sql?: string) => columnHintsFor(d, tables, resultColumns, sql),
     };
   }
 
