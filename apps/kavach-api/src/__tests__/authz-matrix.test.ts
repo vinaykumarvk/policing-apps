@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { parse } from "yaml";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
 import { raiseIn } from "./helpers/signoff";
@@ -73,6 +73,9 @@ let app: FastifyInstance;
 let owner: pg.Pool;
 
 beforeAll(async () => {
+  // one app answers every row × role cell from one IP within a minute: the global per-IP limit (RATE_LIMIT_MAX,
+  // default 100/min) would turn later cells into 429; rate limiting itself is asserted in test/query.test.ts (TC-004-51)
+  vi.stubEnv("RATE_LIMIT_MAX", "100000");
   platform = await platformKeys();
   app = await buildTestApp(platform);
   await app.ready();
@@ -81,6 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await owner?.end();
+  vi.unstubAllEnvs();
 });
 
 /** Rank ladder of the officer roles (auth-matrix role_level_rules; 1 SHO … 7 DGP). */

@@ -183,3 +183,40 @@ Checked and found sound by the reviewer: database layer (bind_scope EXECUTE only
 ## 10. Token accounting
 
 Recorded in `docs/spec/ap-kavach/manifest.json` → `phase_runs.P13` (turn-count fallback estimate).
+
+## 11. Round 2 — after the conductor decisions (AM-004-1..4) and the P11 merge (2026-12-03)
+
+Commits: `08a77ca` (AM-004-2 503 `CCTNS_DB_UNAVAILABLE` + Retry-After 30, outcome ERROR; AM-004-4 per-worktree test
+containers `kv-kavach-api-test-<id>` / `kv-kafka-test-<id>` from a hash of the worktree path, `src/__tests__/test-slot.ts`),
+`97cc928` (api-core §9.3 mapping test follows AM-004-2), `d0f8e98` (merge `feat/ap-kavach-p01` incl. P11: route lists /
+migration list / app wiring / locales unioned), and the round-2 commit (merge-integration test fixes + this section).
+AM-004-1 (UI composition) and AM-004-3 (fixture path): accepted, no change.
+
+Merge-integration fixes (no assertion weakened): `src/__tests__/signoff-audit.test.ts` — the audited-route catalogue now
+includes `kavachAskQuestion` and asserts its single `auditAction: "query.run"`; `src/__tests__/authz-matrix.test.ts` —
+the generated row × role cells (now incl. FR-004 and FR-012 operations) exceeded the global 100/min per-IP limit from
+one test IP (429 instead of 403/2xx), so the suite raises `RATE_LIMIT_MAX` for its own app (rate limiting itself is
+asserted by TC-004-51).
+
+Final clean run (only after no `kv-env-*` / `kv-verify-*` / `kavach-test*` containers were running):
+
+- Full `npm --workspace apps/kavach-api run test` (after the two fixes): 21 files, 445/450. Failures: TC-004-58
+  (operator-blocked, SEALED set) and 4 FR-009 `events.worker` child-process timing tests (timeouts waiting for the
+  worker under machine load); `events.worker` re-run alone: 10/10, and it passed in the preceding full run
+  (`final-full.log`, whose 12 other failures were the two merge-integration issues fixed above).
+- `CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/p13.sh` on a fresh test-env (run `p13-20261203-102343`):
+
+```text
+  RED  missing/too-small: apps/kavach-api/eval/sets/sealed.v1.json
+  ok   P13-X1 kavach-api sql-validator + query + scope-escape          (92/92; 36 items, 0 out-of-scope rows, 0 writes)
+  RED  P13-X2 eval SEALED (>= 45/50, real gateway, synthetic data)    (operator input missing: SEALED set)
+  ok   P13-X3 playwright query-console
+  RED  P13-X4 perf query-latency (NFR-1)                              (no-model case 50/50, p95 2622 ms; real-LLM case: no key)
+  ..   PUDA passed=821 failed=11 known=11 new=0
+  ok   P13-X5 PUDA: no new failures versus base
+  ok   P13-V api-core nl-query-routes.puda
+  ok   P13-V contracts + error codes + locales
+  ok   P13-UI no px media-query breakpoints / no 100vh / citizen <Field label={t()}> (0 / 0 / 0)
+  ok   P13-AM-P07-NL dopams + forensic NL query return no out-of-scope rows
+== RED — P13 not complete ==   (exactly the three operator-input items)
+```

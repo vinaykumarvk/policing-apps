@@ -34,3 +34,9 @@ Requested: an amendment (or fix in the owning phase) for `TEST_HOOK_SLEEP_MS` an
 2. **D-NLSQL fixture path.** acceptance-cases.yaml (l.83) names `packages/api-core/src/__tests__/fixtures/nl-sql/scope-escape.v1.json` (FX-004-01..15); the plan/LLD name `apps/kavach-api/eval/sets/scope-escape.v1.json`. Implemented the plan/LLD file with FX-004-01..15 (semantics inferred from the AT cases that cite them) + 21 more items (36). Requested: align the acceptance fixture path.
 3. **UI composition.** LLD §12.1/§12.2 compose SCR-002 from `@puda/nl-assistant` `NlQueryPanel`; its panel lacks the SCR-002 behaviours (labelled field + validation, still-working, Rephrase refill/focus, Try-again resubmit, 200-row cards). The console is built from kavach-ui components with the same contract (`apps/kavach-ui/src/views/QueryConsole.tsx`); the P08 nl-assistant extensions are unchanged. Requested: accept or amend §12.1.
 4. **Test-harness container names.** `src/__tests__/db-env.ts` / `kafka-env.ts` use fixed container names (`p09-kavach-api-test`, `p10-kafka-test`); making them overridable needs env vars that env-contract does not list (validate.py closure), so the override was removed again. Concurrent executors must serialise kavach-api suite runs. Requested: a test-only env-contract category or an amendment.
+
+## Resolution (2026-12-03)
+
+E-3 resolved by the P11 merge and the shared PUDA known-failure helper (P13-X5 and P13-V now GREEN). E-4.1..E-4.4
+decided as LLD FR-004 AM-004-2, -3, -1, -4 and implemented (`08a77ca`). Open: E-1 (LLM key) and E-2 (SEALED set) —
+operator inputs; they are the only RED criteria of `p13.sh` (sealed file gate, P13-X2, real-LLM case of P13-X4).

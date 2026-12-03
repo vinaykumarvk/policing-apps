@@ -84,7 +84,10 @@ describe("TS-AUDIT-01 audit catalogue (CAV-C06)", () => {
       if (!app.hasRoute({ method: r.method as "POST", url })) continue;
       routeConfigs.set(r.operationId, r.audit_action ?? undefined);
     }
-    expect([...routeConfigs.keys()].sort()).toEqual(["kavachForwardSignoff", "signOffAiOutput", "updateAiOutputType"]);
+    expect([...routeConfigs.keys()].sort()).toEqual(["kavachAskQuestion", "kavachForwardSignoff", "signOffAiOutput", "updateAiOutputType"]);
+    // FR-004 (P13): POST /api/v1/query is audited once, by the onResponse hook via its route config (api-core pipeline)
+    const nlSrc = readFileSync(resolve(__dirname, "../../../../packages/api-core/src/routes/nl-query-routes.ts"), "utf8");
+    expect(nlSrc).toMatch(/auditAction: "query\.run"/);
     const queueSrc = readFileSync(join(SRC, "routes", "signoff-queue.routes.ts"), "utf8");
     expect(queueSrc).toMatch(/auditAction: "signoff\.submit"/);
     // package routes carry no auditAction (else the hook would double-write)
