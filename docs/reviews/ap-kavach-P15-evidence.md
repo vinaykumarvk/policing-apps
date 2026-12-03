@@ -93,6 +93,9 @@ No test deleted or skipped; DB tests fail (never skip) when the throwaway databa
 
 ## 4. Check script — last output
 
+**Re-run after AM-010-1 (merge `286468c`, frozen linked scores):** `p15.sh` exit 0, GREEN, every criterion ok
+(log dir `docs/spec/ap-kavach/pipeline/logs/checks/p15-20261203-154739/`). Earlier run:
+
 Run: `PATH="$PATH:$PWD/.venv-analytics/bin" bash docs/spec/ap-kavach/pipeline/checks/p15.sh` → **exit 0, GREEN**, log dir
 `docs/spec/ap-kavach/pipeline/logs/checks/p15-20261203-103507/` (gitignored). P15-X1: 69 passed + 15 passed (`-m db`);
 P15-X2: 17 passed; P15-X3: 7 JSON lines (one per model); P15-X4: exit 0; verify.sh 235 passed / 0 failed; validate.py PASS;
@@ -169,7 +172,7 @@ parameterisation and artefact containment were checked and found correct.
 
 | # | Finding | Severity | Resolution |
 |---|---|---|---|
-| M1 | AN-004 upsert rewrites score/node of a row already linked to a (possibly signed) RISK_FLAG | MEDIUM | **Not changed — oracle conflict**: LLD §5 AN-004 and TC-036 require "second call updates score, output_id unchanged". Amendment requested (§8 R-1): freeze linked rows (`DO UPDATE … WHERE output_id IS NULL`) or re-raise on change. |
+| M1 | AN-004 upsert rewrites score/node of a row already linked to a (possibly signed) RISK_FLAG | MEDIUM | **Fixed after amendment AM-010-1** (conductor decision, `2bfe483` merged): `risk.run_score` upsert is `DO UPDATE … WHERE analytics.risk_score.output_id IS NULL`; a frozen row is reported as stored. Amended TC-036 + "signed score never changes on re-score" in `tests/test_db.py::test_tc036_…` |
 | M2 | daily-hotspots can duplicate rows across instances / restarts | MEDIUM | Fixed: per-day idempotence check in `scheduler.job_daily_hotspots`; DB test `test_daily_hotspots_precompute_is_idempotent_per_day` |
 | M3 | analytics did not require `ap` scope for state-level calls | MEDIUM | Fixed: `_check_scope(None, …)` for anomalies / trends without district; tests in `test_auth.py` |
 | L1 | validation metrics optimistic (selection on same windows / threshold split) | LOW | Labelled in `params.validation.note`; §5 states it |
@@ -181,7 +184,7 @@ parameterisation and artefact containment were checked and found correct.
 | L7 | malformed reg-num aborts the load | LOW | Fixed: regex-guarded cast |
 
 ## 8. Remaining risks
-- **R-1 (amendment request, M1):** a linked risk score can be refreshed under its existing sign-off (LLD/TC-036 behaviour).
+- R-1 (M1): RESOLVED by AM-010-1 — linked (pending/signed) risk scores are frozen. R-4 fixed on the integration branch (P13).
 - **R-2:** validation metrics predict P17 failures for hotspot_kmeans (all metrics), hotspot_dbscan recall (0.71) and the
   forecast ≥ 95 % share (0.90). Per O-2 these are model results; no retuning was done. P17 decides on the holdout.
 - R-3: `requirements.lock` includes the dev extra (pytest, pip-licenses) in the image.

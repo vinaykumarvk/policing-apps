@@ -344,6 +344,8 @@ def test_tc036_risk_population_and_upsert_keeps_output_link(stack, client, stati
     insert_firs(stack, [
         {"ps_cd": ps, "node_path": node, "at": now - timedelta(days=10), "lat": 16.2, "lon": 80.2,
          "accused": [{"person_ref": "p15-test-recent"}]},
+        {"ps_cd": ps, "node_path": node, "at": now - timedelta(days=12), "lat": 16.2, "lon": 80.2,
+         "accused": [{"person_ref": "p15-test-unlinked", "weapon": False, "night": False, "co": 0, "age": 45}]},
         {"ps_cd": ps, "node_path": node, "at": now - timedelta(days=120), "lat": 16.2, "lon": 80.2,
          "accused": [{"person_ref": "p15-test-old"}]},
     ])
@@ -351,8 +353,8 @@ def test_tc036_risk_population_and_upsert_keeps_output_link(stack, client, stati
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["modelVersionId"] == reg["model_version_id"] and body["threshold"] == tr.threshold
-    assert [s["personRef"] for s in body["scores"]] == ["p15-test-recent"]
-    s0 = body["scores"][0]
+    assert [s["personRef"] for s in body["scores"]] == ["p15-test-recent", "p15-test-unlinked"]
+    s0, s_unl = body["scores"][0], body["scores"][1]
     assert s0["nodePath"] == node and abs(s0["contributions"]["baseline"] + sum(s0["contributions"]["features"].values()) - s0["score"]) < 1e-5
     with admin(stack) as c:
         out_id = c.execute(
@@ -361,15 +363,36 @@ def test_tc036_risk_population_and_upsert_keeps_output_link(stack, client, stati
                RETURNING output_id::text""", (f"risk_score:{reg['model_version_id']}:p15-test-recent", node)).fetchone()[0]
         c.execute("UPDATE analytics.risk_score SET output_id = %s, score = 0.12345 WHERE model_version_id = %s AND person_ref = %s",
                   (out_id, reg["model_version_id"], "p15-test-recent"))
+        c.execute("UPDATE analytics.risk_score SET score = 0.54321 WHERE model_version_id = %s AND person_ref = %s",
+                  (reg["model_version_id"], "p15-test-unlinked"))
     r2 = _post(client, "/v1/risk/score", {"nodePath": d})
     assert r2.status_code == 200
-    with admin(stack) as c:
-        score, oid = c.execute("SELECT score, output_id::text FROM analytics.risk_score WHERE model_version_id = %s AND person_ref = %s",
-                               (reg["model_version_id"], "p15-test-recent")).fetchone()
-    assert oid == out_id and float(score) == pytest.approx(s0["score"]) and float(score) != 0.12345
+
+    def stored(person):
+        with admin(stack) as c:
+            return c.execute("SELECT score::float8, output_id::text FROM analytics.risk_score WHERE model_version_id = %s AND person_ref = %s",
+                             (reg["model_version_id"], person)).fetchone()
+
+    # AM-010-1 (amended TC-036): the linked row is frozen — score AND output_id unchanged; the response reports it
+    assert stored("p15-test-recent") == (0.12345, out_id)
+    assert {s["personRef"]: s["score"] for s in r2.json()["scores"]}["p15-test-recent"] == pytest.approx(0.12345)
+    # an unlinked row is re-scored
+    assert stored("p15-test-unlinked") == (pytest.approx(s_unl["score"]), None) and s_unl["score"] != 0.54321
     # CAV-B09: the unsigned output keeps the score out of the usable view
     with admin(stack) as c:
         assert c.execute("SELECT count(*) FROM analytics.v_risk_score_usable WHERE person_ref = 'p15-test-recent'").fetchone()[0] == 0
+    # a SIGNED (CONCUR) score never changes on re-score
+    with admin(stack) as c:
+        c.execute("""INSERT INTO ai_signoff (output_id, signer_user_id, signer_rank, signer_rank_level, signer_designation,
+                                             signer_node_path, decision, basis)
+                     VALUES (%s, 'sp_p15', 'SP', 4, 'Superintendent of Police', %s::ltree, 'CONCUR',
+                             'Checked against last week''s theft FIRs; allocation is proportionate.')""", (out_id, d))
+        assert c.execute("SELECT count(*) FROM analytics.v_risk_score_usable WHERE person_ref = 'p15-test-recent'").fetchone()[0] == 1
+    for _ in range(2):
+        assert _post(client, "/v1/risk/score", {"nodePath": d}).status_code == 200
+    assert stored("p15-test-recent") == (0.12345, out_id)
+    with admin(stack) as c:
+        assert float(c.execute("SELECT score FROM analytics.v_risk_score_usable WHERE person_ref = 'p15-test-recent'").fetchone()[0]) == 0.12345
 
 
 def test_analytics_login_cannot_link_outputs_or_change_status(stack):

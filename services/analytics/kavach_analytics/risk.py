@@ -272,14 +272,24 @@ def run_score(conn, node_path: str, artifact_base: str, now=None) -> dict:
             computed_at = cur.fetchone()[0]
             for i, row in units.frame.iterrows():
                 score = round(float(p[i]), 5)
+                # AM-010-1: a row linked to a RISK_FLAG output (pending or signed) is frozen — never re-scored
                 cur.execute(
                     """INSERT INTO analytics.risk_score (model_version_id, person_ref, node_path, score, contributions, computed_at)
                        VALUES (%s, %s, %s::ltree, %s, %s::jsonb, %s)
                        ON CONFLICT (model_version_id, person_ref)
                        DO UPDATE SET score = EXCLUDED.score, contributions = EXCLUDED.contributions,
-                                     node_path = EXCLUDED.node_path, computed_at = EXCLUDED.computed_at""",
+                                     node_path = EXCLUDED.node_path, computed_at = EXCLUDED.computed_at
+                       WHERE analytics.risk_score.output_id IS NULL
+                       RETURNING person_ref""",
                     (mv["model_version_id"], row["person_ref"], row["node_path"], score, json.dumps(expl[i]), computed_at),
                 )
+                if cur.fetchone() is None:
+                    # frozen: report the stored (linked) row, never the fresh score
+                    cur.execute("""SELECT node_path::text, score::float8, contributions FROM analytics.risk_score
+                                    WHERE model_version_id = %s AND person_ref = %s""", (mv["model_version_id"], row["person_ref"]))
+                    node, stored, contrib_stored = cur.fetchone()
+                    out.append({"personRef": row["person_ref"], "nodePath": node, "score": stored, "contributions": contrib_stored})
+                    continue
                 out.append({"personRef": row["person_ref"], "nodePath": row["node_path"], "score": score,
                             "contributions": expl[i]})
     return {"modelVersionId": mv["model_version_id"], "modelName": mv["model_name"], "version": mv["version"],
