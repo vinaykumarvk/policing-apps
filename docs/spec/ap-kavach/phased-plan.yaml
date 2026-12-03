@@ -896,3 +896,6 @@ amendments:
   - id: AM-FLAKY-TC044
     text: "forensic crud.test.ts TC-044 (idempotency-key replay) fails intermittently (seen in P01 re-run, P06, P07): the shared idempotency middleware (packages/api-core idempotency.ts ~l.71) stores the cached response only after the reply is sent, so a fast replay can miss it. P09 (first phase in api-core after P07) fixes the race (reserve the key before handling; concurrent replay waits or gets 409 IN_PROGRESS per existing contract codes) and adds a concurrency test that runs 50 times without failure."
     moves: {to: P09}
+  - id: AM-P16-BOUNDARY
+    text: "Operator decision 2026-12-03: district/mandal boundaries come from OpenStreetMap (ODbL-1.0). P19 (demo bundle) loads them into analytics.area_boundary from a pinned OSM extract via an open-source pipeline, records source/date/licence, shows the attribution '© OpenStreetMap contributors' on every map, and keeps derived boundary data under ODbL (share-alike). The operator then performs the Survey of India depiction check (AMB-28) before AC-011-5 sign-off."
+    moves: {to: P19}
