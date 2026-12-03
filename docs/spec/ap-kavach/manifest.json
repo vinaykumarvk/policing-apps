@@ -638,7 +638,7 @@
     },
     {
       "id": "PPB-002",
-      "text": "kavach-api keeps the logout deny-list and sign-in rate limiter in process memory: before running more than one replica, move the deny-list to the database and give the rate limiter a shared store (and set trustProxy correctly behind the proxy); sticky sessions are only a stop-gap (operator item O-8). The single-host demo bundle runs one replica."
+      "text": "kavach-api keeps the logout deny-list and sign-in rate limiter in process memory: before running more than one replica, move the deny-list to the database and give the rate limiter a shared store (and set trustProxy correctly behind the proxy); sticky sessions are only a stop-gap (operator item O-8). The single-host demo bundle runs one replica. Also P11 security review S4: sign-off route rate-limit counters are per route and per replica \u2014 same shared-store fix."
     }
   ],
   "operator_inputs_needed": [
