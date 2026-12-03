@@ -76,7 +76,7 @@
         "docs/spec/ap-kavach/ux/developer_handoff.json"
       ],
       "validator": "pass",
-      "notes": "17 screens; Telugu copy is draft — native-speaker review required before release",
+      "notes": "17 screens; Telugu copy is draft \u2014 native-speaker review required before release",
       "decisions": {
         "query_console_access": "all officers at own node + Analysts",
         "legacy_approvals": "basis field added (LLD FR-012)",
@@ -142,9 +142,9 @@
         "manual": 17
       },
       "uncovered_acs": 0,
-      "ambiguities": "30 resolved in requirements v1.8 §9 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
+      "ambiguities": "30 resolved in requirements v1.8 \u00a79 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
       "version": "1.1",
-      "interpretations": "R-01..R-06 confirmed in requirements v1.9 §9.1"
+      "interpretations": "R-01..R-06 confirmed in requirements v1.9 \u00a79.1"
     },
     "phased_plan": {
       "status": "complete",
@@ -635,6 +635,10 @@
     {
       "id": "PPB-001",
       "text": "Close the Telugu-name masking gap (FR-004/005) before any real data reaches a cloud LLM"
+    },
+    {
+      "id": "PPB-002",
+      "text": "kavach-api keeps the logout deny-list and sign-in rate limiter in process memory: before running more than one replica, move the deny-list to the database and give the rate limiter a shared store (and set trustProxy correctly behind the proxy); sticky sessions are only a stop-gap (operator item O-8). The single-host demo bundle runs one replica."
     }
   ],
   "operator_inputs_needed": [
@@ -669,7 +673,7 @@
         "exit": 0,
         "criteria": {
           "P01-X1": "ok",
-          "P01-X2": "ok (exit 0; see evidence §8 for DB_READY in the default env)",
+          "P01-X2": "ok (exit 0; see evidence \u00a78 for DB_READY in the default env)",
           "P01-X3": "ok",
           "P01-X4": "ok",
           "P01-X5": "ok"
@@ -791,7 +795,7 @@
         }
       },
       "reviewer_notes": [
-        "review criterion 'aria-pressed per option' vs LLD §4.2/TC-021 menuitemradio aria-checked: implemented per LLD"
+        "review criterion 'aria-pressed per option' vs LLD \u00a74.2/TC-021 menuitemradio aria-checked: implemented per LLD"
       ],
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P04-evidence.md"
@@ -1192,8 +1196,8 @@
         "estimate_method": "turn-count-fallback"
       },
       "phases": {
-        "P04": "part 1 (infrastructure, platform-web, domain fonts) — GREEN locally",
-        "P09": "kavach-ui part — pending"
+        "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
+        "P09": "kavach-ui part \u2014 pending"
       }
     },
     "FR-002": {
