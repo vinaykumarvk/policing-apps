@@ -1,0 +1,156 @@
+/**
+ * DLQ replay (LLD FR-009 §6.1; T-EV-08; AC-009-4; INT-KAFKA-FIR-DLQ `replay`).
+ *   npx tsx apps/kavach-api/scripts/replay-dlq.ts --actor <platform user id> [--key <fir_id:version>]
+ *       [--from-offset <n>] [--to-offset <n>] [--dry-run]
+ * OPERATOR ACTION on any deployed stack (phased plan P10 rollback_retry). Snapshot of the DLQ end offsets at start
+ * (records appended during the replay are not replayed); a fresh, never-committing consumer group reads from the
+ * beginning; each valid DLQ record's original key/value is re-published unchanged to cctns.fir.v1 with the idempotent
+ * producer (acks -1, fir_id partitioner). Replay is safe: the consumer de-duplicates by key. The DLQ is not truncated.
+ * One audit row `dlq.replay`. Env: KAFKA_BROKERS, KAVACH_WORKER_DATABASE_URL (else KAVACH_DATABASE_URL).
+ */
+import type { Kafka } from "kafkajs";
+import type { Pool } from "pg";
+import { FIR_DLQ_TOPIC, FIR_TOPIC, createIdempotentProducer, createKafka, validateDlqRecord, type FirDlqRecord } from "@puda/api-integrations";
+import { createKavachPool } from "../src/db";
+
+export interface ReplayOptions {
+  actor: string;
+  key?: string;
+  fromOffset?: bigint;
+  toOffset?: bigint;
+  dryRun?: boolean;
+  /** stop waiting after this long (default 60 s) */
+  timeoutMs?: number;
+}
+
+export function parseReplayArgs(argv: string[]): ReplayOptions {
+  const get = (f: string) => {
+    const i = argv.indexOf(f);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const actor = get("--actor");
+  if (!actor || !actor.trim()) throw new Error("--actor is required");
+  const key = get("--key");
+  if (key !== undefined && !/^[0-9]+:[0-9]+$/.test(key)) throw new Error("--key must be <fir_id>:<record_version>");
+  const off = (f: string) => {
+    const v = get(f);
+    if (v === undefined) return undefined;
+    if (!/^\d{1,19}$/.test(v)) throw new Error(`${f} must be a non-negative integer`);
+    return BigInt(v);
+  };
+  return { actor: actor.trim(), key, fromOffset: off("--from-offset"), toOffset: off("--to-offset"), dryRun: argv.includes("--dry-run") };
+}
+
+export async function replayDlq(kafka: Kafka, pool: Pick<Pool, "query">, o: ReplayOptions): Promise<{ replayed: number; skipped: number; matched: number }> {
+  const admin = kafka.admin();
+  await admin.connect();
+  let high: Map<number, bigint>;
+  try {
+    high = new Map((await admin.fetchTopicOffsets(FIR_DLQ_TOPIC)).map((p) => [p.partition, BigInt(p.high)]));
+  } finally {
+    await admin.disconnect().catch(() => undefined);
+  }
+  const pending = new Set([...high.entries()].filter(([, h]) => h > 0n).map(([p]) => p));
+  let replayed = 0;
+  let skipped = 0;
+  let matched = 0;
+  const toSend: Array<{ key: string; value: string }> = [];
+
+  if (pending.size > 0) {
+    const consumer = kafka.consumer({ groupId: `kavach-dlq-replay-${Date.now()}`, sessionTimeout: 30000 });
+    await consumer.connect();
+    try {
+      await consumer.subscribe({ topic: FIR_DLQ_TOPIC, fromBeginning: true });
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("replay timed out before reaching the DLQ end offsets")), o.timeoutMs ?? 60_000);
+        consumer
+          .run({
+            autoCommit: false,
+            eachMessage: async ({ partition, message }) => {
+              const off = BigInt(message.offset);
+              const end = high.get(partition) ?? 0n;
+              if (off < end) {
+                const inRange = (o.fromOffset === undefined || off >= o.fromOffset) && (o.toOffset === undefined || off <= o.toOffset);
+                let rec: FirDlqRecord | null = null;
+                try {
+                  const v = JSON.parse(message.value?.toString("utf8") ?? "");
+                  rec = validateDlqRecord(v) ? (v as FirDlqRecord) : null;
+                } catch {
+                  rec = null;
+                }
+                if (inRange && (o.key === undefined || rec?.original_key === o.key)) {
+                  matched++;
+                  if (rec && rec.original_topic === FIR_TOPIC) toSend.push({ key: rec.original_key, value: rec.original_value });
+                  else skipped++;
+                }
+              }
+              if (off + 1n >= end) {
+                pending.delete(partition);
+                if (pending.size === 0) {
+                  clearTimeout(timer);
+                  resolve();
+                }
+              }
+            },
+          })
+          .catch(reject);
+      });
+    } finally {
+      await consumer.disconnect().catch(() => undefined);
+    }
+  }
+
+  if (!o.dryRun && toSend.length > 0) {
+    const producer = createIdempotentProducer(kafka);
+    await producer.connect();
+    try {
+      await producer.send({
+        topic: FIR_TOPIC,
+        acks: -1,
+        messages: toSend.map((m) => ({ key: m.key || null, value: m.value, headers: { "content-type": "application/json", schema: "cctns.fir.v1", producer: "dlq-replay" } })),
+      });
+      replayed = toSend.length;
+    } finally {
+      await producer.disconnect().catch(() => undefined);
+    }
+  }
+  const filters = { key: o.key ?? null, from_offset: o.fromOffset?.toString() ?? null, to_offset: o.toOffset?.toString() ?? null, dry_run: !!o.dryRun };
+  if (!o.dryRun) {
+    await pool.query(
+      `INSERT INTO kavach.audit_event (actor_user_id, action, resource, outcome, detail)
+       VALUES ($1, 'dlq.replay', 'kafka:cctns.fir.v1.dlq', 'ALLOWED', $2::jsonb)`,
+      [o.actor, JSON.stringify({ replayed, skipped, filters })],
+    );
+  }
+  return { replayed, skipped, matched };
+}
+
+async function main(): Promise<void> {
+  let opts: ReplayOptions;
+  try {
+    opts = parseReplayArgs(process.argv.slice(2));
+  } catch (e) {
+    console.error(`usage: replay-dlq.ts --actor <id> [--key <fir_id:version>] [--from-offset n] [--to-offset n] [--dry-run] (${(e as Error).message})`);
+    process.exit(2);
+  }
+  const url = process.env.KAVACH_WORKER_DATABASE_URL || process.env.KAVACH_DATABASE_URL;
+  if (!url) {
+    console.error("FATAL: KAVACH_WORKER_DATABASE_URL or KAVACH_DATABASE_URL must be set");
+    process.exit(1);
+  }
+  const kafka = createKafka(process.env);
+  const pool = createKavachPool(url);
+  try {
+    const r = await replayDlq(kafka, pool, opts);
+    console.log(JSON.stringify(opts.dryRun ? { dry_run: true, would_replay: r.matched - r.skipped, skipped: r.skipped } : { replayed: r.replayed, skipped: r.skipped }));
+  } finally {
+    await pool.end();
+  }
+}
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(`[replay-dlq] FAILED ${(e as Error).message}`);
+    process.exit(1);
+  });
+}

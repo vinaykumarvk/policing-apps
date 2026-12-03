@@ -10,8 +10,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
     "archiver": "^7.0.1",
     "docx": "^9.4.1",
+    "kafkajs": "^2.2.4",
     "pdfkit": "^0.16.0"
   },
   "peerDependencies": {
@@ -24,6 +27,7 @@
     "@types/pg": "^8.10.9",
     "pg": "^8.11.5",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "yaml": "^2.8.2"
   }
 }

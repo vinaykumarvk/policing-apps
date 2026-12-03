@@ -52,8 +52,14 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile.cctns-simulator
+    # FR-009 test environment (lld/FR-009-tests.md): the image's CMD runs the migrate job as cctns_sim_migrator before
+    # the server; the OAuth client kavach-connector carries the scrypt hash of the LLD test literal client secret
+    # (CCTNS_SIM_CLIENT_SECRET=test-secret-0123456789abcdef0123456789); "$$" escapes compose interpolation.
     environment:
       CCTNS_SIM_DATABASE_URL: postgres://cctns_sim_api:test@kavach-db:5432/cctns_sim
+      CCTNS_SIM_MIGRATOR_DATABASE_URL: postgres://cctns_sim_migrator:test@kavach-db:5432/cctns_sim
+      CCTNS_SIM_TOKEN_SECRET: kavach-test-only-token-secret-0123456789abcdef
+      CCTNS_SIM_CLIENTS: '[{"client_id":"kavach-connector","client_secret_hash":"scrypt$$16384$$8$$1$$J4kBvoQUf3Pfk3gKeZWa4g==$$yfBbESvPWI6Hm7/Hd4oIveBedCdOSgAJ6ZFDXYwVx98=","scopes":["cctns.fir.read","cctns.person.read","cctns.changes.read"]}]'
       DATABASE_SSL: "false"
       NODE_ENV: test
       PORT: "8080"

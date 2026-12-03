@@ -1,4 +1,4 @@
-import type { ConnectorResult } from "@puda/api-integrations";
+import { resolveConnectorMode, type ConnectorMode, type ConnectorResult } from "@puda/api-integrations";
 import type { DopamsSourceAdapter, NormalizedRecord } from "./types";
 
 /**
@@ -9,6 +9,8 @@ import type { DopamsSourceAdapter, NormalizedRecord } from "./types";
 export class CctnsAdapter implements DopamsSourceAdapter {
   name = "cctns";
   sourceType = "CCTNS" as const;
+  /** SU-CONNECTOR-MODE (AP KAVACH FR-009 §4.1): declared by CONNECTOR_MODE_<NAME>; behaviour unchanged. */
+  readonly mode: ConnectorMode = resolveConnectorMode(this.name);
 
   private enabled: boolean;
   private endpointUrl: string;

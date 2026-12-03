@@ -1,0 +1,9 @@
+{
+  "items": [
+    { "change_seq": 4, "fir_id": 104233, "ps_cd": "PS0413", "fir_reg_num": "PS0413/2026/00011", "record_version": 1, "change_type": "INSERT", "changed_at": "2026-11-30T10:15:03.000Z" },
+    { "change_seq": 5, "fir_id": 104233, "ps_cd": "PS0413", "fir_reg_num": "PS0413/2026/00011", "record_version": 2, "change_type": "UPDATE", "changed_at": "2026-11-30T10:15:04.000Z" }
+  ],
+  "next_after": 5,
+  "has_more": false,
+  "watermark": 5
+}

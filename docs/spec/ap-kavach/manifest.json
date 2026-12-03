@@ -1200,7 +1200,7 @@
         ],
         "open": [
           "M-2 (contract SessionResponse.token)",
-          "M-3 (LLD FR-004 §4.9 CMD)",
+          "M-3 (LLD FR-004 \u00a74.9 CMD)",
           "L-4 (trustProxy, P19)",
           "I-1 (pre-existing idempotency key scope)"
         ]
@@ -1217,6 +1217,47 @@
       ],
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P09-evidence.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      }
+    },
+    "P10": {
+      "name": "CCTNS connector, Kafka, enrichment worker (FR-009)",
+      "branch": "ap-kavach-p10",
+      "base": "c7da672",
+      "commits": [
+        "87de91e",
+        "99723f0",
+        "5991194",
+        "b142eaa"
+      ],
+      "executor_verdict": "all p10.sh criterion commands exit 0 on a fresh test-env (X1 48/48, X2 R-1 missing 0 / dup-after-dedup 0 / rolled-back 0, X3 p95 4.8 s max 5.1 s, X4 35 + dopams 420, V ok); p10.sh not run end-to-end (would recreate another executor's kavach-test-kavach-db-1); awaiting conductor re-run",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p10.sh",
+        "exit": null,
+        "criteria": {
+          "P10-X1": "ok (48/48)",
+          "P10-X2": "ok (THR-FR009-EXACTLY-ONCE)",
+          "P10-X3": "ok (p95 4.817 s, max 5.072 s)",
+          "P10-X4": "ok (35/35, dopams 420/420)",
+          "P10-V": "ok",
+          "P10-ENV": "not run (concurrent compose stack)"
+        }
+      },
+      "tests": {
+        "packages/api-integrations": "35/35",
+        "apps/kavach-api (all)": "121/121",
+        "baseline dopams/forensic/social-media": "420/435/578 DB_READY"
+      },
+      "amendments_requested": [
+        "E-1 AT-FR009-06 vs LLD FR-009 \u00a74.4 step 4 (docs/reviews/P10-escalation.md)"
+      ],
+      "escalated": true,
+      "escalation": "docs/reviews/P10-escalation.md (E-1, non-blocking for the check)",
+      "evidence": "docs/reviews/ap-kavach-P10-evidence.md",
       "tokens": {
         "estimate_method": "turn-count-fallback",
         "budget": null,
@@ -1305,6 +1346,15 @@
         "overage_ratio": null,
         "trigger_fired": false,
         "estimate_method": "turn-count-fallback (executor + 2 forks ~397k + ~442k subagent tokens)"
+      }
+    },
+    "FR-009": {
+      "tokens": {
+        "budget": null,
+        "actual": null,
+        "overage_ratio": null,
+        "trigger_fired": false,
+        "estimate_method": "turn-count-fallback"
       }
     }
   }

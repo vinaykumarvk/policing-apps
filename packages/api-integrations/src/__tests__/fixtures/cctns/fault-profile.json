@@ -1,0 +1,9 @@
+{
+  "description": "FX-009-03 / FX-009-04 fault profiles for the /changes endpoint (status sequence per call; the last entry repeats)",
+  "transient": [
+    { "status": 503, "error": "CCTNS_UNAVAILABLE", "retry_after": 1 },
+    { "status": 503, "error": "CCTNS_UNAVAILABLE", "retry_after": 1 },
+    { "status": 200 }
+  ],
+  "outage": [{ "status": 503, "error": "CCTNS_UNAVAILABLE", "retry_after": 5 }]
+}
