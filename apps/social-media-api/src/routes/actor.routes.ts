@@ -187,7 +187,8 @@ export async function registerActorRoutes(app: FastifyInstance): Promise<void> {
             `INSERT INTO classification_result (entity_type, entity_id, category, risk_score, risk_factors, taxonomy_version_id)
              VALUES ('sm_content', $1, $2, $3, $4, $5)
              ON CONFLICT (entity_type, entity_id) DO UPDATE SET
-               category = $2, risk_score = $3, risk_factors = $4, taxonomy_version_id = $5, updated_at = now()`,
+               category = $2, risk_score = $3, risk_factors = $4, taxonomy_version_id = $5, updated_at = now()
+             WHERE classification_result.review_status IS DISTINCT FROM 'REVIEWED'`, // P12-R6: signed rows keep the signed content
             [item.content_id, classification.category, classification.riskScore, JSON.stringify(classification.factors), classification.taxonomyVersionId || null],
           );
         }

@@ -10,10 +10,11 @@
  *  - startupRegistryCheck: FR-012-legacy §4.2 "startup check" — index.ts exits 1 when a trg_gate table has no handler.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { createDelegationAuth, createJwksResolver } from "@policing-platform/authz";
 import {
   assertRegistryComplete,
+  logAuditFailure,
   registerAiSignoffRoutes,
   resolveSignoffPrincipal,
   toSignoffError,
@@ -34,7 +35,7 @@ function eventTypeOf(e: SignoffAuditEntry): string {
 }
 
 /** LLD FR-012 §8.2 adapter: audit_log (entity ai_output, actor = the local account of the platform username). */
-export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
+async function writeSignoffAudit(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
   const resourceId = e.resource.split(":").slice(1).join(":");
   const entityId = UUID_RE.test(resourceId) ? resourceId : ZERO_UUID;
   const status = e.outcome === "ALLOWED" ? 200 : e.outcome === "ERROR" ? 500 : 403;
@@ -55,27 +56,50 @@ export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query">
   );
 }
 
+/**
+ * LLD FR-012 §8.2 adapter, never silent (security repair P12-R3, extends S-08 to the sign-off path): a failed audit write
+ * after a committed sign-off is logged as a structured error with the metric name `audit_write_failed_total`.
+ */
+export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
+  await writeSignoffAudit(e, db).catch((err: unknown) => logAuditFailure("social-media", e.action, err));
+}
+
 /** ai_output.raise (api.openapi x-audit-action of the raise paths): ids and types only. */
-export async function auditRaise(
-  r: { outputId: string; outputType: string; subjectRef: string; requestedBy: string; requestId: string; actorUserId?: string | null },
-  db: Pick<Pool, "query"> = pool,
-): Promise<void> {
-  await db
-    .query(
-      `INSERT INTO audit_log (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, request_id, response_status, created_at)
-       VALUES ('ai_output', $1::uuid, 'AI_OUTPUT_RAISE', 'OFFICER', COALESCE($2::uuid, $3::uuid), $4::jsonb, $5, 200, NOW())`,
-      [
-        r.outputId,
-        r.actorUserId && UUID_RE.test(r.actorUserId) ? r.actorUserId : null,
-        ZERO_UUID,
-        JSON.stringify({ action: "ai_output.raise", outputType: r.outputType, subjectRef: r.subjectRef, requestedBy: r.requestedBy }),
-        r.requestId,
-      ],
-    )
-    .catch((err: unknown) => {
-      // security review S-08: an audit write failure is never silent (structured error log + metric name)
-      console.error(JSON.stringify({ level: "error", app: "social-media", action: "ai_output.raise", metric: "audit_write_failed_total", error: (err as Error)?.message ?? String(err) }));
-    });
+type RaiseAudit = { outputId: string; outputType: string; subjectRef: string; requestedBy: string; requestId: string; actorUserId?: string | null };
+
+async function writeRaiseAudit(r: RaiseAudit, db: Pick<Pool, "query">): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_log (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, request_id, response_status, created_at)
+     VALUES ('ai_output', $1::uuid, 'AI_OUTPUT_RAISE', 'OFFICER', COALESCE($2::uuid, $3::uuid), $4::jsonb, $5, 200, NOW())`,
+    [
+      r.outputId,
+      r.actorUserId && UUID_RE.test(r.actorUserId) ? r.actorUserId : null,
+      ZERO_UUID,
+      JSON.stringify({ action: "ai_output.raise", outputType: r.outputType, subjectRef: r.subjectRef, requestedBy: r.requestedBy }),
+      r.requestId,
+    ],
+  );
+}
+
+/** ai_output.raise after the raise COMMITTED (own connection); failures logged (security review S-08). */
+export async function auditRaise(r: RaiseAudit, db: Pick<Pool, "query"> = pool): Promise<void> {
+  await writeRaiseAudit(r, db).catch((err: unknown) => logAuditFailure("social-media", "ai_output.raise", err));
+}
+
+/**
+ * ai_output.raise INSIDE the caller's open transaction (security repair P12-R3): the audit row commits or rolls back
+ * with the raise, so a rolled-back raise leaves no AI_OUTPUT_RAISE row. A SAVEPOINT keeps an audit write failure from
+ * aborting the caller's transaction (it is logged with audit_write_failed_total instead).
+ */
+export async function auditRaiseInTx(r: RaiseAudit, client: Pick<PoolClient, "query">): Promise<void> {
+  await client.query("SAVEPOINT ai_output_raise_audit");
+  try {
+    await writeRaiseAudit(r, client);
+    await client.query("RELEASE SAVEPOINT ai_output_raise_audit");
+  } catch (err) {
+    await client.query("ROLLBACK TO SAVEPOINT ai_output_raise_audit");
+    logAuditFailure("social-media", "ai_output.raise", err);
+  }
 }
 
 /** Expiry sweep audit (ai_output.expire, count only). */

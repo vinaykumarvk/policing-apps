@@ -14,6 +14,7 @@ import type { Pool } from "pg";
 import { createDelegationAuth, createJwksResolver } from "@policing-platform/authz";
 import {
   assertRegistryComplete,
+  logAuditFailure,
   registerAiSignoffRoutes,
   resolveSignoffPrincipal,
   type LegacySignoffDeps,
@@ -33,7 +34,7 @@ function eventTypeOf(e: SignoffAuditEntry): string {
 }
 
 /** LLD FR-012 §8.2 adapter: audit_event (entity ai_output, actor = the local account of the platform username). */
-export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
+async function writeSignoffAudit(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
   const resourceId = e.resource.split(":").slice(1).join(":");
   const entityId = UUID_RE.test(resourceId) ? resourceId : ZERO_UUID;
   const status = e.outcome === "ALLOWED" ? 200 : e.outcome === "ERROR" ? 500 : 403;
@@ -52,6 +53,14 @@ export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query">
       status,
     ],
   );
+}
+
+/**
+ * LLD FR-012 §8.2 adapter, never silent (security repair P12-R3, extends S-08 to the sign-off path): a failed audit write
+ * after a committed sign-off is logged as a structured error with the metric name `audit_write_failed_total`.
+ */
+export async function auditSignoff(e: SignoffAuditEntry, db: Pick<Pool, "query"> = pool): Promise<void> {
+  await writeSignoffAudit(e, db).catch((err: unknown) => logAuditFailure("forensic", e.action, err));
 }
 
 /** ai_output.raise (api.openapi x-audit-action of the raise paths): ids and types only. */

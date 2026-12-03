@@ -182,3 +182,23 @@ export async function asRuntimeLogin<T>(
     await c.end();
   }
 }
+
+/**
+ * Test-only: age a PENDING output past its expiry and mark it EXPIRED, as the expiry sweep would after expires_at.
+ * expires_at is immutable for every login (trg_ai_output_immutable), so the throwaway superuser test login skips the
+ * triggers for this one statement (session_replication_role = replica, transaction-local). Security repair P12-R1.
+ */
+export async function forceExpireOutput(pool: { connect(): Promise<{ query: (sql: string, params?: unknown[]) => Promise<unknown>; release(): void }> }, outputId: string): Promise<void> {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL session_replication_role = replica");
+    await c.query(`UPDATE ai_output SET expires_at = now() - interval '1 minute', status = 'EXPIRED' WHERE output_id = $1::uuid AND status = 'PENDING_REVIEW'`, [outputId]);
+    await c.query("COMMIT");
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw e;
+  } finally {
+    c.release();
+  }
+}

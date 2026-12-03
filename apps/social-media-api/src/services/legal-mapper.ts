@@ -121,15 +121,7 @@ export async function getMappings(entityType: string, entityId: string): Promise
 // confirm / review (S-7, S-8) are sign-offs: the legal_mapping LegacyStateHandler (ai-signoff-registry.ts) is the only
 // writer of the confirmed / reviewer_status state; legal.routes.ts wraps signOffAndApply.
 
-export async function addManualMapping(entityType: string, entityId: string, statuteId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence,
-       confidence_score, confirmed, confirmed_by, confirmed_at, reviewer_status)
-     VALUES ($1, $2, $3, 'MANUAL', 100, 100, true, $4, now(), 'APPROVED') RETURNING *`,
-    [entityType, entityId, statuteId, userId]
-  );
-  return result.rows[0];
-}
+// addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).
 
 export async function getStatutes(searchTerm?: string): Promise<DbRow[]> {
   const baseQuery = `SELECT s.*,

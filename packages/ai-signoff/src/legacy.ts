@@ -191,3 +191,35 @@ export async function dbContentHash(client: Pick<PoolClient, "query">, table: st
 export function legacyBackfillRequester(app: Exclude<AppId, "kavach">): string {
   return `system:${app}:legacy-backfill`;
 }
+
+/**
+ * requested_by of a LAZILY re-raised output (§4.4) — security repair P12-R1 (self-approval after expiry).
+ * A lazy raise must never launder a known human requester into `system:<app>:legacy-backfill`: otherwise the officer
+ * who requested an approval waits for the output to expire and then signs the lazily raised replacement himself
+ * (AI_SIGNOFF_SELF would compare against the system requester). Resolution order:
+ *   1. the most recent HUMAN requester of any earlier output for the same subject (expired, rejected or pending);
+ *   2. the legacy row's own requester / creator (`rowUserId`, a user_account id), when the table records one;
+ *   3. only then `system:<app>:legacy-backfill` (a pre-002 row nobody requested through the gate).
+ * Runs in the sign-off transaction; reads ai_output (runtime logins may read it) and user_account.
+ */
+export async function lazyRaiseRequester(
+  client: Pick<PoolClient, "query">,
+  app: Exclude<AppId, "kavach">,
+  subjectRef: string,
+  rowUserId?: string | null,
+): Promise<string> {
+  const prior = await client.query(
+    `SELECT requested_by FROM ai_output
+      WHERE app = $1 AND subject_ref = $2 AND requested_by NOT LIKE 'system:%'
+      ORDER BY created_at DESC LIMIT 1`,
+    [app, subjectRef],
+  );
+  const human = prior.rows[0]?.requested_by as string | undefined;
+  if (human) return human;
+  if (rowUserId) {
+    const u = await client.query(`SELECT username FROM user_account WHERE user_id::text = $1 LIMIT 1`, [rowUserId]);
+    const name = u.rows[0]?.username as string | undefined;
+    if (name && name.trim() !== "") return name;
+  }
+  return legacyBackfillRequester(app);
+}

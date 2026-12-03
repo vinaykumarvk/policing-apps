@@ -7,8 +7,8 @@
 import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
-import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, gateRows, inject, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
-import { getClient, query } from "../db";
+import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, forceExpireOutput, gateRows, inject, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
+import { getClient, pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
 import { raiseLegalMappingOutput, raiseReportOutput } from "../ai-signoff-registry";
 import {
@@ -218,6 +218,21 @@ describe("F-1 / F-2 / F-3 legal mapping sign-offs", () => {
     expect(after.statusCode, after.body).toBe(201);
   });
 
+  it.skipIf(!DB_READY)("security repair P12-R2: manual add — entity type matched case-insensitively (409 on a pending AI row), unknown type → 400, missing / out-of-jurisdiction entity → 404", async () => {
+    const caseId = await newCase(ctx.gntUnit.unitId, "P12-R2 manual alias probe");
+    const statute = await anyStatute(9);
+    await newMapping(caseId, "AUTO", 9);
+    const copy = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: " Forensic_Case ", entityId: caseId, statuteId: statute });
+    expectError(copy, 409, "CONFLICT");
+    expectError(await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "case", entityId: caseId, statuteId: statute }), 400, "UNKNOWN_ENTITY_TYPE");
+    expect((await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: "00000000-0000-4000-8000-000000000001", statuteId: statute })).statusCode).toBe(404);
+    expect((await inject(ctx.app, ctx.krs.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: caseId, statuteId: await anyStatute(10) })).statusCode).toBe(404);
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [caseId])).rows[0].n).toBe(0);
+    const ok = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "FORENSIC_CASE", entityId: caseId, statuteId: await anyStatute(10) });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(json(ok).entity_type).toBe("forensic_case");
+  });
+
   it.skipIf(!DB_READY)("DB gate: entering CONFIRMED (or the approved_by stamp alone) on an AI row without a signed output → AI_GATE_SIGNOFF_REQUIRED; AUTO→MANUAL relabel → AI_GATE_ORIGIN_ONE_WAY", async () => {
     const id = await newMapping(gntCase);
     expect(await sqlError(`UPDATE legal_mapping SET state_id = 'CONFIRMED' WHERE mapping_id = $1`, [id])).toBe("AI_GATE_SIGNOFF_REQUIRED");
@@ -343,6 +358,41 @@ describe("F-7 report transitions", () => {
     expect(own.statusCode, own.body).toBe(201);
   });
 
+  it.skipIf(!DB_READY)("security repair P12-R1: after the requester's draft output EXPIRES, the requester's APPROVE re-raises AS the requester → 403 AI_SIGNOFF_SELF; another officer signs (S-04 intent kept)", async () => {
+    const id = await newReport(rptCase, true);
+    const c = await getClient();
+    let first: string;
+    try {
+      await c.query("BEGIN");
+      first = await raiseReportOutput(c, id, ctx.supA.username);
+      await c.query("COMMIT");
+    } catch (e) {
+      await c.query("ROLLBACK");
+      throw e;
+    } finally {
+      c.release();
+    }
+    await forceExpireOutput(pool, first!);
+    const approve = { transitionId: "APPROVE", decision: "CONCUR", basis: GOOD_BASIS };
+    expectError(await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, approve), 403, "AI_SIGNOFF_SELF");
+    expect((await query(`SELECT state_id, approved_at FROM report WHERE report_id = $1`, [id])).rows[0]).toMatchObject({ state_id: "PENDING_APPROVAL", approved_at: null });
+    expect((await gateRows(query, `report:${id}`)).signoffs).toHaveLength(0);
+    const ok = await inject(ctx.app, ctx.supB.token, "POST", `/api/v1/reports/${id}/transition`, approve);
+    expect(ok.statusCode, ok.body).toBe(200);
+    const g = await gateRows(query, `report:${id}`);
+    expect(g.outputs.map((o: { requested_by: string }) => o.requested_by)).toEqual([ctx.supA.username.toLowerCase(), ctx.supA.username.toLowerCase()]);
+    expect(g.signoffs).toEqual([expect.objectContaining({ signer_user_id: ctx.supB.username.toLowerCase() })]);
+  });
+
+  it.skipIf(!DB_READY)("security repair P12-R1: a lazily raised report output carries the report's author (created_by) — the author cannot sign it", async () => {
+    const id = await newReport(rptCase, true);
+    await query(`UPDATE report SET created_by = $2 WHERE report_id = $1`, [id, ctx.supA.userId]);
+    const approve = { transitionId: "APPROVE", decision: "CONCUR", basis: GOOD_BASIS };
+    expectError(await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, approve), 403, "AI_SIGNOFF_SELF");
+    const ok = await inject(ctx.app, ctx.supB.token, "POST", `/api/v1/reports/${id}/transition`, approve);
+    expect(ok.statusCode, ok.body).toBe(200);
+  });
+
   it.skipIf(!DB_READY)("contentHash mismatch (content edited after the output was raised) → 409 CONFLICT, nothing signed", async () => {
     const id = await newReport(rptCase, true);
     const c = await getClient();
@@ -427,5 +477,23 @@ describe("TS-FR012-INT-03 cross-cutting", () => {
     const inv2 = await query(`SELECT count(*)::int AS n FROM ai_output_use u JOIN ai_output o USING (output_id) WHERE o.subject_ref IS DISTINCT FROM u.subject_ref`);
     expect(inv1.rows[0].n).toBe(0);
     expect(inv2.rows[0].n).toBe(0);
+  });
+});
+
+describe("security repair P12-R3: sign-off audit failures are never silent", () => {
+  it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
+    const { auditSignoff } = await import("../ai-signoff-audit");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;
+      await expect(
+        auditSignoff({ actorUserId: "probe", action: "signoff.submit", resource: "ai_output:x", scopePaths: [], outcome: "ALLOWED", requestId: "r-1", detail: {} }, failing),
+      ).resolves.toBeUndefined();
+      const logged = spy.mock.calls.map((c) => String(c[0])).find((l) => l.includes("audit_write_failed_total"));
+      expect(logged).toBeDefined();
+      expect(JSON.parse(logged!)).toMatchObject({ level: "error", app: "forensic", action: "signoff.submit", metric: "audit_write_failed_total" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

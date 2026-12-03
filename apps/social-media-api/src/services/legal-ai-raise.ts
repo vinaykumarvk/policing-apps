@@ -5,6 +5,7 @@
  */
 import { pool } from "../db";
 import { raiseLegalSuggestion } from "../ai-signoff-registry";
+import { lockLegalMappingKey } from "./legal-manual-mapping";
 
 export const LEGAL_MAPPER_REQUESTER = "system:social-media:legal-mapper";
 
@@ -13,6 +14,8 @@ export async function insertAiLegalMapping(insertSql: string, params: unknown[])
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    // security repair P12-R2: serialise with the guarded manual add on (entity_type, entity_id, statute_id) = $1..$3
+    await lockLegalMappingKey(client, String(params[0]), String(params[1]), String(params[2]));
     const ins = await client.query(insertSql, params);
     const row = ins.rows[0] as Record<string, unknown>;
     const outputId = await raiseLegalSuggestion(client, row.mapping_id as string, LEGAL_MAPPER_REQUESTER);

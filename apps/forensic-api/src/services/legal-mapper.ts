@@ -1,4 +1,5 @@
 import { query } from "../db";
+import { lockLegalMappingKey } from "./legal-manual-mapping";
 
 type DbRow = Record<string, unknown>;
 
@@ -49,7 +50,8 @@ export async function autoMapEntity(entityType: string, entityId: string, text: 
   const mappings: DbRow[] = [];
 
   for (const suggestion of suggestions) {
-    // Check if mapping already exists
+    // security repair P12-R2: serialise with the guarded manual add (same advisory key), then check
+    await lockLegalMappingKey(db, entityType, entityId, suggestion.statuteId);
     const existing = await db.query(
       `SELECT 1 FROM legal_mapping WHERE entity_type = $1 AND entity_id = $2 AND statute_id = $3`,
       [entityType, entityId, suggestion.statuteId]
@@ -83,14 +85,7 @@ export async function getMappings(entityType: string, entityId: string): Promise
 // confirmMapping was removed in P12 (FR-012-legacy §5 F-1): confirming is a sign-off — PATCH /legal/mappings/:id/confirm
 // is a thin wrapper over signOffAndApply and the registry (ai-signoff-registry.ts) writes the confirmed state.
 
-export async function addManualMapping(entityType: string, entityId: string, statuteId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence, confirmed, confirmed_by, confirmed_at)
-     VALUES ($1, $2, $3, 'MANUAL', 100, true, $4, now()) RETURNING *`,
-    [entityType, entityId, statuteId, userId]
-  );
-  return result.rows[0];
-}
+// addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).
 
 export async function getStatutes(searchTerm?: string): Promise<DbRow[]> {
   if (searchTerm) {

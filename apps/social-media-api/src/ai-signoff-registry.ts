@@ -11,7 +11,7 @@ import type { PoolClient } from "pg";
 import {
   SignoffError,
   dbContentHash,
-  legacyBackfillRequester,
+  lazyRaiseRequester,
   nodePathForUnit,
   raiseOutput,
   signoffError,
@@ -153,7 +153,7 @@ const legalMappingHandler: LegacyStateHandler = {
     if (row.confirmed === true || row.reviewer_status === "APPROVED" || row.reviewer_status === "REJECTED") {
       throw signoffError("AI_SIGNOFF_NOT_PENDING");
     }
-    return raiseLegalSuggestion(client, pk, legacyBackfillRequester(APP));
+    return raiseLegalSuggestion(client, pk, await lazyRaiseRequester(client, APP, `legal_mapping:${pk}`));
   },
   async apply(client, pk, outcome, ctx) {
     const actor = await localActor(client, ctx.signer.userId);
@@ -224,7 +224,7 @@ const classificationHandler: LegacyStateHandler = {
         factors: c.risk_factors ?? [],
       },
       modelRef: MODEL_REF,
-      requestedBy: legacyBackfillRequester(APP),
+      requestedBy: await lazyRaiseRequester(client, APP, `classification_result:${pk}`),
     });
     await client.query(`UPDATE classification_result SET ai_output_id = $1::uuid WHERE classification_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -276,7 +276,7 @@ const reportInstanceHandler: LegacyStateHandler = {
     return h !== null && (payload as { contentHash?: unknown }).contentHash === h;
   },
   async lazyRaise(client, pk) {
-    const r = await client.query(`SELECT ai_assisted, state_id, approved_by, exported_at FROM report_instance WHERE report_id = $1::uuid FOR UPDATE`, [pk]);
+    const r = await client.query(`SELECT ai_assisted, state_id, approved_by, exported_at, created_by FROM report_instance WHERE report_id = $1::uuid FOR UPDATE`, [pk]);
     const row = r.rows[0];
     if (!row) throw signoffError("NOT_FOUND");
     if (row.ai_assisted !== true) throw signoffError("NOT_FOUND", "The report is not AI-assisted");
@@ -289,7 +289,8 @@ const reportInstanceHandler: LegacyStateHandler = {
       nodePath: await reportNode(client, pk),
       payload: p!.payload,
       modelRef: MODEL_REF,
-      requestedBy: legacyBackfillRequester(APP),
+      // security repair P12-R1: the expired draft's requester (else the report's author) stays the requester
+      requestedBy: await lazyRaiseRequester(client, APP, `report_instance:${pk}`, row.created_by),
     });
     if (!approved) await client.query(`UPDATE report_instance SET ai_output_id = $1::uuid WHERE report_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -354,7 +355,7 @@ const smAlertHandler: LegacyStateHandler = {
     if (row.escalation_source !== null && row.escalation_source !== "AI") {
       throw new SignoffError("CONFLICT", 409, "The escalation is not AI-sourced; it needs no AI sign-off");
     }
-    return raiseAlertEscalation(client, pk, legacyBackfillRequester(APP), row.escalation_reason ?? null);
+    return raiseAlertEscalation(client, pk, await lazyRaiseRequester(client, APP, `sm_alert:${pk}`), row.escalation_reason ?? null);
   },
   async apply(client, pk, outcome, ctx) {
     const actor = await localActor(client, ctx.signer.userId);

@@ -16,7 +16,7 @@ import type { PoolClient } from "pg";
 import { raiseOutput, resolveSignoffPrincipal, signoffError } from "@puda/ai-signoff";
 import { pool } from "../db";
 import { reportNode, reportPayload } from "../ai-signoff-registry";
-import { auditRaise } from "../ai-signoff-audit";
+import { auditRaise, auditRaiseInTx } from "../ai-signoff-audit";
 
 const APP = "social-media" as const;
 const MODEL_REF_DEFAULT = "llm:report-generate";
@@ -89,6 +89,7 @@ export async function linkGeneratedDraft(client: PoolClient, req: FastifyRequest
     requestedBy,
   });
   await client.query(`UPDATE report_instance SET ai_output_id = $1::uuid WHERE report_id = $2::uuid`, [outputId, reportId]);
-  await auditRaise({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: `report_instance:${reportId}`, requestedBy, requestId: String(req.id), actorUserId: req.authUser?.userId ?? null });
+  // security repair P12-R3: in the caller's save transaction — a rolled-back save leaves no AI_OUTPUT_RAISE audit row
+  await auditRaiseInTx({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: `report_instance:${reportId}`, requestedBy, requestId: String(req.id), actorUserId: req.authUser?.userId ?? null }, client);
   return outputId;
 }

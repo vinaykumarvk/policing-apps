@@ -145,7 +145,8 @@ export async function ingestItems(
         await query(
           `INSERT INTO classification_result (entity_type, entity_id, category, risk_score, risk_factors, review_status, classified_by_llm, llm_confidence, pipeline_metadata)
            VALUES ('content_item', $1, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (entity_type, entity_id) DO UPDATE SET risk_score = EXCLUDED.risk_score, review_status = EXCLUDED.review_status, classified_by_llm = EXCLUDED.classified_by_llm, llm_confidence = EXCLUDED.llm_confidence, pipeline_metadata = EXCLUDED.pipeline_metadata, updated_at = NOW()`,
+           ON CONFLICT (entity_type, entity_id) DO UPDATE SET risk_score = EXCLUDED.risk_score, review_status = EXCLUDED.review_status, classified_by_llm = EXCLUDED.classified_by_llm, llm_confidence = EXCLUDED.llm_confidence, pipeline_metadata = EXCLUDED.pipeline_metadata, updated_at = NOW()
+           WHERE classification_result.review_status IS DISTINCT FROM 'REVIEWED'`, // P12-R6: a signed (REVIEWED) row keeps the content that was signed
           [contentId, classification.category, classification.riskScore, JSON.stringify(classification.factors || []), reviewStatus, classification.llmUsed, classification.llmConfidence ?? null, JSON.stringify(pipelineMetadata)],
         );
       } catch (err) {

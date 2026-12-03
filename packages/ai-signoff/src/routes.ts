@@ -125,6 +125,17 @@ function withinScope(nodePath: string, scope: readonly string[]): boolean {
 }
 
 /**
+ * Security repair P12-R3 (extends security review S-08 to the sign-off path): an audit write failure after a committed
+ * (or refused) sign-off is never silent — structured error log with the metric name `audit_write_failed_total`
+ * (request logger when there is one, stderr otherwise). The HTTP outcome is unchanged (the sign-off already committed).
+ */
+export function logAuditFailure(app: string, action: string, err: unknown, log?: { error: (o: object, msg?: string) => void } | null): void {
+  const rec = { level: "error", app, action, metric: "audit_write_failed_total", error: (err as Error)?.message ?? String(err) };
+  if (log) log.error(rec, "audit write failed");
+  else console.error(JSON.stringify(rec));
+}
+
+/**
  * §4.11 steps 3–6 for one sign-off (API-SIGN-003 by outputId / API-SIGN-006 by subjectRef). Used by the package route
  * and by kavach-api's queue route for app = kavach (which passes skipAudit: its audit hook writes the record).
  */
@@ -229,7 +240,7 @@ export async function runSignoff(
           ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
         },
       })
-      .catch(() => undefined);
+      .catch((err: unknown) => logAuditFailure(deps.app, "signoff.submit", err, opts.log));
   }
   return outcome;
 }
@@ -331,7 +342,7 @@ export async function registerAiSignoffRoutes(app: FastifyInstance, deps: AiSign
               requestId: auditRequestId(req, anyP),
               detail: { app: deps.app, principalSource: anyP.source, delegationJti: anyP.jti ?? null, errorCode: e.code },
             })
-            .catch(() => undefined);
+            .catch((err: unknown) => logAuditFailure(deps.app, "signoff.submit", err, req.log));
         }
         return sendErr(reply, e);
       }
@@ -384,7 +395,7 @@ export async function registerAiSignoffRoutes(app: FastifyInstance, deps: AiSign
       requestId: String(req.id),
     };
     if (p.source !== "session" || isServicePrincipal(p) || !p.roles.includes(PLATFORM_ADMIN_ROLE)) {
-      await deps.audit({ ...auditBase, outcome: "DENIED", detail: { errorCode: "FORBIDDEN", reason: body?.reason ?? null } }).catch(() => undefined);
+      await deps.audit({ ...auditBase, outcome: "DENIED", detail: { errorCode: "FORBIDDEN", reason: body?.reason ?? null } }).catch((err: unknown) => logAuditFailure(deps.app, "ai_output_type.update", err, req.log));
       return sendErr(reply, signoffError("FORBIDDEN"));
     }
     const client = await deps.pool.connect();
@@ -396,13 +407,13 @@ export async function registerAiSignoffRoutes(app: FastifyInstance, deps: AiSign
       };
       if (Object.keys(patch).length === 0) throw signoffError("VALIDATION_ERROR", "nothing to change");
       const { before, after } = await updateType(client, { userId: p.username }, outputType, patch);
-      await deps.audit({ ...auditBase, outcome: "ALLOWED", detail: { before, after, reason: body.reason ?? null } }).catch(() => undefined);
+      await deps.audit({ ...auditBase, outcome: "ALLOWED", detail: { before, after, reason: body.reason ?? null } }).catch((err: unknown) => logAuditFailure(deps.app, "ai_output_type.update", err, req.log));
       return reply.code(200).send(after);
     } catch (err) {
       const e = toSignoffError(err);
       await deps
         .audit({ ...auditBase, outcome: e.statusCode >= 500 ? "ERROR" : "DENIED", detail: { errorCode: e.code, reason: body?.reason ?? null } })
-        .catch(() => undefined);
+        .catch((err: unknown) => logAuditFailure(deps.app, "ai_output_type.update", err, req.log));
       return sendErr(reply, e);
     } finally {
       client.release();

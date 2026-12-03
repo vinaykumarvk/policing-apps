@@ -491,6 +491,7 @@ export async function classifyEntity(entityType: string, entityId: string): Prom
      ON CONFLICT (entity_type, entity_id) DO UPDATE SET
        category = $3, risk_score = $4, risk_factors = $5, taxonomy_version_id = $6,
        classified_by_llm = $7, llm_confidence = $8, pipeline_metadata = $9, updated_at = now()
+     WHERE classification_result.review_status IS DISTINCT FROM 'REVIEWED'
      RETURNING *`,
     [
       entityType, entityId, classification.category, classification.riskScore,
@@ -501,6 +502,12 @@ export async function classifyEntity(entityType: string, entityId: string): Prom
       JSON.stringify(pipelineMetadata),
     ],
   );
+  // security repair P12-R6: a REVIEWED (signed RISK_FLAG) row is never re-scored behind the sign-off — the signed
+  // content stays as signed; the caller gets the stored row and nothing is synced back.
+  if (result.rows.length === 0) {
+    const kept = await query(`SELECT * FROM classification_result WHERE entity_type = $1 AND entity_id = $2`, [entityType, entityId]);
+    return kept.rows[0];
+  }
 
   // For content_item, sync category_id and threat_score back
   if (isContentItem) {

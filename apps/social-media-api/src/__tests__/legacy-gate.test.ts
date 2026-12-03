@@ -1,6 +1,6 @@
 // FR-012-legacy §10 "App tests the FR-012 build must add" — Social Media (TS-FR012-INT-03; `npm run test:social-media -- legacy-gate`).
 // Every S-path goes through signOffAndApply (one transaction: lazy raise / sign / legacy UPDATE / ai_output_use).
-import { asRuntimeLogin, createLocalUser, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
+import { asRuntimeLogin, createLocalUser, forceExpireOutput, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { raiseOutput } from "@puda/ai-signoff";
 import pg from "pg";
@@ -225,6 +225,24 @@ describe("S-7 / S-8 legal mapping confirm and review (API-LEG-007/008)", () => {
     expect(after.statusCode, after.body).toBe(201);
   });
 
+  it.skipIf(!DB_READY)("security repair P12-R2: manual add — entity type matched case-insensitively (409 on a pending AI row), unknown type → 400, missing / out-of-jurisdiction entity → 404", async () => {
+    const alertId = await newAlert();
+    const ids = await statuteIds(16);
+    await unlinkedAutoMapping(alertId, ids[14]);
+    const copy = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: " SM_Alert ", entityId: alertId, statuteId: ids[14] });
+    expect([copy.statusCode, body(copy).error], copy.body).toEqual([409, "CONFLICT"]);
+    const unknown = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: "alert", entityId: alertId, statuteId: ids[14] });
+    expect([unknown.statusCode, body(unknown).error], unknown.body).toEqual([400, "UNKNOWN_ENTITY_TYPE"]);
+    const missing = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: "00000000-0000-4000-8000-000000000001", statuteId: ids[15] });
+    expect(missing.statusCode, missing.body).toBe(404);
+    const oos = await inject(env.app, env.outOfScope.session, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: alertId, statuteId: ids[15] });
+    expect(oos.statusCode, oos.body).toBe(404);
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
+    const ok = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: "SM_ALERT", entityId: alertId, statuteId: ids[15] });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(body(ok).entity_type).toBe("sm_alert");
+  });
+
   it.skipIf(!DB_READY)("S-10: POST /legal/map raises + links a LEGAL_SECTION_SUGGESTION per AUTO row (system:social-media:legal-mapper)", async () => {
     const alertId = await newAlert();
     await query(`UPDATE sm_alert SET description = (SELECT array_to_string(keywords, ' ') FROM statute_library WHERE is_active AND cardinality(keywords) > 0 LIMIT 1) WHERE alert_id = $1`, [alertId]);
@@ -387,6 +405,25 @@ describe("S-13 / S-14 AI-assisted report_instance (API-LEG-012/016/017)", () => 
     return { reportId: b.report.report_id, outputId: b.outputId };
   }
 
+  it.skipIf(!DB_READY)("security repair P12-R1: lazy re-raise after EXPIRY carries the last human requester — that officer's APPROVE → 403 AI_SIGNOFF_SELF; another eligible officer signs", async () => {
+    const { reportId, outputId } = await aiReport();
+    // a later human request for the same report by the supervisor, then both outputs expire
+    const mine = await rawOutput({ type: "DRAFTED_DOCUMENT", subjectRef: `report_instance:${reportId}`, node: GUNTUR_PS01, requestedBy: env.signer.username, payload: { contentHash: "x" } });
+    await forceExpireOutput(pool, outputId);
+    await forceExpireOutput(pool, mine);
+    const approve = { transitionId: "APPROVE", decision: "CONCUR", basis: GOOD_BASIS };
+    const self = await inject(env.app, env.signer.session, "POST", `/api/v1/reports/${reportId}/transition`, approve);
+    expect(self.statusCode, self.body).toBe(403);
+    expect(body(self).error).toBe("AI_SIGNOFF_SELF");
+    expect((await row("report_instance", "report_id", reportId)).state_id).toBe("IN_REVIEW");
+    expect((await gateRows(query, `report_instance:${reportId}`)).signoffs).toHaveLength(0);
+    const ok = await inject(env.app, env.signer2.session, "POST", `/api/v1/reports/${reportId}/transition`, approve);
+    expect(ok.statusCode, ok.body).toBe(200);
+    const g = await gateRows(query, `report_instance:${reportId}`);
+    expect(g.outputs.map((o: { requested_by: string }) => o.requested_by)).not.toContain("system:social-media:legacy-backfill");
+    expect(g.signoffs).toEqual([expect.objectContaining({ signer_user_id: env.signer2.username.toLowerCase() })]);
+  });
+
   it.skipIf(!DB_READY)("save with outputId links the report's own DRAFTED_DOCUMENT (ai_assisted); APPROVE one-click → 400; with a sign-off → stamp + transition in one transaction", async () => {
     const { reportId, outputId } = await aiReport();
     const r0 = await row("report_instance", "report_id", reportId);
@@ -446,5 +483,85 @@ describe("runtime login probes (CAV-B05, §10 last row)", () => {
         expect(err, sql).toBe("42501");
       }
     });
+  });
+});
+
+describe("security repair P12-R3: sign-off audit failures are never silent", () => {
+  it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
+    const { auditSignoff } = await import("../ai-signoff-audit");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;
+      await expect(
+        auditSignoff({ actorUserId: "probe", action: "signoff.submit", resource: "ai_output:x", scopePaths: [], outcome: "ALLOWED", requestId: "r-1", detail: {} }, failing),
+      ).resolves.toBeUndefined();
+      const logged = spy.mock.calls.map((c) => String(c[0])).find((l) => l.includes("audit_write_failed_total"));
+      expect(logged).toBeDefined();
+      expect(JSON.parse(logged!)).toMatchObject({ level: "error", app: "social-media", action: "signoff.submit", metric: "audit_write_failed_total" });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("security repair P12-R3: AI_OUTPUT_RAISE audit of a report save is written in the save transaction", () => {
+  it.skipIf(!DB_READY)("auditRaiseInTx: a rolled-back raise leaves no audit row; a committed one leaves exactly one; a failing audit write does not abort the caller's transaction", async () => {
+    const { auditRaiseInTx } = await import("../ai-signoff-audit");
+    const ids = ["00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"];
+    const entry = (outputId: string) => ({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: "report_instance:probe", requestedBy: "probe", requestId: "p12-r3" });
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await auditRaiseInTx(entry(ids[0]), c);
+      await c.query("ROLLBACK");
+      await c.query("BEGIN");
+      await auditRaiseInTx(entry(ids[1]), c);
+      // an audit write failure inside the savepoint: the caller's transaction stays usable and commits
+      const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        await auditRaiseInTx({ ...entry("not-a-uuid") }, c);
+        expect(spy.mock.calls.some((x) => String(x[0]).includes("audit_write_failed_total"))).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+      await c.query("SELECT 1");
+      await c.query("COMMIT");
+    } finally {
+      c.release();
+    }
+    const n = async (id: string) => (await query(`SELECT count(*)::int AS n FROM audit_log WHERE entity_id = $1::uuid AND event_type = 'AI_OUTPUT_RAISE'`, [id])).rows[0].n;
+    expect(await n(ids[0])).toBe(0);
+    expect(await n(ids[1])).toBe(1);
+  });
+});
+
+describe("security repair P12-R6: a signed (REVIEWED) classification is never re-scored behind the sign-off", () => {
+  it.skipIf(!DB_READY)("re-classification (classifyEntity upsert) leaves a REVIEWED row's category / risk / review_status as signed; an unsigned row is still re-scored", async () => {
+    const { classifyEntity } = await import("../services/classifier");
+    const reviewed = await newAlert();
+    const open = await newAlert();
+    for (const id of [reviewed, open]) await query(`UPDATE sm_alert SET description = 'synthetic narcotics sale ganja drugs supply text' WHERE alert_id = $1`, [id]);
+    // a REVIEWED row as signOffAndApply leaves it (fixture written with the triggers skipped on the throwaway test DB)
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      for (const [id, st] of [[reviewed, "REVIEWED"], [open, "AUTO_ACCEPTED"]]) {
+        await c.query(
+          `INSERT INTO classification_result (entity_type, entity_id, category, risk_score, classified_by_llm, review_status)
+           VALUES ('sm_alert', $1, 'SIGNED_CATEGORY', 11, true, $2)`,
+          [id, st],
+        );
+      }
+      await c.query("COMMIT");
+    } finally {
+      c.release();
+    }
+    const kept = await classifyEntity("sm_alert", reviewed);
+    expect(kept).toMatchObject({ category: "SIGNED_CATEGORY", review_status: "REVIEWED" });
+    expect(Number(kept.risk_score)).toBe(11);
+    expect((await row("classification_result", "entity_id", reviewed))).toMatchObject({ category: "SIGNED_CATEGORY", review_status: "REVIEWED" });
+    const rescored = await classifyEntity("sm_alert", open);
+    expect(rescored.category).not.toBe("SIGNED_CATEGORY");
   });
 });

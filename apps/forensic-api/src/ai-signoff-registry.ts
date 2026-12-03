@@ -10,7 +10,7 @@
 import type { PoolClient } from "pg";
 import {
   dbContentHash,
-  legacyBackfillRequester,
+  lazyRaiseRequester,
   raiseAndLink,
   signoffError,
   type LegacyStateHandler,
@@ -132,7 +132,8 @@ export async function raiseLegalMappingOutput(
 const legalMappingHandler: LegacyStateHandler = {
   table: "legal_mapping",
   modifyAllowed: true,
-  lazyRaise: (client, pk) => raiseLegalMappingOutput(client, pk, legacyBackfillRequester(APP), { refuseDecided: true }),
+  lazyRaise: async (client, pk) =>
+    raiseLegalMappingOutput(client, pk, await lazyRaiseRequester(client, APP, `legal_mapping:${pk}`), { refuseDecided: true }),
   async apply(client, pk, outcome, ctx) {
     const actor = await localActor(client, ctx.signer.userId);
     if (outcome === "REJECTED") {
@@ -197,7 +198,7 @@ const findingHandler: LegacyStateHandler = {
       nodePath: f.node_path,
       payload,
       modelRef: MODEL_REF,
-      requestedBy: legacyBackfillRequester(APP),
+      requestedBy: await lazyRaiseRequester(client, APP, `ai_finding:${pk}`),
       link: !["CONFIRMED", "ESCALATED"].includes(f.state_id),
     });
   },
@@ -257,11 +258,13 @@ const reportHandler: LegacyStateHandler = {
   table: "report",
   modifyAllowed: false,
   async lazyRaise(client, pk) {
-    const r = await client.query(`SELECT ai_assisted, state_id FROM report WHERE report_id = $1::uuid`, [pk]);
+    const r = await client.query(`SELECT ai_assisted, state_id, created_by FROM report WHERE report_id = $1::uuid`, [pk]);
     if (!r.rows[0]) throw signoffError("NOT_FOUND", "Report not found");
     if (["APPROVED", "PUBLISHED", "REJECTED", "SUPERSEDED"].includes(r.rows[0].state_id)) throw signoffError("AI_SIGNOFF_NOT_PENDING");
     if (r.rows[0].ai_assisted !== true) throw signoffError("CONFLICT", "The report is not AI-assisted; no sign-off is needed");
-    return raiseReportOutput(client, pk, legacyBackfillRequester(APP));
+    // security repair P12-R1: the expired draft's requester (else the report's author) stays the requester, so the
+    // officer who generated the draft cannot sign its lazily re-raised replacement after expiry (keeps S-04's intent)
+    return raiseReportOutput(client, pk, await lazyRaiseRequester(client, APP, `report:${pk}`, r.rows[0].created_by));
   },
   async contentHashCheck(client, pk, payload) {
     const want = (payload as { contentHash?: unknown }).contentHash;

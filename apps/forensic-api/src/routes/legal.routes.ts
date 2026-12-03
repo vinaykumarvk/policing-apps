@@ -1,6 +1,8 @@
 import { FastifyInstance } from "fastify";
+import { addManualMappingGuarded } from "../services/legal-manual-mapping";
+import { dataScope } from "../scope-filter";
 import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffRateLimit, type SignoffBody } from "@puda/ai-signoff";
-import { suggestStatutes, autoMapEntity, getMappings, addManualMapping, getStatutes } from "../services/legal-mapper";
+import { suggestStatutes, autoMapEntity, getMappings, getStatutes } from "../services/legal-mapper";
 import { getClient, query } from "../db";
 import { sendError, send404 } from "../errors";
 import { auditRaise, legacyDeps } from "../ai-signoff-audit";
@@ -195,6 +197,7 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       },
     },
   }, async (request, reply) => {
+    const scope = dataScope(request); // before try: ScopeError reaches the app error handler (403)
     try {
       const { entityType, entityId, statuteId } = request.body as { entityType: string; entityId: string; statuteId: string };
       if (!entityType || !entityId || !statuteId) {
@@ -207,20 +210,16 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       if (!roles.some((r) => MANUAL_MAPPING_ROLES.includes(r))) {
         return sendError(reply, 403, "FORBIDDEN", "Only officers or legal reviewers can add a manual legal mapping");
       }
-      const pendingAi = await query(
-        `SELECT 1 FROM legal_mapping
-          WHERE entity_type = $1 AND entity_id::text = $2 AND statute_id::text = $3
-            AND mapping_source IS DISTINCT FROM 'MANUAL' AND confirmed IS NOT TRUE AND state_id IS DISTINCT FROM 'REJECTED'
-          LIMIT 1`,
-        [entityType, entityId, statuteId],
-      );
-      if (pendingAi.rows.length > 0) {
+      // Security repair P12-R2: canonical entity type (all aliases checked), entity exists + in the caller's
+      // jurisdiction (404 otherwise), and the pending-AI check + insert in one transaction under an advisory lock.
+      const out = await addManualMappingGuarded({ entityType, entityId, statuteId, userId: request.authUser!.userId, scope });
+      if (out.kind === "unknown_type") return sendError(reply, 400, "UNKNOWN_ENTITY_TYPE", `Unknown entity type: ${entityType}`);
+      if (out.kind === "not_found") return send404(reply, "NOT_FOUND", "Entity not found");
+      if (out.kind === "conflict") {
         return sendError(reply, 409, "CONFLICT", "An AI suggestion for this statute is pending: sign it (approve or reject) instead");
       }
-      const userId = request.authUser!.userId;
-      const result = await addManualMapping(entityType, entityId, statuteId, userId);
       reply.code(201);
-      return result;
+      return out.row;
     } catch (err: unknown) {
       request.log.error(err, "Failed to add manual legal mapping");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");

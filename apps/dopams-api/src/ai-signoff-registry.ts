@@ -5,14 +5,14 @@
  * classification_result. Every approving apply() sets ai_output_id = ctx.outputId in the SAME statement as the
  * approval stamp / state entry (or immediately before the workflow transition that enters the approved state, both
  * inside the sign-off transaction), so trg_gate checks and consumes the output just signed. REJECT never touches
- * ai_output_id. lazyRaise() raises with requested_by system:dopams:legacy-backfill and links only while the row is not
+ * ai_output_id. lazyRaise() raises with requested_by = the subject's last human requester (else system:dopams:legacy-backfill) and links only while the row is not
  * approved (§4.1). These handlers run ONLY inside signOffAndApply().
  */
 import type { PoolClient } from "pg";
 import {
   SIGNOFF_HTTP,
   dbContentHash,
-  legacyBackfillRequester,
+  lazyRaiseRequester,
   nodePathForUnit,
   parentNodePathForUnit,
   raiseOutput,
@@ -23,7 +23,6 @@ import {
 import { executeTransition } from "./workflow-bridge";
 
 const APP = "dopams" as const;
-const BACKFILL = legacyBackfillRequester(APP);
 const MODEL_LEGACY = "legacy:dopams";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -114,7 +113,7 @@ export const alertHandler: LegacyStateHandler = {
   modifyAllowed: false,
   async lazyRaise(client, pk) {
     const r = await client.query(
-      `SELECT alert_id, unit_id, state_id, pending_approval, escalation_reason, escalation_level, ai_output_id FROM alert WHERE alert_id = $1::uuid FOR UPDATE`,
+      `SELECT alert_id, unit_id, state_id, pending_approval, escalation_reason, escalation_level, ai_output_id, approval_requested_by FROM alert WHERE alert_id = $1::uuid FOR UPDATE`,
       [pkOrNotFound(pk)],
     );
     const a = r.rows[0];
@@ -129,7 +128,8 @@ export const alertHandler: LegacyStateHandler = {
       nodePath,
       payload: { alertId: pk, reason: a.escalation_reason ?? null, fromUnitId: a.unit_id ?? null, toUnitId: a.unit_id ?? null, level: Number(a.escalation_level ?? 0) + 1 },
       modelRef: MODEL_LEGACY,
-      requestedBy: BACKFILL,
+      // security repair P12-R1: the expired request's officer stays the requester (no self-approval after expiry)
+      requestedBy: await lazyRaiseRequester(client, APP, `alert:${pk}`, a.pending_approval ? a.approval_requested_by : null),
     });
     if (!approved) await client.query(`UPDATE alert SET ai_output_id = $1::uuid WHERE alert_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -188,7 +188,7 @@ export const escalationRequestHandler: LegacyStateHandler = {
   modifyAllowed: false,
   async lazyRaise(client, pk) {
     const r = await client.query(
-      `SELECT e.escalation_id, e.status, e.reason, e.alert_id, e.ai_output_id, COALESCE(e.unit_id, a.unit_id) AS unit_id
+      `SELECT e.escalation_id, e.status, e.reason, e.alert_id, e.ai_output_id, e.requested_by, COALESCE(e.unit_id, a.unit_id) AS unit_id
          FROM escalation_request e LEFT JOIN alert a ON a.alert_id = e.alert_id WHERE e.escalation_id = $1::uuid FOR UPDATE OF e`,
       [pkOrNotFound(pk)],
     );
@@ -202,7 +202,7 @@ export const escalationRequestHandler: LegacyStateHandler = {
       nodePath: await nodePathForUnit(client, e.unit_id),
       payload: { alertId: e.alert_id, reason: e.reason ?? null, fromUnitId: e.unit_id ?? null, toUnitId: e.unit_id ?? null, level: null },
       modelRef: MODEL_LEGACY,
-      requestedBy: BACKFILL,
+      requestedBy: await lazyRaiseRequester(client, APP, `escalation_request:${pk}`, e.requested_by),
     });
     if (e.status !== "APPROVED") await client.query(`UPDATE escalation_request SET ai_output_id = $1::uuid WHERE escalation_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -259,6 +259,8 @@ export const legalMappingHandler: LegacyStateHandler = {
     if (!m) throw signoffError("NOT_FOUND");
     if (m.mapping_source === "MANUAL") throw signoffError("CONFLICT", "An officer-authored mapping needs no sign-off");
     const approved = m.confirmed === true || m.reviewer_status === "APPROVED";
+    // security repair P12-R5: a REJECTED AI mapping is decided — it cannot be re-raised and approved (forensic/sm parity)
+    if (m.reviewer_status === "REJECTED") throw signoffError("AI_SIGNOFF_NOT_PENDING");
     await refuseIfAlreadySigned(client, approved, m.ai_output_id);
     const { outputId } = await raiseOutput(client, {
       app: APP,
@@ -267,7 +269,7 @@ export const legalMappingHandler: LegacyStateHandler = {
       nodePath: await entityNodePath(client, m.entity_type, m.entity_id),
       payload: legalSuggestionPayload(m),
       modelRef: MODEL_LEGACY,
-      requestedBy: BACKFILL,
+      requestedBy: await lazyRaiseRequester(client, APP, `legal_mapping:${pk}`),
     });
     if (!approved) await client.query(`UPDATE legal_mapping SET ai_output_id = $1::uuid WHERE mapping_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -304,10 +306,11 @@ export const legalMappingHandler: LegacyStateHandler = {
               rationale_text = COALESCE($3, rationale_text),
               statute_id = COALESCE($4::uuid, statute_id),
               provision_code = CASE WHEN $4::uuid IS NULL THEN provision_code ELSE $5 END
-        WHERE mapping_id = $6::uuid RETURNING mapping_id, statute_id, provision_code, reviewer_status, confirmed, ai_output_id`,
+        WHERE mapping_id = $6::uuid AND reviewer_status IS DISTINCT FROM 'REJECTED'
+        RETURNING mapping_id, statute_id, provision_code, reviewer_status, confirmed, ai_output_id`,
       [ctx.outputId, uid, rationale, statuteId, provisionCode, pk],
     );
-    if (!r.rows[0]) throw signoffError("NOT_FOUND");
+    if (!r.rows[0]) throw signoffError("CONFLICT", "Mapping is not in an approvable state");
     return r.rows[0];
   },
 };
@@ -328,7 +331,7 @@ export const unocrossDraftHandler: LegacyStateHandler = {
   table: "unocross_draft",
   modifyAllowed: false,
   async lazyRaise(client, pk) {
-    const r = await client.query(`SELECT state_id, approved_by, approved_at, ai_output_id FROM unocross_draft WHERE draft_id = $1::uuid FOR UPDATE`, [pkOrNotFound(pk)]);
+    const r = await client.query(`SELECT state_id, approved_by, approved_at, ai_output_id, created_by FROM unocross_draft WHERE draft_id = $1::uuid FOR UPDATE`, [pkOrNotFound(pk)]);
     const d = r.rows[0];
     if (!d) throw signoffError("NOT_FOUND");
     const approved = d.state_id === "APPROVED" || d.approved_by !== null || d.approved_at !== null;
@@ -340,7 +343,7 @@ export const unocrossDraftHandler: LegacyStateHandler = {
       nodePath: await unocrossNodePath(client, pk),
       payload: (await unocrossPayload(client, pk)) ?? {},
       modelRef: MODEL_LEGACY,
-      requestedBy: BACKFILL,
+      requestedBy: await lazyRaiseRequester(client, APP, `unocross_draft:${pk}`, d.created_by),
     });
     if (!approved) await client.query(`UPDATE unocross_draft SET ai_output_id = $1::uuid WHERE draft_id = $2::uuid`, [outputId, pk]);
     return outputId;
@@ -386,7 +389,7 @@ export const classificationHandler: LegacyStateHandler = {
       nodePath: await entityNodePath(client, c.entity_type, c.entity_id),
       payload: { entityType: c.entity_type, entityId: c.entity_id, category: c.category, riskScore: c.risk_score === null ? null : Number(c.risk_score), factors: c.risk_factors ?? [] },
       modelRef: MODEL_LEGACY,
-      requestedBy: BACKFILL,
+      requestedBy: await lazyRaiseRequester(client, APP, `classification_result:${pk}`),
     });
     await client.query(`UPDATE classification_result SET ai_output_id = $1::uuid WHERE classification_id = $2::uuid`, [outputId, pk]);
     return outputId;

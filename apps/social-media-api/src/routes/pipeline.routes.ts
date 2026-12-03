@@ -418,7 +418,8 @@ export async function registerPipelineRoutes(app: FastifyInstance): Promise<void
                SET category = $2, risk_score = $3, risk_factors = $4,
                    classified_by_llm = $5, llm_confidence = $6,
                    pipeline_metadata = $7, updated_at = NOW()
-               WHERE entity_type = 'content_item' AND entity_id = $1`,
+               WHERE entity_type = 'content_item' AND entity_id = $1
+                 AND review_status IS DISTINCT FROM 'REVIEWED'`, // P12-R6: signed rows keep the signed content
               [
                 row.content_id,
                 classification.category,

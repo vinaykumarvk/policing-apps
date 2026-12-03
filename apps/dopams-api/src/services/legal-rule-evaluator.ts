@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { insertAiMappingWithOutput } from "./legal-mapper";
+import { insertAiMappingWithOutput, legalEntityAliases } from "./legal-mapper";
 import { logInfo, logError } from "../logger";
 
 // ── DSL Types ──────────────────────────────────────────────────────────
@@ -271,8 +271,8 @@ export async function autoMapEntityWithRules(
 
     // Skip duplicates
     const existing = await query(
-      `SELECT 1 FROM legal_mapping WHERE entity_type = $1 AND entity_id = $2 AND statute_id = $3`,
-      [entityType, entityId, statuteId]
+      `SELECT 1 FROM legal_mapping WHERE lower(btrim(entity_type)) = ANY($1::text[]) AND entity_id = $2 AND statute_id = $3`,
+      [legalEntityAliases(entityType), entityId, statuteId]
     );
     if (existing.rows.length > 0) continue;
 

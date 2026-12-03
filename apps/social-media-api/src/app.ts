@@ -301,7 +301,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
         unitId: process.env.OIDC_CLAIM_UNIT_ID,
       },
     }, query);
-    const registerOidcRoutes = createOidcRoutes({ auth, oidc });
+    const registerOidcRoutes = createOidcRoutes({ auth, oidc, omitTokenInBody: true }); // AM-P05-M2 cookie-only (P12-R4)
     await registerOidcRoutes(app);
   }
 

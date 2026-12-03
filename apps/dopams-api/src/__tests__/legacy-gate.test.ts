@@ -5,7 +5,7 @@ import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/doma
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { signOffAndApply, raiseOutput, type LegacyStateRegistry, type VerifiedPrincipal } from "@puda/ai-signoff";
-import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, gateRows } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
+import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, forceExpireOutput, gateRows } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
 import { DOPAMS_LEGACY_REGISTRY, legalMappingHandler } from "../ai-signoff-registry";
@@ -117,6 +117,21 @@ describe("§10 signer rules through the legacy wrappers (AT-FR012-29)", () => {
     expect((await row("alert", "alert_id", alertId)).pending_approval).toBe(true);
   });
 
+  it.skipIf(!DB_READY)("security repair P12-R1: after the requester's output EXPIRES, the requester's approve lazily re-raises AS the requester → 403 AI_SIGNOFF_SELF; another eligible officer still signs", async () => {
+    const { alertId, outputId } = await requestedEscalation(requester);
+    await forceExpireOutput(pool, outputId);
+    let res = await inject(env.app, requester.token, "POST", `/api/v1/alerts/${alertId}/escalation/approve`, concur());
+    expect(res.statusCode, res.body).toBe(403);
+    expect(body(res).error).toBe("AI_SIGNOFF_SELF");
+    expect((await row("alert", "alert_id", alertId)).pending_approval).toBe(true);
+    expect((await gateRows(query, `alert:${alertId}`)).signoffs).toEqual([]);
+    res = await inject(env.app, signer.token, "POST", `/api/v1/alerts/${alertId}/escalation/approve`, concur());
+    expect(res.statusCode, res.body).toBe(200);
+    const g = await gateRows(query, `alert:${alertId}`);
+    expect(g.outputs.map((o: { requested_by: string }) => o.requested_by)).toEqual([requester.username.toLowerCase(), requester.username.toLowerCase()]);
+    expect(g.signoffs).toEqual([expect.objectContaining({ signer_user_id: signer.username.toLowerCase(), decision: "CONCUR" })]);
+  });
+
   it.skipIf(!DB_READY)("out of jurisdiction → 403 AI_SIGNOFF_OUT_OF_SCOPE; below the type's rank → 403 AI_SIGNOFF_RANK", async () => {
     const { alertId } = await requestedEscalation();
     let res = await inject(env.app, outOfScope.token, "POST", `/api/v1/alerts/${alertId}/escalation/approve`, concur());
@@ -160,7 +175,7 @@ describe("§10 signer rules through the legacy wrappers (AT-FR012-29)", () => {
 });
 
 describe("§10 decision semantics", () => {
-  it.skipIf(!DB_READY)("REJECT keeps ai_output_id; the row cannot be approved with the rejected output (AI_GATE_SIGNOFF_REQUIRED) until a new one is linked", async () => {
+  it.skipIf(!DB_READY)("REJECT keeps ai_output_id; the row cannot be approved with the rejected output (AI_GATE_SIGNOFF_REQUIRED), and a REJECTED mapping is decided (security repair P12-R5: no re-raise + approve, forensic/sm parity)", async () => {
     const mappingId = await newMapping(await newAlert(env.unit.unitId));
     const res = await inject(env.app, signer.token, "PATCH", `/api/v1/legal/mappings/${mappingId}/review`, reject());
     expect(res.statusCode, res.body).toBe(200);
@@ -168,11 +183,12 @@ describe("§10 decision semantics", () => {
     expect(m.ai_output_id).toBe(body(res).outputId);
     expect(body(res).outputStatus).toBe("REJECTED");
     await expect(query(`UPDATE legal_mapping SET confirmed = true, confirmed_at = now() WHERE mapping_id = $1`, [mappingId])).rejects.toThrow(/^AI_GATE_SIGNOFF_REQUIRED/);
-    // a new sign-off raises + links a fresh output (row not approved) and confirms with it
+    // security repair P12-R5: a REJECTED AI mapping cannot be lazily re-raised and approved (was: a fresh output + confirm)
     const again = await inject(env.app, signer2.token, "PATCH", `/api/v1/legal/mappings/${mappingId}/confirm`, concur());
-    expect(again.statusCode, again.body).toBe(200);
-    expect(body(again).outputId).not.toBe(m.ai_output_id);
-    expect((await row("legal_mapping", "mapping_id", mappingId)).ai_output_id).toBe(body(again).outputId);
+    expect(again.statusCode, again.body).toBe(409);
+    expect(body(again).error).toBe("AI_SIGNOFF_NOT_PENDING");
+    expect(await row("legal_mapping", "mapping_id", mappingId)).toMatchObject({ confirmed: false, reviewer_status: "REJECTED", ai_output_id: m.ai_output_id });
+    expect((await gateRows(query, `legal_mapping:${mappingId}`)).outputs).toHaveLength(1);
   });
 
   it.skipIf(!DB_READY)("MODIFY on a legal suggestion replaces the statute (SIGNED_MODIFIED); MODIFY on ESCALATION → 422 AI_SIGNOFF_MODIFY_NOT_ALLOWED", async () => {
@@ -217,6 +233,41 @@ describe("§10 decision semantics", () => {
     expect(rej.statusCode, rej.body).toBe(200);
     const after = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "dopams_alert", entityId: alertId, statuteId: statute });
     expect(after.statusCode, after.body).toBe(201);
+  });
+
+  it.skipIf(!DB_READY)("security repair P12-R2: the S-01 duplicate check matches every entity_type alias; writes are canonical; the entity must exist in the caller's jurisdiction (404)", async () => {
+    const alertId = await newAlert(env.unit.unitId);
+    const statute = await anyStatute(11);
+    // a pending AI suggestion stored under the short alias (as /legal/map stored it before the repair)
+    await query(`INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence) VALUES ('alert', $1, $2, 'AUTO', 80)`, [alertId, statute]);
+    for (const entityType of ["dopams_alert", "alert", "alerts", " ALERT "]) {
+      const copy = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType, entityId: alertId, statuteId: statute });
+      expect([copy.statusCode, body(copy).error], `${entityType}: ${copy.body}`).toEqual([409, "CONFLICT"]);
+    }
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
+    // unknown type → 400; missing entity / outside the caller's jurisdiction → 404 (nothing written)
+    const unknown = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "spaceship", entityId: alertId, statuteId: await anyStatute(12) });
+    expect([unknown.statusCode, body(unknown).error], unknown.body).toEqual([400, "UNKNOWN_ENTITY_TYPE"]);
+    const missing = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "alert", entityId: "00000000-0000-4000-8000-000000000001", statuteId: await anyStatute(12) });
+    expect(missing.statusCode, missing.body).toBe(404);
+    const oos = await inject(env.app, outOfScope.token, "POST", "/api/v1/legal/mappings", { entityType: "alert", entityId: alertId, statuteId: await anyStatute(12) });
+    expect(oos.statusCode, oos.body).toBe(404);
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
+    // an allowed manual add under an alias is stored canonically
+    const ok = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "Alert", entityId: alertId, statuteId: await anyStatute(12) });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(body(ok).entity_type).toBe("dopams_alert");
+    // /legal/map normalises the alias too, and the read route still lists rows stored under any alias
+    const kw = (await query(`SELECT keywords FROM statute_library WHERE is_active = true AND array_length(keywords, 1) > 0 LIMIT 1`)).rows[0]?.keywords?.[0];
+    if (kw) {
+      await query(`UPDATE alert SET description = $2 WHERE alert_id = $1`, [alertId, `synthetic ${kw} narrative`]);
+      const mapped = await inject(env.app, signer.token, "POST", "/api/v1/legal/map", { entityType: "alert", entityId: alertId });
+      expect(mapped.statusCode, mapped.body).toBe(200);
+      for (const m of body(mapped).mappings as Array<{ entity_type: string }>) expect(m.entity_type).toBe("dopams_alert");
+    }
+    const listed = await inject(env.app, signer.token, "GET", `/api/v1/legal/mappings/dopams_alert/${alertId}`);
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(JSON.stringify(body(listed))).toContain(statute);
   });
 
   it.skipIf(!DB_READY)("D-4: ESCALATE action on an ESCALATED alert → 409 CONFLICT (§3.3 residual)", async () => {
@@ -374,5 +425,23 @@ describe("§10 gate probes as the runtime login (CAV-B05)", () => {
         await expect(c.query(sql), sql).rejects.toMatchObject({ code: "42501" });
       }
     });
+  });
+});
+
+describe("security repair P12-R3: sign-off audit failures are never silent", () => {
+  it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
+    const { auditSignoff } = await import("../ai-signoff-audit");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;
+      await expect(
+        auditSignoff({ actorUserId: "probe", action: "signoff.submit", resource: "ai_output:x", scopePaths: [], outcome: "ALLOWED", requestId: "r-1", detail: {} }, failing),
+      ).resolves.toBeUndefined();
+      const logged = spy.mock.calls.map((c) => String(c[0])).find((l) => l.includes("audit_write_failed_total"));
+      expect(logged).toBeDefined();
+      expect(JSON.parse(logged!)).toMatchObject({ level: "error", app: "dopams", action: "signoff.submit", metric: "audit_write_failed_total" });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

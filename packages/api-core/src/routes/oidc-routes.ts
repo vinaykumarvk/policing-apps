@@ -6,10 +6,16 @@ import type { OidcAuth } from "../auth/oidc-auth";
 export interface OidcRouteDeps {
   auth: AuthMiddleware;
   oidc: OidcAuth;
+  /**
+   * AP KAVACH P12 security repair P12-R4 (amendment AM-P05-M2, cookie-only sessions): the callback answers { user } only
+   * and the session JWT travels solely in the HttpOnly session cookie. The domain apps (dopams, forensic, social-media)
+   * pass true; unset keeps the previous { user, token } body.
+   */
+  omitTokenInBody?: boolean;
 }
 
 export function createOidcRoutes(deps: OidcRouteDeps) {
-  const { auth, oidc } = deps;
+  const { auth, oidc, omitTokenInBody } = deps;
 
   return async function registerOidcRoutes(app: FastifyInstance): Promise<void> {
     /**
@@ -123,7 +129,7 @@ export function createOidcRoutes(deps: OidcRouteDeps) {
 
       auth.setAuthCookie(reply, localToken);
 
-      return { user: payload, token: localToken };
+      return omitTokenInBody ? { user: payload } : { user: payload, token: localToken };
     });
   };
 }

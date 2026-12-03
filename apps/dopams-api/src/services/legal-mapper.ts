@@ -1,6 +1,13 @@
 import { raiseAndLink } from "@puda/ai-signoff";
 import { getClient, query } from "../db";
 import { entityNodePath, legalSuggestionPayload } from "../ai-signoff-registry";
+import { legalEntityType, lockLegalMappingKey } from "./legal-manual-mapping";
+
+/** Every stored alias of a legal-mapping entity type (rows written before P12-R2 may carry any of them). */
+export function legalEntityAliases(entityType: string): string[] {
+  const et = legalEntityType(entityType);
+  return et ? [...et.aliases] : [String(entityType).trim().toLowerCase()];
+}
 
 /** requested_by of system-raised legal suggestions (FR-012-legacy §4.4). */
 export const LEGAL_MAPPER_REQUESTER = "system:dopams:legal-mapper";
@@ -13,6 +20,8 @@ export async function insertAiMappingWithOutput(insertSql: string, params: unkno
   const client = await getClient();
   try {
     await client.query("BEGIN");
+    // security repair P12-R2: serialise with the guarded manual add on (entity_type, entity_id, statute_id) = $1..$3
+    await lockLegalMappingKey(client, String(params[0]), String(params[1]), String(params[2]));
     const ins = await client.query(insertSql, params);
     const row = ins.rows[0];
     const full = await client.query(
@@ -89,8 +98,8 @@ export async function autoMapEntity(entityType: string, entityId: string, text: 
   for (const suggestion of suggestions) {
     // Check if mapping already exists
     const existing = await query(
-      `SELECT 1 FROM legal_mapping WHERE entity_type = $1 AND entity_id = $2 AND statute_id = $3`,
-      [entityType, entityId, suggestion.statuteId]
+      `SELECT 1 FROM legal_mapping WHERE lower(btrim(entity_type)) = ANY($1::text[]) AND entity_id = $2 AND statute_id = $3`,
+      [legalEntityAliases(entityType), entityId, suggestion.statuteId]
     );
 
     if (existing.rows.length === 0) {
@@ -112,9 +121,9 @@ export async function getMappings(entityType: string, entityId: string): Promise
     `SELECT lm.*, sl.act_name, sl.section, sl.description, sl.penalty_summary, o.status AS ai_output_status
      FROM legal_mapping lm JOIN statute_library sl ON sl.statute_id = lm.statute_id
      LEFT JOIN ai_output o ON o.output_id = lm.ai_output_id
-     WHERE lm.entity_type = $1 AND lm.entity_id = $2
+     WHERE lower(btrim(lm.entity_type)) = ANY($1::text[]) AND lm.entity_id = $2
      ORDER BY lm.confidence DESC`,
-    [entityType, entityId]
+    [legalEntityAliases(entityType), entityId]
   );
   return result.rows;
 }
@@ -122,14 +131,7 @@ export async function getMappings(entityType: string, entityId: string): Promise
 // confirmMapping (D-7) removed: confirming an AI mapping is a sign-off — PATCH /legal/mappings/:id/confirm is a thin
 // wrapper over signOffAndApply() and the registry's legal_mapping handler writes the confirmed state (FR-012-legacy §5).
 
-export async function addManualMapping(entityType: string, entityId: string, statuteId: string, userId: string): Promise<DbRow> {
-  const result = await query(
-    `INSERT INTO legal_mapping (entity_type, entity_id, statute_id, mapping_source, confidence, confirmed, confirmed_by, confirmed_at)
-     VALUES ($1, $2, $3, 'MANUAL', 100, true, $4, now()) RETURNING *`,
-    [entityType, entityId, statuteId, userId]
-  );
-  return result.rows[0];
-}
+// addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).
 
 export async function getPendingMappings(limit: number, offset: number): Promise<{ rows: DbRow[]; total: number }> {
   const result = await query(
