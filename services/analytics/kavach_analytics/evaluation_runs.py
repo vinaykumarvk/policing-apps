@@ -74,7 +74,10 @@ def _execute(eval_run_id: str) -> int:
         log.error("EVALUATION_RUN_FAILED", extra={"evalRunId": eval_run_id, "reason": type(e).__name__})
         return -1
     if r.returncode not in (0, 1):
-        log.error("EVALUATION_RUN_FAILED", extra={"evalRunId": eval_run_id, "reason": f"exit {r.returncode}"})
+        # the child's JSON log lines carry reason codes / error types only (never connection strings or row values)
+        tail = [ln for ln in (r.stderr or "").splitlines() if "EVALUATION_RUN_FAILED" in ln or "EVAL_SET_HASH_MISMATCH" in ln][-2:]
+        log.error("EVALUATION_RUN_FAILED", extra={"evalRunId": eval_run_id, "reason": f"exit {r.returncode}",
+                                                  "child_log": tail})
     return r.returncode
 
 

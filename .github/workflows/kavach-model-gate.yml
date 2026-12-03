@@ -101,8 +101,10 @@ jobs:
             exit 1
           fi
 
-      - name: NL_TO_SQL accuracy (TS-FR004-ACC-01) recorded as an evaluation run
-        run: npm --workspace apps/kavach-api run eval -- --set SEALED --record
+      # Pull requests MEASURE only (their code must not write runs or move a route's status in the operator's database);
+      # the nightly / manually dispatched run on the default branch records through the completion function.
+      - name: NL_TO_SQL accuracy (TS-FR004-ACC-01)
+        run: npm --workspace apps/kavach-api run eval -- --set SEALED ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '--record' || '' }}
 
-      - name: HYBRID_ROUTER mixed set (TS-FR005-ACC-01) recorded as an evaluation run
-        run: npm --workspace apps/kavach-api run eval -- --set MIXED --record
+      - name: HYBRID_ROUTER mixed set (TS-FR005-ACC-01)
+        run: npm --workspace apps/kavach-api run eval -- --set MIXED ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '--record' || '' }}

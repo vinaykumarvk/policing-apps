@@ -27,25 +27,36 @@ export function createEvaluationWatchdogJob(deps: { timeoutS?: () => number } = 
     runOnStart: true,
     async run({ pool, log }) {
       const timeout = (deps.timeoutS ?? (() => evaluationRunTimeoutS()))();
-      const rows = (
-        await pool.query(
-          `UPDATE kavach.evaluation_run SET status = 'ABORTED', finished_at = now()
-            WHERE status = 'RUNNING' AND started_at < now() - make_interval(secs => $1)
-           RETURNING eval_run_id::text AS id, model_version_id::text AS mv`,
-          [timeout],
-        )
-      ).rows;
-      const audit = createAuditWriter((text, params) => pool.query(text, params));
-      for (const r of rows) {
-        log.warn("EVALUATION_RUN_ABORTED", { evalRunId: r.id, modelVersionId: r.mv, by: "watchdog", timeoutS: timeout });
-        await audit({
-          actorUserId: "system:evaluation-watchdog",
-          action: "evaluation.abort",
-          resource: `evaluation_run:${r.id}`,
-          scopePaths: [],
-          outcome: "ALLOWED",
-          detail: { reason: "TIMEOUT" },
-        });
+      // one transaction: the ABORTED updates and their evaluation.abort audit rows commit together (or not at all)
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const rows = (
+          await client.query(
+            `UPDATE kavach.evaluation_run SET status = 'ABORTED', finished_at = now()
+              WHERE status = 'RUNNING' AND started_at < now() - make_interval(secs => $1)
+             RETURNING eval_run_id::text AS id, model_version_id::text AS mv`,
+            [timeout],
+          )
+        ).rows;
+        const audit = createAuditWriter((text, params) => client.query(text, params));
+        for (const r of rows) {
+          await audit({
+            actorUserId: "system:evaluation-watchdog",
+            action: "evaluation.abort",
+            resource: `evaluation_run:${r.id}`,
+            scopePaths: [],
+            outcome: "ALLOWED",
+            detail: { reason: "TIMEOUT" },
+          });
+        }
+        await client.query("COMMIT");
+        for (const r of rows) log.warn("EVALUATION_RUN_ABORTED", { evalRunId: r.id, modelVersionId: r.mv, by: "watchdog", timeoutS: timeout });
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw e;
+      } finally {
+        client.release();
       }
     },
   };

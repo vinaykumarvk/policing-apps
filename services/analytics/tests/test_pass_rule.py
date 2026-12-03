@@ -94,3 +94,17 @@ def test_families_match_thresholds_json():
     for m in eval_sets.ANALYTICS_MODELS + eval_sets.LLM_MODELS:
         assert eval_sets.family_of(m) in eval_sets.FAMILIES + eval_sets.LLM_FAMILIES
     assert set(eval_sets.SPLIT_RULES) == set(eval_sets.FAMILIES)
+
+
+def test_version_without_train_period_is_refused():
+    with pytest.raises(ValueError, match="TIME_SPLIT_VIOLATION"):
+        evaluate._check_train_before_test({"model_name": "anomaly_iforest", "params": {}})
+
+
+def test_forecast_version_params_must_match_the_evaluated_forecaster():
+    from kavach_analytics import trends
+
+    mv = {"model_name": "forecast_sarima", "params": {**trends.FORECAST_PARAMS, "order": [2, 0, 0],
+                                                      "train_period": ["2022-01-01", "2024-12-31"]}}
+    with pytest.raises(ValueError, match="FORECAST_PARAMS_MISMATCH"):
+        evaluate.run_forecast(mv, None, "/nonexistent", lambda: False)

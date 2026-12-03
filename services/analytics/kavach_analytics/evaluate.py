@@ -153,9 +153,12 @@ def _train_end(mv: dict) -> date | None:
 
 
 def _check_train_before_test(mv: dict) -> None:
+    """AC-013-4: a version must declare its training period and it must end before the hold-out period; a version
+    without params.train_period cannot prove a time-ordered split and is refused (T-ER-02)."""
     te = _train_end(mv)
-    if te is not None:
-        assert_time_ordered(te, eval_sets.TEST_START)
+    if te is None:
+        raise ValueError("TIME_SPLIT_VIOLATION")
+    assert_time_ordered(te, eval_sets.TEST_START)
 
 
 def run_hotspot(mv: dict, ef: EvalFrames, artifact_base: str, should_stop: Callable[[], bool]) -> tuple[ProtocolResult, dict]:
@@ -185,6 +188,11 @@ def hotspot_protocol_method(name: str) -> str:
 
 def run_forecast(mv: dict, ef: EvalFrames, artifact_base: str, should_stop: Callable[[], bool]) -> tuple[ProtocolResult, dict]:
     _check_train_before_test(mv)
+    # forecast_sarima has no artefact: a version IS the D-3 specification (FR-010 §6.2) re-fitted at every origin; the
+    # evaluated forecaster must be the one the version registered, otherwise the verdict would not describe it
+    p = mv.get("params") or {}
+    if any(p.get(k) != v for k, v in trends.FORECAST_PARAMS.items()):
+        raise ValueError("FORECAST_PARAMS_MISMATCH")
     districts = sorted({p[1] for p in frames.station_paths().values()})
     keys = [(dp, h) for dp in districts for h in TOP_HEADS]
     weeks, series = trends.weekly_counts(ef.firs, SERIES_START, TEST_LAST_WEEK, keys)
