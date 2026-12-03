@@ -1264,6 +1264,41 @@
         "actual": null,
         "trigger_fired": false
       }
+    },
+    "P11": {
+      "name": "AI sign-off gate core: @puda/ai-signoff, generic + federated routes, expiry sweep, kavach queue UI (FR-012 core)",
+      "branch": "ap-kavach-p11",
+      "base": "8fc239b",
+      "commits": [
+        "54b8b7b",
+        "953590c",
+        "bcc4b78",
+        "9e38b83",
+        "20d35e1"
+      ],
+      "executor_verdict": "p11.sh exit 0 GREEN (log p11-20261203-091740): X1 65+42 skipped, X2 194/194, X3 0, X4 45/45, X5 233/0, V ok; kavach-api full 292/292; baseline 420/435/578 DB_READY",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p11.sh",
+        "exit": 0,
+        "criteria": {
+          "P11-X1": "ok",
+          "P11-X2": "ok",
+          "P11-X3": "ok (0)",
+          "P11-X4": "ok (45, 3 projects)",
+          "P11-X5": "ok (233 passed, 0 failed)",
+          "P11-V": "ok",
+          "P11-UI": "ok"
+        }
+      },
+      "security_review": "no CRITICAL/HIGH; S2,S3,S5,S6,S8,S9 fixed; S1 amendment requested; S4 open; S7 contract",
+      "escalated": false,
+      "evidence": "docs/reviews/ap-kavach-P11-evidence.md",
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      }
     }
   },
   "requirements": {
