@@ -1,6 +1,6 @@
 /**
  * vitest globalSetup (TH-DB-READY, testing-contract "New Node services (kavach-api …) copy the pattern"): a FRESH local
- * kavach-db:dev container per test run (`p09-kavach-api-test`, 127.0.0.1:56910), database `kavach` built the CAV-B05
+ * kavach-db:dev container per test run (`kv-kavach-api-test-<worktree hash>`, per-worktree 127.0.0.1 port, AM-004-4), database `kavach` built the CAV-B05
  * way — DBA bootstrap as superuser, then the real migrate runner (src/migrate-runner.ts) as kavach_migrator — and the
  * runtime logins kavach_api / kavach_worker for the tests. No database variable is read; passwords are generated per
  * run. DB tests FAIL (never skip) when DB_READY is false. The container is removed (with its volume) at teardown.
@@ -9,7 +9,7 @@
  *  - packages/api-integrations is compiled first, so child worker processes (node --import tsx src/index.ts, which
  *    resolve the package's dist) run the current connector code; vitest itself aliases the package to its src.
  *  - Kafka: KAFKA_BROKERS when exported (the test compose broker, lld/FR-009-tests.md "Environment"); otherwise a fresh
- *    throwaway KRaft broker `p10-kafka-test` on 127.0.0.1:57093 (auto-create off, as in the compose file), removed at
+ *    throwaway KRaft broker `kv-kafka-test-<worktree hash>` on a per-worktree port (auto-create off, as in the compose file), removed at
  *    teardown. KAFKA_READY=false makes the Kafka-backed tests FAIL, never skip.
  */
 import { execFileSync } from "node:child_process";

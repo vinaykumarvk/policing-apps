@@ -99,13 +99,18 @@ export interface NlScopedResult { rows: Record<string, unknown>[]; rowCount: num
 export interface NlDictionary {
   state: "ready" | "building" | "failed";
   problems: string[];
+  /** failed because the query database could not be reached (AM-004-2 → 503 CCTNS_DB_UNAVAILABLE) */
+  unavailable?: boolean;
   allowTerms: string[];
   sha256?: string;
   schemas?: string[];
   tables?: number;
   render(opts: { language: NlLanguage }): string;
-  /** PII kind per result column for the tables a statement read */
-  columnHints?(tables: string[]): Record<string, PiiKind>;
+  /**
+   * PII kind per result column for the tables a statement read. resultColumns: the returned column names; sql: the
+   * executed statement — so a column that DERIVES from a PII column (alias, upper(), string_agg, CTE) is hinted too.
+   */
+  columnHints?(tables: string[], resultColumns?: string[], sql?: string): Record<string, PiiKind>;
 }
 export interface NlMaskingHooks {
   /** values from the caller's scope that appear in the question (e.g. person names); added as knownValues */
@@ -124,6 +129,8 @@ export type NlQueryOutcome =
   | { kind: "rejected"; status: 422; queryId: string; reason: SqlRejectReasonAll; message: string }
   | { kind: "llm_unavailable"; status: 503; queryId: string }
   | { kind: "retrieval_unavailable"; status: 503; queryId: string }
+  /** LLD FR-004 AM-004-2: the CCTNS query database is unreachable (connection / auth / admin shutdown) */
+  | { kind: "db_unavailable"; status: 503; queryId: string }
   | { kind: "error"; status: 500; queryId: string };
 export interface NlQueryLogEntry {
   queryId: string; userId: string; scopePaths: string[]; question: string; language: NlLanguage; route: NlRoute;
@@ -324,7 +331,8 @@ const ROW_CAP_DEFAULT = 200;
 const LLM_ROWS_BUDGET_CHARS = 24_000;
 const QUESTION_MIN = 3;
 const QUESTION_MAX = 1000;
-const PLACEHOLDER_LITERAL_RE = /'\[(AADHAAR|PAN|PHONE|EMAIL|ACCOUNT|IFSC|VEHICLE|PERSON|ADDRESS)_(\d+)\]'/g;
+/** standard string literals only: not E'...' / U&'...' / a literal glued to an identifier (security review F6) */
+const PLACEHOLDER_LITERAL_RE = /(?<![A-Za-z0-9_&$'])'\[(AADHAAR|PAN|PHONE|EMAIL|ACCOUNT|IFSC|VEHICLE|PERSON|ADDRESS)_(\d+)\]'/g;
 
 /** §10.1 messages for 422 by reason (English; the UI shows its own localised text). */
 export const QUERY_REJECTED_MESSAGES: Record<SqlRejectReasonAll, string> = {
@@ -348,9 +356,23 @@ export function detectLanguage(q: string): NlLanguage {
 }
 
 type ExecClass =
+  | { kind: "db_unavailable"; why: string }
   | { kind: "rejected"; reason: SqlRejectReasonAll }
   | { kind: "repair"; text: string }
   | { kind: "error"; why: string };
+
+/**
+ * The query database cannot be reached (AM-004-2): connection exceptions (08***), invalid authorization (28***),
+ * admin / crash / cannot-connect shutdowns (57P01..57P03), socket errors and pg-pool connect timeouts.
+ */
+export function isDbUnavailable(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown };
+  const code = typeof e?.code === "string" ? e.code : "";
+  if (/^(08|28)/.test(code) || /^57P0[123]$/.test(code)) return true;
+  if (/^(ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|EPIPE|EAI_AGAIN)$/.test(code)) return true;
+  const message = typeof e?.message === "string" ? e.message : "";
+  return /timeout exceeded when trying to connect|Connection terminated/i.test(message);
+}
 
 /** §9.3 error mapping. Server text goes to the repair prompt only after masking (caller's job). */
 function classifyExecError(err: unknown): ExecClass {
@@ -358,9 +380,13 @@ function classifyExecError(err: unknown): ExecClass {
   const e = err as { code?: unknown; message?: unknown; name?: unknown };
   const code = typeof e?.code === "string" ? e.code : "";
   const message = typeof e?.message === "string" ? e.message : "";
+  if (isDbUnavailable(err)) return { kind: "db_unavailable", why: code ? `db ${code}` : `db ${typeof e?.name === "string" ? e.name : "unreachable"}` };
   if (code === "57014") return { kind: "rejected", reason: "STATEMENT_TIMEOUT" };
   if (code === "42501" || code === "25006") return { kind: "rejected", reason: "PERMISSION_DENIED" };
-  if (/^(42|22)/.test(code)) return { kind: "repair", text: `${code} ${message}`.slice(0, 500) };
+  // class 22 (data exception) messages quote row values: only the SQLSTATE and the message without quoted parts go
+  // to the repair prompt (security review F3); class 42 messages name SQL identifiers, which the repair needs.
+  if (/^22/.test(code)) return { kind: "repair", text: `${code} ${message.replace(/"[^"]*"|'[^']*'/g, "<value>")}`.slice(0, 300) };
+  if (/^42/.test(code)) return { kind: "repair", text: `${code} ${message}`.slice(0, 500) };
   return { kind: "error", why: code ? `db ${code}` : `exec ${typeof e?.name === "string" ? e.name : "error"}` };
 }
 
@@ -453,6 +479,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
   const rejected = (reason: SqlRejectReasonAll) =>
     finish({ kind: "rejected", status: 422, queryId, reason, message: QUERY_REJECTED_MESSAGES[reason] }, "QUERY_REJECTED", reason);
   const failed = (why: string) => finish({ kind: "error", status: 500, queryId }, "ERROR", why);
+  const dbUnavailable = (why: string) => finish({ kind: "db_unavailable", status: 503, queryId }, "ERROR", `CCTNS_DB_UNAVAILABLE ${why}`);
 
   try {
     // 1. DICTIONARY (fail closed, no LLM call)
@@ -463,6 +490,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       } catch {
         return await failed("dictionary: unavailable");
       }
+      if (dict.state === "failed" && dict.unavailable) return await dbUnavailable(`dictionary: ${dict.problems[0] ?? "unreachable"}`);
       if (dict.state === "failed") return await failed(`dictionary: ${dict.problems[0] ?? "failed"}`);
     }
 
@@ -545,6 +573,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
         if (c.kind === "repair" && canRepair) { repairWith(c.text); continue; }
         if (c.kind === "repair") return await rejected("PARSE_ERROR");
         if (c.kind === "rejected") return await rejected(c.reason);
+        if (c.kind === "db_unavailable") return await dbUnavailable(c.why);
         logError("NL_QUERY_EXECUTE_FAILED", { queryId, why: c.why });
         return await failed(c.why);
       }
@@ -554,11 +583,13 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const rows = exec.rows.slice(0, rowCap);
     rowCount = exec.rowCount;
     const truncated = exec.truncated;
-    const hints = dict?.columnHints?.(tables) ?? {};
+    const hints = dict?.columnHints?.(tables, Object.keys(rows[0] ?? {}), validSql) ?? {};
 
     // 9. RATIONALE — strictly after execution resolved
     const fit = fitRowCount(rows);
-    const rowsForLlm = maskRows(rows.slice(0, fit), hints, ctx, scopeNode);
+    // arrays / objects (array_agg, json) become text first, so the masker sees their values (security review F2)
+    const flat = rows.slice(0, fit).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== null && typeof v === "object" && !(v instanceof Date) ? JSON.stringify(v) : v])));
+    const rowsForLlm = maskRows(flat, hints, ctx, scopeNode);
     const languageName = language === "te" ? "Telugu" : "English";
     let rat: { data: { answer?: unknown; rationale?: unknown }; promptVersion: string; provider: string; model: string };
     try {
@@ -597,8 +628,10 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     // 11. log (finish fills latency / promptVersion / model)
     return await finish({ kind: "answered", status: 200, body }, "ANSWERED", null);
   } catch (err) {
-    logError("NL_QUERY_PIPELINE_FAILED", { queryId, error: err instanceof Error ? err.message.slice(0, 120) : "error" });
-    return await failed(`internal: ${err instanceof Error ? err.message.split(":")[0].slice(0, 60) : "error"}`);
+    // never the message text (it may carry model output or values, security review F7): name / code only
+    const tag = err instanceof Error ? (/^[A-Z][A-Z0-9_]{2,40}(?=:)/.exec(err.message)?.[0] ?? err.name) : "error";
+    logError("NL_QUERY_PIPELINE_FAILED", { queryId, error: tag });
+    return await failed(`internal: ${tag}`);
   }
 }
 
@@ -644,25 +677,29 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
     };
   }
 
-  app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig }, async (request: FastifyRequest, reply: FastifyReply) => {
+  const auditFor = (request: FastifyRequest, principal: NlPrincipal | null) => (statusCode: number, detail: Record<string, unknown>) => {
+    (request as any).auditDetail = detail;
+    if (!deps.audit) return;
+    deps.audit({ action: "query.run", principal, outcome: auditOutcome(statusCode), statusCode, requestId: String(request.id), detail })
+      .catch((err) => logError("AUDIT_WRITE_FAILED", { requestId: String(request.id), error: err instanceof Error ? err.name : "error" }));
+  };
+
+  // Authentication and authorisation run BEFORE body validation (preValidation), so a denied caller always gets its
+  // 401/403 and never learns anything from a 400 (auth-matrix: deny → 403 whatever the body).
+  const authorizeRequest = async (request: FastifyRequest, reply: FastifyReply) => {
     const requestId = String(request.id);
     let principal: NlPrincipal | null = null;
-    const audit = (statusCode: number, detail: Record<string, unknown>) => {
-      (request as any).auditDetail = detail;
-      if (!deps.audit) return;
-      deps.audit({ action: "query.run", principal, outcome: auditOutcome(statusCode), statusCode, requestId, detail })
-        .catch((err) => logError("AUDIT_WRITE_FAILED", { requestId, error: err instanceof Error ? err.name : "error" }));
-    };
-
     const user = getUser(request);
     if (user) {
       principal = deps.getPrincipal
         ? deps.getPrincipal(request)
         : { userId: String(user.userId ?? user.user_id ?? ""), scopePaths: Array.isArray(user.scopePaths) ? user.scopePaths : [], roles: Array.isArray(user.roles) ? user.roles : [] };
     }
+    const audit = auditFor(request, principal);
     if (!user || !principal) {
       audit(401, { reason: "AUTHENTICATION_REQUIRED" });
-      return sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
+      sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
+      return reply;
     }
     if (deps.authorize) {
       try {
@@ -672,9 +709,18 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
         const statusCode = typeof e.statusCode === "number" ? e.statusCode : 403;
         const code = typeof e.code === "string" ? e.code : "FORBIDDEN";
         audit(statusCode, { reason: code });
-        return sendApiError(reply, statusCode, code, typeof e.message === "string" && e.message ? e.message : code, { requestId });
+        sendApiError(reply, statusCode, code, typeof e.message === "string" && e.message ? e.message : code, { requestId });
+        return reply;
       }
     }
+    (request as any).nlPrincipal = principal;
+    return undefined;
+  };
+
+  app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig, preValidation: authorizeRequest }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const requestId = String(request.id);
+    const principal = (request as any).nlPrincipal as NlPrincipal;
+    const audit = auditFor(request, principal);
 
     const body = request.body as { question: string; language?: NlLanguage; route?: NlRequestedRoute };
     const question = String(body.question ?? "").trim();
@@ -694,6 +740,9 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
       case "llm_unavailable":
         audit(503, { queryId: out.queryId, route: "SQL", outcome: "LLM_UNAVAILABLE", rowCount: null, rejectReason: null });
         return sendApiError(reply, 503, "LLM_UNAVAILABLE", "The AI service did not respond.", { details: { queryId: out.queryId }, retryAfterS: 5, requestId });
+      case "db_unavailable":
+        audit(503, { queryId: out.queryId, route: "SQL", outcome: "ERROR", rowCount: null, rejectReason: "CCTNS_DB_UNAVAILABLE" });
+        return sendApiError(reply, 503, "CCTNS_DB_UNAVAILABLE", "The CCTNS database is not reachable right now.", { details: { queryId: out.queryId }, retryAfterS: 30, requestId });
       case "retrieval_unavailable":
         audit(503, { queryId: out.queryId, route: "DOCS", outcome: "ERROR", rowCount: null, rejectReason: "RETRIEVAL_UNAVAILABLE" });
         return sendApiError(reply, 503, "RETRIEVAL_UNAVAILABLE", "Document search is unavailable.", { details: { queryId: out.queryId }, retryAfterS: 10, requestId });

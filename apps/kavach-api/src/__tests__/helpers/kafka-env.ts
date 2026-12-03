@@ -1,10 +1,12 @@
 // Kafka for the FR-009 suites (TS-FR009-INT-01/02/03). KAFKA_BROKERS (the test compose broker, KRaft, auto-create off)
-// when exported; otherwise a fresh throwaway broker `p10-kafka-test` on 127.0.0.1:57093 with the compose settings.
+// when exported; otherwise a fresh throwaway broker `kv-kafka-test-<worktree hash>` on a per-worktree 127.0.0.1 port with the compose settings.
 // Safety: local docker engine and loopback brokers only.
 import { execFileSync, spawnSync } from "node:child_process";
 import { Kafka, logLevel } from "kafkajs";
+import { TEST_KAFKA_CONTAINER, TEST_KAFKA_PORT } from "../test-slot";
 
-export const OWN_KAFKA = { name: "p10-kafka-test", port: 57093, image: "apache/kafka:3.8.1" } as const;
+// AM-004-4: per-worktree name and port (test-slot.ts), no environment variable.
+export const OWN_KAFKA = { name: TEST_KAFKA_CONTAINER, port: TEST_KAFKA_PORT, image: "apache/kafka:3.8.1" } as const;
 let ownStarted = false;
 
 function docker(args: string[]): string {

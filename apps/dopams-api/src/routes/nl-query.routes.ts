@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { executeNlQuery, getQueryHistory } from "../services/nl-query";
 import { sendError } from "../errors";
+import { dataScope } from "../scope-filter";
 
 /**
  * Quick pre-check: reject questions that look like embedded SQL injection
@@ -58,8 +59,12 @@ export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void>
       return sendError(reply, 400, "VALIDATION_ERROR", injectionCheck);
     }
 
+    // FR-008 / AM-P07-NL: resolve the data scope before the try so ScopeError (403 SCOPE_NOT_RESOLVED) reaches the app
+    // error handler; path mode runs only hierarchy-scoped pattern SQL (never LLM-generated SQL).
+    const scope = dataScope(request);
+
     try {
-      const result = await executeNlQuery(question.trim(), userId, unitId);
+      const result = await executeNlQuery(question.trim(), userId, unitId, scope);
 
       // Transform to frontend-expected shape:
       // - table: { columns, rows } (already in correct shape)

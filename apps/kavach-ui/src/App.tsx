@@ -23,6 +23,8 @@ import { takeCapturedSso } from "./auth/sso";
 import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunch";
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
+import QueryConsole from "./views/QueryConsole";
+import { clearQueryCache } from "./api/query";
 import SignOffQueue from "./views/SignOffQueue";
 
 type Phase =
@@ -93,6 +95,8 @@ function Page({ routeId, allowed, needsScope, onGoHome, scopePaths, user, hash, 
       </h1>
       {needsScope ? (
         <PermissionNotice kind="no_posting" />
+      ) : routeId === "query" ? (
+        <QueryConsole userId={user.userId} online={online} onSessionEnded={onSessionEnded} />
       ) : (
         <section className="kv-card" aria-labelledby="kv-scope-heading">
           <p className="kv-card__body">{t("shell.screen_pending")}</p>
@@ -194,7 +198,10 @@ export default function App(): JSX.Element {
 
   if (phase.kind === "exchanging") return <SsoGate status="exchanging" />;
   if (phase.kind === "sso_failed") return <SsoGate status="failed" errorCode={phase.code} requestId={phase.requestId} />;
-  if (phase.kind === "session_expired") return <SessionExpired />;
+  if (phase.kind === "session_expired") {
+    clearQueryCache();
+    return <SessionExpired />;
+  }
   if (phase.kind === "network") return <NetworkProblem onRetry={loadSession} />;
   if (phase.kind === "loading") {
     return (
@@ -219,7 +226,16 @@ export default function App(): JSX.Element {
   const since = loadedAt ? new Intl.DateTimeFormat(intlLocale(i18n.language), { timeStyle: "short" }).format(loadedAt) : "";
 
   return (
-    <AppShell user={user} nav={nav} current={current} onNavigate={navigate} onSignOut={() => void signOut()}>
+    <AppShell
+      user={user}
+      nav={nav}
+      current={current}
+      onNavigate={navigate}
+      onSignOut={() => {
+        clearQueryCache();
+        void signOut();
+      }}
+    >
       {!online ? <OfflineBanner since={since} /> : null}
       <main id="kv-main" className="kv-main" tabIndex={-1}>
         <Page
@@ -231,7 +247,10 @@ export default function App(): JSX.Element {
           user={user}
           hash={hash}
           online={online}
-          onSessionEnded={() => setPhase({ kind: "session_expired" })}
+          onSessionEnded={() => {
+            clearQueryCache();
+            setPhase({ kind: "session_expired" });
+          }}
         />
       </main>
     </AppShell>
