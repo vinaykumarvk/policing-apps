@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kavach.local/schemas/cctns.fir.v1.json",
+  "title": "cctns.fir.v1",
+  "description": "Change notification for one committed FIR version (thin event; consumer fetches detail by fir_id).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "event_id",
+    "event_key",
+    "fir_id",
+    "record_version",
+    "change_seq",
+    "change_type",
+    "ps_cd",
+    "changed_at",
+    "source",
+    "produced_at"
+  ],
+  "properties": {
+    "schema": {
+      "const": "cctns.fir.v1"
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "unique per publish attempt (diagnostics only; NOT the idempotency key)"
+    },
+    "event_key": {
+      "type": "string",
+      "pattern": "^[0-9]+:[0-9]+$",
+      "description": "<fir_id>:<record_version>"
+    },
+    "fir_id": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "record_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "change_seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "outbox sequence (cursor value)"
+    },
+    "change_type": {
+      "enum": [
+        "INSERT",
+        "UPDATE"
+      ]
+    },
+    "fir_reg_num": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ps_cd": {
+      "type": "string",
+      "maxLength": 12
+    },
+    "changed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "outbox changed_at, UTC"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector",
+        "mode"
+      ],
+      "properties": {
+        "connector": {
+          "const": "cctns"
+        },
+        "mode": {
+          "enum": [
+            "simulator",
+            "real"
+          ]
+        }
+      }
+    },
+    "produced_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data_classification": {
+      "const": "synthetic",
+      "description": "BR-G1; real mode would carry 'restricted' and is out of scope"
+    }
+  }
+}

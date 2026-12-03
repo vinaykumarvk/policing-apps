@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kavach.local/schemas/cctns.fir.v1.dlq.json",
+  "title": "cctns.fir.v1.dlq",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "original_topic",
+    "original_partition",
+    "original_offset",
+    "original_key",
+    "original_value",
+    "error_code",
+    "error_message",
+    "attempts",
+    "failed_at"
+  ],
+  "properties": {
+    "original_topic": {
+      "const": "cctns.fir.v1"
+    },
+    "original_partition": {
+      "type": "integer"
+    },
+    "original_offset": {
+      "type": "string"
+    },
+    "original_key": {
+      "type": "string"
+    },
+    "original_value": {
+      "type": "string",
+      "description": "raw message value (JSON text); may be schema-invalid"
+    },
+    "error_code": {
+      "type": "string",
+      "description": "error-taxonomy code, e.g. EVENT_ENRICHMENT_FAILED, VALIDATION_ERROR, CCTNS_NOT_FOUND"
+    },
+    "error_message": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "failed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "items": [
+    { "change_seq": 6, "fir_id": 104234, "ps_cd": "PS0412", "fir_reg_num": "PS0412/2026/00303", "record_version": 1, "change_type": "INSERT", "changed_at": "2026-11-30T10:16:00.000Z" },
+    { "change_seq": 7, "ps_cd": "PS0412", "fir_reg_num": "PS0412/2026/00304", "record_version": 1, "change_type": "INSERT", "changed_at": "2026-11-30T10:16:01.000Z" },
+    { "change_seq": 8, "fir_id": 104236, "ps_cd": "PS0413", "fir_reg_num": null, "record_version": 1, "change_type": "INSERT", "changed_at": "2026-11-30T10:16:02.000Z" }
+  ],
+  "next_after": 8,
+  "has_more": false,
+  "watermark": 8
+}
