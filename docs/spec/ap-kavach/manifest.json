@@ -1536,6 +1536,36 @@
         "actual": null,
         "estimate_method": "turn-count-fallback",
         "trigger_fired": false
+      },
+      "amendment_round": {
+        "decisions": [
+          "AM-010-2",
+          "AM-013-1",
+          "AM-013-2"
+        ],
+        "commits": [
+          "76ce606",
+          "00f9490",
+          "f8d722d",
+          "a38eaac"
+        ],
+        "check": {
+          "run": "p17-20261203-200030",
+          "exit": 1,
+          "criteria": {
+            "P17-X1": "ok (all runs COMPLETED, verdicts consistent)",
+            "P17-X1b": "ok (hotspot_kde, forecast_sarima, anomaly_poisson, risk_lr/risk_rf)",
+            "P17-X2": "ok",
+            "P17-X3": "ok",
+            "P17-X4": "ok",
+            "P17-V analytics eval tests": "ok",
+            "P17-V recorded SEALED + MIXED": "RED operator-blocked (RB-P13/RB-P14)",
+            "P17-V locales + contracts": "ok",
+            "P17-UI": "ok"
+          }
+        },
+        "anomaly_poisson": "designed on train only (validation P 0.944 R 0.856, alpha 3e-6); hold-out seed 45 once: P 0.819 R 0.845 -> APPROVED",
+        "executor_verdict": "all criteria GREEN except the operator-input criterion (recorded SEALED/MIXED)"
       }
     }
   },

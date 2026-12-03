@@ -3,6 +3,75 @@
 Branch `ap-kavach-p17` (sandbox, not pushed), based on `feat/ap-kavach-p01` (includes `1445bb6`). Date 2026-12-03.
 Executor: phase-executor (Claude Opus 5.5). Independent check: `bash docs/spec/ap-kavach/pipeline/checks/p17.sh` → §4.
 
+## 0. Amendment round (operator decisions 2026-12-03: AM-010-2, AM-013-1, AM-013-2) — CURRENT STATUS
+
+Merged `feat/ap-kavach-p01` twice (`76ce606` amendments; `a38eaac` P16 FR-011, conflicts resolved keeping both sides).
+Last check: `p17-20261203-200030` — **every criterion ok except `P17-V recorded SEALED + MIXED` (operator-blocked: LLM key,
+SEALED/MIXED sets; RB-P13/RB-P14)**. Sections 4–5 below describe the first run (before the amendments); this section supersedes them.
+
+| Commit | Subject |
+|---|---|
+| `00f9490` | AM-013-1 in the kavach migrations (001 = schema-kavach.sql copy; 013 restates SECURITY DEFINER function + born-CANDIDATE trigger, revokes 012's table-wide UPDATE; grants.sql = schema-roles.sql) |
+| `f8d722d` | AM-010-2 `anomaly_poisson` (train-only design) + AM-013-2 `evaluate --verdicts` / `--capabilities` |
+| `a38eaac` | merge of P16 (migration count 14; `eval.analytics_unavailable` key replaces a duplicate of FR-011's key) |
+
+```text
+  ok   P17-X3 sync-thresholds --check
+  ok   P17-X1 evaluate --all --verdicts (all runs completed, verdicts recorded)
+  ok   P17-X1b evaluate --capabilities (>= 1 APPROVED per capability)
+  ok   P17-X2 kavach-api evaluation
+  ok   P17-X4 playwright model-evaluation
+  ok   P17-V analytics eval tests
+  RED  P17-V recorded SEALED + MIXED runs (needs LLM key in env)      <- operator-blocked
+  ok   P17-V check:locales + contracts
+  ok   P17-UI (px breakpoints 0, 100vh 0, citizen Field pattern 0)
+== RED — P17 not complete ==   (only the operator-input criterion)
+```
+
+**anomaly_poisson (AM-010-2).** Seasonal-Poisson detector (`kavach_analytics/anomaly_poisson.py`): λ = same-week-of-year
+(±2 weeks) mean over prior years × trend factor (trailing 12 weeks vs the same weeks a year earlier, clipped 0.67–1.5),
+score = −log10 Poisson upper tail, flagged at −log10(α). Design on the TRAIN profile only (seed 42 / 450 000, NO hold-out
+loaded, throwaway `p17-analytics-design-*`). α chosen on the first 80 % of eligible train weeks, reported on the last 20 %.
+Design iterations, all on train only: (1) the iforest rule "max recall with precision ≥ 0.90" gave α = 3e-7, validation
+P 0.967 / R 0.759 (recall margin 0.009); (2) the frozen rule "largest smaller margin above the contract bounds
+(0.80 / 0.75)" gave **α = 3e-6, validation P 0.944 / R 0.856**. The design was then frozen (`f8d722d`) and evaluated on
+**fresh hold-out seed 45 only** (seeds 43/44 are refused in code, `HOLDOUT_SEED_NOT_ALLOWED`). The local gate runs one
+throwaway stack per hold-out seed (`p17-analytics-eval-*`: seed 43, every other model; `p17-analytics-eval45-*`: seed 45,
+anomaly_poisson only). The check's X1 and X1b each rebuild the stacks and re-run the same deterministic evaluation; all
+three runs (`p17-20261203-192910` X1/X1b, `p17-20261203-200030` X1/X1b) gave identical numbers. Nothing was tuned after the
+seed-45 result.
+
+**Hold-out results (current).**
+
+| Model | Hold-out | Metric | Value | Threshold | Baseline | Verdict |
+|---|---|---|---|---|---|---|
+| hotspot_dbscan | seed 43 | PRECISION_TOP_DECILE / RECALL / PAI | 0.85213 / **0.50000** / 14.25323 | ≥0.80 / ≥0.75 / ≥2.0 | 0.13164 / 0.85813 / 0.97648 (last-period hotspots) | **REJECTED** (accepted, AM-010-2) |
+| hotspot_kmeans | seed 43 | PRECISION_TOP_DECILE / RECALL / PAI | **0.31635 / 0.56401 / 1.21873** | ≥0.80 / ≥0.75 / ≥2.0 | 0.13164 / 0.85813 / 0.97648 | **REJECTED** (accepted) |
+| hotspot_kde | seed 43 | PAI | 1.18461 | report-only | 0.97648 | APPROVED |
+| forecast_sarima | seed 43 | MASE median / share < 1.0 | 0.71963 / 0.98718 | < 1.0 / ≥ 0.95 | 0.97151 (seasonal-naive) | APPROVED |
+| anomaly_iforest | seed 43 | PRECISION / RECALL / FPR | **0.79022** / 0.99233 / 0.00037 | ≥0.80 / ≥0.75 / report | 0.55857 / 1.00000 / 0.00112 (z > 3) | **REJECTED** (accepted) |
+| **anomaly_poisson** | **seed 45** | PRECISION / RECALL / FPR | **0.81917 / 0.84494** / 0.00030 | ≥0.80 / ≥0.75 / report | 0.62219 / 0.99551 / 0.00098 (z > 3) | **APPROVED (T-MV-01)** |
+| risk_lr | seed 43 | PRECISION / RECALL / AUC / FPR | 0.92327 / 0.85178 / 0.97342 / 0.01677 | ≥0.80 / ≥0.75 / report / report | 0.89000 / 0.86299 / 0.91887 / 0.00000 | APPROVED |
+| risk_rf | seed 43 | PRECISION / RECALL / AUC / FPR | 0.90128 / 0.86351 / 0.97276 / 0.02240 | ≥0.80 / ≥0.75 / report / report | 0.89000 / 0.86299 / 0.91887 / 0.00000 | APPROVED |
+| NL_TO_SQL / HYBRID_ROUTER | — | EXECUTION_ACCURACY / MIXED_BOTH_CITED | not run | ≥0.90 / 1.0 | — | operator-blocked |
+
+Capabilities (X1b): hotspot → hotspot_kde; forecast → forecast_sarima; anomaly → anomaly_poisson; risk → risk_lr, risk_rf.
+Serving: AN-003 / daily anomalies use anomaly_iforest when APPROVED, else anomaly_poisson (`registry.serving_anomaly_version`).
+Note: anomaly_poisson's hold-out precision (0.819) is well below its train-validation precision (0.944); the margin to the
+0.80 bound is small. Recorded, not acted on.
+
+**AM-013-1 implemented** (`00f9490`): model status can only change through `kavach.complete_evaluation_run` (SECURITY
+DEFINER, owner kavach_migrator); runtime roles hold column-limited UPDATE; versions are born CANDIDATE; analytics
+registers sets (append-only). Python probe `tests/test_cli.py::test_am0131_…`; kavach-api `migrate.test` (001/grants byte
+equality, 14 migrations). Interpretation 2 below (owner connection for set registration) is superseded: sets are now
+registered by the analytics login. Test fixtures that need non-CANDIDATE versions insert then UPDATE as the owner (setup
+in place of earlier harness runs); P15's `test_db.py` train-list case now includes anomaly_poisson (AM-010-2).
+
+**AM-013-2 implemented**: `evaluate --all --verdicts` re-grades every run's STORED metric rows with thresholds.json and
+requires run.passed, the report verdict and the model status to agree, and every run COMPLETED; `evaluate --capabilities`
+requires ≥ 1 APPROVED version per capability. `--ci` (the CI gate, AC-013-3) is unchanged and still fails on any
+below-threshold model. Tests: `tests/test_cli.py::test_am0132_…`, `tests/test_pass_rule.py::test_capabilities_report`.
+
 ## 1. Phase-executor block
 
 ```text
