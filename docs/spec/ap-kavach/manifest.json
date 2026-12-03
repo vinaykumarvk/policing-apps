@@ -1448,5 +1448,11 @@
         "estimate_method": "turn-count-fallback"
       }
     }
-  }
+  },
+  "release_blockers": [
+    {
+      "id": "RB-P13",
+      "text": "P13 merged provisionally: supply LLM API key (shell env only) and apps/kavach-api/eval/sets/sealed.v1.json (50 items, >=15 Telugu, expected results on the 1,000-FIR test dataset, written by a person); P13-X2 (>=45/50) and P13-X4 real-gateway p95 <= 15 s must pass before release (operator decision 2026-12-03)."
+    }
+  ]
 }
