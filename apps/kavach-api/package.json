@@ -2,7 +2,7 @@
   "name": "@puda/kavach-api",
   "version": "0.1.0",
   "private": true,
-  "description": "AP KAVACH API (api + worker modes). Skeleton per LLD FR-004 D-4.17; platform SSO per FR-015 §2.3a / FR-008 §9.",
+  "description": "AP KAVACH API (api + worker modes). Skeleton per LLD FR-004 D-4.17; platform SSO per FR-015 §2.3a / FR-008 §9; worker: CCTNS connector + enrichment consumer per FR-009.",
   "type": "commonjs",
   "main": "dist/src/index.js",
   "scripts": {
@@ -11,15 +11,24 @@
     "start:worker": "KAVACH_MODE=worker node dist/src/index.js",
     "migrate": "tsx scripts/migrate.ts",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:resilience": "vitest run --config vitest.resilience.config.ts",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
+    "replay-dlq": "tsx scripts/replay-dlq.ts",
+    "load-station-scope": "tsx scripts/load-station-scope.ts",
+    "reset-connector-cursor": "tsx scripts/reset-connector-cursor.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
     "@policing-platform/authz": "^0.1.0",
     "@puda/ai-signoff": "^0.1.0",
     "@puda/api-core": "^0.1.0",
+    "@puda/api-integrations": "^0.1.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
     "fastify": "^5.7.4",
     "jose": "^6.0.11",
+    "kafkajs": "^2.2.4",
     "pg": "^8.11.5"
   },
   "devDependencies": {
