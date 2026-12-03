@@ -57,6 +57,16 @@ const DELEGATION_MESSAGE: Record<string, string> = {
   PLATFORM_SSO_NOT_CONFIGURED: "Platform SSO is not enabled",
 };
 
+/** Delegation postings equal the launch postings (order-sensitive: both are minted from the same claims). */
+function sameScope(dlg: VerifiedPrincipal, claims: Pick<LaunchClaims, "j" | "postings">): boolean {
+  const key = (p: { path: string; rank: string | null; rank_level: number | null; additionalCharge?: boolean }) =>
+    `${p.path}|${p.rank ?? ""}|${p.rank_level ?? ""}|${p.additionalCharge === true}`;
+  return (
+    // (the delegation jurisdiction lists every posting path; the launch j is the reduced union — compare postings)
+    JSON.stringify(dlg.postings.map(key)) === JSON.stringify(claims.postings.map(key))
+  );
+}
+
 function sessionUser(username: string, displayName: string | undefined, roles: string[], claims: Pick<LaunchClaims, "j" | "postings">) {
   return {
     userId: username,
@@ -103,6 +113,12 @@ export async function registerKavachAuthRoutes(app: FastifyInstance, deps: Kavac
         }
         if (verified.principal.username !== claims.u) {
           throw new KavachHttpError(401, "DELEGATION_SUBJECT_MISMATCH", "Delegation token subject does not match the launch token");
+        }
+        // Security review M-1: both tokens are minted together at one launch from the same postings, so their scope must
+        // be identical. A delegation token kept from an earlier launch (posting since changed) cannot be paired with a
+        // newer launch token to combine old roles with new scope.
+        if (!sameScope(verified.principal, claims)) {
+          throw new KavachHttpError(401, "DELEGATION_TOKEN_INVALID", "Delegation token does not belong to this launch");
         }
         return { delegation: verified.principal, delegationToken, delegationExpMs: verified.expMs };
       },

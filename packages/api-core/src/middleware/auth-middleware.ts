@@ -180,13 +180,15 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
   }
 
   async function checkSessionInactivity(jti: string, _userId: string): Promise<boolean> {
+    // Compared on the DATABASE clock (the same clock that wrote last_activity_at): mixing it with the app host's
+    // Date.now() turned any host/DB clock drift > 15 min (e.g. a Docker VM after sleep) into a spurious
+    // SESSION_INACTIVE for a session created seconds earlier (seen as the intermittent forensic crud/TC-044 401s, P09).
     const result = await queryFn(
-      "SELECT last_activity_at FROM auth_session_activity WHERE jti = $1",
-      [jti]
+      "SELECT (now() - last_activity_at) > ($2::double precision * interval '1 millisecond') AS inactive FROM auth_session_activity WHERE jti = $1",
+      [jti, inactivityTimeoutMs]
     );
     if (result.rows.length === 0) return false;
-    const lastActivity = new Date(result.rows[0].last_activity_at).getTime();
-    return Date.now() - lastActivity > inactivityTimeoutMs;
+    return result.rows[0].inactive === true;
   }
 
   async function updateSessionActivity(jti: string, userId: string): Promise<void> {

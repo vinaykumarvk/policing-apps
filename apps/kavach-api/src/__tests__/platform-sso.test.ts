@@ -73,6 +73,16 @@ describe("TC-030b delegation token checks", () => {
     });
   }
 
+  it("a delegation token from an earlier launch (other posting) paired with a new launch token → 401 DELEGATION_TOKEN_INVALID (security review M-1)", async () => {
+    const app = await freshApp();
+    const old = await launchPair(platform, { u: "sp_moved", postings: [posting(GUNTUR)], roles: ["ap_officer", "sp"] });
+    const fresh = await launchPair(platform, { u: "sp_moved", postings: [posting("ap.rng_eluru.dst_2812")], roles: ["ap_officer", "sp"] });
+    const res = await exchange(app, { token: fresh.token, delegationToken: old.delegationToken });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe("DELEGATION_TOKEN_INVALID");
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
   it("HS256 delegation token (shared-secret forgery) → 401 DELEGATION_TOKEN_INVALID", async () => {
     const app = await freshApp();
     const l = await launchPair(platform);
@@ -148,6 +158,7 @@ describe("TC-006 (kavach) valid exchange and session shape", () => {
     expect(setCookie).toMatch(/HttpOnly/);
     expect(setCookie).toMatch(/SameSite=Strict/);
     expect(setCookie).toMatch(/Max-Age=900/);
+    expect(setCookie).toMatch(/Path=\/kavach\/;/); // never sent to platform-web, platform-api or /domains (review L-1)
     const jwt = sessionCookie(res).slice("kavach_session=".length);
     expect(jwt).toBe(body.token);
     expect(decodeProtectedHeader(jwt).alg).toBe("HS256");

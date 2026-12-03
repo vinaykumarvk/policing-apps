@@ -163,6 +163,7 @@ describe("delegation launch helpers", () => {
   it("roles: template id from the persona plus posting role templates, de-duplicated", () => {
     expect(delegationRolesFor("platform_admin", [])).toEqual(["platform_administrator"]);
     expect(delegationRolesFor("ap_officer", ["sp", "sp", "sdpo"])).toEqual(["ap_officer", "sp", "sdpo"]);
+    expect(delegationRolesFor("not_a_template_persona", ["sho"])).toEqual(["sho"]); // unknown persona signs no role
   });
 
   it("DELEGATION_LAUNCH_TTL_SECONDS: 1..900, default and anything else 900", () => {

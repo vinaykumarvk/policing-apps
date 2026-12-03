@@ -46,22 +46,42 @@ export interface KavachSession {
   lifetimeSeconds(): number;
 }
 
-/** JWT_SECRET; required in production. Outside production an unset secret gets a random per-process key (no shared dev default). */
+/** Fail closed (security review L-2): only NODE_ENV development / test relax the secret and cookie rules. */
+export function isDevOrTest(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === "development" || env.NODE_ENV === "test";
+}
+
+/** Minimum HS256 key length outside development/test (security review L-3). */
+export const MIN_JWT_SECRET_BYTES = 32;
+
+/**
+ * JWT_SECRET; required (≥ 32 bytes) unless NODE_ENV is development or test, where an unset secret gets a random
+ * per-process key (no shared dev default).
+ */
 export function sessionSecretFrom(env: NodeJS.ProcessEnv = process.env): Uint8Array {
   const secret = env.JWT_SECRET;
   if (!secret) {
-    if (env.NODE_ENV === "production") throw new Error("FATAL: JWT_SECRET must be set in production");
+    if (!isDevOrTest(env)) throw new Error("FATAL: JWT_SECRET must be set unless NODE_ENV is development or test");
     return randomBytes(32);
   }
-  return new TextEncoder().encode(secret);
+  const bytes = new TextEncoder().encode(secret);
+  if (!isDevOrTest(env) && bytes.length < MIN_JWT_SECRET_BYTES) throw new Error("FATAL: JWT_SECRET must be at least 32 bytes");
+  return bytes;
 }
+
+/**
+ * Cookie path: kavach-ui and its API live under /kavach/ on the shared origin (LLD FR-007 §3.3: /kavach/ → kavach-ui,
+ * /kavach/api/ → kavach-api), so the session cookie is never sent to platform-web, platform-api or /domains
+ * (security review L-1).
+ */
+export const SESSION_COOKIE_PATH = "/kavach/";
 
 export function createKavachSession(
   opts: { secret?: Uint8Array; now?: () => Date; secureCookies?: boolean } = {},
 ): KavachSession {
   const key = opts.secret ?? sessionSecretFrom();
   const now = opts.now ?? (() => new Date());
-  const secure = opts.secureCookies ?? process.env.NODE_ENV === "production";
+  const secure = opts.secureCookies ?? !isDevOrTest();
   const revoked = new Map<string, number>(); // jti → expMs
 
   const pruneRevoked = () => {
@@ -123,12 +143,12 @@ export function createKavachSession(
         httpOnly: true,
         secure,
         sameSite: "strict",
-        path: "/",
+        path: SESSION_COOKIE_PATH,
         maxAge: sessionLifetimeSeconds(),
       });
     },
     clearAuthCookie(reply) {
-      reply.clearCookie(SESSION_COOKIE, { path: "/", httpOnly: true, secure, sameSite: "strict" });
+      reply.clearCookie(SESSION_COOKIE, { path: SESSION_COOKIE_PATH, httpOnly: true, secure, sameSite: "strict" });
     },
     revoke(jti, expMs) {
       pruneRevoked();

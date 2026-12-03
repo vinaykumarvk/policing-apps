@@ -58,8 +58,9 @@ export interface AuthGatewayOptions {
  * id is resolved from the persona (platform_admin → platform_administrator; AP personas are their own template ids).
  */
 export function delegationRolesFor(persona: string, postingRoles: readonly string[]): string[] {
-  const template = ROLE_TEMPLATES.find((t) => t.persona === persona)?.id ?? persona;
-  return [...new Set([template, ...postingRoles])];
+  // an unmatched persona contributes no role (security review I-2): only known template ids are ever signed
+  const template = ROLE_TEMPLATES.find((t) => t.persona === persona)?.id;
+  return [...new Set([...(template ? [template] : []), ...postingRoles])];
 }
 
 export interface AuthGateway {
