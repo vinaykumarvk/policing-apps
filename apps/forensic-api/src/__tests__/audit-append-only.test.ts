@@ -1,7 +1,7 @@
 /**
  * CAV-P02-D (phased-plan AM-P02-D; FR-015 TC-073 strict) — `npm run test:forensic -- audit-append-only`.
  * Migration 050 replaced the DO INSTEAD NOTHING rules on audit_event / custody_event with raising triggers:
- *   - as the runtime login forensic_api (bootstrap + grants + SET LOCAL ROLE in a rolled-back transaction, asRuntimeLogin): UPDATE / DELETE on audit_event
+ *   - as the runtime login forensic_api (its runtime grant group forensic_runtime via SET LOCAL ROLE in a rolled-back transaction, asRuntimeLogin): UPDATE / DELETE on audit_event
  *     → 42501 (no privilege) and the rows are unchanged (custody_event keeps the runtime's DML grant from
  *     schema-roles.sql; there the raising trigger is the refusal — asserted on a real row as the owner);
  *   - as the owner (the superuser test login): UPDATE / DELETE / TRUNCATE → AUDIT_APPEND_ONLY (P0001), rows unchanged —
@@ -62,8 +62,10 @@ describe("CAV-P02-D audit tables are append-only (raising trigger, not a silent 
 
   it.skipIf(!DB_READY)("runtime login forensic_api: UPDATE / DELETE / TRUNCATE on audit_event → 42501, rows unchanged", async () => {
     await asRuntimeLogin("forensic", async (c) => {
-      const count = async () => Number((await c.query(`SELECT count(*) AS n FROM audit_event`)).rows[0].n);
-      const before = await count();
+      // other suites append audit rows concurrently, so "unchanged" is asserted on the existing rows, not the row count
+      const snapshot = async () =>
+        JSON.stringify((await c.query(`SELECT * FROM audit_event WHERE created_at < now() - interval '1 second' ORDER BY created_at, chain_position LIMIT 50`)).rows);
+      const before = await snapshot();
       for (const sql of [
         `UPDATE audit_event SET event_type = 'TAMPERED'`,
         `DELETE FROM audit_event`,
@@ -71,7 +73,7 @@ describe("CAV-P02-D audit tables are append-only (raising trigger, not a silent 
       ]) {
         expect(await codeOf(() => c.query(sql)), sql).toBe("42501");
       }
-      expect(await count()).toBe(before);
+      expect(await snapshot()).toBe(before);
     });
   });
 });

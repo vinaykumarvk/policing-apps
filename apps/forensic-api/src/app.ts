@@ -254,6 +254,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "forensic",
     });
     const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
@@ -266,6 +267,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "forensic_auth",
       defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "forensic",
     });
     const oidc = createOidcAuth({

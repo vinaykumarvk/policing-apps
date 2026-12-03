@@ -7,11 +7,12 @@
 import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
-import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, gateRows, inject } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
+import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, gateRows, inject, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { getClient, query } from "../db";
 import { DB_READY } from "../test-db-ready";
 import { raiseLegalMappingOutput, raiseReportOutput } from "../ai-signoff-registry";
 import {
+  GNT_DISTRICT,
   expectError,
   json,
   newCase,
@@ -188,13 +189,33 @@ describe("F-1 / F-2 / F-3 legal mapping sign-offs", () => {
   });
 
   it.skipIf(!DB_READY)("manual mappings stay ungated (F-4); a MANUAL row cannot be 'signed' (409 CONFLICT)", async () => {
+    // own case: since security review S-01 a manual mapping duplicating a PENDING AI suggestion is refused (409), and
+    // other cases in this file leave AI suggestions pending on the shared Guntur case
+    const manualCase = await newCase(ctx.gntUnit.unitId, "F-4 manual mapping case");
     const statute = await anyStatute(5);
-    const res = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: gntCase, statuteId: statute });
+    const res = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: manualCase, statuteId: statute });
     expect(res.statusCode, res.body).toBe(201);
     const mid = json(res).mapping_id;
     expect((await gateRows(query, `legal_mapping:${mid}`)).outputs).toHaveLength(0);
     const manual = await newMapping(gntCase, "MANUAL", 6);
     expectError(await inject(ctx.app, ctx.supA.token, "PATCH", `/api/v1/legal/mappings/${manual}/confirm`, { decision: "CONCUR", basis: GOOD_BASIS }), 409, "CONFLICT");
+  });
+
+  it.skipIf(!DB_READY)("security review S-01: a pending AI suggestion cannot be copied as a MANUAL mapping (409 CONFLICT); a role without legal authority → 403 FORBIDDEN", async () => {
+    const caseId = await newCase(ctx.gntUnit.unitId, "S-01 manual copy probe");
+    const statute = await anyStatute(7);
+    const ai = await newMapping(caseId, "AUTO", 7);
+    const copy = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: caseId, statuteId: statute });
+    expectError(copy, 409, "CONFLICT");
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [caseId])).rows[0].n).toBe(0);
+    const analyst = await createLocalUser(query, { prefix: "p12-s01-analyst", roleKeys: ["FORENSIC_ANALYST"] });
+    const analystToken = await ssoSession(ctx.app, ctx.pair, { appId: "forensic", cookieName: "forensic_auth", username: analyst.username, postings: [posting(GNT_DISTRICT, 4)] });
+    expectError(await inject(ctx.app, analystToken, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: caseId, statuteId: await anyStatute(8) }), 403, "FORBIDDEN");
+    // after the AI suggestion is rejected through the gate, an officer may add the statute manually
+    const rej = await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/legal/mappings/${ai}/reject`, { decision: "REJECT", basis: GOOD_BASIS });
+    expect(rej.statusCode, rej.body).toBe(200);
+    const after = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: caseId, statuteId: statute });
+    expect(after.statusCode, after.body).toBe(201);
   });
 
   it.skipIf(!DB_READY)("DB gate: entering CONFIRMED (or the approved_by stamp alone) on an AI row without a signed output → AI_GATE_SIGNOFF_REQUIRED; AUTO→MANUAL relabel → AI_GATE_ORIGIN_ONE_WAY", async () => {
@@ -305,6 +326,21 @@ describe("F-7 report transitions", () => {
     const r3 = await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${draft}/transition`, { transitionId: "APPROVE" });
     expect(r3.statusCode).toBe(409);
     expect((await query(`SELECT approved_at FROM report WHERE report_id = $1`, [draft])).rows[0].approved_at).toBeNull();
+  });
+
+  it.skipIf(!DB_READY)("security review S-04 (API-LEG-016): POST /reports carries only a generated draft the CALLER requested; another officer's draft → 404", async () => {
+    const caseId = await newCase(ctx.gntUnit.unitId, "S-04 draft adoption probe");
+    const out = (
+      await query(
+        `INSERT INTO ai_output (app, output_type, subject_ref, node_path, payload, model_ref, requested_by)
+         VALUES ('forensic', 'DRAFTED_DOCUMENT', NULL, $1::ltree, '{"contentHash":"x"}', 'stub@1', $2) RETURNING output_id`,
+        [GNT_DISTRICT, ctx.supA.username],
+      )
+    ).rows[0].output_id as string;
+    expectError(await inject(ctx.app, ctx.supB.token, "POST", "/api/v1/reports", { caseId, title: "S-04 other officer", outputId: out }), 404, "NOT_FOUND");
+    expect((await query(`SELECT subject_ref FROM ai_output WHERE output_id = $1`, [out])).rows[0].subject_ref).toBeNull();
+    const own = await inject(ctx.app, ctx.supA.token, "POST", "/api/v1/reports", { caseId, title: "S-04 own draft", outputId: out });
+    expect(own.statusCode, own.body).toBe(201);
   });
 
   it.skipIf(!DB_READY)("contentHash mismatch (content edited after the output was raised) → 409 CONFLICT, nothing signed", async () => {

@@ -138,26 +138,32 @@ export async function gateRows(query: QueryFn, subjectRef: string) {
 
 /**
  * Runtime-login probes (CAV-B05, FR-012-legacy §10 "gate probes as the runtime login", CAV-P02-D, TC-074) on the app's
- * own test DB without any extra connection string: one ROLLED-BACK transaction on the superuser test login that
- * applies deploy/db-roles/bootstrap.sql + migrations-grants/grants.sql and SET LOCAL ROLE <prefix>_api — the same
- * fixture as packages/ai-signoff db.test.ts. Each statement runs under its own SAVEPOINT, so a refusal (42501) never
- * aborts the transaction and the next probe sees the true outcome. Nothing persists.
+ * own test DB without any extra connection string: one ROLLED-BACK transaction on the superuser test login that does
+ * SET LOCAL ROLE <prefix>_runtime — the group role through which every <prefix>_api / <prefix>_worker login holds its
+ * privileges (migrations-grants/grants.sql, re-applied by every migrate run; the tables stay owned by the migrating
+ * login). No DDL and no ownership change, so the probe takes no table locks that could deadlock with suites running in
+ * parallel. Each statement runs under its own SAVEPOINT, so a refusal (42501) never aborts the transaction and the
+ * next probe sees the true outcome. Nothing persists.
  */
 export async function asRuntimeLogin<T>(
   app: "dopams" | "forensic" | "social-media",
   fn: (c: { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }> }) => Promise<T>,
 ): Promise<T> {
-  const { asRuntime } = await import("../__tests__/db-helpers");
+  const pg = (await import("pg")).default;
   const spec =
     app === "dopams"
-      ? { db: "dopams", envName: "DOPAMS_DATABASE_URL", rolePrefix: "dopams", url: process.env.DOPAMS_DATABASE_URL }
+      ? { envName: "DOPAMS_DATABASE_URL", role: "dopams_runtime", url: process.env.DOPAMS_DATABASE_URL }
       : app === "forensic"
-        ? { db: "forensic", envName: "FORENSIC_DATABASE_URL", rolePrefix: "forensic", url: process.env.FORENSIC_DATABASE_URL }
-        : { db: "social_media", envName: "SM_DATABASE_URL", rolePrefix: "sm", url: process.env.SM_DATABASE_URL };
+        ? { envName: "FORENSIC_DATABASE_URL", role: "forensic_runtime", url: process.env.FORENSIC_DATABASE_URL }
+        : { envName: "SM_DATABASE_URL", role: "sm_runtime", url: process.env.SM_DATABASE_URL };
   if (!spec.url) throw new Error(`${spec.envName} must point at the superuser test DB`);
+  const c = new pg.Client({ connectionString: spec.url });
+  await c.connect();
   let n = 0;
-  return asRuntime({ app, db: spec.db, envName: spec.envName, rolePrefix: spec.rolePrefix, url: spec.url, ready: true, reason: "" }, (c) =>
-    fn({
+  try {
+    await c.query("BEGIN");
+    await c.query(`SET LOCAL ROLE ${spec.role}`);
+    return await fn({
       async query(sql: string, params: unknown[] = []) {
         const sp = `rt${++n}`;
         await c.query(`SAVEPOINT ${sp}`);
@@ -170,6 +176,9 @@ export async function asRuntimeLogin<T>(
           throw e;
         }
       },
-    }),
-  );
+    });
+  } finally {
+    await c.query("ROLLBACK").catch(() => undefined);
+    await c.end();
+  }
 }

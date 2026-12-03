@@ -202,6 +202,23 @@ describe("§10 decision semantics", () => {
     expect((await row("unocross_draft", "draft_id", draftId)).state_id).toBe("PENDING_APPROVAL");
   });
 
+  it.skipIf(!DB_READY)("security review S-01: a pending AI suggestion cannot be copied as a MANUAL mapping (409 CONFLICT); an analyst role → 403 FORBIDDEN", async () => {
+    const alertId = await newAlert(env.unit.unitId);
+    const statute = await anyStatute(9);
+    const ai = await newMapping(alertId, "AUTO", 9);
+    const copy = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "dopams_alert", entityId: alertId, statuteId: statute });
+    expect([copy.statusCode, body(copy).error], copy.body).toEqual([409, "CONFLICT"]);
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
+    const analyst = await env.officer("lg-s01-analyst", ["INTELLIGENCE_ANALYST"], [posting(DISTRICT, 4)]);
+    const denied = await inject(env.app, analyst.token, "POST", "/api/v1/legal/mappings", { entityType: "dopams_alert", entityId: alertId, statuteId: await anyStatute(10) });
+    expect([denied.statusCode, body(denied).error], denied.body).toEqual([403, "FORBIDDEN"]);
+    // once the AI suggestion is rejected through the gate, an officer may add the statute manually
+    const rej = await inject(env.app, signer.token, "PATCH", `/api/v1/legal/mappings/${ai}/review`, reject());
+    expect(rej.statusCode, rej.body).toBe(200);
+    const after = await inject(env.app, signer.token, "POST", "/api/v1/legal/mappings", { entityType: "dopams_alert", entityId: alertId, statuteId: statute });
+    expect(after.statusCode, after.body).toBe(201);
+  });
+
   it.skipIf(!DB_READY)("D-4: ESCALATE action on an ESCALATED alert → 409 CONFLICT (§3.3 residual)", async () => {
     const alertId = await newAlert(env.unit.unitId);
     expect((await inject(env.app, signer.token, "POST", `/api/v1/alerts/${alertId}/actions`, { actionType: "ESCALATE", ...concur() })).statusCode).toBe(200);

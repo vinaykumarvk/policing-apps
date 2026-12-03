@@ -367,14 +367,16 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       }
       let requester: string | null = null;
       if (outputId) {
-        // only an unbound forensic DRAFTED_DOCUMENT (a generated draft) may be carried into a report
-        const draft = await query(
-          `SELECT 1 FROM ai_output WHERE output_id = $1 AND app = 'forensic' AND output_type = 'DRAFTED_DOCUMENT' AND subject_ref IS NULL`,
-          [outputId],
-        );
-        if (draft.rows.length === 0) return send404(reply, "NOT_FOUND", "Generated draft not found");
         requester = (await query(`SELECT username FROM user_account WHERE user_id = $1`, [userId])).rows[0]?.username ?? null;
         if (!requester) return sendError(reply, 403, "FORBIDDEN", "No local account");
+        // only an unbound forensic DRAFTED_DOCUMENT (a generated draft) THE CALLER generated may be carried into a report
+        // (security review S-04: another officer's draft is invisible — 404, never adopted)
+        const draft = await query(
+          `SELECT 1 FROM ai_output WHERE output_id = $1 AND app = 'forensic' AND output_type = 'DRAFTED_DOCUMENT' AND subject_ref IS NULL
+              AND requested_by = lower(btrim($2))`,
+          [outputId, requester],
+        );
+        if (draft.rows.length === 0) return send404(reply, "NOT_FOUND", "Generated draft not found");
       }
 
       const refResult = await query(`SELECT 'EF-RPT-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('forensic_report_ref_seq')::text, 6, '0') AS ref`);

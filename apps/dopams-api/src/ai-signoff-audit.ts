@@ -71,7 +71,10 @@ export async function auditRaise(
         r.requestId,
       ],
     )
-    .catch(() => undefined);
+    .catch((err: unknown) => {
+      // security review S-08: an audit write failure is never silent (structured error log + metric name)
+      console.error(JSON.stringify({ level: "error", app: "dopams", action: "ai_output.raise", metric: "audit_write_failed_total", error: (err as Error)?.message ?? String(err) }));
+    });
 }
 
 /** Expiry sweep audit (ai_output.expire, count only). */
@@ -82,7 +85,10 @@ export async function auditExpired(n: number): Promise<void> {
        VALUES ('ai_output', $1::uuid, 'AI_OUTPUT_EXPIRE', 'SYSTEM', $1::uuid, $2::jsonb, 200, NOW())`,
       [ZERO_UUID, JSON.stringify({ action: "ai_output.expire", expired: n })],
     )
-    .catch(() => undefined);
+    .catch((err: unknown) => {
+      // security review S-08: an audit write failure is never silent (structured error log + metric name)
+      console.error(JSON.stringify({ level: "error", app: "dopams", action: "ai_output.expire", metric: "audit_write_failed_total", error: (err as Error)?.message ?? String(err) }));
+    });
 }
 
 export function legacyDeps(registry: LegacyStateRegistry = DOPAMS_LEGACY_REGISTRY): LegacySignoffDeps {

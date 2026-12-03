@@ -310,6 +310,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "dopams_auth",
       defaultDevSecret: DEV_JWT_SECRET,
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "dopams",
     });
     const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
@@ -322,6 +323,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "dopams_auth",
       defaultDevSecret: DEV_JWT_SECRET,
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "dopams",
     });
     const oidc = createOidcAuth({

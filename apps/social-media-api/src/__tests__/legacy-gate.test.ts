@@ -1,6 +1,6 @@
 // FR-012-legacy §10 "App tests the FR-012 build must add" — Social Media (TS-FR012-INT-03; `npm run test:social-media -- legacy-gate`).
 // Every S-path goes through signOffAndApply (one transaction: lazy raise / sign / legacy UPDATE / ai_output_use).
-import { asRuntimeLogin } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
+import { asRuntimeLogin, createLocalUser, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { raiseOutput } from "@puda/ai-signoff";
 import pg from "pg";
@@ -207,6 +207,24 @@ describe("S-7 / S-8 legal mapping confirm and review (API-LEG-007/008)", () => {
     expect(g.uses).toHaveLength(1);
   });
 
+  it.skipIf(!DB_READY)("security review S-01: a pending AI suggestion cannot be copied as a MANUAL mapping (409 CONFLICT); an analyst-only role → 403 FORBIDDEN", async () => {
+    const alertId = await newAlert();
+    const sid = (await statuteIds(12))[11];
+    const ai = await unlinkedAutoMapping(alertId, sid);
+    const copy = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: alertId, statuteId: sid });
+    expect([copy.statusCode, body(copy).error], copy.body).toEqual([409, "CONFLICT"]);
+    expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
+    const u = await createLocalUser(query, { prefix: "p12sm-s01", roleKeys: ["INTELLIGENCE_ANALYST"], unitId: GUNTUR_DIST_ID });
+    const analystOnly = await ssoSession(env.app, env.pair, { appId: "social-media", cookieName: "sm_auth", username: u.username, postings: [posting(GUNTUR_DIST, 4)] });
+    const denied = await inject(env.app, analystOnly, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: alertId, statuteId: (await statuteIds(13))[12] });
+    expect([denied.statusCode, body(denied).error], denied.body).toEqual([403, "FORBIDDEN"]);
+    // once the AI suggestion is rejected through the gate, an officer may add the statute manually
+    const rej = await inject(env.app, env.signer.session, "PATCH", `/api/v1/legal/mappings/${ai}/review`, { decision: "REJECT", basis: GOOD_BASIS });
+    expect(rej.statusCode, rej.body).toBe(200);
+    const after = await inject(env.app, env.signer.session, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: alertId, statuteId: sid });
+    expect(after.statusCode, after.body).toBe(201);
+  });
+
   it.skipIf(!DB_READY)("S-10: POST /legal/map raises + links a LEGAL_SECTION_SUGGESTION per AUTO row (system:social-media:legal-mapper)", async () => {
     const alertId = await newAlert();
     await query(`UPDATE sm_alert SET description = (SELECT array_to_string(keywords, ' ') FROM statute_library WHERE is_active AND cardinality(keywords) > 0 LIMIT 1) WHERE alert_id = $1`, [alertId]);
@@ -317,12 +335,13 @@ describe("S-1..S-6 sm_alert escalations (API-LEG-001..005, CAV-C03a)", () => {
     expect(await sqlError(`UPDATE sm_alert SET escalation_source = 'OFFICER' WHERE alert_id = $1`, [nullAlert])).toBe("OK");
   });
 
-  it.skipIf(!DB_READY)("S-6: AUTO_ESCALATE without a decision is raise-only (no state change); with a sign-off it escalates in one transaction", async () => {
+  it.skipIf(!DB_READY)("S-6: AUTO_ESCALATE without a decision is raise-only by the system (no state change); an HTTP caller cannot raise it (403, security review S-05); with a sign-off it escalates in one transaction", async () => {
     const alertId = await newAlert();
-    const raise = await inject(env.app, env.analyst.session, "POST", `/api/v1/alerts/${alertId}/transition`, { transitionId: "AUTO_ESCALATE" });
-    expect(raise.statusCode, raise.body).toBe(200);
-    const outId = body(raise).outputId;
-    expect(body(raise).pending).toBe(true);
+    const forged = await inject(env.app, env.analyst.session, "POST", `/api/v1/alerts/${alertId}/transition`, { transitionId: "AUTO_ESCALATE" });
+    expect([forged.statusCode, body(forged).error], forged.body).toEqual([403, "FORBIDDEN"]);
+    expect(await row("sm_alert", "alert_id", alertId)).toMatchObject({ pending_approval: false, ai_output_id: null });
+    const outId = await requestAiEscalation(alertId, "Automatic escalation recommended", "auto-escalate");
+    expect(outId).toBeTruthy();
     expect(await row("sm_alert", "alert_id", alertId)).toMatchObject({ state_id: "NEW", pending_approval: true, escalation_source: "AI", ai_output_id: outId });
     const onlyDecision = await inject(env.app, env.signer.session, "POST", `/api/v1/alerts/${alertId}/transition`, { transitionId: "AUTO_ESCALATE", decision: "CONCUR" });
     expect(onlyDecision.statusCode).toBe(400);
@@ -409,13 +428,14 @@ describe("S-13 / S-14 AI-assisted report_instance (API-LEG-012/016/017)", () => 
     expect(await row("report_instance", "report_id", reportId)).toMatchObject({ state_id: "DRAFT", ai_output_id: outputId, approved_by: null });
     expect((await query(`SELECT status FROM ai_output WHERE output_id = $1`, [outputId])).rows[0].status).toBe("REJECTED");
   });
+
 });
 
 describe("runtime login probes (CAV-B05, §10 last row)", () => {
   it.skipIf(!DB_READY)("as sm_api: ALTER TABLE … DISABLE TRIGGER denied; INSERT INTO ai_output_use denied", async () => {
     await asRuntimeLogin("social-media", async (c) => {
       const who = await c.query(`SELECT current_user AS u`);
-      expect(who.rows[0].u).toBe("sm_api");
+      expect(who.rows[0].u).toBe("sm_runtime"); // the runtime grant group every sm_api / sm_worker login inherits from
       for (const sql of [
         "ALTER TABLE legal_mapping DISABLE TRIGGER trg_gate",
         "ALTER TABLE sm_alert DISABLE TRIGGER trg_gate",

@@ -57,7 +57,7 @@ describe("audit_log / custody_event append-only (CAV-P02-D)", () => {
 
   it.skipIf(!DB_READY)("as the runtime login sm_api: UPDATE / DELETE → 42501; rows unchanged", async () => {
     await asRuntimeLogin("social-media", async (c) => {
-      expect((await c.query(`SELECT current_user AS u`)).rows[0].u).toBe("sm_api");
+      expect((await c.query(`SELECT current_user AS u`)).rows[0].u).toBe("sm_runtime"); // runtime grant group of sm_api
       await c.query(`INSERT INTO audit_log (entity_type, entity_id, event_type, actor_type, actor_id) VALUES ('probe', gen_random_uuid(), 'P12_PROBE', 'SYSTEM', gen_random_uuid())`);
       const before = (await c.query(`SELECT count(*)::int AS n FROM audit_log WHERE event_type = 'P12_PROBE'`)).rows[0].n;
       await c.query(`INSERT INTO custody_event (evidence_id, event_type) VALUES (gen_random_uuid(), 'P12_PROBE')`);

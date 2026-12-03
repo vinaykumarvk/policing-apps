@@ -273,6 +273,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "sm_auth",
       defaultDevSecret: "sm-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "social-media",
     });
     const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
@@ -285,6 +286,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       cookieName: "sm_auth",
       defaultDevSecret: "sm-dev-secret-DO-NOT-USE-IN-PRODUCTION",
       queryFn: query,
+      cookieSameSite: "strict",
       appId: "social-media",
     });
     const oidc = createOidcAuth({

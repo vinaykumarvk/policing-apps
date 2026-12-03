@@ -9,7 +9,6 @@ import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
 import { pool } from "../db";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
 import { legacyDeps, sendGateError } from "../ai-signoff-audit";
-import { requestAiEscalation } from "../services/auto-escalation";
 
 /** sm_alert workflow escalations (S-6): entering ESCALATED_* is an approval event of the legacy gate. */
 const ESCALATING_TRANSITIONS = new Set(["ESCALATE_SUP", "ESCALATE_CR", "AUTO_ESCALATE"]);
@@ -134,12 +133,11 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
 
       if (transitionId === "AUTO_ESCALATE") {
         if (!body.decision) {
-          const cur = await query(`SELECT state_id FROM sm_alert WHERE alert_id = $1`, [id]);
-          if (cur.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
-          if (cur.rows[0].state_id !== "NEW") return sendError(reply, 409, "INVALID_STATE", "AUTO_ESCALATE is not allowed from the current state");
-          const outputId = await requestAiEscalation(id, remarks || "Automatic escalation recommended", "auto-escalate");
-          if (!outputId) return sendError(reply, 409, "CONFLICT", "Alert already has pending escalation");
-          return { success: true, pending: true, newStateId: cur.rows[0].state_id, outputId, outputIds: [outputId] };
+          // Security review S-05: the raise-only AUTO_ESCALATE (an AI-sourced request attributed to
+          // system:social-media:auto-escalate) is created only by the system — services/auto-escalation.ts
+          // requestAiEscalation() from the scheduler / classifier path — never from an HTTP caller. Over HTTP,
+          // AUTO_ESCALATE is only the sign-off of an already raised request (decision + basis).
+          return sendError(reply, 403, "FORBIDDEN", "AUTO_ESCALATE requests are raised by the system only; sign the pending request with a decision and basis");
         }
         return sendOutcome(
           reply,

@@ -262,7 +262,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       const { id } = request.params as { id: string };
 
       const reportRes = await query(
-        `SELECT report_id, case_id, template_id, state_id, content_jsonb, created_by, report_ref
+        `SELECT report_id, case_id, template_id, state_id, content_jsonb, created_by, report_ref, ai_assisted
          FROM report_instance WHERE report_id = $1`,
         [id],
       );
@@ -361,10 +361,24 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
         }
       }
 
-      await query(
-        `UPDATE report_instance SET content_jsonb = $1, updated_at = NOW() WHERE report_id = $2`,
-        [JSON.stringify(content), id],
-      );
+      // Security review S-09: populating an AI-assisted draft changes its content, so — like a content edit (§5.1: the
+      // signed content must equal the stored content) — the report's DRAFTED_DOCUMENT is re-raised and linked in the
+      // same transaction as the content update.
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          `UPDATE report_instance SET content_jsonb = $1, updated_at = NOW() WHERE report_id = $2`,
+          [JSON.stringify(content), id],
+        );
+        if (report.ai_assisted === true) await linkGeneratedDraft(client, request, id, null);
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw e;
+      } finally {
+        client.release();
+      }
 
       return { report: { report_id: id, content_jsonb: content }, populated: true };
     } catch (err: unknown) {

@@ -23,6 +23,9 @@ async function mappingExists(mappingId: string): Promise<boolean> {
   return (await query(`SELECT 1 FROM legal_mapping WHERE mapping_id = $1`, [mappingId])).rows.length > 0;
 }
 
+/** Roles allowed to add an officer-authored (MANUAL) legal mapping (security review S-01). */
+const MANUAL_MAPPING_ROLES: readonly string[] = ["SUPERVISOR", "ADMINISTRATOR", "LEGAL_ADVISOR"];
+
 export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
   // Get all statutes (with optional search)
   app.get("/api/v1/legal/sections", async (request, reply) => {
@@ -196,6 +199,23 @@ export async function registerLegalRoutes(app: FastifyInstance): Promise<void> {
       const { entityType, entityId, statuteId } = request.body as { entityType: string; entityId: string; statuteId: string };
       if (!entityType || !entityId || !statuteId) {
         return sendError(reply, 400, "VALIDATION_ERROR", "entityType, entityId, and statuteId are required");
+      }
+      // Security review S-01 (P12): a manual (officer-authored, ungated) mapping is an officer/legal action, and it may not
+      // duplicate a pending AI suggestion for the same entity + statute — that suggestion must be signed (or rejected)
+      // through the gate instead, so "copy the AI suggestion as MANUAL" cannot bypass the sign-off (FR-012-legacy §5 D-9/F-4/S-9).
+      const roles: string[] = request.authUser!.roles || [];
+      if (!roles.some((r) => MANUAL_MAPPING_ROLES.includes(r))) {
+        return sendError(reply, 403, "FORBIDDEN", "Only officers or legal reviewers can add a manual legal mapping");
+      }
+      const pendingAi = await query(
+        `SELECT 1 FROM legal_mapping
+          WHERE entity_type = $1 AND entity_id::text = $2 AND statute_id::text = $3
+            AND mapping_source IS DISTINCT FROM 'MANUAL' AND confirmed IS NOT TRUE AND state_id IS DISTINCT FROM 'REJECTED'
+          LIMIT 1`,
+        [entityType, entityId, statuteId],
+      );
+      if (pendingAi.rows.length > 0) {
+        return sendError(reply, 409, "CONFLICT", "An AI suggestion for this statute is pending: sign it (approve or reject) instead");
       }
       const userId = request.authUser!.userId;
       const result = await addManualMapping(entityType, entityId, statuteId, userId);
