@@ -125,6 +125,7 @@ const te: Record<string, string> = {
   "common.synthetic_aria": "కృత్రిమ డేటాపై లెక్కించబడింది, నిజమైన కేసులపై కాదు",
   "errors.llm_unavailable": "AI సేవ స్పందించలేదు. మీ ప్రశ్న అలాగే ఉంది — మళ్లీ ప్రయత్నించండి.",
   "errors.query_rejected": "ఈ ప్రశ్నకు సురక్షితంగా సమాధానం ఇవ్వలేకపోయాం, కాబట్టి డేటా ఇవ్వలేదు.",
+  "errors.cctns_db_unavailable": "CCTNS డేటాబేస్ ప్రస్తుతం అందుబాటులో లేదు. ఒక నిమిషం తర్వాత మళ్లీ ప్రయత్నించండి.",
   "errors.retrieval_unavailable": "పత్రాల శోధన ప్రస్తుతం అందుబాటులో లేదు.",
 };
 

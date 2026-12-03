@@ -468,7 +468,7 @@ describe("TS-FR004-INT-01 handlers, auth, log, history", () => {
     expect(other.status).toBe(200);
   });
 
-  it("TC-004-55 query DB unreachable → 500 INTERNAL_ERROR (outcome ERROR); /ready cctns_query_db down", async () => {
+  it("TC-004-55 (AM-004-2) query DB unreachable → 503 CCTNS_DB_UNAVAILABLE with Retry-After (outcome ERROR); /ready cctns_query_db down", async () => {
     const broken = { ...db, query: db.query.replace(/:[^:@/]+@/, ":wrong-password@") };
     const qa2 = await startQueryApp(broken, { script: sqlScript([GNT_THEFT]) });
     try {
@@ -477,12 +477,25 @@ describe("TS-FR004-INT-01 handlers, auth, log, history", () => {
       expect(ready.json().checks.cctns_query_db).toBe("down");
       const { cookie, userId } = await login(qa2, PERSONA["P-AN-GNT"]);
       const r = await ask(qa2, cookie, { question: "How many FIRs?" });
-      expect(r.status).toBe(500);
-      expect(r.body.error).toBe("INTERNAL_ERROR");
-      const log = await qa2.kavach.query("SELECT outcome FROM kavach.query_log WHERE user_id = $1", [userId]);
-      expect(log.rows).toEqual([{ outcome: "ERROR" }]);
+      expect(r.status).toBe(503);
+      expect(r.body.error).toBe("CCTNS_DB_UNAVAILABLE");
+      expect(r.headers["retry-after"]).toBe("30");
+      for (const k of ["sql", "rows", "answer"]) expect(r.body).not.toHaveProperty(k);
+      expect(qa2.gw.calls).toHaveLength(0); // dictionary unreachable: no LLM call
+      const log = await qa2.kavach.query("SELECT outcome, reject_reason FROM kavach.query_log WHERE user_id = $1", [userId]);
+      expect(log.rows).toHaveLength(1);
+      expect(log.rows[0].outcome).toBe("ERROR");
+      expect(log.rows[0].reject_reason).toMatch(/^CCTNS_DB_UNAVAILABLE /);
     } finally {
       await qa2.close();
+    }
+    // the database drops after the dictionary was built: the execution failure maps the same way
+    const { runNlQuery } = await import("@puda/api-core");
+    for (const failure of [Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }), Object.assign(new Error("terminating connection"), { code: "57P01" })]) {
+      qa.gw.setScript(sqlScript([GNT_THEFT]));
+      const deps = { ...qa.app.kavach.nlDeps, executeScoped: async () => { throw failure; } };
+      const out = await runNlQuery(deps, { requestId: "tc-55", principal: { userId: "tc55", scopePaths: [PATH.GNT], roles: ["analyst"] }, question: "Count", route: "SQL" });
+      expect(out).toMatchObject({ kind: "db_unavailable", status: 503 });
     }
   });
 

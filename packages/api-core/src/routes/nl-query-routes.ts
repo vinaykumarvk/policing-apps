@@ -99,6 +99,8 @@ export interface NlScopedResult { rows: Record<string, unknown>[]; rowCount: num
 export interface NlDictionary {
   state: "ready" | "building" | "failed";
   problems: string[];
+  /** failed because the query database could not be reached (AM-004-2 → 503 CCTNS_DB_UNAVAILABLE) */
+  unavailable?: boolean;
   allowTerms: string[];
   sha256?: string;
   schemas?: string[];
@@ -127,6 +129,8 @@ export type NlQueryOutcome =
   | { kind: "rejected"; status: 422; queryId: string; reason: SqlRejectReasonAll; message: string }
   | { kind: "llm_unavailable"; status: 503; queryId: string }
   | { kind: "retrieval_unavailable"; status: 503; queryId: string }
+  /** LLD FR-004 AM-004-2: the CCTNS query database is unreachable (connection / auth / admin shutdown) */
+  | { kind: "db_unavailable"; status: 503; queryId: string }
   | { kind: "error"; status: 500; queryId: string };
 export interface NlQueryLogEntry {
   queryId: string; userId: string; scopePaths: string[]; question: string; language: NlLanguage; route: NlRoute;
@@ -352,9 +356,23 @@ export function detectLanguage(q: string): NlLanguage {
 }
 
 type ExecClass =
+  | { kind: "db_unavailable"; why: string }
   | { kind: "rejected"; reason: SqlRejectReasonAll }
   | { kind: "repair"; text: string }
   | { kind: "error"; why: string };
+
+/**
+ * The query database cannot be reached (AM-004-2): connection exceptions (08***), invalid authorization (28***),
+ * admin / crash / cannot-connect shutdowns (57P01..57P03), socket errors and pg-pool connect timeouts.
+ */
+export function isDbUnavailable(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown };
+  const code = typeof e?.code === "string" ? e.code : "";
+  if (/^(08|28)/.test(code) || /^57P0[123]$/.test(code)) return true;
+  if (/^(ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|EPIPE|EAI_AGAIN)$/.test(code)) return true;
+  const message = typeof e?.message === "string" ? e.message : "";
+  return /timeout exceeded when trying to connect|Connection terminated/i.test(message);
+}
 
 /** §9.3 error mapping. Server text goes to the repair prompt only after masking (caller's job). */
 function classifyExecError(err: unknown): ExecClass {
@@ -362,6 +380,7 @@ function classifyExecError(err: unknown): ExecClass {
   const e = err as { code?: unknown; message?: unknown; name?: unknown };
   const code = typeof e?.code === "string" ? e.code : "";
   const message = typeof e?.message === "string" ? e.message : "";
+  if (isDbUnavailable(err)) return { kind: "db_unavailable", why: code ? `db ${code}` : `db ${typeof e?.name === "string" ? e.name : "unreachable"}` };
   if (code === "57014") return { kind: "rejected", reason: "STATEMENT_TIMEOUT" };
   if (code === "42501" || code === "25006") return { kind: "rejected", reason: "PERMISSION_DENIED" };
   // class 22 (data exception) messages quote row values: only the SQLSTATE and the message without quoted parts go
@@ -460,6 +479,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
   const rejected = (reason: SqlRejectReasonAll) =>
     finish({ kind: "rejected", status: 422, queryId, reason, message: QUERY_REJECTED_MESSAGES[reason] }, "QUERY_REJECTED", reason);
   const failed = (why: string) => finish({ kind: "error", status: 500, queryId }, "ERROR", why);
+  const dbUnavailable = (why: string) => finish({ kind: "db_unavailable", status: 503, queryId }, "ERROR", `CCTNS_DB_UNAVAILABLE ${why}`);
 
   try {
     // 1. DICTIONARY (fail closed, no LLM call)
@@ -470,6 +490,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       } catch {
         return await failed("dictionary: unavailable");
       }
+      if (dict.state === "failed" && dict.unavailable) return await dbUnavailable(`dictionary: ${dict.problems[0] ?? "unreachable"}`);
       if (dict.state === "failed") return await failed(`dictionary: ${dict.problems[0] ?? "failed"}`);
     }
 
@@ -552,6 +573,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
         if (c.kind === "repair" && canRepair) { repairWith(c.text); continue; }
         if (c.kind === "repair") return await rejected("PARSE_ERROR");
         if (c.kind === "rejected") return await rejected(c.reason);
+        if (c.kind === "db_unavailable") return await dbUnavailable(c.why);
         logError("NL_QUERY_EXECUTE_FAILED", { queryId, why: c.why });
         return await failed(c.why);
       }
@@ -718,6 +740,9 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
       case "llm_unavailable":
         audit(503, { queryId: out.queryId, route: "SQL", outcome: "LLM_UNAVAILABLE", rowCount: null, rejectReason: null });
         return sendApiError(reply, 503, "LLM_UNAVAILABLE", "The AI service did not respond.", { details: { queryId: out.queryId }, retryAfterS: 5, requestId });
+      case "db_unavailable":
+        audit(503, { queryId: out.queryId, route: "SQL", outcome: "ERROR", rowCount: null, rejectReason: "CCTNS_DB_UNAVAILABLE" });
+        return sendApiError(reply, 503, "CCTNS_DB_UNAVAILABLE", "The CCTNS database is not reachable right now.", { details: { queryId: out.queryId }, retryAfterS: 30, requestId });
       case "retrieval_unavailable":
         audit(503, { queryId: out.queryId, route: "DOCS", outcome: "ERROR", rowCount: null, rejectReason: "RETRIEVAL_UNAVAILABLE" });
         return sendApiError(reply, 503, "RETRIEVAL_UNAVAILABLE", "Document search is unavailable.", { details: { queryId: out.queryId }, retryAfterS: 10, requestId });

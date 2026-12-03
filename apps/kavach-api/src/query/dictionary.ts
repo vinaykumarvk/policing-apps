@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { parseSync } from "libpg-query";
 import type { Pool } from "pg";
 import type { NlDictionary, NlLanguage, PiiKind } from "@puda/api-core";
-import { logError } from "@puda/api-core";
+import { isDbUnavailable, logError } from "@puda/api-core";
 import { piiHintFor } from "./pii-hints";
 import { EXCLUDED_SCHEMAS, SQL_CHECKS, SQL_COLUMNS, SQL_FOREIGN_KEYS, SQL_QUOTE_IDENT, SQL_RELATIONS, codeRowsSql } from "./dictionary-sql";
 
@@ -17,7 +17,7 @@ export interface DictTable {
   columns: DictColumn[]; foreignKeys: Array<{ columns: string[]; refTable: string; refColumns: string[] }>; codeRows?: Record<string, unknown>[];
 }
 export interface DataDictionary { schemas: string[]; tables: DictTable[]; builtAt: string; sha256: string; allowTerms: string[] }
-export type DictionaryState = { state: "building" | "ready" | "failed"; problems: string[]; builtAt?: string };
+export type DictionaryState = { state: "building" | "ready" | "failed"; problems: string[]; builtAt?: string; unavailable?: boolean };
 
 export interface DictionaryService {
   /** current ready snapshot; rebuilds when older than the TTL (single-flight). Throws DictionaryFailedError when failed. */
@@ -304,7 +304,7 @@ export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: num
         builtAtMs = now();
         st = { state: "ready", problems: [], builtAt: snapshot.builtAt };
       } else {
-        st = { state: "failed", problems };
+        st = { state: "failed", problems, ...(isDbUnavailable(e) ? { unavailable: true } : {}) };
       }
     }
   }
@@ -326,7 +326,7 @@ export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: num
       d = await get();
     } catch (e) {
       const problems = e instanceof DictionaryFailedError ? e.problems : ["unavailable"];
-      return { state: "failed", problems, allowTerms: [], render: () => "" };
+      return { state: "failed", problems, allowTerms: [], render: () => "", ...(st.unavailable ? { unavailable: true } : {}) };
     }
     return {
       state: "ready", problems: [], allowTerms: d.allowTerms, sha256: d.sha256, schemas: d.schemas, tables: d.tables.length,

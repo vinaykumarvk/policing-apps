@@ -125,6 +125,7 @@ const en: Record<string, string> = {
   "common.synthetic_aria": "Computed on synthetic data, not real cases",
   "errors.llm_unavailable": "The AI service did not respond. Your question is kept — try again.",
   "errors.query_rejected": "This question could not be answered safely, so no data was returned.",
+  "errors.cctns_db_unavailable": "The CCTNS database is not reachable right now. Try again in a minute.",
   "errors.retrieval_unavailable": "Document search is not available right now.",
 };
 
