@@ -157,7 +157,7 @@ describe("TS-FR009-INT-01 worker process", () => {
 
   it("TC-009-40: SIGKILL inside the store transaction → after restart the event is stored exactly once; the committed offset was never ahead of the stored rows", async () => {
     const hookWorker = path.join(REPO, "apps/kavach-api/src/__tests__/helpers/hook-worker.ts");
-    const w = await spawnWorker({ TEST_HOOK_SLEEP_MS: "10000" }, hookWorker);
+    const w = await spawnWorker({}, hookWorker);
     await waitFor(async () => (await http(w.port, "/health")).status === 200, 30_000, "hook worker up");
     await new Promise((r) => setTimeout(r, 3000));
     const f = await simInsertFir(simDb.api);

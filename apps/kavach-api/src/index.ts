@@ -56,6 +56,14 @@ async function main(): Promise<void> {
   } catch (err) {
     fatal((err as Error).message); // e.g. ConfigError: "PLATFORM_TOKEN_JWKS_URL missing or invalid" (AM-015-3)
   }
+  // FR-012 §4.9: the kavach legacy registry is complete (every entry NO_LEGACY_STATE, no trg_gate table) — else exit 1
+  try {
+    const { assertRegistryComplete } = await import("@puda/ai-signoff");
+    const { KAVACH_REGISTRY } = await import("./signoff/registry");
+    await assertRegistryComplete(KAVACH_REGISTRY, "kavach", app.kavach.kavachPool);
+  } catch (err) {
+    fatal((err as Error).message);
+  }
   // 3. full guard incl. the production DB-login check (D-12) and the [AUTH] startup lines
   await assertSecurityConfigAtStartup({
     appId: "kavach",

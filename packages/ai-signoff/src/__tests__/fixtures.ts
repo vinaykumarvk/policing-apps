@@ -86,7 +86,7 @@ export async function freshGateDb(name: string): Promise<SuiteDb> {
 }
 
 /** Output factory (own transaction, via the package's raiseOutput as the runtime login). */
-export async function raise(
+export async function raiseFixture(
   pool: pg.Pool,
   type: string,
   nodePath: string,

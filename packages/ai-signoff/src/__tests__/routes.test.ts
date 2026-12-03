@@ -11,7 +11,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { registerAiSignoffRoutes } from "../routes";
 import type { LegacyStateRegistry, SignoffAuditEntry, VerifiedPrincipal } from "../types";
-import { BASIS, P, PR, expectInvariants, freshGateDb, posting, principal, raise, type SuiteDb } from "./fixtures";
+import { BASIS, P, PR, expectInvariants, freshGateDb, posting, principal, raiseFixture, type SuiteDb } from "./fixtures";
 
 const REGISTRY: LegacyStateRegistry = { recommendation: "NO_LEGACY_STATE", risk_score: "NO_LEGACY_STATE" };
 
@@ -69,7 +69,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   const rows = async (id: string) => Number((await db.owner.query("SELECT count(*) AS n FROM ai_signoff WHERE output_id = $1", [id])).rows[0].n);
 
   it("TC-017 basis: missing / 19 / 4001 chars → 400 VALIDATION_ERROR; digits-only 25 chars → 400 AI_SIGNOFF_BASIS_INVALID; Telugu → 201 (AT-FR012-05/06)", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
     for (const body of [{ decision: "CONCUR" }, { decision: "CONCUR", basis: "a".repeat(9) + " " + "b".repeat(9) }, { decision: "CONCUR", basis: "word ".repeat(800) + "x" }]) {
       const r = await post(id, PR.sp_gnt(), body);
       expect(r.statusCode).toBe(400);
@@ -88,7 +88,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-018 forbidden body fields (signedAt / signerRank / signerNodePath, each alone) → 400 VALIDATION_ERROR, no row (AT-FR012-07)", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
     for (const extra of [{ signedAt: "2026-01-01T00:00:00Z" }, { signerRank: "DGP" }, { signerNodePath: "ap" }, { signerRankLevel: 7 }]) {
       const r = await post(id, PR.sp_gnt(), { decision: "CONCUR", basis: BASIS, ...extra });
       expect([r.statusCode, r.json().error], JSON.stringify(extra)).toEqual([400, "VALIDATION_ERROR"]);
@@ -103,7 +103,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-013 (route) service principal / admin / analyst cannot sign: 403 FORBIDDEN, no row (AT-FR012-10)", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
     for (const p of [PR.svc_ci(), PR.system_risk(), PR.admin(), PR.analyst_gnt()]) {
       const r = await post(id, p, { decision: "CONCUR", basis: BASIS });
       expect([r.statusCode, r.json().error], p.username).toEqual([403, "FORBIDDEN"]);
@@ -112,7 +112,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-033 an out-of-scope output is invisible: GET and POST → 404 NOT_FOUND; no row", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.KRS, "analyst_krs");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.KRS, "analyst_krs");
     const g = await app.inject({ method: "GET", url: `/api/v1/ai-outputs/${id}`, headers: as(PR.sp_gnt()) });
     expect([g.statusCode, g.json().error]).toEqual([404, "NOT_FOUND"]);
     const p = await post(id, PR.sp_gnt(), { decision: "CONCUR", basis: BASIS });
@@ -124,8 +124,8 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-031 (route) list: shape, scope, analyst own-only, OUT_OF_SCOPE, SCOPE_NOT_RESOLVED, admin FORBIDDEN, bad cursor 400", async () => {
-    const mine = await raise(db.runtime, "RISK_FLAG", "ap.r031.d1", "analyst_r031");
-    const other = await raise(db.runtime, "RISK_FLAG", "ap.r031.d1", "someone");
+    const mine = await raiseFixture(db.runtime, "RISK_FLAG", "ap.r031.d1", "analyst_r031");
+    const other = await raiseFixture(db.runtime, "RISK_FLAG", "ap.r031.d1", "someone");
     const sp = principal("sp_r031", [posting("ap.r031", "SP", 4)], ["sp"]);
     const an = principal("analyst_r031", [posting("ap.r031", null, null, null)], ["analyst"]);
     const l = await app.inject({ method: "GET", url: "/api/v1/ai-outputs?status=PENDING_REVIEW&limit=10", headers: as(sp) });
@@ -211,7 +211,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
 
   it("TC-051 (package) every sign-off attempt is audited once: ALLOWED with signoffId, DENIED with errorCode; delegated jti + kavach X-Request-Id carried (AT-FR012-35)", async () => {
     audits.length = 0;
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT1A, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT1A, "analyst_gnt");
     const denied = await post(id, PR.ci_gnt1a(), { decision: "CONCUR", basis: BASIS });
     expect(denied.json().error).toBe("AI_SIGNOFF_RANK");
     const dlg = { ...PR.sp_gnt(), source: "delegation" as const, jti: "dlg-jti-51" };
@@ -235,7 +235,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-050 rate limit: the 61st sign-off POST of one user within a minute → 429 RATE_LIMITED", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
     const p = principal("sp_rate", [posting(P.GNT, "SP", 4)], ["sp"]);
     for (let i = 0; i < 60; i++) {
       const r = await post(id, p, { decision: "CONCUR" });
@@ -248,7 +248,7 @@ describe("registerAiSignoffRoutes (kavach-shaped gate DB)", () => {
   });
 
   it("TC-027 (route) infrastructure failure → 503 AI_SIGNOFF_WRITE_FAILED with Retry-After: 5; output stays pending", async () => {
-    const id = await raise(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
+    const id = await raiseFixture(db.runtime, "RISK_FLAG", P.GNT, "analyst_gnt");
     const faultyPool = new Proxy(db.runtime, {
       get(target, prop, recv) {
         if (prop === "connect") {

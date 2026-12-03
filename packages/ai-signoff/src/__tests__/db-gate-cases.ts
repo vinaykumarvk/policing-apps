@@ -15,7 +15,7 @@ import { signOffAndApply } from "../signoff";
 import { signoffError, type SignoffError } from "../errors";
 import { assertUsable, usablePayload } from "../usable";
 import type { LegacyStateRegistry, SignOffOptions, VerifiedPrincipal } from "../types";
-import { BASIS, P, PR, expectInvariants, freshGateDb, inHours, posting, principal, raise, type SuiteDb } from "./fixtures";
+import { BASIS, P, PR, expectInvariants, freshGateDb, inHours, posting, principal, raiseFixture, type SuiteDb } from "./fixtures";
 
 const KAVACH_REGISTRY: LegacyStateRegistry = { recommendation: "NO_LEGACY_STATE", risk_score: "NO_LEGACY_STATE" };
 const PROTECTED = ["RISK_FLAG", "SUSPECT_LINK", "PATROL_RECOMMENDATION", "LEGAL_SECTION_SUGGESTION", "DRAFTED_DOCUMENT", "ESCALATION"];
@@ -97,7 +97,7 @@ export function gateCases(): void {
 
     it("TC-001 every protected type is raised PENDING_REVIEW; requester normalised; a client status is ignored (AT-FR012-01)", async () => {
       for (const t of PROTECTED) {
-        const id = await raise(rt, t, P.GNT, "  P-AN-GNT ", t === "PATROL_RECOMMENDATION" ? { expiresAt: inHours(6) } : {});
+        const id = await raiseFixture(rt, t, P.GNT, "  P-AN-GNT ", t === "PATROL_RECOMMENDATION" ? { expiresAt: inHours(6) } : {});
         const r = await owner.query("SELECT status, requested_by, output_type, node_path::text AS node_path FROM ai_output WHERE output_id = $1", [id]);
         expect(r.rows[0]).toEqual({ status: "PENDING_REVIEW", requested_by: "p-an-gnt", output_type: t, node_path: P.GNT });
       }
@@ -110,7 +110,7 @@ export function gateCases(): void {
     });
 
     it("TC-002 informational type → INFORMATIONAL, usable without sign-off (AT-FR012-13)", async () => {
-      const id = await raise(rt, "TREND_SUMMARY", P.GNT, "analyst_gnt", { payload: { trend: [1, 2, 3] } });
+      const id = await raiseFixture(rt, "TREND_SUMMARY", P.GNT, "analyst_gnt", { payload: { trend: [1, 2, 3] } });
       expect(await status(id)).toBe("INFORMATIONAL");
       expect((await owner.query("SELECT ai_output_is_usable($1) AS u", [id])).rows[0].u).toBe(true);
       const c = await rt.connect();
@@ -124,19 +124,19 @@ export function gateCases(): void {
 
     it("TC-003 patrol output without expiry → AI_OUTPUT_EXPIRY_REQUIRED (500), no row", async () => {
       const before = Number((await owner.query("SELECT count(*) AS n FROM ai_output")).rows[0].n);
-      const e = await rejection(raise(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt"));
+      const e = await rejection(raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt"));
       expect([e.code, e.statusCode]).toEqual(["AI_OUTPUT_EXPIRY_REQUIRED", 500]);
       expect(Number((await owner.query("SELECT count(*) AS n FROM ai_output")).rows[0].n)).toBe(before);
     });
 
     it("TC-004 unknown output type → AI_OUTPUT_TYPE_UNKNOWN (404)", async () => {
-      const e = await rejection(raise(rt, "NOT_A_TYPE", P.GNT, "analyst_gnt"));
+      const e = await rejection(raiseFixture(rt, "NOT_A_TYPE", P.GNT, "analyst_gnt"));
       expect([e.code, e.statusCode]).toEqual(["AI_OUTPUT_TYPE_UNKNOWN", 404]);
     });
 
     it("TC-005 CONCUR happy path: one row, server time, signer from the SP posting; SIGNED_CONCUR; usable = original (AT-FR012-04)", async () => {
       const payload = { flag: "HIGH", person: "synthetic-1" };
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "system:risk-scoring", { payload });
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "system:risk-scoring", { payload });
       const res = await sign(id, PR.sp_gnt());
       expect(res.outputStatus).toBe("SIGNED_CONCUR");
       expect(res.signoff).toMatchObject({ signerUserId: "sp_gnt", signerRank: "SP", signerRankLevel: 4, signerNodePath: P.GNT, decision: "CONCUR", basis: BASIS });
@@ -155,7 +155,7 @@ export function gateCases(): void {
     it("TC-006 MODIFY via a registered validator → SIGNED_MODIFIED; usablePayload returns ONLY the modified payload (AMB-18, AT-FR012-34)", async () => {
       const original = { areas: [{ areaPath: P.GNT1, officers: 3 }] };
       const modified = { areas: [{ areaPath: P.GNT1, officers: 4 }] };
-      const id = await raise(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6), payload: original });
+      const id = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6), payload: original });
       let seen: unknown = null;
       const res = await sign(id, PR.ig_r1(), "MODIFY", {
         modifiedPayload: modified,
@@ -174,7 +174,7 @@ export function gateCases(): void {
     });
 
     it("TC-007 REJECT → REJECTED; never usable (AT-FR012-24)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       expect((await sign(id, PR.sp_gnt(), "REJECT")).outputStatus).toBe("REJECTED");
       expect((await owner.query("SELECT ai_output_is_usable($1) AS u", [id])).rows[0].u).toBe(false);
       const c = await rt.connect();
@@ -188,7 +188,7 @@ export function gateCases(): void {
     });
 
     it("TC-008 self sign-off refused before insert, also via an additional-charge posting; DB refuses the same (AT-FR012-14/15)", async () => {
-      const id = await raise(rt, "DRAFTED_DOCUMENT", P.GNT, "SP_GNT ");
+      const id = await raiseFixture(rt, "DRAFTED_DOCUMENT", P.GNT, "SP_GNT ");
       const sp = principal("sp_gnt", [posting(P.GNT, "SP", 4), posting(P.GNT_RANGE, "IGP", 5, "IG (additional charge)", true)], ["sp"]);
       const e = await rejection(sign(id, sp));
       expect([e.code, e.statusCode]).toEqual(["AI_SIGNOFF_SELF", 403]);
@@ -204,14 +204,14 @@ export function gateCases(): void {
     });
 
     it("TC-009 rank boundary: SHO (1) refused AI_SIGNOFF_RANK; CI (2) = minimum passes (AT-FR012-16)", async () => {
-      const id = await raise(rt, "LEGAL_SECTION_SUGGESTION", P.PS1, "analyst_gnt");
+      const id = await raiseFixture(rt, "LEGAL_SECTION_SUGGESTION", P.PS1, "analyst_gnt");
       const e = await rejection(sign(id, PR.sho_ps1()));
       expect([e.code, e.statusCode]).toEqual(["AI_SIGNOFF_RANK", 403]);
       expect((await sign(id, PR.ci_gnt1a())).outputStatus).toBe("SIGNED_CONCUR");
     });
 
     it("TC-010 ranked signer of another district → AI_SIGNOFF_OUT_OF_SCOPE; range IG passes (AT-FR012-17)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const e = await rejection(sign(id, PR.sp_krs()));
       expect([e.code, e.statusCode]).toEqual(["AI_SIGNOFF_OUT_OF_SCOPE", 403]);
       expect(await signoffCount(id)).toBe(0);
@@ -220,21 +220,21 @@ export function gateCases(): void {
     });
 
     it("TC-011 signer posted BELOW the node → AI_SIGNOFF_OUT_OF_SCOPE (AT-FR012-18)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       expect((await rejection(sign(id, PR.sdpo_gnt1()))).code).toBe("AI_SIGNOFF_OUT_OF_SCOPE");
     });
 
     it("AT-FR012-36 signing rank per posting: additional-charge SP at Palnadu signs Palnadu; the SDPO rank never signs a Guntur district output", async () => {
       const sdpoAc = principal("sdpo_gnt1_ac", [posting(P.GNT1, "DSP", 3, "SDPO GNT1"), posting(P.PALNADU, "SP", 4, "SP Palnadu (additional charge)", true)], ["sdpo", "sp"]);
-      const pal = await raise(rt, "PATROL_RECOMMENDATION", P.PALNADU, "analyst_pal", { expiresAt: inHours(6) });
-      const gnt = await raise(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
+      const pal = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.PALNADU, "analyst_pal", { expiresAt: inHours(6) });
+      const gnt = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
       const ok = await sign(pal, sdpoAc);
       expect(ok.signoff).toMatchObject({ signerRank: "SP", signerRankLevel: 4, signerDesignation: "SP Palnadu (additional charge)", signerNodePath: P.PALNADU });
       expect((await rejection(sign(gnt, sdpoAc))).code).toBe("AI_SIGNOFF_OUT_OF_SCOPE");
     });
 
     it("TC-012 no ranked posting (analyst / administrator / no posting) → SIGNER_POSTING_REQUIRED, no row (AT-FR012-19)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "someone_else");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "someone_else");
       for (const p of [PR.analyst_gnt(), PR.admin(), PR.nopost()]) {
         const e = await rejection(sign(id, p));
         expect([e.code, e.statusCode], p.username).toEqual(["SIGNER_POSTING_REQUIRED", 403]);
@@ -243,7 +243,7 @@ export function gateCases(): void {
     });
 
     it("TC-013 service / system principals never create a sign-off (DB part: no row; AT-FR012-10)", async () => {
-      const id = await raise(rt, "PATROL_RECOMMENDATION", P.GNT, "system:patrol-scheduler", { expiresAt: inHours(6) });
+      const id = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "system:patrol-scheduler", { expiresAt: inHours(6) });
       for (const p of [PR.svc_ci(), PR.system_risk(), principal("svc_kavach_api", [posting("ap", "DGP", 7)], ["dgp"], "delegation", "j1")]) {
         expect((await rejection(sign(id, p))).code).toBe("FORBIDDEN");
       }
@@ -253,7 +253,7 @@ export function gateCases(): void {
     });
 
     it("TC-014 a second sign-off → AI_SIGNOFF_NOT_PENDING; the first is unchanged (AT-FR012-21)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const first = await sign(id, PR.sp_gnt());
       expect((await rejection(sign(id, PR.dgp(), "REJECT"))).code).toBe("AI_SIGNOFF_NOT_PENDING");
       expect((await rejection(sign(id, PR.sp_gnt(), "MODIFY", { modifiedPayload: { x: 1 } }))).code).toBe("AI_SIGNOFF_NOT_PENDING");
@@ -263,7 +263,7 @@ export function gateCases(): void {
 
     it("TC-015 concurrent sign-offs: exactly one wins, the other AI_SIGNOFF_NOT_PENDING — 10 repetitions (AT-FR012-23)", async () => {
       for (let i = 0; i < 10; i++) {
-        const id = await raise(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
+        const id = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
         const results = await Promise.allSettled([sign(id, PR.ig_r1()), sign(id, PR.dgp())]);
         const ok = results.filter((r) => r.status === "fulfilled");
         const bad = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
@@ -275,8 +275,8 @@ export function gateCases(): void {
 
     it("TC-016 expired output → AI_SIGNOFF_EXPIRED; status EXPIRED immediately; excluded from PENDING lists (AC-012-5, AT-FR012-20 generic)", async () => {
       const t = (await owner.query("SELECT now() + interval '2 seconds' AS t")).rows[0].t as Date;
-      const id = await raise(rt, "PATROL_RECOMMENDATION", "ap.t016", "analyst_gnt", { expiresAt: t });
-      const ctl = await raise(rt, "PATROL_RECOMMENDATION", "ap.t016", "analyst_gnt", { expiresAt: inHours(6) });
+      const id = await raiseFixture(rt, "PATROL_RECOMMENDATION", "ap.t016", "analyst_gnt", { expiresAt: t });
+      const ctl = await raiseFixture(rt, "PATROL_RECOMMENDATION", "ap.t016", "analyst_gnt", { expiresAt: inHours(6) });
       const signer = principal("ig_t016", [posting("ap.t016", "IGP", 5)], ["range_ig"]);
       expect((await sign(ctl, signer)).outputStatus).toBe("SIGNED_CONCUR"); // control before expiry
       await new Promise((r) => setTimeout(r, 3000));
@@ -297,7 +297,7 @@ export function gateCases(): void {
     });
 
     it("TC-019 direct INSERT with a past signed_at → the database writes now() (AT-FR012-08)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       await owner.query(
         `INSERT INTO ai_signoff (output_id, signer_user_id, signer_rank, signer_rank_level, signer_designation, signer_node_path, decision, basis, signed_at)
          VALUES ($1, 'sp_gnt', 'SP', 4, 'SP', $2::ltree, 'CONCUR', $3, '2020-01-01T00:00:00Z')`,
@@ -309,9 +309,9 @@ export function gateCases(): void {
     });
 
     it("TC-020 immutability: runtime login lacks the privileges (42501); the owner is refused by the triggers (AT-FR012-09)", async () => {
-      const signed = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const signed = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       await sign(signed, PR.sp_gnt());
-      const pending = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
+      const pending = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
       // runtime login (dopams_api)
       expectDenied(await attempt(rt, "UPDATE ai_signoff SET basis = 'changed basis text here ok' WHERE output_id = $1", [signed]), "runtime UPDATE ai_signoff");
       expectDenied(await attempt(rt, "DELETE FROM ai_signoff WHERE output_id = $1", [signed]), "runtime DELETE ai_signoff");
@@ -333,10 +333,10 @@ export function gateCases(): void {
     });
 
     it("TC-021 final status and status mismatch (owner-only probe, rolled back)", async () => {
-      const signed = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const signed = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       await sign(signed, PR.sp_gnt());
       expectTrigger(await attempt(owner, "UPDATE ai_output SET status = 'REJECTED' WHERE output_id = $1", [signed]), "AI_OUTPUT_STATUS_FINAL");
-      const pending = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const pending = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const c = await owner.connect();
       try {
         await c.query("BEGIN");
@@ -361,8 +361,8 @@ export function gateCases(): void {
     });
 
     it("TC-022 MODIFY rules (D-5): every refusal writes nothing", async () => {
-      const patrol = await raise(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
-      const risk = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const patrol = await raiseFixture(rt, "PATROL_RECOMMENDATION", P.GNT, "analyst_gnt", { expiresAt: inHours(6) });
+      const risk = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const validators: SignOffOptions = { modifyValidators: { PATROL_RECOMMENDATION: async () => undefined } };
       const c1 = await rejection(sign(patrol, PR.ig_r1(), "MODIFY", { options: validators }));
       expect([c1.code, c1.statusCode]).toEqual(["AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED", 400]);
@@ -385,13 +385,13 @@ export function gateCases(): void {
     });
 
     it("AMB-24 basis word rule is the database's: 25 chars of digits/punctuation → AI_SIGNOFF_BASIS_INVALID; 20-char two-run basis and Telugu accepted (AT-FR012-05/06)", async () => {
-      const a = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const a = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const e = await rejection(sign(a, PR.sp_gnt(), "CONCUR", { basis: "1234567890 !!!!! 12345678" }));
       expect([e.code, e.statusCode]).toEqual(["AI_SIGNOFF_BASIS_INVALID", 400]);
       const one = await rejection(sign(a, PR.sp_gnt(), "CONCUR", { basis: "Approvedwithoutcomment12" }));
       expect(one.code).toBe("AI_SIGNOFF_BASIS_INVALID");
       expect((await sign(a, PR.sp_gnt(), "CONCUR", { basis: "Area GNT1 risk okay." })).outputStatus).toBe("SIGNED_CONCUR");
-      const b = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const b = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       const te = "గత వారం దొంగతనం కేసులను పరిశీలించాను, కేటాయింపు సరైనదే.";
       const r = await sign(b, PR.sp_gnt(), "CONCUR", { basis: te });
       expect(r.signoff.basis).toBe(te);
@@ -418,7 +418,7 @@ export function gateCases(): void {
 
     it("TC-027 infrastructure failure on the INSERT (57P01, 40001) → AI_SIGNOFF_WRITE_FAILED 503; ROLLBACK; output pending; no row (AT-FR012-25)", async () => {
       for (const code of ["57P01", "40001"]) {
-        const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+        const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
         const real = await rt.connect();
         const log: string[] = [];
         const faulty = new Proxy(real, {
@@ -447,10 +447,10 @@ export function gateCases(): void {
     });
 
     it("TC-031 list scope + own filter (SR-NODE-DESC)", async () => {
-      const a = await raise(rt, "RISK_FLAG", "ap.t031.d1", "analyst_t031");
-      const b = await raise(rt, "RISK_FLAG", "ap.t031.d1", "other_analyst");
-      const k = await raise(rt, "RISK_FLAG", "ap.t031.d2", "analyst_t031");
-      const top = await raise(rt, "RISK_FLAG", "ap.t031", "analyst_t031");
+      const a = await raiseFixture(rt, "RISK_FLAG", "ap.t031.d1", "analyst_t031");
+      const b = await raiseFixture(rt, "RISK_FLAG", "ap.t031.d1", "other_analyst");
+      const k = await raiseFixture(rt, "RISK_FLAG", "ap.t031.d2", "analyst_t031");
+      const top = await raiseFixture(rt, "RISK_FLAG", "ap.t031", "analyst_t031");
       const c = await rt.connect();
       try {
         const ids = async (q: Parameters<typeof list>[1]) => (await list(c, q)).items.map((x) => x.outputId).sort();
@@ -500,8 +500,8 @@ export function gateCases(): void {
         expect(new Set(seen).size).toBe(120);
         expect([...seen].sort()).toEqual([...ids].sort());
         // REJECTED list is newest first
-        const r1 = await raise(rt, "RISK_FLAG", "ap.t032r", "a");
-        const r2 = await raise(rt, "RISK_FLAG", "ap.t032r", "a");
+        const r1 = await raiseFixture(rt, "RISK_FLAG", "ap.t032r", "a");
+        const r2 = await raiseFixture(rt, "RISK_FLAG", "ap.t032r", "a");
         const s = principal("sp_t032", [posting("ap.t032r", "SP", 4)], ["sp"]);
         await sign(r1, s, "REJECT");
         await sign(r2, s, "REJECT");
@@ -528,9 +528,9 @@ export function gateCases(): void {
       // clear any earlier-due rows of this suite first so the count below is exact
       await sweepOnce(rt);
       const t = (await owner.query("SELECT now() + interval '1 second' AS t")).rows[0].t as Date;
-      const e1 = await raise(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: t });
-      const e2 = await raise(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: t });
-      const live = await raise(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: inHours(6) });
+      const e1 = await raiseFixture(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: t });
+      const e2 = await raiseFixture(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: t });
+      const live = await raiseFixture(rt, "PATROL_RECOMMENDATION", "ap.t036", "a", { expiresAt: inHours(6) });
       await new Promise((r) => setTimeout(r, 1500));
       // a holder of the lock makes a tick skip
       const holder = await owner.connect();
@@ -555,7 +555,7 @@ export function gateCases(): void {
     });
 
     it("TC-053 runtime role has no destructive privilege (CAV-B05)", async () => {
-      const id = await raise(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
+      const id = await raiseFixture(rt, "RISK_FLAG", P.GNT, "analyst_gnt");
       expectDenied(await attempt(rt, "DELETE FROM ai_output WHERE output_id = $1", [id]), "DELETE ai_output");
       expectDenied(await attempt(rt, "TRUNCATE ai_signoff"), "TRUNCATE ai_signoff");
       expectDenied(await attempt(rt, "CREATE TRIGGER x BEFORE UPDATE ON ai_output FOR EACH ROW EXECUTE FUNCTION ai_signoff_immutable_fn()"), "CREATE TRIGGER");

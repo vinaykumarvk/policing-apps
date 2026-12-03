@@ -12,6 +12,12 @@ import { createDelegationStore, type DelegationStore } from "./auth/delegation-s
 import { createKavachSession, registerKavachAuth, type KavachSession } from "./auth/session";
 import { registerKavachAuthRoutes } from "./routes/auth.routes";
 import { apiReadiness, sqlCheck, type ReadinessCheck } from "./health/api-readiness";
+import { registerAiSignoffRoutes, type SignoffAuditEntry } from "@puda/ai-signoff";
+import { createDelegationClient, type DelegationClient } from "./signoff/delegation-client";
+import { createFederation, type Federation } from "./signoff/federation";
+import { KAVACH_MODIFY_VALIDATORS } from "./signoff/modify-validators";
+import { KAVACH_REGISTRY } from "./signoff/registry";
+import { registerSignoffQueueRoutes, verifiedPrincipalOf } from "./routes/signoff-queue.routes";
 
 export interface KavachAppOverrides {
   now?: () => Date;
@@ -23,6 +29,14 @@ export interface KavachAppOverrides {
   jwks?: JwksResolver | null;
   /** extra readiness checks (later phases) */
   readinessChecks?: ReadinessCheck[];
+  /** FR-012 federation test seams: platform exchange / owning-app fetch, app URLs, timeouts, clock */
+  signoff?: {
+    fetch?: typeof fetch;
+    delegationClient?: DelegationClient;
+    appUrls?: Partial<Record<"dopams" | "forensic" | "social-media", string>>;
+    timeoutMs?: number;
+    nowMs?: () => number;
+  };
 }
 
 /** Decorated on the app as `app.kavach` (FR-012 reads `delegationStore`; tests read the pools). */
@@ -32,6 +46,9 @@ export interface KavachAppContext {
   session: KavachSession;
   delegationStore: DelegationStore;
   audit: AuditWriter;
+  /** FR-012 federated sign-off queue (countSignable is read by the FR-011 dashboard tile) */
+  federation: Federation;
+  delegationClient: DelegationClient;
 }
 
 declare module "fastify" {
@@ -61,6 +78,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const delegationStore = overrides.delegationStore ?? createDelegationStore({ now: () => now().getTime() });
   const jwks = overrides.jwks !== undefined ? overrides.jwks : jwksFromConfig(config);
   const audit = createAuditWriter((text, params) => kavachPool.query(text, params));
+  let federation: Federation | null = null;
+  let delegationClient: DelegationClient | null = null;
 
   // kavach session auth replaces api-core's DB-backed middleware (the kavach DB has no session tables).
   const authMiddleware = { register: (app: FastifyInstance) => registerKavachAuth(app, session) } as unknown as AuthMiddleware;
@@ -88,14 +107,58 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
       compression: false,
       swaggerUi: false,
       domainRoutes: async (instance) => {
-        await registerKavachAuthRoutes(instance, { session, delegationStore, jwks, pool: kavachPool, now });
+        // FR-012 §5.1: per-app delegation tokens via the platform exchange (INT-PLATFORM-DELEGATION)
+        const sig = overrides.signoff ?? {};
+        delegationClient =
+          sig.delegationClient ??
+          createDelegationClient(
+            { platformApiUrl: config.platformApiUrl, clientId: config.kavachServiceClientId, clientSecret: config.kavachServiceClientSecret },
+            instance.log,
+            { ...(sig.fetch ? { fetch: sig.fetch } : {}), ...(sig.nowMs ? { now: sig.nowMs } : {}) },
+          );
+        const dc = delegationClient;
+        await registerKavachAuthRoutes(instance, { session, delegationStore, jwks, pool: kavachPool, now, onLogout: (u) => dc.forget(u) });
         registerAuditHook(instance, audit);
+        // FR-004 §4.4 step 3 order: … ai-signoff (FR-012): generic routes (API-SIGN-001..005) + the federated queue
+        const options = { modifyValidators: { ...KAVACH_MODIFY_VALIDATORS } };
+        await registerAiSignoffRoutes(instance, {
+          app: "kavach",
+          pool: kavachPool,
+          legacyStateRegistry: KAVACH_REGISTRY,
+          options,
+          principalOf: verifiedPrincipalOf,
+          // the database part of the registry check runs in index.ts before listen (no DB needed to build the app)
+          checkRegistryAtStartup: false,
+          audit: async (e: SignoffAuditEntry) => audit({ ...e }),
+        });
+        federation = createFederation({
+          kavachPool,
+          delegation: dc,
+          appUrls: sig.appUrls ?? {
+            ...(config.dopamsApiUrl ? { dopams: config.dopamsApiUrl } : {}),
+            ...(config.forensicApiUrl ? { forensic: config.forensicApiUrl } : {}),
+            ...(config.socialMediaApiUrl ? { "social-media": config.socialMediaApiUrl } : {}),
+          },
+          ...(sig.timeoutMs ? { timeoutMs: sig.timeoutMs } : {}),
+          ...(sig.fetch ? { fetch: sig.fetch } : {}),
+          ...(sig.nowMs ? { now: sig.nowMs } : {}),
+          log: instance.log,
+        });
+        await registerSignoffQueueRoutes(instance, { kavachPool, federation, delegationStore, options });
       },
     },
     overrides.logger ?? true,
   );
 
-  app.decorate("kavach", { kavachPool, queryPool, session, delegationStore, audit });
+  app.decorate("kavach", {
+    kavachPool,
+    queryPool,
+    session,
+    delegationStore,
+    audit,
+    federation: federation as unknown as Federation,
+    delegationClient: delegationClient as unknown as DelegationClient,
+  });
   app.addHook("onClose", async () => {
     if (ownKavachPool) await kavachPool.end();
     if (ownQueryPool) await queryPool.end();

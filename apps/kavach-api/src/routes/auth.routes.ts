@@ -36,6 +36,8 @@ export interface KavachAuthRouteDeps {
   jwks: JwksResolver | null;
   pool: Pool;
   now: () => Date;
+  /** FR-012 delegation client `forget(username)` (cached app tokens are discarded on logout). */
+  onLogout?: (username: string) => void;
 }
 
 interface VerifiedLaunch {
@@ -164,7 +166,8 @@ export async function registerKavachAuthRoutes(app: FastifyInstance, deps: Kavac
         if (verified) {
           deps.session.revoke(verified.payload.jti, verified.expMs);
           deps.delegationStore.delete(verified.payload.jti);
-          // FR-012 delegationClient.forget(username) joins here when the exchange client exists (P11).
+          // FR-012 §5.1: drop the cached per-app tokens of this officer (INT-PLATFORM-DELEGATION logout)
+          deps.onLogout?.(verified.payload.userId);
         }
       }
       deps.session.clearAuthCookie(reply);

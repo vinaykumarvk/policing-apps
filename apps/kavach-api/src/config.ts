@@ -20,6 +20,17 @@ export interface KavachConfig {
   platformTokenPublicKeys?: string;
   platformTokenJwksUrl?: string;
   platformTokenJwksCacheSeconds: number;
+  /**
+   * FR-012 federated sign-off queue (INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION; api mode). Absent values are not
+   * fatal: the affected sources answer DELEGATION_UNAVAILABLE / SIGNOFF_APP_UNAVAILABLE (fail closed) and the kavach
+   * source keeps working. Secrets are never logged.
+   */
+  platformApiUrl?: string;
+  kavachServiceClientId?: string;
+  kavachServiceClientSecret?: string;
+  dopamsApiUrl?: string;
+  forensicApiUrl?: string;
+  socialMediaApiUrl?: string;
 }
 
 function intInRange(env: NodeJS.ProcessEnv, name: string, def: number, min: number, max: number): number {
@@ -29,6 +40,28 @@ function intInRange(env: NodeJS.ProcessEnv, name: string, def: number, min: numb
   const n = Number(raw);
   if (n < min || n > max) throw new Error(`FATAL: ${name} must be ${min}..${max}`);
   return n;
+}
+
+function optUrl(env: NodeJS.ProcessEnv, name: string, key: string): Record<string, string> {
+  const raw = env[name];
+  if (!raw) return {};
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`FATAL: ${name} must be an http(s) URL`);
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`FATAL: ${name} must be an http(s) URL`);
+  if (u.username || u.password) throw new Error(`FATAL: ${name} must not carry credentials`);
+  return { [key]: raw.replace(/\/+$/, "") };
+}
+
+/** KAVACH_SERVICE_CLIENT_SECRET: ≥ 32 bytes outside development/test (env-contract). */
+function serviceSecret(env: NodeJS.ProcessEnv): string {
+  const s = env.KAVACH_SERVICE_CLIENT_SECRET ?? "";
+  const devOrTest = env.NODE_ENV === "development" || env.NODE_ENV === "test";
+  if (!devOrTest && Buffer.byteLength(s, "utf8") < 32) throw new Error("FATAL: KAVACH_SERVICE_CLIENT_SECRET must be at least 32 bytes");
+  return s;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
@@ -64,5 +97,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
     ...(env.PLATFORM_TOKEN_PUBLIC_KEYS ? { platformTokenPublicKeys: env.PLATFORM_TOKEN_PUBLIC_KEYS } : {}),
     ...(env.PLATFORM_TOKEN_JWKS_URL ? { platformTokenJwksUrl: env.PLATFORM_TOKEN_JWKS_URL } : {}),
     platformTokenJwksCacheSeconds: cache,
+    ...optUrl(env, "PLATFORM_API_URL", "platformApiUrl"),
+    ...optUrl(env, "DOPAMS_API_URL", "dopamsApiUrl"),
+    ...optUrl(env, "FORENSIC_API_URL", "forensicApiUrl"),
+    ...optUrl(env, "SOCIAL_MEDIA_API_URL", "socialMediaApiUrl"),
+    ...(env.KAVACH_SERVICE_CLIENT_ID ? { kavachServiceClientId: env.KAVACH_SERVICE_CLIENT_ID } : {}),
+    ...(env.KAVACH_SERVICE_CLIENT_SECRET ? { kavachServiceClientSecret: serviceSecret(env) } : {}),
   };
 }

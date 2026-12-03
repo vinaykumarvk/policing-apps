@@ -29,6 +29,13 @@ function loadTaxonomy() {
   for (const m of text.matchAll(/^\s*(?:-\s*)?code:\s*["']?([A-Z][A-Z0-9_]*)["']?\s*$/gm)) codes.add(m[1]);
   for (const m of text.matchAll(/\bid:\s*ERR-([A-Z][A-Z0-9_]*)/g)) codes.add(m[1]);
   for (const m of text.matchAll(/\bcode:\s*([A-Z][A-Z0-9_]*)\s*[,}]/g)) codes.add(m[1]);
+  // reason_codes.reasons: `PARENT: [SUB_A, SUB_B]` (sub-codes carried in reason / DLQ error_message — REASON-CODES)
+  const reasons = /^reason_codes:\n([\s\S]*?)^\S/m.exec(text);
+  if (reasons) {
+    for (const m of reasons[1].matchAll(/^\s+[A-Z][A-Z0-9_]*:\s*\[([^\]]*)\]/gm)) {
+      for (const c of m[1].split(",").map((s) => s.trim())) if (/^[A-Z][A-Z0-9_]*$/.test(c)) codes.add(c);
+    }
+  }
   if (codes.size === 0) throw new Error(`no codes parsed from ${TAXONOMY}`);
   return codes;
 }
