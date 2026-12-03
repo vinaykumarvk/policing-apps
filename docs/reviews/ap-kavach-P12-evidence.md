@@ -45,7 +45,10 @@ verification_gaps: §9
 | `e2f4259` | dopams/social-media sign-off E2E specs, playwright projects, introspection refresh (verified this session) |
 | `fba2fd1` | merge `feat/ap-kavach-p01` (P13–P18, amendments) — no textual conflicts |
 | `c03dd0f` | nl-query-scope tests (from the merge) read the session from the HttpOnly cookie |
-| (this) | evidence + manifest |
+| `07a8c8d` | evidence + manifest |
+| `22db848` | security repair round R1–R6 + escalation E-1..E-4 (§7a) |
+| (merge) | `feat/ap-kavach-p01` again (test-env.sh exports P12_PROBE_*) |
+| (this) | evidence refresh after the repair round |
 
 ## 3. What was built (path:line)
 
@@ -159,6 +162,27 @@ invariants"; X4 count 0; X5 counts 0/148/23/148; X6 `ok` + DB_READY x3 + `P12-X6
 Gate probes as `dopams_api` / `forensic_api` / `sm_api` (DISABLE TRIGGER denied, `ai_output_use` denied) run via
 `asRuntimeLogin` (bootstrap + `SET LOCAL ROLE`, `56b573f`) in the legacy-gate and ai-output-use suites.
 
+## 7a. Security repair round (independent review of P12, 2026-12-04; commit `22db848`)
+
+| ID | Finding (severity) | Fix | Regression test |
+|---|---|---|---|
+| R1 | HIGH: after expiry, the requester's approve lazily re-raised as `system:<app>:legacy-backfill`, so AI_SIGNOFF_SELF passed (escalation, unocross, forensic report — undid S-04 — and sm report_instance) | `lazyRaiseRequester` (`packages/ai-signoff/src/legacy.ts:205`): order is last human requester of the subject, then the row's requester/creator, then backfill. Every registry `lazyRaise` uses it (dopams/forensic/social-media `ai-signoff-registry.ts`) | `legacy-gate.test.ts` "security repair P12-R1 …": dopams `:120`, forensic `:361` and `:387` (author via created_by), social-media `:408`. Each checks expire → requester 403 AI_SIGNOFF_SELF → another eligible officer 200 |
+| R2 | MEDIUM: the S-01 duplicate check compared entity_type literally (`alert` vs `dopams_alert`), was not atomic, and did not check the entity or its scope | `apps/*-api/src/services/legal-manual-mapping.ts` `addManualMappingGuarded`: type normalised to canonical (case/space-insensitive); duplicate check across all aliases; one transaction with `pg_advisory_xact_lock` on (type, entity, statute) and `FOR UPDATE` on pending AI rows; entity must exist and be in the caller's FR-008 scope, else 404. The AI auto-map writers take the same lock. dopams `/legal/map` stores the canonical type; reads match all aliases | `legacy-gate.test.ts` "security repair P12-R2 …": dopams `:238` (alias rows `alert`/`alerts`/` ALERT ` → 409; unknown type 400; missing / out-of-scope 404; canonical write; `/legal/map` canonical), forensic `:221`, social-media `:228` |
+| R3 | MEDIUM: sign-off audit failures were swallowed; the sm AI_OUTPUT_RAISE audit was written on a separate connection before the caller committed | `logAuditFailure` (`packages/ai-signoff/src/routes.ts:132`) replaces every `.catch(() => undefined)` on `deps.audit`. App `auditSignoff` logs a structured error with `audit_write_failed_total` (all three `ai-signoff-audit.ts`). sm `auditRaiseInTx` (`apps/social-media-api/src/ai-signoff-audit.ts:94`) writes inside the save transaction under a SAVEPOINT (`services/report-ai-draft.ts` linkGeneratedDraft) | `legacy-gate.test.ts` "security repair P12-R3 …" in all three apps (failing store → logged, not thrown); sm "AI_OUTPUT_RAISE audit … in the save transaction" (rolled back → 0 rows, committed → 1, audit failure does not abort the transaction) |
+| R4 | MEDIUM: the OIDC callback returned the session token in the JSON body | `createOidcRoutes({ …, omitTokenInBody })` (`packages/api-core/src/routes/oidc-routes.ts`); the three domain apps pass `true` (`app.ts`). PUDA and kavach are unaffected (they do not use the OIDC routes) | `packages/api-core/src/__tests__/oidc-routes.test.ts` (body has no token; HttpOnly cookie carries it; default unchanged) |
+| R5 | LOW: a dopams REJECTED AI legal mapping could be lazily re-raised and approved | `legalMappingHandler.lazyRaise` refuses REJECTED (409 AI_SIGNOFF_NOT_PENDING); the approve UPDATE is guarded `reviewer_status IS DISTINCT FROM 'REJECTED'` (`apps/dopams-api/src/ai-signoff-registry.ts`), matching forensic/sm | dopams `legacy-gate.test.ts:178`: the prior executor's re-approve assertion became the refusal (row and output unchanged). See escalation E-2 |
+| R6 | PLAUSIBLE: re-classification overwrote signed (REVIEWED) classification rows | Verified: the ingestion upsert is unreachable (new content_id each run; duplicates refused by `idx_content_platform_post_unique`), but `services/classifier.ts`, `routes/actor.routes.ts` and `routes/pipeline.routes.ts` could re-score a REVIEWED row. All four writers now skip REVIEWED rows | sm `legacy-gate.test.ts:538` "security repair P12-R6 …" |
+
+Escalated in `docs/reviews/P12-escalation.md` (spec silent or departing from LLD wording; no oracle edited):
+
+- **E-1:** the LLD §4.4 backfill requester wording (R1).
+- **E-2:** whether REJECTED is terminal (R5).
+- **E-3:** domain apps still accept `Authorization: Bearer` session tokens. AM-P05-M2 / FR-015 §2.3 do not require refusing them; refusing would change every domain route's auth and the bearer-based baseline suites. Not changed; decision requested.
+- **E-4:** what `AUTO_ACCEPTED` means for the gate (only REVIEWED is approval).
+
+Repair-round test runs on a throwaway DB (container `p12r-apps`, removed): dopams 473/473, forensic 494/494,
+social-media 627/627, api-core 133/133, ai-signoff unit + routes + single-write-path 35/35, validate.py PASS.
+
 ## 8. Remaining risks / open items
 
 - S-01's role allow-list for MANUAL mappings and S-05's 403 for HTTP AUTO_ESCALATE are behaviour restrictions the
@@ -167,6 +191,14 @@ Gate probes as `dopams_api` / `forensic_api` / `sm_api` (DISABLE TRIGGER denied,
   the HttpOnly SameSite=Strict cookie; UIs use same-origin `/api`. The conductor amends the spec.
 - Fastify `trustProxy` must be set to the nginx address at deploy (S-03).
 - docs/spec/traceability.json absent — traceability kept in §6.
+
+- Residual risks taken to the human gate by the conductor (not fixed in P12):
+  - AI text pasted into an ungated report (accepted risk, FR-012-legacy line 155).
+  - `POST /reports/generate/pdf` renders arbitrary markdown with no gate, role check or audit (sm + dopams; pre-existing; spec gap).
+  - Fastify `trustProxy` unset: behind nginx the per-IP login limit collapses to one bucket (deploy item).
+  - A temp-table trigger could pre-consume a pending output via `ai_gate_enforce`. This needs runtime SQL access.
+  - 403 `AI_SIGNOFF_OUT_OF_SCOPE` (legacy wrappers) vs 404: enumeration of subject existence.
+- Escalations E-1..E-4 (`docs/reviews/P12-escalation.md`).
 
 ## 9. Verification gaps
 
