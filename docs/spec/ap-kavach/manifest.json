@@ -1533,6 +1533,10 @@
     {
       "id": "RB-P13",
       "text": "P13 merged provisionally: supply LLM API key (shell env only) and apps/kavach-api/eval/sets/sealed.v1.json (50 items, >=15 Telugu, expected results on the 1,000-FIR test dataset, written by a person); P13-X2 (>=45/50) and P13-X4 real-gateway p95 <= 15 s must pass before release (operator decision 2026-12-03)."
+    },
+    {
+      "id": "RB-P14",
+      "text": "P14 merged provisionally: supply an OpenAI or Gemini key (shell env only; embeddings), a licensed public corpus with manifest in docs/tests/fixtures/kavach-docs/, apps/kavach-api/eval/sets/mixed.v1.json (10 items, >=3 Telugu), 10 test images + manifest in docs/tests/fixtures/images/, and an image reviewer; P14-X2, P14-X3 and the real-gateway perf cases must pass before release. Revisit UD-001 (unmasked images) before production."
     }
   ]
 }
