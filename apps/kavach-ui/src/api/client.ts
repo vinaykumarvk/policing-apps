@@ -7,10 +7,20 @@ import { API_BASE, ApiError, NetworkError } from "../auth/session";
 export class KavachApiError extends ApiError {
   readonly reason: string | null;
   readonly retryAfterSeconds: number | null;
-  constructor(status: number, code: string, requestId: string | undefined, reason: string | null, retryAfterSeconds: number | null) {
+  /** ENV-API-CORE `details` object when the server sent one (e.g. CONFLICT details.recommendationId, FR-014) */
+  readonly details: Record<string, unknown> | null;
+  constructor(
+    status: number,
+    code: string,
+    requestId: string | undefined,
+    reason: string | null,
+    retryAfterSeconds: number | null,
+    details: Record<string, unknown> | null = null,
+  ) {
     super(status, code, requestId);
     this.reason = reason;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.details = details;
   }
 }
 
@@ -44,6 +54,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       typeof body.requestId === "string" ? body.requestId : undefined,
       typeof body.reason === "string" ? body.reason : null,
       Number.isFinite(ra) && ra > 0 ? ra : null,
+      body.details && typeof body.details === "object" && !Array.isArray(body.details) ? (body.details as Record<string, unknown>) : null,
     );
   }
   return body as T;

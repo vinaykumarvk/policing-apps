@@ -66,7 +66,8 @@ const ALLOWED: Record<RoleClass, readonly RouteId[]> = {
   subdivision: ["dashboard", "map", "alerts", "alert-rules", "signoff", "query", "images", "evaluation"],
   circle: ["dashboard", "map", "alerts", "signoff", "query", "images", "evaluation"],
   station: ["dashboard", "map", "alerts", "signoff", "query", "images", "evaluation"],
-  analyst: ["query", "images", "evaluation"],
+  // requirements v1.9 R-05 / UX handoff Amendment R-05: the district crime analyst generates patrol plans on SCR-011
+  analyst: ["query", "images", "recommendations", "evaluation"],
   admin: ["evaluation"],
 };
 
@@ -76,7 +77,7 @@ const BOTTOM: Record<RoleClass, readonly RouteId[]> = {
   subdivision: ["dashboard", "map", "alerts", "signoff"],
   circle: ["dashboard", "map", "alerts", "signoff"],
   station: ["dashboard", "map", "alerts", "query"],
-  analyst: ["query", "images", "evaluation"],
+  analyst: ["query", "images", "recommendations", "evaluation"],
   admin: [],
 };
 

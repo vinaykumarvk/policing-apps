@@ -88,6 +88,55 @@ test.describe("SCR-008 role dashboard", () => {
     await expect(plan).toContainText(L["dashboard.plan_area"].replace("{{rank}}", "1").replace("{{officers}}", "4").replace("{{vehicles}}", "1"));
   });
 
+  test("AT-FR011-E09: PS1's dashboard leads with the issued plan (areas, officers, vehicles, issuer, expiry); PS9 → 'no plan issued'", async ({ page, context }, info) => {
+    const lang = projectLang(info.project.name);
+    const L = LOCALES[lang];
+    // the server answers ISSUED_PLAN with only the plans that have an area at the asked station (SR-RECO-SHO)
+    const issued = {
+      shiftDate: "2026-12-03",
+      shift: "EVENING",
+      plans: [
+        {
+          recommendationId: "11111111-1111-4111-8111-111111111111",
+          expiresAt: "2026-12-03T16:30:00Z",
+          issuedBy: "sp_gnt",
+          issuedAt: "2026-12-03T08:40:00Z",
+          areas: [
+            { rankNo: 1, psCd: "28140001", beatOfficers: 4, vehicles: 1, cellGeom: null },
+            { rankNo: 2, psCd: "28140001", beatOfficers: 2, vehicles: 1, cellGeom: null },
+          ],
+        },
+      ],
+    };
+    const routeFor = (p: Page) =>
+      p.route("**/kavach/api/v1/dashboards/**", (route) => {
+        const u = new URL(route.request().url());
+        const node = u.searchParams.get("nodePath") as string;
+        const over = node === PS1 ? { ISSUED_PLAN: issued } : { ISSUED_PLAN: { shiftDate: "2026-12-03", shift: "EVENING", plans: [] } };
+        return json(route, dashboardFor(u.pathname.split("/").pop() as string, node, over));
+      });
+    await openScreen(page, FR011_PERSONAS.shoPs1, "dashboard", lang, () => routeFor(page));
+    expect(await page.locator("[data-kpi]").first().getAttribute("data-kpi")).toBe("ISSUED_PLAN");
+    const plan = page.locator(".dash-card--plan");
+    for (const a of issued.plans[0].areas) {
+      await expect(plan).toContainText(L["dashboard.plan_area"].replace("{{rank}}", String(a.rankNo)).replace("{{officers}}", String(a.beatOfficers)).replace("{{vehicles}}", String(a.vehicles)));
+    }
+    // issuer and expiry: the template's fixed words plus the issuer's name (times are formatted in IST by the app)
+    const issuedLine = plan.locator("p", { hasText: "sp_gnt" });
+    await expect(issuedLine).toHaveCount(1);
+    for (const part of L["dashboard.plan_issued_by"].split(/\{\{\w+\}\}/).map((s) => s.trim()).filter(Boolean)) await expect(issuedLine).toContainText(part);
+    await expect(issuedLine).toContainText(/16:30|4:30|22:00|10:00/);
+
+    const PS9 = `${GNT}.sdv_281402.cir_28140201.ps_28140002`;
+    const sho9: Persona = { username: "sho_ps9", displayName: "sho_ps9", roles: ["ap_officer", "sho"], scopePaths: [PS9], postings: [{ path: PS9, rank: "SHO", rank_level: 1, designation: `SHO ${PS9}` }] };
+    const page9 = await context.newPage();
+    await openScreen(page9, sho9, "dashboard", lang, () => routeFor(page9));
+    expect(await page9.locator("[data-kpi]").first().getAttribute("data-kpi")).toBe("ISSUED_PLAN");
+    await expect(page9.locator(".dash-card--plan")).toContainText(L["dashboard.no_plan"]);
+    await expect(page9.locator(".dash-card--plan")).not.toContainText("sp_gnt");
+    await page9.close();
+  });
+
   test("TC-UI-013 / AT-FR011-E10: trend summary text, 'Show as table' with data-label cells; below district the district-only forecast note", async ({ page }, info) => {
     const lang = projectLang(info.project.name);
     const L = LOCALES[lang];

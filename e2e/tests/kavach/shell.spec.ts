@@ -160,14 +160,15 @@ test.describe("AT-FR008-E04 navigation matches the role", () => {
     return [...bottom.filter((l) => l !== L["nav.menu_open"]), ...drawer];
   }
 
-  test("analyst: Ask CCTNS, Image analysis, Model evaluation only; #/dashboard and #/signoff show the permission notice", async ({ page }, info) => {
+  // requirements v1.9 R-05 / UX handoff Amendment R-05: the district crime analyst also gets Patrol plans (Generate plan)
+  test("analyst: Ask CCTNS, Image analysis, Patrol plans, Model evaluation only; #/dashboard and #/signoff show the permission notice", async ({ page }, info) => {
     const L = LOCALES[projectLang(info.project.name)];
     await useLanguage(page, projectLang(info.project.name));
     await mockKavachApi(page, { persona: PERSONAS.analyst });
     await page.goto(launchPath());
     await expect(page.getByRole("heading", { level: 1, name: L["nav.query"] })).toBeVisible();
     const labels = (await navLabels(page, L)).map((s) => s.trim());
-    expect(labels.sort()).toEqual([L["nav.evaluation"], L["nav.images"], L["nav.query"]].sort());
+    expect(labels.sort()).toEqual([L["nav.evaluation"], L["nav.images"], L["nav.query"], L["nav.recommendations"]].sort());
     for (const route of ["#/dashboard", "#/signoff"]) {
       await page.evaluate((h) => {
         window.location.hash = h;
