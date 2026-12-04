@@ -32,6 +32,7 @@ else
     const j = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" });
     const d = new Date(); const p = (n) => String(n).padStart(2, "0");
     process.stdout.write(JSON.stringify({ kty: "OKP", crv: "Ed25519", x: j.x, d: j.d, kid: `kavach-demo-${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` }));')
+  PUBLIC_KEYS=$(printf %s "$SIGNING_KEY" | python3 -c 'import json,sys; k=json.load(sys.stdin); print(json.dumps({"keys":[{"kty":"OKP","crv":"Ed25519","x":k["x"],"kid":k["kid"],"alg":"EdDSA","use":"sig"}]},separators=(",",":")))')
   [ -n "$SIGNING_KEY" ] || { echo "[gen-env] could not generate the Ed25519 signing key (docker node:22-alpine)" >&2; exit 1; }
   ADMIN_TOTP=$(openssl rand 20 | python3 -c 'import base64,sys; print(base64.b32encode(sys.stdin.buffer.read()).decode().rstrip("="))')
   cat > .env <<EOF
@@ -45,7 +46,7 @@ CCTNS_TRUTH_DATABASE_URL='postgres://kavach_analytics:${P_ANA}@${DB}/cctns_sim?$
 KAVACH_DATABASE_URL='postgres://kavach_api:${P_KAV_API}@${DB}/kavach'
 KAVACH_WORKER_DATABASE_URL='postgres://kavach_worker:${P_KAV_WRK}@${DB}/kavach'
 ANALYTICS_DATABASE_URL='postgres://kavach_analytics:${P_ANA}@${DB}/kavach?${TLSQ}'
-MARTIN_DATABASE_URL='postgres://martin_ro:${P_MARTIN}@${DB}/kavach?${TLSQ}'
+MARTIN_DATABASE_URL='postgres://martin_ro:${P_MARTIN}@${DB}/kavach?sslmode=verify-full'
 DATABASE_URL='postgres://platform_app:${P_PLAT}@${DB}/policing_platform?${TLSQ}'
 MINIO_ACCESS_KEY='kavach-rw'
 MINIO_SECRET_KEY='$(pw)$(pw)'
@@ -63,6 +64,7 @@ KAVACH_SERVICE_CLIENT_SECRET='$(rnd)'
 KAVACH_SERVICE_CLIENT_SECRET_HASH=''
 PLATFORM_SESSION_SECRET='$(rnd)'
 PLATFORM_TOKEN_SIGNING_KEY='${SIGNING_KEY}'
+PLATFORM_TOKEN_PUBLIC_KEYS='${PUBLIC_KEYS}'
 PLATFORM_LAUNCH_TARGETS='{"kavach":"https://${HOST}/kavach/"}'
 PLATFORM_LOGIN_URL='https://${HOST}/'
 ALLOWED_ORIGINS='https://${HOST}'
@@ -92,12 +94,12 @@ fi
 if [ -e secrets/db-tls/server.crt ]; then
   echo "[gen-env] secrets/db-tls exists — left unchanged"
 else
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 400 -subj "/CN=kavach-demo DB CA" \
+  openssl req -x509 -sha256 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 400 -subj "/CN=kavach-demo DB CA" \
     -keyout secrets/db-tls/ca.key -out secrets/db-tls/ca.crt 2>/dev/null
-  openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=kavach-db" \
+  openssl req -sha256 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -subj "/CN=kavach-db" \
     -keyout secrets/db-tls/server.key -out secrets/db-tls/server.csr 2>/dev/null
   printf 'subjectAltName=DNS:kavach-db\nextendedKeyUsage=serverAuth\n' > secrets/db-tls/ext.cnf
-  openssl x509 -req -in secrets/db-tls/server.csr -CA secrets/db-tls/ca.crt -CAkey secrets/db-tls/ca.key -CAcreateserial \
+  openssl x509 -req -sha256 -in secrets/db-tls/server.csr -CA secrets/db-tls/ca.crt -CAkey secrets/db-tls/ca.key -CAcreateserial \
     -days 400 -extfile secrets/db-tls/ext.cnf -out secrets/db-tls/server.crt 2>/dev/null
   rm -f secrets/db-tls/ca.key secrets/db-tls/ca.srl secrets/db-tls/server.csr secrets/db-tls/ext.cnf   # no re-issue from this host
   chmod 644 secrets/db-tls/ca.crt secrets/db-tls/server.crt
@@ -110,7 +112,7 @@ if [ -e tls/tls.crt ]; then
 else
   # LLD FR-015 WP-7 command, CN and SAN = the public host. Replace with the operator's certificate for the demo.
   san="DNS:${HOST}"; [[ "$HOST" =~ ^[0-9.]+$ ]] && san="IP:${HOST}"
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=${HOST}" \
+  openssl req -x509 -sha256 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 30 -subj "/CN=${HOST}" \
     -addext "subjectAltName=${san}" -keyout tls/tls.key -out tls/tls.crt 2>/dev/null
   chmod 600 tls/tls.key
   echo "[gen-env] wrote tls/ (self-signed, 30 days; operator: replace with the demo host certificate)"

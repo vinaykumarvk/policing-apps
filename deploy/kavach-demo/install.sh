@@ -165,11 +165,13 @@ if [ "$WITH_ALT" = 1 ]; then
   STEP=12d
   for i in $(seq 1 60); do
     r=$(docker compose --profile alt exec -T kavach-api-alt wget -qO- http://127.0.0.1:8086/ready 2>/dev/null || true)
-    echo "$r" | grep -q '"fixture_cctns_alt"' && break
-    [ "$i" = 60 ] && die "kavach-api-alt /ready does not report dictionary schemas [fixture_cctns_alt] within 5 min"
+    # /ready reports the dictionary state only (not its schema list); that discovery over cctns_alt sees ONLY
+    # fixture_cctns_alt is asserted by bundle-init.test.ts TC-007-09 and by the rehearsal's schema-only scoring
+    echo "$r" | grep -q '"dictionary":"up"' && break
+    [ "$i" = 60 ] && die "kavach-api-alt /ready does not report dictionary up within 5 min"
     sleep 5
   done
-  log "step 12d kavach-api-alt dictionary = [fixture_cctns_alt]: ok"
+  log "step 12d kavach-api-alt dictionary up (cctns_alt): ok"
 fi
 
 # ── step 13: run records (CAV-B10 run header inputs) ──

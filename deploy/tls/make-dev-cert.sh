@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 mkdir -p certs
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=policing-platform.local" \
+openssl req -x509 -sha256 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 30 -subj "/CN=policing-platform.local" \
   -addext "subjectAltName=DNS:localhost,DNS:policing-platform.local,IP:127.0.0.1" \
   -keyout certs/tls.key -out certs/tls.crt
 chmod 600 certs/tls.key

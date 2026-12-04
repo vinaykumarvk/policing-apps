@@ -159,14 +159,14 @@ services:
       TILE_SERVER_URL: http://martin:3000
       JWT_SECRET: ${JWT_SECRET:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
-      PLATFORM_API_URL: http://platform-api:8080
-      PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+      # static public JWKS of the platform signing key (gen-env.sh): a JWKS URL must be https in production
+      # (security review M-3) and platform-api serves plain http inside the bundle network
+      PLATFORM_TOKEN_PUBLIC_KEYS: ${PLATFORM_TOKEN_PUBLIC_KEYS:-}
       PLATFORM_LOGIN_URL: ${PLATFORM_LOGIN_URL:-}
-      KAVACH_SERVICE_CLIENT_ID: ${KAVACH_SERVICE_CLIENT_ID:-}
-      KAVACH_SERVICE_CLIENT_SECRET: ${KAVACH_SERVICE_CLIENT_SECRET:-}
-      DOPAMS_API_URL: http://dopams-api.invalid:3011           # D-7.13: domain apps are not in the bundle
-      FORENSIC_API_URL: http://forensic-api.invalid:3012
-      SOCIAL_MEDIA_API_URL: http://social-media-api.invalid:3013
+      # D-7.13: the domain apps are not in the bundle. PLATFORM_API_URL, KAVACH_SERVICE_CLIENT_* and DOPAMS_/FORENSIC_/
+      # SOCIAL_MEDIA_API_URL are deliberately UNSET: kavach-api refuses non-https service URLs in production (P11 security
+      # review S5), and they only serve the cross-app sign-off delegation, which then reports the apps unavailable.
+      # (LLD FR-007 §3.2 lists http:// values — docs/reviews/P19-escalation.md E-7.8)
       TRUST_PROXY: 172.30.19.10                               # AM-P12-TRUSTPROXY: kavach-proxy only
       NODE_ENV: production
       PORT: "8086"
@@ -254,9 +254,14 @@ services:
   martin:
     image: ghcr.io/maplibre/martin:v0.15.0
     restart: unless-stopped
-    command: ["--listen-addresses", "0.0.0.0:3000", "${MARTIN_DATABASE_URL:-}"]
+    command: ["--listen-addresses", "0.0.0.0:3000", "--ca-root-file", "/run/kavach-demo/db-ca.crt", "${MARTIN_DATABASE_URL:-}"]
     volumes: [*db-ca-mount]
     expose: ["3000"]
+    healthcheck:   # 127.0.0.1, not localhost: busybox resolves localhost to ::1 and Martin listens on IPv4
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
     depends_on:
       kavach-db: {condition: service_healthy}
     networks: [kavach]
@@ -313,7 +318,7 @@ services:
       - ./nginx/kavach.conf:/etc/nginx/conf.d/default.conf:ro
       - ./tls:/etc/nginx/tls:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://localhost/kavach/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://127.0.0.1/kavach/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -374,6 +379,8 @@ networks:
     ipam:
       config:
         - subnet: 172.30.19.0/24
+          # dynamic addresses come from the upper half only, so kavach-proxy's fixed 172.30.19.10 is never taken
+          ip_range: 172.30.19.128/25
 
 volumes:
   kavach_pgdata:
