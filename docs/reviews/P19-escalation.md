@@ -128,6 +128,17 @@ not satisfied by documentation. See E-5.
 
 No rehearsal record, TLS probe result or disk-encryption result was fabricated.
 
+## E-10 — P19-X6 re-runs share one test environment (oracle)
+
+- p19.sh runs the full regression (three domain suites) and then p01..p18 with `CHECK_FULL=1` in the SAME exported
+  `test-env.sh` databases. `test-env.sh` itself states the domain suites "are not re-runnable on a used database": in the
+  official run the re-runs of P01-X2 fail on duplicate data (`content-monitoring.test.ts:53` ingested 0 of 2,
+  `evidence-coc.test.ts` ×2) — not on code. Every phase check that runs `contracts/validate.py` is additionally RED on
+  E-1 alone.
+- The per-phase table in the evidence therefore separates (a) the official p19.sh results and (b) a re-run of each
+  phase check with a FRESH `test-env.sh up` per phase, classifying every RED line.
+- **Suggested oracle amendment:** p19.sh (or the driver) rebuilds the test environment before each phase re-run.
+
 ## E-9 — Finding outside P19 scope (recorded, not fixed)
 
 - kavach-api `POST /api/v1/auth/platform-sso` returns the `RATE_LIMITED` body with HTTP **200** when the sign-in limiter

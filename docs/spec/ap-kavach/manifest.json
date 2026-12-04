@@ -1687,6 +1687,40 @@
         ],
         "escalated": "docs/reviews/P12-escalation.md E-1..E-4 (non-blocking)"
       }
+    },
+    "P19": {
+      "name": "Demo bundle, rehearsal and security release R3 (FR-007 + FR-015 WP-7..WP-10) — integration",
+      "branch": "ap-kavach-p19",
+      "base": "b1bc5b7",
+      "commits": [
+        "02a1006",
+        "3928a57"
+      ],
+      "executor_verdict": "p19.sh RED by design and by escalation: 20 ok / 24 RED (log p19-20261204-170728). X1, X2, AM-P12-TRUSTPROXY x4, TG-DATA-MODEL, TG-LICENCE ok; X3/X4/X5 operator (VM, TLS cert, LUKS2, LLM key, frozen sets, reviewers); TG-CONTRACTS RED only on TRUST_PROXY (E-1); TG-ERROR-CLOSURE RED on P18 reason-code literals (E-4); full regression: domain suites green, kavach-api 1379/1380 (TC-004-58 needs sealed.v1.json, RB-P13); phase re-runs RED on E-1/E-4, shared test env reuse (E-10) and operator inputs — see evidence §4",
+      "check": {
+        "script": "docs/spec/ap-kavach/pipeline/checks/p19.sh",
+        "exit": 1,
+        "log": "p19-20261204-170728"
+      },
+      "escalated": true,
+      "escalation": "docs/reviews/P19-escalation.md",
+      "evidence": "docs/reviews/ap-kavach-P19-evidence.md",
+      "release_readiness": "deploy/kavach-demo/RELEASE-CHECKLIST.md",
+      "operator_inputs_available": {
+        "AMB-10 VM": false,
+        "TLS certificate": false,
+        "LUKS2 data disk": false,
+        "REHEARSAL set frozen": false,
+        "alternate-schema fixture": "generated; review pending",
+        "presentation reviewers": false,
+        "LLM API key": false
+      },
+      "tokens": {
+        "estimate_method": "turn-count-fallback",
+        "budget": null,
+        "actual": null,
+        "trigger_fired": false
+      }
     }
   },
   "requirements": {
