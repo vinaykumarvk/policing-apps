@@ -80,6 +80,12 @@ COPY apps/kavach-api/migrations/ apps/kavach-api/migrations/
 COPY apps/kavach-api/migrations-grants/ apps/kavach-api/migrations-grants/
 COPY packages/api-core/src/migrations/shared/ packages/api-core/src/migrations/shared/
 COPY packages/ai-signoff/migrations/ packages/ai-signoff/migrations/
+# demo-bundle one-shot jobs (LLD FR-007 §4 steps 5, 7; P19): bundle-init's group grants, prompt sources for
+# sync-prompts, the committed eval sets (load-eval-sets / rehearsal), the hierarchy file for load-station-scope
+COPY apps/kavach-api/scripts/bootstrap-roles.sql apps/kavach-api/scripts/bootstrap-roles.sql
+COPY apps/kavach-api/prompts/ apps/kavach-api/prompts/
+COPY apps/kavach-api/eval/ apps/kavach-api/eval/
+COPY apps/cctns-simulator/data/ap-hierarchy.json apps/cctns-simulator/data/ap-hierarchy.json
 
 USER appuser
 

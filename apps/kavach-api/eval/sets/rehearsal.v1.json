@@ -1,0 +1,570 @@
+{
+  "version": 1,
+  "status": "draft",
+  "dataset": {
+    "seed": 42,
+    "firs": 100000,
+    "profile": "train",
+    "note": "D-SIM-100K (LLD FR-007 D-10): expected rows are computed on exactly this dataset after install step 6"
+  },
+  "review": {
+    "status": "pending",
+    "note": "DRAFT authored by the P19 executor (LLD FR-007 §8.1 shape: >= 50 items; COUNT 10, TREND 8, JOIN 8, TELUGU 8, DOCS 5, MIXED 5, IMAGE 6). Operator inputs before the set can be frozen: (1) run `rehearsal compute-expected --set REHEARSAL` on the bundle after install step 6 (D-SIM-100K) and review the rows; (2) corpus document sha256s for DOCS/MIXED (RB-P14); (3) six licensed test images + expected plates/categories/text for IMAGE (RB-P14); (4) Telugu native review of every te item (release item). Then set status 'frozen'. `rehearsal run` refuses a non-frozen set (exit 4)."
+  },
+  "items": [
+    {
+      "id": "R-COUNT-01",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many FIRs were registered in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-02",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many FIRs are currently under investigation?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'UI'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-03",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many FIRs registered in 2025 have been charge-sheeted?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'CS' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-04",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many different persons were arrested in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT a.person_id) AS persons FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2024-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-05",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many FIRs were registered in Guntur district in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE d.dist_name_en = 'Guntur' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-06",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many women are recorded as victims in FIRs registered in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT p.person_id) AS women_victims FROM cctns.t_fir_registration f JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'VIC' AND p.gender_cd = 'F' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-07",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many police stations registered at least one FIR in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT f.ps_cd) AS stations FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-08",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many FIRs for offences against property were registered in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'PRP' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-09",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many accused persons surrendered (rather than being arrested) in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT a.person_id) AS persons FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'SUR' AND a.arrest_dt >= TIMESTAMP '2025-01-01' AND a.arrest_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-COUNT-10",
+      "category": "COUNT",
+      "language": "en",
+      "question": "What was the total value in rupees of property seized in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT round(sum(s.value_inr), 2) AS total_value_inr FROM cctns.t_property_seizure s WHERE s.seizure_dt >= TIMESTAMP '2024-01-01' AND s.seizure_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-01",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the number of FIRs registered per month in 2025.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-MM') AS month, count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-02",
+      "category": "TREND",
+      "language": "en",
+      "question": "How has the yearly number of FIRs changed from 2023 to 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT extract(year FROM f.fir_reg_dt)::int AS year, count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-03",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the number of arrests per month in 2024.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(a.arrest_dt, 'YYYY-MM') AS month, count(*) AS arrests FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2024-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-04",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the monthly trend of crimes against women and children in 2025.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-MM') AS month, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-05",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the number of FIRs per quarter for 2024 and 2025.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-\"Q\"Q') AS quarter, count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-06",
+      "category": "TREND",
+      "language": "en",
+      "question": "How did property offences vary month by month in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-MM') AS month, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'PRP' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-07",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the monthly number of road accident FIRs in 2025.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-MM') AS month, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'RTA' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TREND-08",
+      "category": "TREND",
+      "language": "en",
+      "question": "On which days of the week were FIRs registered in 2025, and how many on each day?",
+      "kind": "rows",
+      "expected_sql": "SELECT extract(isodow FROM f.fir_reg_dt)::int AS iso_day_of_week, count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-01",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many FIRs were registered in each district in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_en AS district, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY d.dist_name_en ORDER BY firs DESC, district",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-02",
+      "category": "JOIN",
+      "language": "en",
+      "question": "Which ten police stations registered the most FIRs in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT ps.ps_name_en AS police_station, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY ps.ps_name_en ORDER BY firs DESC, police_station LIMIT 10",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-03",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many FIRs were registered under each major crime head in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT t.crime_head_en AS crime_head, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd JOIN cctns.m_crime_head t ON t.crime_head_cd = coalesce(h.parent_cd, h.crime_head_cd) WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY t.crime_head_en ORDER BY firs DESC, crime_head",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-04",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many arrests were made in each district in 2024?",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_en AS district, count(*) AS arrests FROM cctns.t_arrest a JOIN cctns.m_police_station ps ON ps.ps_cd = a.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2024-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01' GROUP BY d.dist_name_en ORDER BY arrests DESC, district",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-05",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many charge sheets were filed in each district in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_en AS district, count(*) AS charge_sheets FROM cctns.t_final_report r JOIN cctns.t_fir_registration f ON f.fir_id = r.fir_id JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE r.report_type_cd = 'CS' AND r.report_dt >= TIMESTAMP '2025-01-01' AND r.report_dt < TIMESTAMP '2026-01-01' GROUP BY d.dist_name_en ORDER BY charge_sheets DESC, district",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-06",
+      "category": "JOIN",
+      "language": "en",
+      "question": "What is the average age of accused persons for each major crime head?",
+      "kind": "rows",
+      "expected_sql": "SELECT t.crime_head_en AS crime_head, round(avg(p.age_yrs), 1) AS avg_accused_age FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd JOIN cctns.m_crime_head t ON t.crime_head_cd = coalesce(h.parent_cd, h.crime_head_cd) JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id AND fp.role_cd = 'ACC' JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE p.age_yrs IS NOT NULL GROUP BY t.crime_head_en ORDER BY crime_head",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-07",
+      "category": "JOIN",
+      "language": "en",
+      "question": "In each district, how many FIRs registered in 2025 have at least one arrest?",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_en AS district, count(*) AS firs_with_arrest FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' AND EXISTS (SELECT 1 FROM cctns.t_arrest a WHERE a.fir_id = f.fir_id) GROUP BY d.dist_name_en ORDER BY firs_with_arrest DESC, district",
+      "expected": null
+    },
+    {
+      "id": "R-JOIN-08",
+      "category": "JOIN",
+      "language": "en",
+      "question": "Which five districts had the most crimes against women and children in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_en AS district, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY d.dist_name_en ORDER BY firs DESC, district LIMIT 5",
+      "expected": null
+    },
+    {
+      "id": "R-TE-01",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2025లో మొత్తం ఎన్ని ఎఫ్ఐఆర్‌లు నమోదయ్యాయి?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-TE-02",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "విశాఖపట్నం జిల్లాలో 2024లో ఎన్ని కేసులు నమోదయ్యాయి?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE d.dist_name_en = 'Visakhapatnam' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-TE-03",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2025లో ప్రతి జిల్లాలో నమోదైన కేసుల సంఖ్య చూపించండి.",
+      "kind": "rows",
+      "expected_sql": "SELECT d.dist_name_te AS district, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY d.dist_name_te ORDER BY firs DESC, district",
+      "expected": null
+    },
+    {
+      "id": "R-TE-04",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2024లో ఎంత మంది అరెస్టయ్యారు?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT a.person_id) AS persons FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2024-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-TE-05",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "ప్రస్తుతం దర్యాప్తులో ఉన్న కేసులు ఎన్ని?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'UI'",
+      "expected": null
+    },
+    {
+      "id": "R-TE-06",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2025లో మహిళలు, పిల్లలపై నేరాల కేసులు ఎన్ని నమోదయ్యాయి?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": null
+    },
+    {
+      "id": "R-TE-07",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2025లో నెలవారీగా నమోదైన కేసుల సంఖ్య చూపించండి.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(f.fir_reg_dt, 'YYYY-MM') AS month, count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": null
+    },
+    {
+      "id": "R-TE-08",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "కర్నూలు జిల్లాలో అత్యధిక కేసులు నమోదైన 5 పోలీస్ స్టేషన్లు ఏవి?",
+      "kind": "rows",
+      "expected_sql": "SELECT ps.ps_name_te AS police_station, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE d.dist_name_en = 'Kurnool' GROUP BY ps.ps_name_te ORDER BY firs DESC, police_station LIMIT 5",
+      "expected": null
+    },
+    {
+      "id": "R-DOCS-01",
+      "category": "DOCS",
+      "language": "en",
+      "question": "According to the standard operating procedure, what must an officer do when a complaint discloses a cognizable offence outside the station's jurisdiction (zero FIR)?",
+      "kind": "docs",
+      "expected_sql": null,
+      "expected": {
+        "documents": [],
+        "mustMention": [
+          "zero FIR"
+        ],
+        "operatorInput": "sha256 of the corpus document(s) that answer this question (docs/tests/fixtures/kavach-docs/manifest.json, RB-P14)"
+      }
+    },
+    {
+      "id": "R-DOCS-02",
+      "category": "DOCS",
+      "language": "en",
+      "question": "What does the police manual say about the time limit for producing an arrested person before a magistrate?",
+      "kind": "docs",
+      "expected_sql": null,
+      "expected": {
+        "documents": [],
+        "mustMention": [
+          "24 hours"
+        ],
+        "operatorInput": "sha256 of the corpus document(s) that answer this question (docs/tests/fixtures/kavach-docs/manifest.json, RB-P14)"
+      }
+    },
+    {
+      "id": "R-DOCS-03",
+      "category": "DOCS",
+      "language": "en",
+      "question": "Which section of the Bharatiya Nagarik Suraksha Sanhita deals with registering information in cognizable cases?",
+      "kind": "docs",
+      "expected_sql": null,
+      "expected": {
+        "documents": [],
+        "mustMention": [
+          "173"
+        ],
+        "operatorInput": "sha256 of the corpus document(s) that answer this question (docs/tests/fixtures/kavach-docs/manifest.json, RB-P14)"
+      }
+    },
+    {
+      "id": "R-DOCS-04",
+      "category": "DOCS",
+      "language": "te",
+      "question": "అరెస్టు సమయంలో పాటించాల్సిన మార్గదర్శకాలు ఏమిటి?",
+      "kind": "docs",
+      "expected_sql": null,
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "sha256 of the corpus document(s) that answer this question (docs/tests/fixtures/kavach-docs/manifest.json, RB-P14)"
+      }
+    },
+    {
+      "id": "R-DOCS-05",
+      "category": "DOCS",
+      "language": "en",
+      "question": "What are the steps for handling seized narcotic drugs according to the circular in the corpus?",
+      "kind": "docs",
+      "expected_sql": null,
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "sha256 of the corpus document(s) that answer this question (docs/tests/fixtures/kavach-docs/manifest.json, RB-P14)"
+      }
+    },
+    {
+      "id": "R-MIXED-01",
+      "category": "MIXED",
+      "language": "en",
+      "question": "How many NDPS-related FIRs were registered in 2025, and what does the SOP say about sampling seized drugs?",
+      "kind": "mixed",
+      "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id JOIN cctns.m_act a ON a.act_cd = s.act_cd WHERE a.act_short ILIKE 'NDPS%' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "corpus document sha256(s) (RB-P14); rows computed by compute-expected"
+      }
+    },
+    {
+      "id": "R-MIXED-02",
+      "category": "MIXED",
+      "language": "en",
+      "question": "How many arrests were made in 2025, and what rights must be explained to an arrested person?",
+      "kind": "mixed",
+      "expected_sql": "SELECT count(*) AS arrests FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2025-01-01' AND a.arrest_dt < TIMESTAMP '2026-01-01'",
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "corpus document sha256(s) (RB-P14); rows computed by compute-expected"
+      }
+    },
+    {
+      "id": "R-MIXED-03",
+      "category": "MIXED",
+      "language": "en",
+      "question": "How many road accident FIRs were registered in 2024, and what does the manual say about the accident report to the claims tribunal?",
+      "kind": "mixed",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'RTA' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "corpus document sha256(s) (RB-P14); rows computed by compute-expected"
+      }
+    },
+    {
+      "id": "R-MIXED-04",
+      "category": "MIXED",
+      "language": "en",
+      "question": "How many FIRs are under investigation for more than 90 days, and what is the charge-sheet time limit in the law?",
+      "kind": "mixed",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'UI' AND f.fir_reg_dt < TIMESTAMP '2025-10-01'",
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "corpus document sha256(s) (RB-P14); rows computed by compute-expected"
+      }
+    },
+    {
+      "id": "R-MIXED-05",
+      "category": "MIXED",
+      "language": "te",
+      "question": "2025లో మహిళలపై నేరాల కేసులు ఎన్ని, బాధితుల వాంగ్మూలం నమోదు గురించి నియమాలు ఏమిటి?",
+      "kind": "mixed",
+      "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND f.fir_reg_dt >= TIMESTAMP '2025-01-01' AND f.fir_reg_dt < TIMESTAMP '2026-01-01'",
+      "expected": {
+        "documents": [],
+        "mustMention": [],
+        "operatorInput": "corpus document sha256(s) (RB-P14); rows computed by compute-expected"
+      }
+    },
+    {
+      "id": "R-IMAGE-01",
+      "category": "IMAGE",
+      "language": "en",
+      "question": "Read the number plate of the vehicle in this photo.",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-01.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [
+            "VEHICLE"
+          ],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-01.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    },
+    {
+      "id": "R-IMAGE-02",
+      "category": "IMAGE",
+      "language": "en",
+      "question": "Describe the people and objects visible at this scene.",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-02.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [
+            "PERSON"
+          ],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-02.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    },
+    {
+      "id": "R-IMAGE-03",
+      "category": "IMAGE",
+      "language": "en",
+      "question": "Is there any weapon visible in this image?",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-03.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [
+            "WEAPON"
+          ],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-03.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    },
+    {
+      "id": "R-IMAGE-04",
+      "category": "IMAGE",
+      "language": "en",
+      "question": "What text is written on the signboard in this photo?",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-04.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-04.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    },
+    {
+      "id": "R-IMAGE-05",
+      "category": "IMAGE",
+      "language": "te",
+      "question": "ఈ ఫోటోలోని వాహనం నంబర్ ప్లేట్ చదవండి.",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-05.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [
+            "VEHICLE"
+          ],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-05.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    },
+    {
+      "id": "R-IMAGE-06",
+      "category": "IMAGE",
+      "language": "en",
+      "question": "List the packets or containers visible in this seizure photo.",
+      "kind": "image",
+      "expected_sql": null,
+      "expected": {
+        "file": "images/rehearsal-06.jpg",
+        "mustInclude": {
+          "plates": [],
+          "categories": [
+            "DRUG_PACKET"
+          ],
+          "text": []
+        },
+        "operatorInput": "licensed test image placed at docs/tests/fixtures/images/rehearsal-06.jpg and its expected plates/categories/text (RB-P14 image reviewer)"
+      }
+    }
+  ]
+}

@@ -224,6 +224,24 @@ jobs:
       - name: Locale/usage check fixture tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-locales.test.mjs
 
+  kavach-static-checks:
+    # AP KAVACH R3 (LLD FR-015 WP-7/WP-8, LLD FR-007 TC-007-01..05): published ports, TLS 1.3, Timescale Apache-only,
+    # bundle compose lint, disk-encryption script logic. Static: nothing is started, no secrets needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Timescale Apache-only (AC-015-3)
+        run: node scripts/check-timescale-apache.mjs
+      - name: Port / TLS / Timescale checker tests (TC-081, TC-084, TC-086)
+        run: node --test scripts/__tests__/check-published-ports.test.mjs
+      - name: Demo bundle compose lint (TC-007-01..05)
+        run: bash deploy/kavach-demo/tests/compose-lint.sh
+      - name: Disk-encryption gate logic (TC-089/TC-090 with stub tools)
+        run: bash deploy/kavach-demo/tests/check-disk-encryption.test.sh
+
   build-and-typecheck:
     needs: [service-pack-preflight, runtime-adapter-preflight, iac-validate, endpoint-matrix-drift, openapi-drift, openapi-contract-quality, observability-artifacts, slo-alert-tests, citizen-cache-unit]
     runs-on: ubuntu-latest

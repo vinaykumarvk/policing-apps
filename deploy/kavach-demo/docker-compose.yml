@@ -1,0 +1,382 @@
+# AP KAVACH demo bundle (LLD FR-007 §3.2; NFR-4; AC-007-1; FR-015 R3 WP-7..WP-10). One host, one compose project.
+# SYNTHETIC DATA ONLY (BR-G1; PPB-001 open: no real data may reach a cloud LLM until the Telugu-name masking gap closes).
+#
+#   ./gen-env.sh <public-host>      # .env (contract variable names only) + secrets/ + tls/ (never committed)
+#   ./install.sh --with-alt --dry-run-no 1
+#   docker compose --profile tools run --rm rehearsal run --set REHEARSAL --dry-run-no 1 --operator "<name>"
+#
+# AMB-19 / AC-015-1: ONLY kavach-proxy publishes host ports (443 TLS 1.3, 80 → 308). Every other service is reachable
+# only on the internal `kavach` network (`expose`). Checked by scripts/check-published-ports.mjs (P19-X1) and by
+# health-report.sh at run time. Images: third-party images pinned by tag (LLD §3.2); locally built images are recorded
+# by digest in run/image-digests.json at install (step 13).
+# Database TLS: api-core refuses DATABASE_SSL=false in production, so kavach-db serves TLS with a bundle-local CA
+# (gen-env.sh → secrets/db-tls/); Node clients verify it via DATABASE_SSL_CA_PATH, psycopg/martin/platform via
+# sslmode=verify-full&sslrootcert in their URLs.
+# AM-P12-TRUSTPROXY: kavach-proxy has the fixed address 172.30.19.10 on `kavach`; kavach-api trusts exactly that address
+# (TRUST_PROXY), and the proxy overwrites X-Forwarded-For with $remote_addr (nginx/kavach.conf).
+name: kavach-demo
+
+x-db-tls: &db-tls
+  DATABASE_SSL_CA_PATH: /run/kavach-demo/db-ca.crt
+x-db-ca-mount: &db-ca-mount ./secrets/db-tls/ca.crt:/run/kavach-demo/db-ca.crt:ro
+x-llm: &llm
+  OPEN_AI_API_KEY: ${OPEN_AI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+services:
+  kavach-db:
+    build: ../kavach-db
+    image: kavach-db:demo
+    restart: unless-stopped
+    # the TLS key must be owned by postgres with mode 0600: copied in from the read-only secrets mount at start
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -d -o postgres -g postgres -m 700 /var/lib/postgresql/tls &&
+        install -o postgres -g postgres -m 600 /run/db-tls/server.key /var/lib/postgresql/tls/server.key &&
+        install -o postgres -g postgres -m 644 /run/db-tls/server.crt /var/lib/postgresql/tls/server.crt &&
+        exec docker-entrypoint.sh postgres -c shared_preload_libraries=timescaledb -c timescaledb.license=apache
+        -c ssl=on -c ssl_cert_file=/var/lib/postgresql/tls/server.crt -c ssl_key_file=/var/lib/postgresql/tls/server.key
+        -c ssl_min_protocol_version=TLSv1.3
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - kavach_pgdata:/var/lib/postgresql/data
+      - ./secrets/db-tls:/run/db-tls:ro
+    expose: ["5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    networks: [kavach]
+
+  kafka:
+    image: apache/kafka:3.8.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    expose: ["9092"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    networks: [kavach]
+
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: unless-stopped
+    command: ["server", "/data"]
+    env_file:
+      - path: ./secrets/minio-root.env   # MINIO_ROOT_USER, MINIO_ROOT_PASSWORD, MINIO_KMS_SECRET_KEY (SSE-S3)
+        required: false
+    volumes:
+      - minio_data:/data
+    expose: ["9000"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [kavach]
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    profiles: [tools]
+    entrypoint: ["sh", "/init/init.sh"]
+    env_file:
+      - path: ./secrets/minio-root.env
+        required: false
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET_IMAGES: ${MINIO_BUCKET_IMAGES:-kavach-images}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-kavach-documents}
+    volumes:
+      - ./minio:/init:ro
+    depends_on:
+      minio: {condition: service_healthy}
+    networks: [kavach]
+
+  cctns-simulator:
+    build: {context: ../.., dockerfile: Dockerfile.cctns-simulator}
+    image: kavach-demo/cctns-simulator:local
+    restart: unless-stopped
+    command: ["node", "dist/src/server.js"]   # no migrate at start: install.sh step 4 runs it as the owner
+    environment:
+      <<: *db-tls
+      CCTNS_SIM_DATABASE_URL: ${CCTNS_SIM_DATABASE_URL:-}
+      CCTNS_SIM_TOKEN_SECRET: ${CCTNS_SIM_TOKEN_SECRET:-}
+      CCTNS_SIM_CLIENTS: ${CCTNS_SIM_CLIENTS:-}
+      PORT: "8080"
+      NODE_ENV: production
+    volumes: [*db-ca-mount]
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      kavach-db: {condition: service_healthy}
+    networks: [kavach]
+
+  kavach-api:
+    build: {context: ../.., dockerfile: Dockerfile.kavach-api}
+    image: kavach-demo/kavach-api:local
+    restart: unless-stopped
+    command: ["sh", "-c", "exec node apps/kavach-api/dist/src/index.js"]   # no migrate at start (install.sh step 7)
+    environment: &kavach-api-env
+      <<: [*db-tls, *llm]
+      KAVACH_MODE: api
+      KAVACH_DATABASE_URL: ${KAVACH_DATABASE_URL:-}
+      CCTNS_QUERY_DATABASE_URL: ${CCTNS_QUERY_DATABASE_URL:-}
+      KAFKA_BROKERS: kafka:9092
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET_IMAGES: ${MINIO_BUCKET_IMAGES:-kavach-images}
+      MINIO_BUCKET_DOCUMENTS: ${MINIO_BUCKET_DOCUMENTS:-kavach-documents}
+      IMAGE_POLICY: testing
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-}
+      ANALYTICS_URL: http://analytics:8000
+      ANALYTICS_SERVICE_TOKEN: ${ANALYTICS_SERVICE_TOKEN:-}
+      TILE_SERVER_URL: http://martin:3000
+      JWT_SECRET: ${JWT_SECRET:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      PLATFORM_API_URL: http://platform-api:8080
+      PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+      PLATFORM_LOGIN_URL: ${PLATFORM_LOGIN_URL:-}
+      KAVACH_SERVICE_CLIENT_ID: ${KAVACH_SERVICE_CLIENT_ID:-}
+      KAVACH_SERVICE_CLIENT_SECRET: ${KAVACH_SERVICE_CLIENT_SECRET:-}
+      DOPAMS_API_URL: http://dopams-api.invalid:3011           # D-7.13: domain apps are not in the bundle
+      FORENSIC_API_URL: http://forensic-api.invalid:3012
+      SOCIAL_MEDIA_API_URL: http://social-media-api.invalid:3013
+      TRUST_PROXY: 172.30.19.10                               # AM-P12-TRUSTPROXY: kavach-proxy only
+      NODE_ENV: production
+      PORT: "8086"
+    volumes: [*db-ca-mount]
+    expose: ["8086"]
+    healthcheck: &kavach-ready
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8086/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on: &kavach-deps
+      kavach-db: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    networks: [kavach]
+
+  kavach-worker:
+    image: kavach-demo/kavach-api:local
+    restart: unless-stopped
+    command: ["sh", "-c", "exec node apps/kavach-api/dist/src/index.js"]
+    environment:
+      <<: [*db-tls, *llm]
+      KAVACH_MODE: worker
+      KAVACH_WORKER_DATABASE_URL: ${KAVACH_WORKER_DATABASE_URL:-}
+      KAFKA_BROKERS: kafka:9092
+      CONNECTOR_MODE_CCTNS: simulator
+      CCTNS_SIM_BASE_URL: http://cctns-simulator:8080/cctns/v1
+      CCTNS_SIM_CLIENT_ID: ${CCTNS_SIM_CLIENT_ID:-}
+      CCTNS_SIM_CLIENT_SECRET: ${CCTNS_SIM_CLIENT_SECRET:-}
+      ANALYTICS_URL: http://analytics:8000
+      ANALYTICS_SERVICE_TOKEN: ${ANALYTICS_SERVICE_TOKEN:-}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-}
+      NODE_ENV: production
+      PORT: "8087"
+    volumes: [*db-ca-mount]
+    expose: ["8087"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8087/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on: *kavach-deps
+    networks: [kavach]
+
+  kavach-api-alt:
+    image: kavach-demo/kavach-api:local
+    profiles: [alt]
+    restart: unless-stopped
+    command: ["sh", "-c", "exec node apps/kavach-api/dist/src/index.js"]
+    environment: *kavach-api-env
+    # D-7.3: configuration only — run/alt.env sets CCTNS_QUERY_DATABASE_URL (same login, database cctns_alt)
+    env_file:
+      - path: ./run/alt.env
+        required: false
+    volumes: [*db-ca-mount]
+    expose: ["8086"]
+    healthcheck: *kavach-ready
+    depends_on: *kavach-deps
+    networks: [kavach]
+
+  analytics:
+    build: {context: ../.., dockerfile: Dockerfile.analytics}
+    image: kavach-demo/analytics:local
+    restart: unless-stopped
+    environment:
+      ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:-}
+      CCTNS_TRUTH_DATABASE_URL: ${CCTNS_TRUTH_DATABASE_URL:-}
+      ANALYTICS_SERVICE_TOKEN: ${ANALYTICS_SERVICE_TOKEN:-}
+      ANALYTICS_ARTIFACT_DIR: /var/lib/kavach/artifacts
+      NODE_ENV: production
+      PORT: "8000"
+    volumes:
+      - analytics_artifacts:/var/lib/kavach/artifacts
+      - *db-ca-mount
+    expose: ["8000"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      kavach-db: {condition: service_healthy}
+    networks: [kavach]
+
+  martin:
+    image: ghcr.io/maplibre/martin:v0.15.0
+    restart: unless-stopped
+    command: ["--listen-addresses", "0.0.0.0:3000", "${MARTIN_DATABASE_URL:-}"]
+    volumes: [*db-ca-mount]
+    expose: ["3000"]
+    depends_on:
+      kavach-db: {condition: service_healthy}
+    networks: [kavach]
+
+  platform-api:
+    build: {context: ../.., dockerfile: Dockerfile.platform-api}
+    image: kavach-demo/platform-api:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      PLATFORM_SESSION_SECRET: ${PLATFORM_SESSION_SECRET:-}
+      PLATFORM_TOKEN_SIGNING_KEY: ${PLATFORM_TOKEN_SIGNING_KEY:-}
+      PLATFORM_LAUNCH_TARGETS: ${PLATFORM_LAUNCH_TARGETS:-}
+      PLATFORM_ADMIN_USERNAME: ${PLATFORM_ADMIN_USERNAME:-}
+      PLATFORM_ADMIN_BOOTSTRAP_PASSWORD: ${PLATFORM_ADMIN_BOOTSTRAP_PASSWORD:-}
+      PLATFORM_ADMIN_TOTP_SECRET: ${PLATFORM_ADMIN_TOTP_SECRET:-}
+      KAVACH_SERVICE_CLIENT_ID: ${KAVACH_SERVICE_CLIENT_ID:-}
+      KAVACH_SERVICE_CLIENT_SECRET_HASH: ${KAVACH_SERVICE_CLIENT_SECRET_HASH:-}
+      NODE_ENV: production
+      PORT: "8080"
+    volumes: [*db-ca-mount]
+    expose: ["8080"]
+    depends_on:
+      kavach-db: {condition: service_healthy}
+    networks: [kavach]
+
+  platform-web:
+    build: {context: ../.., dockerfile: Dockerfile.platform-web}
+    image: kavach-demo/platform-web:local
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      PLATFORM_API_HOST: platform-api:8080   # its own /api proxy is unused: kavach-proxy routes /api/v1/platform/
+    expose: ["8080"]
+    networks: [kavach]
+
+  kavach-ui:
+    build: {context: ../.., dockerfile: Dockerfile.kavach-ui}
+    image: kavach-demo/kavach-ui:local
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      TILE_SERVER_URL: http://martin:3000
+    expose: ["8080"]
+    networks: [kavach]
+
+  kavach-proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./nginx/kavach.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./tls:/etc/nginx/tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://localhost/kavach/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      kavach-ui: {condition: service_started}
+      platform-web: {condition: service_started}
+      kavach-api: {condition: service_healthy}
+      platform-api: {condition: service_started}
+    networks:
+      kavach:
+        ipv4_address: 172.30.19.10
+
+  bundle-init:
+    image: kavach-demo/kavach-api:local
+    profiles: [tools]
+    entrypoint: ["node", "apps/kavach-api/dist/scripts/bundle-init.js"]
+    environment:
+      <<: *db-tls
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      KAVACH_MIGRATOR_DATABASE_URL: ${KAVACH_MIGRATOR_DATABASE_URL:-}
+      CCTNS_SIM_MIGRATOR_DATABASE_URL: ${CCTNS_SIM_MIGRATOR_DATABASE_URL:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      CCTNS_SIM_DATABASE_URL: ${CCTNS_SIM_DATABASE_URL:-}
+      CCTNS_QUERY_DATABASE_URL: ${CCTNS_QUERY_DATABASE_URL:-}
+      CCTNS_TRUTH_DATABASE_URL: ${CCTNS_TRUTH_DATABASE_URL:-}
+      KAVACH_DATABASE_URL: ${KAVACH_DATABASE_URL:-}
+      KAVACH_WORKER_DATABASE_URL: ${KAVACH_WORKER_DATABASE_URL:-}
+      ANALYTICS_DATABASE_URL: ${ANALYTICS_DATABASE_URL:-}
+      MARTIN_DATABASE_URL: ${MARTIN_DATABASE_URL:-}
+    volumes:
+      - *db-ca-mount
+      - ./run:/run/kavach-demo
+      - ../../docs/spec/ap-kavach/data-model:/data-model:ro
+      - ../../docs/tests/fixtures:/fixtures:ro
+    depends_on:
+      kavach-db: {condition: service_healthy}
+    networks: [kavach]
+
+  rehearsal:
+    image: kavach-demo/kavach-api:local
+    profiles: [tools]
+    entrypoint: ["node", "apps/kavach-api/dist/scripts/rehearsal.js"]
+    environment:
+      <<: *db-tls
+      KAVACH_DATABASE_URL: ${KAVACH_DATABASE_URL:-}
+      NODE_ENV: production
+    volumes:
+      - *db-ca-mount
+      - ./run:/run/kavach-demo:ro
+      - ../../docs/tests/fixtures:/fixtures:ro
+      - ../../docs/reviews:/reviews
+    depends_on:
+      kavach-api: {condition: service_healthy}
+    networks: [kavach]
+
+networks:
+  kavach:
+    ipam:
+      config:
+        - subnet: 172.30.19.0/24
+
+volumes:
+  kavach_pgdata:
+  kafka_data:
+  minio_data:
+  analytics_artifacts:

@@ -1,0 +1,13 @@
+{
+  "description": "AMB-10 demo host profile the bundle is sized for (LLD FR-007 §4 step 0; NFR-4). install.sh warns below it and records the ACTUAL host in run/host-profile.json (git-ignored), which the rehearsal run header stores (CAV-B10).",
+  "required": {
+    "vcpu": 8,
+    "ramGiB": 32,
+    "ssdGB": 200,
+    "os": "Ubuntu 24.04 LTS",
+    "docker": "Docker Engine >= 26 with the compose v2 plugin",
+    "network": "outbound HTTPS to the LLM endpoint only during the rehearsal; inbound 443 and 80 only (AMB-19)",
+    "dataDisk": "Docker data-root on a LUKS2 aes-xts-plain64 512-bit volume (AMB-20; scripts/check-disk-encryption.sh)"
+  },
+  "actualRecordedAt": "run/host-profile.json"
+}

@@ -171,3 +171,5 @@ export {
   DEFAULT_HIERARCHY_FILES,
 } from "./migrations/hierarchy-backfill";
 export type { BackfillApp, HierarchyBackfillOptions, HierarchyBackfillResult, OrgUnitMapRow } from "./migrations/hierarchy-backfill";
+// Reverse-proxy trust (AM-P12-TRUSTPROXY): Fastify trustProxy from TRUST_PROXY
+export { parseTrustProxy } from "./security/trust-proxy";

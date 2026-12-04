@@ -4,6 +4,7 @@
 // Later phases (FR-005/006/007/009/011/012/013) append their fields here.
 
 import { parseImagePolicy, type ImagePolicy } from "./images/policy";
+import { parseTrustProxy } from "@puda/api-core";
 
 export type KavachMode = "api" | "worker";
 
@@ -23,6 +24,11 @@ export interface KavachConfig {
   platformTokenPublicKeys?: string;
   platformTokenJwksUrl?: string;
   platformTokenJwksCacheSeconds: number;
+  /**
+   * AM-P12-TRUSTPROXY: Fastify trustProxy = TRUST_PROXY (the reverse proxy's IPs/CIDRs). Absent/false = trust no hop:
+   * X-Forwarded-For is ignored, request.ip is the socket peer. Never `true` (wildcards are refused at start-up).
+   */
+  trustProxy?: false | string[];
   /**
    * FR-012 federated sign-off queue (INT-SIGNOFF-FEDERATION, INT-PLATFORM-DELEGATION; api mode). Absent values are not
    * fatal: the affected sources answer DELEGATION_UNAVAILABLE / SIGNOFF_APP_UNAVAILABLE (fail closed) and the kavach
@@ -105,6 +111,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
     ...(env.PLATFORM_TOKEN_PUBLIC_KEYS ? { platformTokenPublicKeys: env.PLATFORM_TOKEN_PUBLIC_KEYS } : {}),
     ...(env.PLATFORM_TOKEN_JWKS_URL ? { platformTokenJwksUrl: env.PLATFORM_TOKEN_JWKS_URL } : {}),
     platformTokenJwksCacheSeconds: cache,
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
     ...optUrl(env, "PLATFORM_API_URL", "platformApiUrl"),
     ...optUrl(env, "DOPAMS_API_URL", "dopamsApiUrl"),
     ...optUrl(env, "FORENSIC_API_URL", "forensicApiUrl"),

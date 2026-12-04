@@ -57,7 +57,7 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate } from "@puda/api-core";
+import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate, parseTrustProxy } from "@puda/api-core";
 import { query } from "./db";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
 
@@ -75,7 +75,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     : isTestRuntime ? true : [];
 
   // Strict request validation (LLD FR-001 D-3): reject undeclared body fields instead of stripping them.
-  const app = Fastify({ logger, bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
+  // AM-P12-TRUSTPROXY: X-Forwarded-For is honoured only from the configured reverse proxy (TRUST_PROXY), so per-IP
+  // login limits and audit IPs see the real client and a client-supplied header from anywhere else is ignored.
+  const app = Fastify({ logger, trustProxy: parseTrustProxy(process.env.TRUST_PROXY), bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
 
   await app.register(helmet, {
     contentSecurityPolicy: {

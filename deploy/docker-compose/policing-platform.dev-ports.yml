@@ -1,0 +1,30 @@
+# Developer-only direct host ports for the local policing-platform pilot (LLD FR-015 WP-7: moved out of
+# policing-platform.yml so the base file publishes only the TLS proxy). Opt in explicitly:
+#   docker compose -f deploy/docker-compose/policing-platform.yml -f deploy/docker-compose/policing-platform.dev-ports.yml up
+# The platform launch targets (PLATFORM_LAUNCH_TARGETS) point at these UI ports, so app launches from the shell need
+# this override locally. Never use it on a shared or demo host (AMB-19).
+services:
+  dopams-api:
+    ports:
+      - "3011:8080"
+  dopams-ui:
+    ports:
+      - "5175:5175"
+  forensic-api:
+    ports:
+      - "3012:8080"
+  forensic-ui:
+    ports:
+      - "5178:5178"
+  social-media-api:
+    ports:
+      - "3004:8080"
+  social-media-ui:
+    ports:
+      - "5177:5177"
+  officer-api:
+    ports:
+      - "3013:3001"
+  officer-ui:
+    ports:
+      - "5174:5174"
