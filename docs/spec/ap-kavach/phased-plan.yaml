@@ -899,3 +899,10 @@ amendments:
   - id: AM-P16-BOUNDARY
     text: "Operator decision 2026-12-03: district/mandal boundaries come from OpenStreetMap (ODbL-1.0). P19 (demo bundle) loads them into analytics.area_boundary from a pinned OSM extract via an open-source pipeline, records source/date/licence, shows the attribution '© OpenStreetMap contributors' on every map, and keeps derived boundary data under ODbL (share-alike). The operator then performs the Survey of India depiction check (AMB-28) before AC-011-5 sign-off."
     moves: {to: P19}
+  - id: AM-012-L1
+    text: "Operator decision 2026-12-04 (P12 gate, E-1): lazily re-raised outputs keep the real requester (last human requested_by for the subject, else the row's requester/creator, else legacy-backfill); LLD FR-012-legacy §4.4/§12 amended."
+  - id: AM-012-L2
+    text: "Operator decision 2026-12-04 (P12 gate, E-2): a REJECTED AI legal mapping is final in dopams, forensic and social-media (409 AI_SIGNOFF_NOT_PENDING on re-raise); LLD FR-012-legacy §12."
+  - id: AM-P12-TRUSTPROXY
+    text: "Operator decision 2026-12-04 (P12 gate): Fastify trustProxy is set to the nginx proxy address in dopams-, forensic- and social-media-api as well as kavach-api (P11 L-4), via the demo bundle and the release runbook, so per-IP login limits and audit IPs see the real client."
+    moves: {to: P19}

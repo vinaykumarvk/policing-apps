@@ -76,7 +76,7 @@
         "docs/spec/ap-kavach/ux/developer_handoff.json"
       ],
       "validator": "pass",
-      "notes": "17 screens; Telugu copy is draft \u2014 native-speaker review required before release",
+      "notes": "17 screens; Telugu copy is draft — native-speaker review required before release",
       "decisions": {
         "query_console_access": "all officers at own node + Analysts",
         "legacy_approvals": "basis field added (LLD FR-012)",
@@ -142,9 +142,9 @@
         "manual": 17
       },
       "uncovered_acs": 0,
-      "ambiguities": "30 resolved in requirements v1.8 \u00a79 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
+      "ambiguities": "30 resolved in requirements v1.8 §9 (3 operator-overridable defaults: AMB-10, AMB-12, AMB-20)",
       "version": "1.1",
-      "interpretations": "R-01..R-06 confirmed in requirements v1.9 \u00a79.1"
+      "interpretations": "R-01..R-06 confirmed in requirements v1.9 §9.1"
     },
     "phased_plan": {
       "status": "complete",
@@ -638,7 +638,19 @@
     },
     {
       "id": "PPB-002",
-      "text": "kavach-api keeps the logout deny-list and sign-in rate limiter in process memory: before running more than one replica, move the deny-list to the database and give the rate limiter a shared store (and set trustProxy correctly behind the proxy); sticky sessions are only a stop-gap (operator item O-8). The single-host demo bundle runs one replica. Also P11 security review S4: sign-off route rate-limit counters are per route and per replica \u2014 same shared-store fix."
+      "text": "kavach-api keeps the logout deny-list and sign-in rate limiter in process memory: before running more than one replica, move the deny-list to the database and give the rate limiter a shared store (and set trustProxy correctly behind the proxy); sticky sessions are only a stop-gap (operator item O-8). The single-host demo bundle runs one replica. Also P11 security review S4: sign-off route rate-limit counters are per route and per replica — same shared-store fix."
+    },
+    {
+      "id": "PPB-003",
+      "text": "Domain apps (dopams/forensic/social-media) still accept Authorization: Bearer session tokens; make browser sessions cookie-only on every domain route (delegation tokens on /api/v1/ai-outputs* keep working). P12 E-3, operator decision 2026-12-04."
+    },
+    {
+      "id": "PPB-004",
+      "text": "POST /api/v1/reports/generate/pdf (social-media, dopams) renders arbitrary markdown to a formatted PDF with no sign-off, role guard, watermark or audit; gate or restrict it (contract amendment). P12 security review, operator decision 2026-12-04."
+    },
+    {
+      "id": "PPB-005",
+      "text": "Social-media classification_result AUTO_ACCEPTED drives alert auto-creation without sign-off (only REVIEWED counts as approval); decide gating before production. P12 E-4, operator decision 2026-12-04."
     }
   ],
   "operator_inputs_needed": [
@@ -673,7 +685,7 @@
         "exit": 0,
         "criteria": {
           "P01-X1": "ok",
-          "P01-X2": "ok (exit 0; see evidence \u00a78 for DB_READY in the default env)",
+          "P01-X2": "ok (exit 0; see evidence §8 for DB_READY in the default env)",
           "P01-X3": "ok",
           "P01-X4": "ok",
           "P01-X5": "ok"
@@ -795,7 +807,7 @@
         }
       },
       "reviewer_notes": [
-        "review criterion 'aria-pressed per option' vs LLD \u00a74.2/TC-021 menuitemradio aria-checked: implemented per LLD"
+        "review criterion 'aria-pressed per option' vs LLD §4.2/TC-021 menuitemradio aria-checked: implemented per LLD"
       ],
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P04-evidence.md"
@@ -1200,7 +1212,7 @@
         ],
         "open": [
           "M-2 (contract SessionResponse.token)",
-          "M-3 (LLD FR-004 \u00a74.9 CMD)",
+          "M-3 (LLD FR-004 §4.9 CMD)",
           "L-4 (trustProxy, P19)",
           "I-1 (pre-existing idempotency key scope)"
         ]
@@ -1253,7 +1265,7 @@
         "baseline dopams/forensic/social-media": "420/435/578 DB_READY"
       },
       "amendments_requested": [
-        "E-1 AT-FR009-06 vs LLD FR-009 \u00a74.4 step 4 (docs/reviews/P10-escalation.md)"
+        "E-1 AT-FR009-06 vs LLD FR-009 §4.4 step 4 (docs/reviews/P10-escalation.md)"
       ],
       "escalated": true,
       "escalation": "docs/reviews/P10-escalation.md (E-1, non-blocking for the check)",
@@ -1649,7 +1661,7 @@
           "AM-P07-NL": "ok"
         }
       },
-      "security_review": "S-01,S-03,S-04,S-05,S-07,S-08,S-09 fixed (4881de1); S-02,S-06 unrecorded by interrupted executor \u2014 reviewer to confirm",
+      "security_review": "S-01,S-03,S-04,S-05,S-07,S-08,S-09 fixed (4881de1); S-02,S-06 unrecorded by interrupted executor — reviewer to confirm",
       "escalated": false,
       "evidence": "docs/reviews/ap-kavach-P12-evidence.md",
       "tokens": {
@@ -1726,8 +1738,8 @@
         "estimate_method": "turn-count-fallback"
       },
       "phases": {
-        "P04": "part 1 (infrastructure, platform-web, domain fonts) \u2014 GREEN locally",
-        "P09": "kavach-ui part \u2014 pending"
+        "P04": "part 1 (infrastructure, platform-web, domain fonts) — GREEN locally",
+        "P09": "kavach-ui part — pending"
       }
     },
     "FR-002": {
@@ -1790,6 +1802,20 @@
     {
       "id": "RB-P16",
       "text": "After P19 loads OSM (ODbL) boundaries: Survey of India depiction check (AMB-28) and the manual keyboard + screen-reader pass (AT-FR011-17)."
+    }
+  ],
+  "accepted_risks": [
+    {
+      "id": "AR-P12-1",
+      "text": "An officer can paste LLM draft text into a report without sending outputId; the database cannot tell (FR-012-legacy line 155). Accepted 2026-12-04."
+    },
+    {
+      "id": "AR-P12-2",
+      "text": "A runtime DB role with TEMP privilege could pre-consume a pending output via a pg_temp trigger calling ai_gate_enforce (needs runtime SQL access). Low; accepted 2026-12-04, revisit with the DB grants review."
+    },
+    {
+      "id": "AR-P12-3",
+      "text": "Legacy routes return 403 AI_SIGNOFF_OUT_OF_SCOPE rather than 404 for out-of-jurisdiction ids (id enumeration). Low; accepted 2026-12-04."
     }
   ]
 }

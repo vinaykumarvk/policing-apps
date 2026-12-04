@@ -254,7 +254,7 @@ These 12 entries cover every table with a `trg_gate` (dopams 5, forensic 3, soci
 
 - **`requested_by`:**
   - `system:<app>:<service>` for outputs the system raises (D-10, D-11, F-5, S-10, S-11, S-12, AI-sourced auto escalation such as D-5 AUTO_ESCALATE).
-  - `system:<app>:legacy-backfill` for `lazyRaise`.
+  - `system:<app>:legacy-backfill` for `lazyRaise` **only when no human requester is known** (amended, AM-012-L1).
   - The requesting officer for officer-requested AI escalations. The database's signer ≠ requester check then gives four-eyes.
 - **Escalation steps that move the unit** (S-3, D-2): `node_path` must cover the destination (parent) unit, because the trigger checks the NEW `unit_id`.
 - **Two-statement legacy effects** (report stamp + transition) run inside the one transaction. Same-transaction reuse of the consumed output is allowed by the ledger.
@@ -439,3 +439,11 @@ SELECT count(*) FROM ai_output_use u JOIN ai_output o USING (output_id) WHERE o.
 4. Social Media escalations: add a one-way `escalation_source` (`AI` | `SLA` | `OFFICER`) on `sm_alert`; only AI-sourced escalations are gated, NULL counts as AI. SLA/time-based and officer-initiated escalations are not AI outputs. Implemented in `schema-ai-signoff-links.sql` (CAV-C03a, `gate_alert_escalation_fn`). The one-way rule applies while an escalation is open (pending approval or ESCALATED*): NULL/AI → SLA/OFFICER is refused, including in the approving statement. When no escalation is open, the next request states its own source. This is needed so SLA escalations of legacy (NULL) alerts remain possible; a strict per-row rule would turn every legacy alert's SLA escalation into an AI-gated one.
 6. Single write path: every sign-off goes through `signOffAndApply()` with `legacyStateRegistry` (§4).
 5. The six `AI_GATE_*` codes are in `contracts/error-taxonomy.yaml` (validator PASS).
+
+
+## 12. Amendments (operator decisions 2026-12-04, P12 gate)
+
+- **AM-012-L1 (E-1, repair P12-R1).** `lazyRaise` keeps the real requester: the last human `requested_by` of an earlier output for the same `subject_ref`, else the legacy row's own requester/creator column (e.g. `escalated_by`, `created_by`, `requested_by`), and only then `system:<app>:legacy-backfill`. This closes self-approval after expiry (requester waits out the output, then approves the lazily re-raised one). Consequence accepted: the author of a report or draft can never sign it, even if it was never raised through the gate.
+- **AM-012-L2 (E-2, repair P12-R5).** A REJECTED AI legal mapping is final in all three apps: it cannot be lazily re-raised and approved (409 `AI_SIGNOFF_NOT_PENDING`). §4.2 "R5 allows a later raise to swap the link" does not apply to rejected legal mappings.
+- **E-3 → PPB-003.** Domain apps still accept `Authorization: Bearer` session tokens; refusing them on every domain route is a pre-production blocker, not P12 scope.
+- **E-4 → PPB-005.** Social-media `AUTO_ACCEPTED` classifications drive alert auto-creation without sign-off; resolve before production.

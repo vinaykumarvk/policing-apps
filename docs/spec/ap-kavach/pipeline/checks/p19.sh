@@ -46,6 +46,11 @@ if [ "${P19_ON_DEMO_VM:-0}" = 1 ]; then
   run_ok P19-X5 "disk encryption (LUKS2, aes-xts-plain64, 512-bit)" "sudo -n bash deploy/kavach-demo/scripts/check-disk-encryption.sh"
 else red "P19-X5 must run on the demo VM (P19_ON_DEMO_VM=1, passwordless sudo for this one script)"; fi
 
+# P19-AM-P12-TRUSTPROXY  trustProxy configured in all four APIs (behaviour is tested by the phase's own tests)
+for app in dopams-api forensic-api social-media-api kavach-api; do
+  grep -rqE 'trustProxy' "apps/$app/src" && grn "P19-AM-P12-TRUSTPROXY trustProxy configured in apps/$app" || red "P19-AM-P12-TRUSTPROXY trustProxy not configured in apps/$app"
+done
+
 # P19-X6  all global gates (TG-*) + every phase's exit commands re-run
 run_ok P19-X6 "TG-CONTRACTS/ENV-CLOSURE" "python3 docs/spec/ap-kavach/contracts/validate.py"
 run_ok P19-X6 "TG-DATA-MODEL" "bash docs/spec/ap-kavach/data-model/verify.sh"
