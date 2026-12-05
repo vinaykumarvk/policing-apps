@@ -221,6 +221,27 @@ describe("AM-PPB001-7 round 3: legal / institutional vocabulary and section labe
   });
 });
 
+describe("round 4: embed masks document chunks in document mode and questions in strict mode", () => {
+  it("textKind decides the mode; the default is strict", async () => {
+    const { makeStub, clearProviderEnv } = await import("./llm-test-stubs");
+    clearProviderEnv();
+    const vec = Array.from({ length: 1536 }, () => 0.1);
+    const s = makeStub({ provider: "openai", replies: [0, 1, 2].map(() => ({ body: { data: [{ embedding: vec }] } })) });
+    const text = "ఫిర్యాదు అందిన వెంటనే క్ష్విఙ్ఞ నమోదు చేయాలి. ఎస్సై రమేష్ దర్యాప్తు చేశారు.";
+    await s.llm.embed({ texts: [text], useCase: "EMBEDDING", textKind: "document" });
+    await s.llm.embed({ texts: [text], useCase: "EMBEDDING", textKind: "question" });
+    await s.llm.embed({ texts: [text], useCase: "EMBEDDING" });
+    const [doc, question, dflt] = s.fetchCalls.map((c) => (c.body as { input: string[] }).input[0]);
+    // document mode: the unknown ordinary word stays, the titled name is masked
+    expect(doc).toContain("క్ష్విఙ్ఞ");
+    expect(doc).not.toContain("రమేష్");
+    // strict mode: every unknown Telugu word is masked
+    expect(question).not.toContain("క్ష్విఙ్ఞ");
+    expect(question).not.toContain("రమేష్");
+    expect(dflt).toBe(question);
+  });
+});
+
 describe("word lists", () => {
   it("English common words and acronyms never overlap the name gazetteer", () => {
     for (const n of LATIN_NAMES) {

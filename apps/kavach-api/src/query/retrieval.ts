@@ -65,7 +65,8 @@ export async function retrieve(
   let embeddingModel: string;
   let promptVersion: string;
   try {
-    const e = await d.llm.embed({ texts: [maskedQuestion], useCase: "EMBEDDING", maskContext: ctx });
+    // the question was masked in strict mode by the pipeline; embedding re-checks it in strict mode too
+    const e = await d.llm.embed({ texts: [maskedQuestion], useCase: "EMBEDDING", maskContext: ctx, textKind: "question" });
     vector = e.vectors[0];
     embeddingModel = e.model;
     promptVersion = e.promptVersion;

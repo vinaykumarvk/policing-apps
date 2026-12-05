@@ -19,7 +19,7 @@ export async function reembedCorpus(d: { pool: Pool; llm: LlmProvider }, log: (m
       `SELECT chunk_id, content FROM kavach.document_chunk WHERE embedding_model <> $1 ORDER BY chunk_id LIMIT ${MAX_EMBED_BATCH}`, [model],
     );
     if (r.rows.length === 0) break;
-    const e = await d.llm.embed({ texts: r.rows.map((x) => x.content), useCase: "EMBEDDING", maskContext: createMaskContext("reembed") });
+    const e = await d.llm.embed({ texts: r.rows.map((x) => x.content), useCase: "EMBEDDING", maskContext: createMaskContext("reembed"), textKind: "document" });
     if (e.model !== model) throw new Error("EMBEDDING_MODEL_CHANGED during re-embed");
     for (let i = 0; i < r.rows.length; i++) {
       await d.pool.query(`UPDATE kavach.document_chunk SET embedding = $1::vector, embedding_model = $2 WHERE chunk_id = $3`, [toVectorLiteral(e.vectors[i]), model, r.rows[i].chunk_id]);

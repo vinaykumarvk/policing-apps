@@ -18,7 +18,16 @@ export const MAX_EMBED_BATCH = 64;
 export const EMBEDDING_PROMPT_VERSION = "EMBEDDING@0" as const;
 const EMBED_TIMEOUT_CAP_MS = 15_000;
 
-export interface EmbedRequest { texts: string[]; useCase: "EMBEDDING"; maskContext?: MaskContext }
+export interface EmbedRequest {
+  texts: string[];
+  useCase: "EMBEDDING";
+  maskContext?: MaskContext;
+  /**
+   * What is being embedded (LLD FR-005 AM-005-PPB001-3): "document" — corpus chunks at ingest / re-embed, masked in
+   * document mode; "question" (default, fail-closed) — anything else, masked in strict mode.
+   */
+  textKind?: "document" | "question";
+}
 export interface EmbedResult {
   vectors: number[][];
   model: string;
@@ -90,7 +99,10 @@ export async function embedImpl(g: GatewayInternals, req: EmbedRequest): Promise
     throw new Error(`EMBED_BATCH_SIZE: texts must be 1..${MAX_EMBED_BATCH} (got ${req.texts?.length ?? 0}); callers batch`);
   }
   const ctx = req.maskContext ?? createMaskContext("embed");
-  const maskedTexts = req.texts.map((t) => maskWithContext(t, ctx, { heuristics: true, origin: "document" }));
+  const doc = req.textKind === "document";
+  const maskedTexts = req.texts.map((t) =>
+    maskWithContext(t, ctx, doc ? { heuristics: true, origin: "document", mode: "document" } : { heuristics: true, origin: "question", mode: "strict" }),
+  );
   const inputSha256 = sha256Hex(maskedTexts.join("\u0000"));
 
   const target = await selectEmbeddingProvider(g);
