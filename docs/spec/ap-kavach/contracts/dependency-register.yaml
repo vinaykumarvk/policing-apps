@@ -633,7 +633,7 @@ dependencies:
     source_requirement: [BR-G2, BR-G3, PPB-001, "LLD FR-004 AM-PPB001-1"]
     depends_on: [SU-PII-MASKER]
     status: active
-    name: PII-masker word lists (Telugu ordinary vocabulary, Telugu verb / plural endings, Latin and Telugu name gazetteers, AP place names, English capitalised non-names)
+    name: PII-masker word lists (Telugu ordinary vocabulary, Telugu verb / plural endings, Latin and Telugu name gazetteers, AP place names, English capitalised non-names, frequent English words and acronyms — EN_COMMON_WORDS / ACRONYMS, repair round 2026-12-05)
     ecosystem: data (TypeScript constants in packages/api-core/src/llm/gazetteer-te.ts, gazetteer-names.ts, gazetteer-places.ts, gazetteer-common.ts; test fixtures packages/api-core/test/fixtures/pii-names-dev.json, en-common-words.txt)
     version_range: "in-repo, versioned with SU-PII-MASKER v4"
     licence: "First-party: authored in this repository for PPB-001 (2026-12-05) from general knowledge of Telugu, Indian naming practice and AP geography; no third-party word list, corpus or dictionary was copied or downloaded, so no third-party licence or attribution applies. District / range names are taken from the project's own apps/cctns-simulator/data/ap-districts.json."
