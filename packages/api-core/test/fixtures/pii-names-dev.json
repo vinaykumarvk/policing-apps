@@ -2,7 +2,7 @@
  "version": 1,
  "purpose": "PPB-001 development set for the PII masker name rules (LLD FR-004 §5.3 AM-PPB001-1). Synthetic names only (combinations of common given names and house names); no real person is referenced. NOT an evaluation set: not derived from apps/kavach-api eval sets.",
  "created": "2026-12-05",
- "split_rule": "Held-back v1 (ids *-H-*, origin heldback-v1) was written before the vocabulary/gazetteer work and scored once; it missed the over-mask target and was then released to tuning (field origin). Held-back v2 (ids *-H2-*, split 'heldback') was written after that single scoring and before any further tuning; it was scored once (2026-12-05) and is no longer independent. Held-back v3 (split 'heldback_v3': all-caps, script-glued and multi-line names plus name-free controls) was written for the PPB-001 repair round before any repair fix and is scored once at the end. Tuning used split 'tune' only. Document prose (kind prose / prose_free, origin document): masked in document mode (AM-PPB001-6); slice 'heldback_prose' was written before that change and is scored once.",
+ "split_rule": "Held-back v1 (ids *-H-*, origin heldback-v1) was written before the vocabulary/gazetteer work and scored once; it missed the over-mask target and was then released to tuning (field origin). Held-back v2 (ids *-H2-*, split 'heldback') was written after that single scoring and before any further tuning; it was scored once (2026-12-05) and is no longer independent. Held-back v3 (split 'heldback_v3': all-caps, script-glued and multi-line names plus name-free controls) was written for the PPB-001 repair round before any repair fix and is scored once at the end. Tuning used split 'tune' only. Document prose (kind prose / prose_free, origin document): masked in document mode (AM-PPB001-6); slice 'heldback_prose' was written before that change and is scored once. Held-back v4 (split 'heldback_v4', round 3): legal / institutional / statistical Telugu questions, written before any round-3 change and scored once.",
  "scoring": "A name mention is recalled when none of its tokens of >= 3 code points remains in the masked text. A name-free item is over-masked when the masked text contains any [PERSON_n] placeholder.",
  "items": [
   {
@@ -6156,6 +6156,1339 @@
    "text": "Stolen mobile phones must be blocked on the CEIR portal using the IMEI number, and handed over to the owner on recovery after taking an acknowledgement.",
    "names": [],
    "origin": "document"
+  },
+  {
+   "id": "V4-FREE-001",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సుప్రీం కోర్టు తీర్పు ప్రకారం జీరో ఎఫ్ఐఆర్ ఎప్పుడు నమోదు చేయాలి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-002",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "హైకోర్టు బెయిల్ రద్దు చేసిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-003",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "భారత శిక్షాస్మృతి సెక్షన్ 498ఎ కింద నమోదైన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-004",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బీఎన్ఎస్ సెక్షన్ 85 కింద ఎంత శిక్ష విధిస్తారు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-005",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎన్డీపీఎస్ చట్టంలో వాణిజ్య పరిమాణం అంటే ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-006",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గంజాయి వాణిజ్య పరిమాణంలో దొరికితే శిక్ష ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-007",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మోటార్ వాహనాల చట్టం సెక్షన్ 185 కింద జరిమానా ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-008",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఐటీ చట్టం సెక్షన్ 66డి కేసులు ఎన్ని నమోదయ్యాయి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-009",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పోక్సో చట్టం సెక్షన్ 6 కింద కనీస శిక్ష ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-010",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎస్సీ ఎస్టీ అత్యాచార నిరోధక చట్టం సెక్షన్ 3(1)(ఆర్) కేసుల స్థితి",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-011",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వినియోగదారుల కమిషన్‌కు వెళ్లిన మోసం కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-012",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మానవ హక్కుల కమిషన్ నోటీసులు అందిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-013",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాష్ట్ర మహిళా కమిషన్ సిఫార్సు చేసిన కేసుల వివరాలు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-014",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేంద్ర హోం మంత్రిత్వ శాఖ మార్గదర్శకాల ప్రకారం సైబర్ ఫిర్యాదులు ఎలా నమోదు చేయాలి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-015",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాష్ట్ర ప్రభుత్వం జారీ చేసిన జీవో ప్రకారం పరిహారం ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-016",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాధితులకు పరిహారం చెల్లింపు పథకం కింద ఎంత మొత్తం ఇచ్చారు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-017",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నష్టపరిహారం దావా వేసిన రోడ్డు ప్రమాద కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-018",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మోటార్ ప్రమాదాల క్లెయిమ్స్ ట్రిబ్యునల్‌లో పెండింగ్ కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-019",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పార్లమెంటు ఆమోదించిన కొత్త నేర చట్టాలు ఎప్పటి నుంచి అమల్లోకి వచ్చాయి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-020",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "శాసనసభ సమావేశాల సమయంలో బందోబస్తు ఏర్పాట్లు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-021",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాజ్యాంగంలోని అధికరణ 21 ప్రకారం నిందితుల హక్కులు ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-022",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జాతీయ నేర రికార్డుల బ్యూరో గణాంకాల ప్రకారం రాష్ట్రంలో నేరాల రేటు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-023",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేంద్ర దర్యాప్తు సంస్థకు బదిలీ అయిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-024",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జాతీయ దర్యాప్తు సంస్థ నమోదు చేసిన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-025",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ప్రత్యేక న్యాయస్థానంలో విచారణ జరుగుతున్న పోక్సో కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-026",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెషన్స్ కోర్టుకు కమిట్ చేసిన హత్య కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-027",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జిల్లా న్యాయమూర్తి ముందు పెండింగ్‌లో ఉన్న అప్పీళ్లు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-028",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మేజిస్ట్రేట్ ఎదుట వాంగ్మూలం నమోదు చేసిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-029",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 164 కింద వాంగ్మూలాలు ఎన్ని రికార్డు చేశారు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-030",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బీఎన్ఎస్ఎస్ సెక్షన్ 173 ప్రకారం ఎఫ్ఐఆర్ నమోదు విధానం",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-031",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ముందస్తు బెయిల్ మంజూరైన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-032",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "చార్జిషీట్ దాఖలుకు గడువు ఎన్ని రోజులు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-033",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "తొంభై రోజుల్లో చార్జిషీట్ వేయని కేసులు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-034",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "డిఫాల్ట్ బెయిల్ పొందిన నిందితుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-035",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "శిక్ష పడిన కేసుల శాతం గత సంవత్సరంతో పోలిస్తే ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-036",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నిర్దోషులుగా విడుదలైన కేసుల రేటు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-037",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జీవిత ఖైదు శిక్ష పడిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-038",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మరణ శిక్ష విధించిన కేసులు రాష్ట్రంలో ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-039",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జరిమానాతో పాటు జైలు శిక్ష పడిన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-040",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సవరణ చట్టం తర్వాత వరకట్న కేసుల్లో మార్పు ఉందా?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-041",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "2023 సవరణ ప్రకారం సైబర్ నేరాల శిక్షలు ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-042",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నేరాల రేటు ప్రతి లక్ష జనాభాకు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-043",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత ఐదేళ్లలో సంవత్సరం వారీగా హత్యల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-044",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నెలవారీ సగటు కేసుల సంఖ్య ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-045",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "స్వాధీనం చేసుకున్న మాదకద్రవ్యాల పరిమాణం కిలోలలో ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-046",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అల్ప పరిమాణం, వాణిజ్య పరిమాణం మధ్య తేడా ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-047",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 376ఎ కింద నమోదైన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-048",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 354డి వెంటాడే నేరం కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-049",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఐపీసీ 420 మరియు 406 కింద నమోదైన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-050",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 307 హత్యాయత్నం కేసుల్లో శిక్ష రేటు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-051",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "లోక్ అదాలత్‌లో రాజీ కుదిరిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-052",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "న్యాయ సేవల ప్రాధికార సంస్థ ఉచిత న్యాయ సహాయం అందించిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-053",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాలల న్యాయ మండలికి పంపిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-054",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాల నేరస్తుల కేసులు జువెనైల్ జస్టిస్ బోర్డుకు ఎన్ని వెళ్లాయి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-055",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కుటుంబ న్యాయస్థానంలో గృహ హింస కేసుల స్థితి",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-056",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "లంచం కేసుల్లో అవినీతి నిరోధక శాఖ ఎన్ని కేసులు నమోదు చేసింది?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-057",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎన్నికల సంఘం ఆదేశాల మేరకు స్వాధీనం చేసుకున్న నగదు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-058",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేంద్ర ఎన్నికల సంఘం నియమావళి ఉల్లంఘన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-059",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఆర్థిక నేరాల విభాగం దర్యాప్తు చేస్తున్న కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-060",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాష్ట్ర నేర దర్యాప్తు విభాగానికి బదిలీ అయిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-061",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "విజిలెన్స్ కమిషన్ సిఫార్సుల మేరకు చర్యలు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-062",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "లోకాయుక్త ఫిర్యాదుల సంఖ్య ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-063",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సమాచార హక్కు చట్టం కింద వచ్చిన దరఖాస్తులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-064",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఆయుధాల చట్టం సెక్షన్ 25 కింద అరెస్టులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-065",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పేలుడు పదార్థాల చట్టం కింద కేసులు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-066",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జూద నిరోధక చట్టం కింద నమోదైన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-067",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎక్సైజ్ చట్టం సెక్షన్ 34ఎ కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-068",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గుండా చట్టం కింద నిర్బంధించిన వారి సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-069",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పీడీ చట్టం కింద నిర్బంధ ఉత్తర్వులు ఎన్ని జారీ అయ్యాయి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-070",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నిందితుల నేర చరిత్ర షీట్లు ఎన్ని తెరిచారు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-071",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాధితుల పునరావాసం కోసం ఇచ్చిన ఆర్థిక సహాయం",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-072",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అత్యాచార బాధితులకు మధ్యంతర పరిహారం ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-073",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కోర్టు ధిక్కార నోటీసులు అందిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-074",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "న్యాయస్థానం జారీ చేసిన నాన్ బెయిలబుల్ వారెంట్లు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-075",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అమలు కాని వారెంట్ల సంఖ్య జిల్లాల వారీగా",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-076",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సాక్షుల రక్షణ పథకం కింద రక్షణ పొందిన వారు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-077",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ప్రాసిక్యూషన్ అనుమతి కోసం పెండింగ్‌లో ఉన్న కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-078",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ప్రభుత్వ న్యాయవాదుల సంఖ్య ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-079",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అప్పీలు దాఖలు చేసిన శిక్ష కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-080",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "హేబియస్ కార్పస్ పిటిషన్లు ఎన్ని దాఖలయ్యాయి?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-081",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రిట్ పిటిషన్ల ద్వారా వచ్చిన కోర్టు ఆదేశాలు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-082",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 41ఎ నోటీసులు ఎన్ని జారీ చేశారు?",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-083",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సీఆర్పీసీ 125 భరణం కేసులు",
+   "names": []
+  },
+  {
+   "id": "V4-FREE-084",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name_free",
+   "text": "భరణం చెల్లించని కేసుల్లో వారెంట్లు",
+   "names": []
+  },
+  {
+   "id": "V4-NAME-001",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సుప్రీం కోర్టు ఆదేశాల మేరకు రాజేష్ కుమార్ కేసును సీబీఐకి బదిలీ చేశారు",
+   "names": [
+    "రాజేష్ కుమార్"
+   ]
+  },
+  {
+   "id": "V4-NAME-002",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "హైకోర్టు వెంకటేశ్వర్లుకు ముందస్తు బెయిల్ మంజూరు చేసిందా?",
+   "names": [
+    "వెంకటేశ్వర్లు"
+   ]
+  },
+  {
+   "id": "V4-NAME-003",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 498ఎ కింద సుజాత భర్త శ్రీనివాసరావుపై కేసు",
+   "names": [
+    "సుజాత",
+    "శ్రీనివాసరావు"
+   ]
+  },
+  {
+   "id": "V4-NAME-004",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "వాణిజ్య పరిమాణంలో గంజాయితో పట్టుబడిన సలీం బాషాకు శిక్ష ఎంత?",
+   "names": [
+    "సలీం బాషా"
+   ]
+  },
+  {
+   "id": "V4-NAME-005",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "మహిళా కమిషన్‌కు పద్మావతి ఇచ్చిన ఫిర్యాదు స్థితి",
+   "names": [
+    "పద్మావతి"
+   ]
+  },
+  {
+   "id": "V4-NAME-006",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ట్రిబ్యునల్ నాగరాజుకు ఎంత పరిహారం ఇవ్వాలని ఆదేశించింది?",
+   "names": [
+    "నాగరాజు"
+   ]
+  },
+  {
+   "id": "V4-NAME-007",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "మేజిస్ట్రేట్ ముందు కవిత ఇచ్చిన వాంగ్మూలం",
+   "names": [
+    "కవిత"
+   ]
+  },
+  {
+   "id": "V4-NAME-008",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 164 కింద అనిత వాంగ్మూలం రికార్డు చేశారా?",
+   "names": [
+    "అనిత"
+   ]
+  },
+  {
+   "id": "V4-NAME-009",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సెషన్స్ కోర్టు సుబ్బారావుకు జీవిత ఖైదు విధించింది",
+   "names": [
+    "సుబ్బారావు"
+   ]
+  },
+  {
+   "id": "V4-NAME-010",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ఎన్డీపీఎస్ చట్టం కింద మస్తాన్ వలిపై ఎన్ని కేసులు ఉన్నాయి?",
+   "names": [
+    "మస్తాన్ వలి"
+   ]
+  },
+  {
+   "id": "V4-NAME-011",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "పోక్సో ప్రత్యేక న్యాయస్థానంలో రమణయ్య కేసు విచారణ ఎప్పుడు?",
+   "names": [
+    "రమణయ్య"
+   ]
+  },
+  {
+   "id": "V4-NAME-012",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "గుండా చట్టం కింద చిన్నబాబును నిర్బంధించారు",
+   "names": [
+    "చిన్నబాబు"
+   ]
+  },
+  {
+   "id": "V4-NAME-013",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "పీడీ చట్టం కింద కొండపల్లి సురేష్‌పై నిర్బంధ ఉత్తర్వులు",
+   "names": [
+    "కొండపల్లి సురేష్"
+   ]
+  },
+  {
+   "id": "V4-NAME-014",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ఐటీ చట్టం సెక్షన్ 66డి కింద ప్రవీణ్‌పై నమోదైన కేసు",
+   "names": [
+    "ప్రవీణ్"
+   ]
+  },
+  {
+   "id": "V4-NAME-015",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "భారత శిక్షాస్మృతి 302 కింద ఈశ్వరరావు దోషిగా తేలాడా?",
+   "names": [
+    "ఈశ్వరరావు"
+   ]
+  },
+  {
+   "id": "V4-NAME-016",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "లోక్ అదాలత్‌లో లక్ష్మీదేవి కేసు రాజీ అయిందా?",
+   "names": [
+    "లక్ష్మీదేవి"
+   ]
+  },
+  {
+   "id": "V4-NAME-017",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "కుటుంబ న్యాయస్థానం భరణం చెల్లించాలని మోహన్‌రావును ఆదేశించింది",
+   "names": [
+    "మోహన్‌రావు"
+   ]
+  },
+  {
+   "id": "V4-NAME-018",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "మానవ హక్కుల కమిషన్ రాములమ్మ ఫిర్యాదుపై నివేదిక కోరింది",
+   "names": [
+    "రాములమ్మ"
+   ]
+  },
+  {
+   "id": "V4-NAME-019",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "అవినీతి నిరోధక శాఖ తహసీల్దార్ గోపాలకృష్ణను అరెస్టు చేసింది",
+   "names": [
+    "గోపాలకృష్ణ"
+   ]
+  },
+  {
+   "id": "V4-NAME-020",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 41ఎ నోటీసు శ్రీకాంత్ రెడ్డికి ఇచ్చారా?",
+   "names": [
+    "శ్రీకాంత్ రెడ్డి"
+   ]
+  },
+  {
+   "id": "V4-NAME-021",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సాక్షుల రక్షణ పథకం కింద సరస్వతికి రక్షణ కల్పించారు",
+   "names": [
+    "సరస్వతి"
+   ]
+  },
+  {
+   "id": "V4-NAME-022",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "హేబియస్ కార్పస్ పిటిషన్‌లో ఫాతిమా బేగం కుమారుని హాజరుపరచాలని కోర్టు ఆదేశం",
+   "names": [
+    "ఫాతిమా బేగం"
+   ]
+  },
+  {
+   "id": "V4-NAME-023",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "జువెనైల్ జస్టిస్ బోర్డు ముందు హాజరైన బాలుడు కిరణ్ కేసు",
+   "names": [
+    "కిరణ్"
+   ]
+  },
+  {
+   "id": "V4-NAME-024",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సవరణ చట్టం తర్వాత దుర్గాప్రసాద్ కేసులో శిక్ష మారిందా?",
+   "names": [
+    "దుర్గాప్రసాద్"
+   ]
+  },
+  {
+   "id": "V4-NAME-025",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ఎన్నికల సంఘం ఆదేశాలతో అప్పలనాయుడు వాహనంలో నగదు స్వాధీనం",
+   "names": [
+    "అప్పలనాయుడు"
+   ]
+  },
+  {
+   "id": "V4-NAME-026",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "జాతీయ దర్యాప్తు సంస్థ ఇమ్రాన్ ఖాన్‌ను ప్రశ్నించింది",
+   "names": [
+    "ఇమ్రాన్ ఖాన్"
+   ]
+  },
+  {
+   "id": "V4-NAME-027",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "కోర్టు ధిక్కార నోటీసు సీఐ నరసింహులుకు అందింది",
+   "names": [
+    "నరసింహులు"
+   ]
+  },
+  {
+   "id": "V4-NAME-028",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ముందస్తు బెయిల్ కోసం యేసుపాదం దరఖాస్తు చేసుకున్నాడు",
+   "names": [
+    "యేసుపాదం"
+   ]
+  },
+  {
+   "id": "V4-NAME-029",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "మధ్యంతర పరిహారం కింద శ్రావణి కుటుంబానికి ఎంత ఇచ్చారు?",
+   "names": [
+    "శ్రావణి"
+   ]
+  },
+  {
+   "id": "V4-NAME-030",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ఆయుధాల చట్టం సెక్షన్ 25 కింద వీరబాబును అరెస్టు చేశారు",
+   "names": [
+    "వీరబాబు"
+   ]
+  },
+  {
+   "id": "V4-NAME-031",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ఎక్సైజ్ చట్టం 34ఎ కింద పెంచలయ్యపై కేసు",
+   "names": [
+    "పెంచలయ్య"
+   ]
+  },
+  {
+   "id": "V4-NAME-032",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సుప్రీం కోర్టులో ఆదినారాయణ అప్పీలు పెండింగ్‌లో ఉంది",
+   "names": [
+    "ఆదినారాయణ"
+   ]
+  },
+  {
+   "id": "V4-NAME-033",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "ప్రభుత్వ న్యాయవాది హరికృష్ణ వాదనలు వినిపించారు",
+   "names": [
+    "హరికృష్ణ"
+   ]
+  },
+  {
+   "id": "V4-NAME-034",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 376ఎ కేసులో నిందితుడు బాలాజీ పరారీలో ఉన్నాడు",
+   "names": [
+    "బాలాజీ"
+   ]
+  },
+  {
+   "id": "V4-NAME-035",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "రాష్ట్ర నేర దర్యాప్తు విభాగం జగదీష్ కేసును చేపట్టింది",
+   "names": [
+    "జగదీష్"
+   ]
+  },
+  {
+   "id": "V4-NAME-036",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "విజిలెన్స్ కమిషన్ చౌదరి సత్యనారాయణపై విచారణకు సిఫార్సు చేసింది",
+   "names": [
+    "చౌదరి సత్యనారాయణ"
+   ]
+  },
+  {
+   "id": "V4-NAME-037",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సీఆర్పీసీ 125 కింద మల్లేశ్వరి భరణం కోసం దరఖాస్తు",
+   "names": [
+    "మల్లేశ్వరి"
+   ]
+  },
+  {
+   "id": "V4-NAME-038",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "సమాచార హక్కు చట్టం కింద ప్రసాద్ అడిగిన వివరాలు",
+   "names": [
+    "ప్రసాద్"
+   ]
+  },
+  {
+   "id": "V4-NAME-039",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "బాధితురాలు హేమలతకు అత్యాచార బాధితుల పరిహారం అందిందా?",
+   "names": [
+    "హేమలత"
+   ]
+  },
+  {
+   "id": "V4-NAME-040",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "జిల్లా న్యాయమూర్తి రఫీ అహ్మద్ బెయిల్ పిటిషన్ తిరస్కరించారు",
+   "names": [
+    "రఫీ అహ్మద్"
+   ]
+  },
+  {
+   "id": "V4-NAME-041",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "నాన్ బెయిలబుల్ వారెంట్ సాంబశివరావుపై జారీ అయింది",
+   "names": [
+    "సాంబశివరావు"
+   ]
+  },
+  {
+   "id": "V4-NAME-042",
+   "split": "heldback_v4",
+   "script": "te",
+   "kind": "name",
+   "text": "అప్పీలులో నాగమణి నిర్దోషిగా విడుదలైంది",
+   "names": [
+    "నాగమణి"
+   ]
+  },
+  {
+   "id": "LEGAL-T-F001",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ట్రిబ్యునల్ ఆదేశించిన పరిహారం చెల్లించని కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F002",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పార్లమెంటు ఆమోదించిన భారతీయ న్యాయ సంహిత ఎప్పుడు అమలైంది?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F003",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సుప్రీం కోర్టు మార్గదర్శకాల ప్రకారం అరెస్టు విధానం",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F004",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "హైకోర్టు స్టే ఉన్న కేసుల జాబితా",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F005",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జాతీయ మానవ హక్కుల కమిషన్‌కు నివేదిక పంపిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F006",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేంద్ర ప్రభుత్వ నోటిఫికేషన్ ప్రకారం సైబర్ హెల్ప్‌లైన్ నంబర్ ఏది?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F007",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాష్ట్ర శాసనసభలో ఆమోదించిన గుండా చట్టం సవరణ",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F008",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాజ్యాంగ అధికరణ 22 ప్రకారం అరెస్టు చేసిన వ్యక్తి హక్కులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F009",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "భారత శిక్షాస్మృతి సెక్షన్ 304బి వరకట్న మరణం కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F010",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 66సి ఐటీ చట్టం కింద గుర్తింపు దొంగతనం కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F011",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎన్డీపీఎస్ సెక్షన్ 20(బి)(ii)(సి) కింద శిక్ష",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F012",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అల్ప పరిమాణంలో దొరికిన గంజాయి కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F013",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వాణిజ్య పరిమాణానికి మించిన స్వాధీనాలు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F014",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కనీస శిక్ష పదేళ్లు ఉన్న నేరాలు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F015",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మధ్యంతర పరిహారం కోసం దరఖాస్తు చేసిన బాధితులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F016",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నష్టపరిహారం దావాల సంఖ్య సంవత్సరం వారీగా",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F017",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నేరాల రేటు జాతీయ సగటు కంటే ఎక్కువా?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F018",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ సంవత్సరం శిక్షల రేటు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F019",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నాన్ బెయిలబుల్ నేరాల్లో అరెస్టుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F020",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ముందస్తు బెయిల్ తిరస్కరించిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-N001",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "ట్రిబ్యునల్ వెంకటరమణకు పరిహారం మంజూరు చేసింది",
+   "names": [
+    "వెంకటరమణ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N002",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "హైకోర్టు శేఖర్ బెయిల్ రద్దు చేసింది",
+   "names": [
+    "శేఖర్"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N003",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 304బి కేసులో భర్త మహేష్ అరెస్టు",
+   "names": [
+    "మహేష్"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N004",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "సుప్రీం కోర్టు తీర్పుతో పార్వతమ్మ కుటుంబానికి పరిహారం",
+   "names": [
+    "పార్వతమ్మ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N005",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "రాష్ట్ర మహిళా కమిషన్ ఉషారాణి ఫిర్యాదు స్వీకరించింది",
+   "names": [
+    "ఉషారాణి"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N006",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "భారత శిక్షాస్మృతి 420 కింద బాబూరావుపై కేసు",
+   "names": [
+    "బాబూరావు"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N007",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "వాణిజ్య పరిమాణంలో గంజాయితో రఫీ పట్టుబడ్డాడు",
+   "names": [
+    "రఫీ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N008",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "జీవిత ఖైదు పడిన నూకరాజు అప్పీలు చేశాడు",
+   "names": [
+    "నూకరాజు"
+   ]
   }
  ]
 }

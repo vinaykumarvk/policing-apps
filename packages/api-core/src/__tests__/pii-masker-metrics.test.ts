@@ -30,7 +30,7 @@ const HELDBACK_V2_INDEPENDENT_TE_OVERMASK = 17;
 const V3_TE_OVERMASK_MAX = 5;
 const V3_EN_OVERMASK_MAX = 10;
 
-type Item = { id: string; split: "tune" | "heldback" | "heldback_v3" | "heldback_prose"; script: "te" | "latin" | "mixed" | "en"; kind: "name" | "name_free" | "prose" | "prose_free"; text: string; names: string[] };
+type Item = { id: string; split: "tune" | "heldback" | "heldback_v3" | "heldback_prose" | "heldback_v4"; script: "te" | "latin" | "mixed" | "en"; kind: "name" | "name_free" | "prose" | "prose_free"; text: string; names: string[] };
 
 const DEV = JSON.parse(readFileSync(join(__dirname, "../../test/fixtures/pii-names-dev.json"), "utf8")) as { items: Item[] };
 const SIM = join(__dirname, "../../../../apps/cctns-simulator/data");
@@ -178,6 +178,24 @@ describe("PPB-001 repair: document prose (document masking mode)", () => {
       console.log(`PII_NAME_METRICS ${JSON.stringify({ config: "documents (document mode)", split, ...m })}`);
       expect(m.proseRecall).toBeGreaterThanOrEqual(90);
       expect(m.wordsMaskedPct).toBeLessThanOrEqual(5);
+    });
+  }
+});
+
+/**
+ * v4 single scoring (2026-12-06): recall 100 % (43/43), over-mask 4.8 % (4/84); four function / verb words were added
+ * afterwards, so v4 is no longer independent (LLD FR-004 AM-PPB001-7).
+ */
+/** Held-back v4 limits (AM-PPB001-7): Telugu name recall >= 98 %, name-free legal questions with any [PERSON_n] <= 5 %. */
+const V4_TE_OVERMASK_MAX = 5;
+
+describe("PPB-001 round 3: held-back v4 (legal / institutional Telugu questions, strict mode)", () => {
+  for (const [config, allowTerms] of [["no allow-terms", [] as string[]], ["nl-query (dictionary allow-terms)", dictionaryAllowTerms()]] as const) {
+    it(`${config} — held-back v4 meets the thresholds`, () => {
+      const m = score(DEV.items.filter((i) => i.split === "heldback_v4"), allowTerms);
+      console.log(`PII_NAME_METRICS ${JSON.stringify({ config, split: "heldback_v4", ...m })}`);
+      expect(m.teRecall).toBeGreaterThanOrEqual(98);
+      expect(m.teOvermask).toBeLessThanOrEqual(V4_TE_OVERMASK_MAX);
     });
   }
 });

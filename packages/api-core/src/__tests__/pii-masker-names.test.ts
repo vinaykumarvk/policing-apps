@@ -248,7 +248,7 @@ describe("vocabulary never contains the simulator's given names", () => {
   });
 
   it("listed given names are not exact vocabulary (except the reviewed name-like words)", () => {
-    const allowedOverlap = new Set(["కొత్త", "బండి", "తోట", "మేకల", "గుర్రం", "పులి", "కోట", "చింత", "కొండ", "గుడి", "బొమ్మ", "ఉప్పు", "నల్ల", "ఎర్ర", "కత్తి", "పల్లె", "చెరుకు", "గొర్రె", "మామిడి", "శక్తి", "చిన్నారి", "బంగారం", "ముత్యాలు", "వజ్రం", "కనకం", "సత్యం", "కోడి", "పండు"]);
+    const allowedOverlap = new Set(["కొత్త", "బండి", "తోట", "మేకల", "గుర్రం", "పులి", "కోట", "చింత", "కొండ", "గుడి", "బొమ్మ", "ఉప్పు", "నల్ల", "ఎర్ర", "కత్తి", "పల్లె", "చెరుకు", "గొర్రె", "మామిడి", "శక్తి", "చిన్నారి", "బంగారం", "ముత్యాలు", "వజ్రం", "కనకం", "సత్యం", "కోడి", "పండు", "జీవిత"]);
     for (const n of TE_GIVEN_NAMES) if (!allowedOverlap.has(n)) expect(TE_VOCAB.has(n), n).toBe(false);
   });
 });

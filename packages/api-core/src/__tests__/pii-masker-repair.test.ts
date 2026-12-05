@@ -194,6 +194,33 @@ describe("AM-PPB001-6 document mode (document text, catalog parts)", () => {
   });
 });
 
+describe("AM-PPB001-7 round 3: legal / institutional vocabulary and section labels (strict mode)", () => {
+  const q = (t: string) => maskWithContext(t, createMaskContext("r3"), { origin: "question" });
+  it("institutions, nationality adjectives and legal content nouns are not names", () => {
+    for (const t of [
+      "మోటార్ ప్రమాదాల క్లెయిమ్స్ ట్రిబ్యునల్ ఆదేశాలు",
+      "సుప్రీం కోర్టు, హైకోర్టు తీర్పులు",
+      "పార్లమెంటు ఆమోదించిన సవరణ",
+      "భారత శిక్షాస్మృతి కింద కేసులు",
+      "రాష్ట్ర, కేంద్ర, జాతీయ స్థాయి గణాంకాలు",
+      "వాణిజ్య పరిమాణంలో గంజాయి దొరికితే శిక్ష ఎంత?",
+      "నష్టపరిహారం దావా సంవత్సరం వారీగా",
+      "నేరాల రేటు ప్రతి లక్ష జనాభాకు",
+      "రాజ్యాంగ అధికరణ 21",
+      "మానవ హక్కుల కమిషన్ మరియు హోం మంత్రిత్వ శాఖ",
+    ]) expect(q(t), t).toBe(t);
+  });
+  it("section / clause labels with a Telugu letter are never names", () => {
+    for (const t of ["సెక్షన్ 498ఎ కేసులు", "ఐటీ చట్టం 66డి", "సెక్షన్ 376ఎ", "సెక్షన్ 3(1)(బి) కింద", "IPC 498A cases"]) expect(q(t), t).toBe(t);
+  });
+  it("names next to these words are still masked", () => {
+    expect(q("సుప్రీం కోర్టు రాజేష్ కుమార్ కేసును బదిలీ చేసింది")).not.toMatch(/రాజేష్|కుమార్/);
+    expect(q("సెక్షన్ 498ఎ కింద సుజాత భర్త శ్రీనివాసరావుపై కేసు")).not.toMatch(/సుజాత|శ్రీనివాసరావు/);
+    expect(q("ట్రిబ్యునల్ వెంకటరమణకు పరిహారం")).not.toContain("వెంకటరమణ");
+    expect(q("జీవిత ఖైదు పడిన నూకరాజు")).not.toContain("నూకరాజు");
+  });
+});
+
 describe("word lists", () => {
   it("English common words and acronyms never overlap the name gazetteer", () => {
     for (const n of LATIN_NAMES) {
