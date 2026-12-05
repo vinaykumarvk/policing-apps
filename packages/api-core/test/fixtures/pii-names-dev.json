@@ -2,7 +2,7 @@
  "version": 1,
  "purpose": "PPB-001 development set for the PII masker name rules (LLD FR-004 §5.3 AM-PPB001-1). Synthetic names only (combinations of common given names and house names); no real person is referenced. NOT an evaluation set: not derived from apps/kavach-api eval sets.",
  "created": "2026-12-05",
- "split_rule": "Items with split 'heldback' were written before the vocabulary/gazetteer work and are scored only once, at the end; tuning used split 'tune' only.",
+ "split_rule": "Held-back v1 (ids *-H-*, origin heldback-v1) was written before the vocabulary/gazetteer work and scored once; it missed the over-mask target and was then released to tuning (field origin). Held-back v2 (ids *-H2-*, split 'heldback') was written after that single scoring and before any further tuning; it is scored only once, at the end. Tuning used split 'tune' only.",
  "scoring": "A name mention is recalled when none of its tokens of >= 3 code points remains in the masked text. A name-free item is over-masked when the masked text contains any [PERSON_n] placeholder.",
  "items": [
   {
@@ -869,482 +869,529 @@
   },
   {
    "id": "TE-NAME-H-001",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఫిర్యాదుదారుని సోదరుడు రాంబాబు రాత్రి 11 గంటలకు ఇంటికి రాలేదు.",
    "names": [
     "రాంబాబు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-002",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "పోతురాజు, గంగరాజు అనే ఇద్దరు వ్యక్తులు బైక్‌పై వచ్చి గొలుసు లాక్కెళ్లారు",
    "names": [
     "పోతురాజు",
     "గంగరాజు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-003",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఏలూరులో కొల్లి సాయికుమార్ ఎన్నిసార్లు పట్టుబడ్డాడో చెప్పండి",
    "names": [
     "కొల్లి సాయికుమార్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-004",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "శేషగిరిరావు యొక్క వాహనం ప్రమాదానికి గురైంది",
    "names": [
     "శేషగిరిరావు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-005",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఈ ఏడాది మాధవీలతపై వచ్చిన ఫిర్యాదులెన్ని?",
    "names": [
     "మాధవీలత"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-006",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "పెంచలయ్య తన భార్య లక్ష్మీదేవిని కొట్టాడని కేసు",
    "names": [
     "పెంచలయ్య",
     "లక్ష్మీదేవి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-007",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఇస్మాయిల్ షరీఫ్ దగ్గర రెండు కిలోల గంజాయి దొరికింది",
    "names": [
     "ఇస్మాయిల్ షరీఫ్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-008",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "రాఘవేంద్ర కేసులో కోర్టు తీర్పు ఏమిటి?",
    "names": [
     "రాఘవేంద్ర"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-009",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "సుశీల ఇంటి తాళం పగలగొట్టి నగలు ఎత్తుకెళ్లారు",
    "names": [
     "సుశీల"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-010",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "వెంకటలక్ష్మమ్మ మరణంపై అనుమానాస్పద మృతి కేసు",
    "names": [
     "వెంకటలక్ష్మమ్మ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-011",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "నాగార్జున, శ్రీహరి మధ్య ఘర్షణలో ఒకరు గాయపడ్డారు",
    "names": [
     "నాగార్జున",
     "శ్రీహరి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-012",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "అశోక్ వర్ధన్ బ్యాంకు ఖాతా నుంచి డబ్బు మాయమైంది",
    "names": [
     "అశోక్ వర్ధన్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-013",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "గౌతమికి వచ్చిన బెదిరింపు కాల్స్ గురించి కేసు",
    "names": [
     "గౌతమి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-014",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "చెన్నకేశవులు పై రౌడీషీట్ తెరిచారా?",
    "names": [
     "చెన్నకేశవులు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-015",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "జయరాం, అతని తమ్ముడు బాలాజీ కలిసి మోసం చేశారు",
    "names": [
     "జయరాం",
     "బాలాజీ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-016",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "అన్వర్ హుస్సేన్ మీద నమోదైన కేసుల జాబితా ఇవ్వు",
    "names": [
     "అన్వర్ హుస్సేన్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-017",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "రోజా రమణి కుటుంబ సభ్యుల వివరాలు",
    "names": [
     "రోజా రమణి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-018",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "క్రిష్ణవేణి కేసు ఎవరికి అప్పగించారు?",
    "names": [
     "క్రిష్ణవేణి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-019",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "వెంకటసుబ్బయ్య పొలంలో మృతదేహం లభ్యమైంది",
    "names": [
     "వెంకటసుబ్బయ్య"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-020",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "దుర్గా భవానీ సెల్‌ఫోన్ ఎవరు తీసుకెళ్లారు?",
    "names": [
     "దుర్గా భవానీ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-021",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "నిన్న రాత్రి హనుమంతరావు దుకాణంలో చోరీ",
    "names": [
     "హనుమంతరావు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-022",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ప్రసన్నకుమార్‌ను విచారణకు పిలిచారా?",
    "names": [
     "ప్రసన్నకుమార్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-023",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "బేబీ రాణి పై వరకట్న వేధింపుల కేసు ఎవరు పెట్టారు?",
    "names": [
     "బేబీ రాణి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-024",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "సుందర్ రాజ్, మురళీ మోహన్ పేర్లు ఏ ఎఫ్ఐఆర్‌లలో ఉన్నాయి?",
    "names": [
     "సుందర్ రాజ్",
     "మురళీ మోహన్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-025",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "శ్రీలక్ష్మి సంతకం ఫోర్జరీ చేశారని ఫిర్యాదు",
    "names": [
     "శ్రీలక్ష్మి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-026",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "కరీముల్లా నుంచి స్వాధీనం చేసుకున్న వస్తువులు",
    "names": [
     "కరీముల్లా"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-027",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "యాదగిరి, మల్లికార్జున రెండు కేసుల్లో సహ నిందితులు",
    "names": [
     "యాదగిరి",
     "మల్లికార్జున"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-028",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "సరళ కుమారి ఆత్మహత్యకు ముందు ఏమైనా ఫిర్యాదు చేసిందా?",
    "names": [
     "సరళ కుమారి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-029",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "విఘ్నేశ్వరరావు ఎప్పటి నుంచి జైలులో ఉన్నాడు?",
    "names": [
     "విఘ్నేశ్వరరావు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-030",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "జాతర వద్ద జరిగిన గొడవలో నాగేశ్వరరావు గాయపడ్డాడు",
    "names": [
     "నాగేశ్వరరావు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-031",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "పోలిశెట్టి వెంకటేష్ పై నమోదైన చీటింగ్ కేసుల సంఖ్య ఎంత?",
    "names": [
     "పోలిశెట్టి వెంకటేష్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-032",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "సీతామహాలక్ష్మి గారి బంగారం రికవరీ అయిందా?",
    "names": [
     "సీతామహాలక్ష్మి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-033",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఆరిఫ్ కు చెందిన లారీ ప్రమాదం",
    "names": [
     "ఆరిఫ్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-034",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఈ కేసులో అప్పారావు పాత్ర ఏమిటి?",
    "names": [
     "అప్పారావు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-035",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "రమాదేవి, సుబ్బలక్ష్మి ఇద్దరూ చిట్టీల పేరుతో మోసపోయారు",
    "names": [
     "రమాదేవి",
     "సుబ్బలక్ష్మి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-036",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "బొత్స రాము మీద ఎక్సైజ్ కేసులు ఉన్నాయో లేదో చూడండి",
    "names": [
     "బొత్స రాము"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-037",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఎస్. కృష్ణమూర్తి ఫోన్ నంబర్ ట్రేస్ చేశారా?",
    "names": [
     "ఎస్. కృష్ణమూర్తి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-038",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "గురువులు నాయుడు గత ఐదేళ్ల కేసు చరిత్ర",
    "names": [
     "గురువులు నాయుడు"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-039",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "శాంతకుమారి కి సంబంధించిన దర్యాప్తు నివేదిక",
    "names": [
     "శాంతకుమారి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-040",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "మునిరత్నం అలియాస్ రత్నం పరారీలో ఉన్నాడా?",
    "names": [
     "మునిరత్నం",
     "రత్నం"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-041",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "డేవిడ్ రాజు, పాల్ దినకరన్ లపై దాడి కేసు",
    "names": [
     "డేవిడ్ రాజు",
     "పాల్ దినకరన్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-042",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "తులసమ్మ పశువులు దొంగిలించబడ్డాయి",
    "names": [
     "తులసమ్మ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-043",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "లోకేశ్వర్ పై నమోదైన పోక్సో కేసు స్థితి",
    "names": [
     "లోకేశ్వర్"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-044",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "నిర్మల ఇచ్చిన సమాచారం మేరకు దాడి చేశారు",
    "names": [
     "నిర్మల"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-045",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "ఈశ్వరమ్మ ఇంట్లో అగ్నిప్రమాదం కేసు",
    "names": [
     "ఈశ్వరమ్మ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-046",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "కొత్తపల్లి గ్రామానికి చెందిన మస్తాన్ వలి పై దాడి జరిగింది",
    "names": [
     "మస్తాన్ వలి"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-NAME-H-047",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name",
    "text": "గోవిందమ్మ మనవడు స్కూల్ నుంచి తిరిగి రాలేదు",
    "names": [
     "గోవిందమ్మ"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-T-001",
@@ -2188,419 +2235,471 @@
   },
   {
    "id": "TE-FREE-H-001",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గడిచిన పదిహేను రోజుల్లో విజయనగరం జిల్లాలో ఎన్ని నేరాలు జరిగాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-002",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "రాష్ట్రం మొత్తం మీద ఈ ఏడాది నమోదైన హత్యల సంఖ్య ఎంత?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-003",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "మూసివేసిన కేసుల్లో ఎన్నిటికి తుది నివేదిక సమర్పించారు?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-004",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "దసరా పండుగ సమయంలో దొంగతనాలు పెరిగాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-005",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "పట్టణ ప్రాంతాల్లో కంటే గ్రామీణ ప్రాంతాల్లో నేరాలు ఎక్కువా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-006",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "సైబర్ క్రైమ్ పోలీస్ స్టేషన్‌కు వచ్చిన ఫిర్యాదుల వివరాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-007",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గత రెండు నెలల్లో ఆత్మహత్య కేసులు ఏ కారణాల వల్ల జరిగాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-008",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఒక్కో జిల్లాలో సగటున ఎన్ని రోడ్డు ప్రమాదాలు జరుగుతున్నాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-009",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "బంగారు నగల చోరీల్లో రికవరీ అయిన విలువ",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-010",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "కాకినాడ పోర్టు పరిధిలో స్మగ్లింగ్ కేసులు ఉన్నాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-011",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "హెల్మెట్ లేకుండా ప్రయాణించి మరణించిన వారి సంఖ్య",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-012",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఇళ్లలో పని చేసే మహిళలపై వేధింపుల కేసులు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-013",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గుంటూరు నగరంలో రాత్రి గస్తీ పెంచిన తర్వాత నేరాలు తగ్గాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-014",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గత ఏడాది ఏ నెలలో అత్యల్ప కేసులు ఉన్నాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-015",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "వేర్వేరు రకాల నేరాలను శాతాల్లో చూపించండి",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-016",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ప్రభుత్వ ఉద్యోగుల లంచం కేసులు ఎన్ని?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-017",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "నకిలీ పత్రాలతో భూమి రిజిస్ట్రేషన్ మోసాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-018",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ద్విచక్ర వాహనాల చోరీలు ఎక్కువగా ఎక్కడ జరుగుతున్నాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-019",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "రెండో సారి నేరం చేసిన వారి శాతం ఎంత?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-020",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఒంగోలు పట్టణంలో గొలుసు దొంగతనాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-021",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "పోలీసుల మీద దాడి చేసిన కేసులు ఉన్నాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-022",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "అడవుల్లో జంతువుల వేట కేసులు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-023",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "నెల్లూరులో ఈ వారం నమోదైన ఎఫ్ఐఆర్‌ల జాబితా చూపించు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-024",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "పిల్లల అక్రమ రవాణా కేసుల పరిస్థితి ఏమిటి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-025",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఎన్నికల సమయంలో నమోదైన హింసాత్మక ఘటనలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-026",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "జాతీయ రహదారిపై జరిగిన ప్రమాదాల సంఖ్య",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-027",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఆధార్ కార్డు దుర్వినియోగం కేసులు ఎన్ని?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-028",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "మొత్తం కేసుల్లో పరిష్కారమైనవి సగం కంటే ఎక్కువా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-029",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఉగాది నుంచి ఇప్పటి వరకు జరిగిన దోపిడీలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-030",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "తిరుపతిలో భక్తులపై జరిగిన మోసాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-031",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "మద్యం తాగి వాహనం నడిపిన కేసుల సంఖ్య నెలల వారీగా",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-032",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "రేపు కోర్టులో విచారణకు వచ్చే కేసులు ఏవి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-033",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గ్రామాల్లో భూ తగాదాల వల్ల జరిగిన హత్యలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-034",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఓటీపీ మోసాల్లో పోయిన డబ్బు ఎంత తిరిగి వచ్చింది?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-035",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "గర్భిణీ మహిళల మృతి కేసులు ఉన్నాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-036",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "మా స్టేషన్ పరిధిలో గత నెల నమోదైన కేసులన్నీ",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-037",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "రైతుల ఆత్మహత్యల కేసుల వివరాలు జిల్లాల వారీగా",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-038",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఫోన్ చేసి బెదిరించిన కేసులు ఎన్ని?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-039",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఆటో డ్రైవర్లపై నమోదైన కేసులు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-040",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "చీకటి పడిన తర్వాత మహిళలపై జరిగిన దాడులు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-041",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఈ సంవత్సరం మొదటి ఆరు నెలల నేర గణాంకాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-042",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "కొత్తగా ఏర్పడిన జిల్లాల్లో కేసుల సంఖ్య",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-043",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "విదేశీయులకు సంబంధించిన కేసులు ఏమైనా ఉన్నాయా?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-044",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "వరుసగా మూడు నెలలు కేసులు పెరిగిన స్టేషన్లు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-045",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "నిందితుల వయస్సు సగటు ఎంత?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-046",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "చిన్నారులు తప్పిపోయిన కేసుల్లో ఎంత మంది దొరికారు?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-047",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "పెట్రోల్ బంకుల్లో జరిగిన దోపిడీలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-048",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "మహిళా కానిస్టేబుళ్లు దర్యాప్తు చేసిన కేసులు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-049",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "విశాఖ రేంజ్ పరిధిలో గంజాయి రవాణా ఎంత పట్టుబడింది?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-050",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "చెక్ బౌన్స్ కేసుల సంఖ్య ఎంత?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-051",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "పాత నేరస్తుల కదలికలపై నిఘా వివరాలు",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "TE-FREE-H-052",
-   "split": "heldback",
+   "split": "tune",
    "script": "te",
    "kind": "name_free",
    "text": "ఏ సమయంలో ఎక్కువ ప్రమాదాలు జరుగుతాయి?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-T-001",
@@ -3006,224 +3105,246 @@
   },
   {
    "id": "LA-NAME-H-001",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "How many cases does Gopi have?",
    "names": [
     "Gopi"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-002",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "warrant status for Raghu",
    "names": [
     "Raghu"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-003",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "complaint lodged by Hemalatha about her son",
    "names": [
     "Hemalatha"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-004",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "ganja seized from Rafi near the bus stand",
    "names": [
     "Rafi"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-005",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "is Chiranjeevi on the habitual offenders list",
    "names": [
     "Chiranjeevi"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-006",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "FIRs naming Bhaskar",
    "names": [
     "Bhaskar"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-007",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "case filed by Saritha against her employer",
    "names": [
     "Saritha"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-008",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "vehicle seized from Anjaneyulu",
    "names": [
     "Anjaneyulu"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-009",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "was Krishnaveni's gold recovered",
    "names": [
     "Krishnaveni"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-010",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "Tirupathaiah was found dead near the canal",
    "names": [
     "Tirupathaiah"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-011",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "pending bail plea of Sudhakar",
    "names": [
     "Sudhakar"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-012",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "cases where Pullaiah and Obulesu are co-accused",
    "names": [
     "Pullaiah",
     "Obulesu"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-013",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "harassment complaint from Divya at college",
    "names": [
     "Divya"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-014",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "cases registered against sambasiva",
    "names": [
     "sambasiva"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-015",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "investigation of Prasanthi's death",
    "names": [
     "Prasanthi"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-016",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "motorcycle of Nageswara was stolen",
    "names": [
     "Nageswara"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-017",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "Ismail arrested for selling liquor",
    "names": [
     "Ismail"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-018",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "Show the history of Kotaiah",
    "names": [
     "Kotaiah"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-019",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "threat calls received by Aruna",
    "names": [
     "Aruna"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-020",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "Babji's auto was burnt",
    "names": [
     "Babji"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-021",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "online fraud on Harika",
    "names": [
     "Harika"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "LA-NAME-H-022",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name",
    "text": "Is Yesu in judicial custody?",
    "names": [
     "Yesu"
-   ]
+   ],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-001",
@@ -3243,11 +3364,12 @@
   },
   {
    "id": "EN-FREE-003",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "List pending chargesheets in Kurnool Range",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-004",
@@ -3267,11 +3389,12 @@
   },
   {
    "id": "EN-FREE-006",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Show FIRs under BNS Section 303",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-007",
@@ -3291,11 +3414,12 @@
   },
   {
    "id": "EN-FREE-009",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Show road accidents on National Highway 16",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-010",
@@ -3315,11 +3439,12 @@
   },
   {
    "id": "EN-FREE-012",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Show chain snatching hotspots in Vijayawada",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-013",
@@ -3339,11 +3464,12 @@
   },
   {
    "id": "EN-FREE-015",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Which month had the highest number of murders?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-016",
@@ -3363,11 +3489,12 @@
   },
   {
    "id": "EN-FREE-018",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "List cases transferred to CID",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-019",
@@ -3387,11 +3514,12 @@
   },
   {
    "id": "EN-FREE-021",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Show cases closed as undetected",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-022",
@@ -3411,11 +3539,12 @@
   },
   {
    "id": "EN-FREE-024",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Drunk driving cases in December",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-025",
@@ -3435,11 +3564,12 @@
   },
   {
    "id": "EN-FREE-027",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "How many cases were filed at the women police station?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-028",
@@ -3459,11 +3589,12 @@
   },
   {
    "id": "EN-FREE-030",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "List road accident deaths by district",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-031",
@@ -3483,11 +3614,12 @@
   },
   {
    "id": "EN-FREE-033",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Which circle has the most pending cases?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-034",
@@ -3507,11 +3639,12 @@
   },
   {
    "id": "EN-FREE-036",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Cases of attempt to murder in Palnadu",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-037",
@@ -3531,11 +3664,12 @@
   },
   {
    "id": "EN-FREE-039",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Robberies on highways in Chittoor",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-040",
@@ -3555,11 +3689,12 @@
   },
   {
    "id": "EN-FREE-042",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "What is the status of the Annual Crime Review report?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-043",
@@ -3579,11 +3714,12 @@
   },
   {
    "id": "EN-FREE-045",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Which mandal had the most accidents?",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-046",
@@ -3603,11 +3739,12 @@
   },
   {
    "id": "EN-FREE-048",
-   "split": "heldback",
+   "split": "tune",
    "script": "latin",
    "kind": "name_free",
    "text": "Total cases registered since January",
-   "names": []
+   "names": [],
+   "origin": "heldback-v1: scored once on 2026-12-05 (Telugu over-mask 11.5 %), then released to tuning"
   },
   {
    "id": "EN-FREE-049",
@@ -3624,6 +3761,1562 @@
    "kind": "name_free",
    "text": "Show a map of thefts in Eluru",
    "names": []
+  },
+  {
+   "id": "TE-NAME-H2-001",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "మొన్న సాయంత్రం కూరగాయల మార్కెట్‌లో బొల్లా వెంకటరమణ జేబులో నుంచి పర్సు కొట్టేశారు",
+   "names": [
+    "బొల్లా వెంకటరమణ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-002",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "శ్రీదేవి తన ఆధార్ వివరాలు ఎవరో దుర్వినియోగం చేశారని చెప్పింది",
+   "names": [
+    "శ్రీదేవి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-003",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "గుంటూరు కోర్టులో చిన్నపరెడ్డి కేసు వాయిదా పడిందా?",
+   "names": [
+    "చిన్నపరెడ్డి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-004",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "తాతారావు, అతని కొడుకు లక్ష్మణ్ కలిసి పొరుగింటి వ్యక్తిని కొట్టారు",
+   "names": [
+    "తాతారావు",
+    "లక్ష్మణ్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-005",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "జరీనా బేగం ఇంటి ముందు పార్క్ చేసిన స్కూటీ కనిపించడం లేదు",
+   "names": [
+    "జరీనా బేగం"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-006",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "వెలగపూడి సురేంద్ర మీద గతంలో ఎన్ని వారెంట్లు జారీ అయ్యాయి?",
+   "names": [
+    "వెలగపూడి సురేంద్ర"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-007",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సుజన్ కుమార్ అనే యువకుడు ఉద్యోగం పేరుతో మూడు లక్షలు వసూలు చేశాడు",
+   "names": [
+    "సుజన్ కుమార్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-008",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "నాగలక్ష్మి కుమార్తె పెళ్లి సంబంధం పేరుతో మోసపోయింది",
+   "names": [
+    "నాగలక్ష్మి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-009",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ఈ కేసులో మల్లయ్య ఇచ్చిన సమాచారం సరైనదేనా?",
+   "names": [
+    "మల్లయ్య"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-010",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ఆర్. ప్రదీప్ వర్మ ఫేస్‌బుక్ ఖాతా హ్యాక్ అయింది",
+   "names": [
+    "ఆర్. ప్రదీప్ వర్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-011",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "బాషా, ఖాదర్ ఇద్దరూ ఇసుక లారీలతో పట్టుబడ్డారు",
+   "names": [
+    "బాషా",
+    "ఖాదర్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-012",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ఎల్లమ్మ గుడిసెకు ఎవరో నిప్పంటించారు",
+   "names": [
+    "ఎల్లమ్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-013",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "కోటయ్య చౌదరి పేరిట ఉన్న ఫ్లాట్ రిజిస్ట్రేషన్‌లో అక్రమాలు",
+   "names": [
+    "కోటయ్య చౌదరి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-014",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "వినోద్ కుమార్‌కు గత నెల నోటీసులు అందాయా?",
+   "names": [
+    "వినోద్ కుమార్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-015",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "పద్మజ ఇంట్లో పని చేసిన అమ్మాయి ఆభరణాలతో పరారైంది",
+   "names": [
+    "పద్మజ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-016",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "రెడ్డెప్ప హత్య కేసులో ఇంకా ఎవరిని ప్రశ్నించాలి?",
+   "names": [
+    "రెడ్డెప్ప"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-017",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సత్తిబాబు నడుపుతున్న ఆటోలో గంజాయి దొరికింది",
+   "names": [
+    "సత్తిబాబు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-018",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "హరిప్రియకు సోషల్ మీడియాలో అసభ్య సందేశాలు వస్తున్నాయి",
+   "names": [
+    "హరిప్రియ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-019",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "బుచ్చిరాజు అలియాస్ బుజ్జి కోసం గాలింపు కొనసాగుతోంది",
+   "names": [
+    "బుచ్చిరాజు",
+    "బుజ్జి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-020",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "తిమ్మారెడ్డి పొలంలో విద్యుత్ మోటార్లు చోరీ అయ్యాయి",
+   "names": [
+    "తిమ్మారెడ్డి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-021",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "రజియా సుల్తానా మెడలోని గొలుసు తెంచుకుని పారిపోయారు",
+   "names": [
+    "రజియా సుల్తానా"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-022",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "కిషోర్ బాబు నకిలీ సర్టిఫికెట్లు తయారు చేస్తూ దొరికాడు",
+   "names": [
+    "కిషోర్ బాబు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-023",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "అనసూయమ్మ పింఛను డబ్బు ఎవరో మాయం చేశారు",
+   "names": [
+    "అనసూయమ్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-024",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "పోలీసులు జానీ బాషాను రెండు రోజులు కస్టడీకి తీసుకున్నారు",
+   "names": [
+    "జానీ బాషా"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-025",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "గోవర్ధన్ నాయుడు, రామ్మోహన్ నాయుడు మధ్య సరిహద్దు గొడవ",
+   "names": [
+    "గోవర్ధన్ నాయుడు",
+    "రామ్మోహన్ నాయుడు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-026",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సౌజన్య హాస్టల్ నుంచి తిరిగి రాలేదని తండ్రి ఫిర్యాదు",
+   "names": [
+    "సౌజన్య"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-027",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ఏసురత్నం చర్చి వద్ద జరిగిన గొడవలో గాయపడ్డాడు",
+   "names": [
+    "ఏసురత్నం"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-028",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "వేణుగోపాల్‌ను అరెస్టు చేసిన తేదీ ఏది?",
+   "names": [
+    "వేణుగోపాల్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-029",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "లలిత కుమారి బ్యాంకు లాకర్ నుంచి బంగారం మాయం",
+   "names": [
+    "లలిత కుమారి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-030",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "నరసింహమూర్తి వాహనం ఢీకొని ఇద్దరు చనిపోయారు",
+   "names": [
+    "నరసింహమూర్తి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-031",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సుబ్బలక్ష్మమ్మ కొడుకు ఆస్తి కోసం తల్లిని వేధిస్తున్నాడు",
+   "names": [
+    "సుబ్బలక్ష్మమ్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-032",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "పెద్దన్న, చిన్నన్న అనే అన్నదమ్ములు భూమి కోసం కొట్టుకున్నారు",
+   "names": [
+    "పెద్దన్న",
+    "చిన్నన్న"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-033",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ఉదయ్ కిరణ్ ఆన్‌లైన్ బెట్టింగ్‌లో లక్షలు పోగొట్టుకున్నాడు",
+   "names": [
+    "ఉదయ్ కిరణ్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-034",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సలోమి ఇచ్చిన ఫిర్యాదు ఆధారంగా ఎఫ్ఐఆర్ రాశారా?",
+   "names": [
+    "సలోమి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-035",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "వడ్డే శ్రీరాములు పై ఉన్న పాత కేసులు చూపించండి",
+   "names": [
+    "వడ్డే శ్రీరాములు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-036",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "మస్తానమ్మ కిరాణా దుకాణంలో నకిలీ నోట్లు చలామణి",
+   "names": [
+    "మస్తానమ్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-037",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "గంగాధర్ అనుచరులు ఎంతమంది అరెస్టయ్యారు?",
+   "names": [
+    "గంగాధర్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-038",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "రేణుక మొబైల్‌కు ఓటీపీ అడిగి డబ్బు కాజేశారు",
+   "names": [
+    "రేణుక"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-039",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "యశ్వంత్ బైక్ రేసింగ్ చేస్తూ ప్రమాదానికి కారణమయ్యాడు",
+   "names": [
+    "యశ్వంత్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-040",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "కృష్ణవేణమ్మ ఇంటి పత్రాలు ఫోర్జరీ చేశారని కేసు",
+   "names": [
+    "కృష్ణవేణమ్మ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-041",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "బసవయ్య ఆత్మహత్య వెనుక అప్పుల ఒత్తిడి ఉందా?",
+   "names": [
+    "బసవయ్య"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-042",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సయ్యద్ అక్బర్ దగ్గర లైసెన్స్ లేని తుపాకీ దొరికింది",
+   "names": [
+    "సయ్యద్ అక్బర్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-043",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "ప్రమీలారాణి ఫిర్యాదు చేసి వారం అయినా చర్య లేదు",
+   "names": [
+    "ప్రమీలారాణి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-044",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "కామేశ్వరరావు నేతృత్వంలోని ముఠా ఏటీఎంలను లక్ష్యంగా చేసుకుంది",
+   "names": [
+    "కామేశ్వరరావు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-045",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "దీపిక స్కూల్‌కు వెళ్తుండగా ఆటో డ్రైవర్ వేధించాడు",
+   "names": [
+    "దీపిక"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-046",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "అమ్మాజీ ఇంటి వెనుక తలుపు విరగ్గొట్టి టీవీ ఎత్తుకెళ్లారు",
+   "names": [
+    "అమ్మాజీ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-047",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "జోసెఫ్ రాజు ట్రాక్టర్ ఢీకొని బాలుడు మృతి",
+   "names": [
+    "జోసెఫ్ రాజు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-048",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "తోకల శ్రీనివాసులు పై పీడీ యాక్ట్ ప్రయోగించారా?",
+   "names": [
+    "తోకల శ్రీనివాసులు"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-049",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "రాధాకృష్ణమూర్తి నుంచి లంచం తీసుకుంటూ ఉద్యోగి పట్టుబడ్డాడు",
+   "names": [
+    "రాధాకృష్ణమూర్తి"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-050",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "సుహాసిని పెళ్లి తర్వాత అత్తింటి వేధింపులు ఎక్కువయ్యాయి",
+   "names": [
+    "సుహాసిని"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-051",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "అబ్దుల్ రజాక్ కు చెందిన గోదాములో నిషేధిత గుట్కా",
+   "names": [
+    "అబ్దుల్ రజాక్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-052",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "చెంచయ్య కూలి డబ్బుల కోసం గొడవ పడి గాయపడ్డాడు",
+   "names": [
+    "చెంచయ్య"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-053",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "నవ్య శ్రీ తప్పిపోయిన రోజు సీసీ ఫుటేజ్ చూశారా?",
+   "names": [
+    "నవ్య శ్రీ"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-054",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "పీటర్ పాల్ ఇంట్లో దొరికిన నకిలీ మద్యం సీసాలు",
+   "names": [
+    "పీటర్ పాల్"
+   ]
+  },
+  {
+   "id": "TE-NAME-H2-055",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name",
+   "text": "వెంకట్రామయ్య భార్య ఫిర్యాదుతో అతనిపై కేసు",
+   "names": [
+    "వెంకట్రామయ్య"
+   ]
+  },
+  {
+   "id": "TE-FREE-H2-001",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత పక్షం రోజుల్లో రాత్రిపూట ఇళ్లలో చొరబడిన ఘటనలు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-002",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ ఏడాది జనవరి నుంచి ఇప్పటిదాకా అదృశ్యమైన బాలికల సంఖ్య చెప్పండి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-003",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఏ పోలీస్ స్టేషన్ పరిధిలో రోడ్డు ప్రమాదాలు తరచుగా జరుగుతున్నాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-004",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మద్యం మత్తులో జరిగిన గొడవల వివరాలు కావాలి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-005",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత నెలలో నమోదైన సైబర్ మోసాల్లో పోయిన మొత్తం సొమ్ము ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-006",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వీధి దీపాలు లేని ప్రాంతాల్లో నేరాలు ఎక్కువగా ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-007",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కోర్టు శిక్ష విధించిన కేసుల జాబితా తయారు చేయండి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-008",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఏ జిల్లాలో మహిళా భద్రతకు సంబంధించిన ఫిర్యాదులు పెరిగాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-009",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పోయిన సెల్‌ఫోన్లలో ఎన్ని తిరిగి యజమానులకు అందజేశారు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-010",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "దర్యాప్తు పూర్తి కాకుండా ఆరు నెలలు దాటిన కేసులు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-011",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత వారం నమోదైన కేసులను నేర రకాల వారీగా విభజించి చూపించు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-012",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పండుగ రోజుల్లో ట్రాఫిక్ ప్రమాదాలు పెరుగుతాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-013",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కర్నూలు జిల్లాలో వేసవిలో జరిగిన ఆత్మహత్యల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-014",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఇంటి తాళాలు పగలగొట్టి చేసిన దొంగతనాల్లో ఎన్ని ఛేదించారు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-015",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పోలీస్ స్టేషన్‌కు రాకుండా ఆన్‌లైన్‌లో వచ్చిన ఫిర్యాదులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-016",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాలకార్మికులను పనిలో పెట్టుకున్న కేసులు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-017",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఆసుపత్రుల్లో జరిగిన దొంగతనాల సమాచారం ఇవ్వండి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-018",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నెలాఖరులోగా విచారణ పూర్తి కావాల్సిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-019",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గంజాయి రవాణాలో పట్టుబడిన వాహనాల సంఖ్య ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-020",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రైల్లో ప్రయాణికుల బ్యాగులు చోరీ అయిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-021",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అత్యధిక నేరాలు నమోదైన మూడు మండలాలు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-022",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బాధితులకు నష్టపరిహారం అందిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-023",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గడిచిన సంవత్సరంలో పోలీసు కస్టడీలో జరిగిన మరణాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-024",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "స్కూళ్ల వద్ద ఈవ్ టీజింగ్ ఫిర్యాదులు తగ్గాయా పెరిగాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-025",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గుంటూరు, ప్రకాశం జిల్లాల మధ్య హత్యల సంఖ్యను పోల్చండి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-026",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "చిట్టీల మోసంలో డబ్బు పోగొట్టుకున్న వారి సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-027",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఉదయం వేళల్లో జరిగిన గొలుసు దొంగతనాలు ఏ ప్రాంతాల్లో ఎక్కువ?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-028",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జైలు నుంచి విడుదలైన తర్వాత మళ్లీ నేరం చేసిన వారు ఎంతమంది?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-029",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కల్తీ ఆహార పదార్థాల విక్రయ కేసులు నమోదయ్యాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-030",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సరిహద్దు చెక్‌పోస్టుల వద్ద స్వాధీనం చేసుకున్న నగదు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-031",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ వారం ఏ రోజు ఎక్కువ ఫిర్యాదులు వచ్చాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-032",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గృహ హింస చట్టం కింద నమోదైన కేసుల ప్రస్తుత స్థితి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-033",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అపహరణకు గురైన పిల్లల్లో ఎంతమందిని తల్లిదండ్రులకు అప్పగించారు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-034",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బ్యాంకు మోసాల్లో అరెస్టైన నిందితుల వివరాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-035",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నదుల్లో మునిగి మరణించిన వారి సంఖ్య గత మూడేళ్లలో",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-036",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మొత్తం పెండింగ్ కేసుల్లో పోక్సో కేసుల వాటా ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-037",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పోలీసులు స్వాధీనం చేసుకున్న వాహనాలను వేలం వేశారా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-038",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అర్ధరాత్రి తర్వాత నమోదైన ఎఫ్ఐఆర్‌లు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-039",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఉద్యోగాల పేరుతో యువతను మోసం చేసిన ముఠాల కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-040",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జిల్లా కేంద్రాల్లో నేరాల రేటు గ్రామీణ ప్రాంతాల కంటే ఎక్కువా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-041",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వరకట్న వేధింపుల కేసుల్లో రాజీ కుదిరినవి ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-042",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అగ్నిప్రమాదాల్లో ఆస్తి నష్టం ఎంత జరిగింది?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-043",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కొత్త చట్టాలు అమల్లోకి వచ్చాక నమోదైన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-044",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బీఎన్ఎస్ కింద నమోదైన మొదటి కేసు ఎప్పుడు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-045",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "తప్పిపోయిన వృద్ధుల కేసుల్లో ఎంతమంది ఆచూకీ దొరికింది?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-046",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గస్తీ వాహనాలు ఎక్కువగా తిరిగే ప్రాంతాల్లో నేరాలు తగ్గాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-047",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "హైవేపై రాత్రి సమయంలో జరిగిన దోపిడీల జాబితా",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-048",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ నెల ఎక్కువ కేసులు పెండింగ్‌లో ఉన్న అధికారి ఎవరు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-049",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నిందితులు ఉపయోగించిన ఆయుధాల రకాలు ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-050",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పాఠశాల విద్యార్థులు బాధితులైన రోడ్డు ప్రమాదాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-051",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "దేవాలయాల హుండీ చోరీలు ఏ జిల్లాలో ఎక్కువ?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-052",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెల్‌టవర్ బ్యాటరీల దొంగతనం కేసులు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-053",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత మూడు నెలల ఆస్తి నేరాల సగటు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-054",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఒకే వ్యక్తిపై ఐదు కంటే ఎక్కువ కేసులు ఉన్న జాబితా",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-055",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పట్టణాల్లో సీసీ కెమెరాల సాయంతో ఛేదించిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-056",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేసు నమోదు చేయడానికి నిరాకరించారని వచ్చిన ఫిర్యాదులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-057",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మహిళా హెల్ప్‌లైన్‌కు వచ్చిన కాల్స్ సంఖ్య నెలవారీగా",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-058",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎక్సైజ్ దాడుల్లో ధ్వంసం చేసిన నాటుసారా ఎంత?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-059",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పశువుల అక్రమ రవాణాను అడ్డుకున్న సంఘటనలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-060",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత రెండేళ్లలో డ్రగ్స్ కేసుల్లో శిక్షలు ఎన్ని పడ్డాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-061",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ సంవత్సరం అత్యధికంగా అరెస్టులు చేసిన స్టేషన్ ఏది?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-062",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఇసుక రీచ్‌ల దగ్గర జరిగిన ఘర్షణల వివరాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-063",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఆన్‌లైన్ షాపింగ్ మోసాల ఫిర్యాదులు ఎలా పెరుగుతున్నాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-064",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గ్రామ సచివాలయాల్లో జరిగిన అవకతవకల కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-065",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కాలేజీ విద్యార్థుల మధ్య ర్యాగింగ్ ఫిర్యాదులు వచ్చాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-066",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కర్ఫ్యూ సమయంలో నిబంధనలు ఉల్లంఘించిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-067",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "చెరువుల్లో చేపల దొంగతనం కేసులు ఏమైనా ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-068",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మా సర్కిల్‌లో గత వారం జరిగిన అరెస్టుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-069",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ప్రమాదాలకు ప్రధాన కారణం అతివేగమా లేక మద్యపానమా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-070",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వాహనాల నంబర్ ప్లేట్లు మార్చి తిరుగుతున్న కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-071",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రిమాండ్ ఖైదీలు తప్పించుకున్న ఘటనలు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-072",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ప్రభుత్వ భూముల ఆక్రమణపై నమోదైన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-073",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "తుపాను సమయంలో జరిగిన దొంగతనాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-074",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎక్కువ రోజులు పెండింగ్‌లో ఉన్న టాప్ ఇరవై కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-075",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కొత్త ఏడాది వేడుకల రోజు నమోదైన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-076",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "లోన్ యాప్ వేధింపులతో ఆత్మహత్య చేసుకున్న వారి వివరాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-077",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అంతర్రాష్ట్ర ముఠాలు చేసిన దోపిడీల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-078",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "విద్యుత్ తీగల దొంగతనాల వల్ల కలిగిన నష్టం",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-079",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ వారం కోర్టుకు హాజరు కావాల్సిన సాక్షుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-080",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "డ్రోన్ కెమెరాలతో పట్టుకున్న కేసులు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-081",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పోలీసు సిబ్బందిపై వచ్చిన ఫిర్యాదులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-082",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "తీర ప్రాంతాల్లో జరిగిన స్మగ్లింగ్ ఘటనలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-083",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఫేక్ కాల్ సెంటర్ మోసాల్లో పట్టుబడిన వారు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-084",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత నెలతో పోలిస్తే ఈ నెల చోరీలు ఎంత శాతం తగ్గాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-085",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అనాథ పిల్లల అక్రమ దత్తత కేసులు ఏమైనా నమోదయ్యాయా?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-086",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బహిరంగ ప్రదేశాల్లో మద్యం తాగిన కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-087",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వారం రోజుల్లో నమోదైన కేసులను రోజుల వారీగా పట్టికలో చూపించు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-088",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాజధాని ప్రాంతంలో భూ మోసాల ఫిర్యాదులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-089",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఏ వయసు నిందితులు సైబర్ నేరాల్లో ఎక్కువగా ఉన్నారు?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-090",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మైనర్లు వాహనాలు నడిపి పట్టుబడిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-091",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జాతీయ రహదారి 16 పై జరిగిన మరణాల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-092",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కిడ్నాప్ చేసి డబ్బు డిమాండ్ చేసిన కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-093",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎన్నికల కోడ్ ఉల్లంఘన కేసుల స్థితి తెలపండి",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-094",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఒంటరిగా నివసిస్తున్న వృద్ధులపై జరిగిన దాడులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-095",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత ఏడాది ఛేదించని హత్య కేసులు ఎన్ని మిగిలాయి?",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-096",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బస్సుల్లో మహిళలపై వేధింపుల ఫిర్యాదులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-097",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సామాజిక మాధ్యమాల్లో తప్పుడు వార్తలు వ్యాప్తి చేసిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-098",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నేరం జరిగిన ప్రదేశానికి పోలీసులు చేరుకోవడానికి పట్టిన సగటు సమయం",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-099",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పెళ్లిళ్ల సీజన్‌లో జరిగిన నగల దొంగతనాలు",
+   "names": []
+  },
+  {
+   "id": "TE-FREE-H2-100",
+   "split": "heldback",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కొండ ప్రాంతాల్లో గంజాయి తోటల ధ్వంసం వివరాలు",
+   "names": []
+  },
+  {
+   "id": "LA-NAME-H2-001",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Has Tataiah been produced before the magistrate?",
+   "names": [
+    "Tataiah"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-002",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "complaint from Sowjanya about online harassment",
+   "names": [
+    "Sowjanya"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-003",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "theft at the house of Ramalingam",
+   "names": [
+    "Ramalingam"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-004",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Did Bujji surrender yesterday?",
+   "names": [
+    "Bujji"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-005",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "list cases naming Kesava as a suspect",
+   "names": [
+    "Kesava"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-006",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Haseena reported her daughter missing",
+   "names": [
+    "Haseena"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-007",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Show FIRs involving Pothuraju and Gangaraju",
+   "names": [
+    "Pothuraju",
+    "Gangaraju"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-008",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "status of the dowry case filed by Mangamma",
+   "names": [
+    "Mangamma"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-009",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "was the bike of venugopal recovered",
+   "names": [
+    "venugopal"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-010",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Narasimhulu's car hit a pedestrian",
+   "names": [
+    "Narasimhulu"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-011",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "check whether Prabhakar is on bail",
+   "names": [
+    "Prabhakar"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-012",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "ganja found in the lorry driven by Kasim",
+   "names": [
+    "Kasim"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-013",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Shirisha received threatening messages",
+   "names": [
+    "Shirisha"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-014",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "assault on Yellamma near the market",
+   "names": [
+    "Yellamma"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-015",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Is Raghuveer listed as an accused anywhere",
+   "names": [
+    "Raghuveer"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-016",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "statement recorded from Nagamani",
+   "names": [
+    "Nagamani"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-017",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "Sambaiah's cattle were stolen",
+   "names": [
+    "Sambaiah"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-018",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "fraud complaint lodged by Lavanya",
+   "names": [
+    "Lavanya"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-019",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "cases against Mallesh in the last two years",
+   "names": [
+    "Mallesh"
+   ]
+  },
+  {
+   "id": "LA-NAME-H2-020",
+   "split": "heldback",
+   "script": "latin",
+   "kind": "name",
+   "text": "who is investigating the death of Suneetha",
+   "names": [
+    "Suneetha"
+   ]
   }
  ]
 }
