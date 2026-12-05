@@ -6,10 +6,11 @@
  * exception). Provider-specific image message formats live only here. Ollama is not a vision provider.
  */
 import type { LlmProviderConfig } from "./llm-provider";
+import { geminiHeaders, geminiGenerationConfig } from "./gemini";
 import { LlmUnavailableError, type LlmUnavailableCause } from "./errors";
 import { maskWithContext, sha256Hex, type MaskContext } from "./pii-masker";
 import {
-  typedFetch, logRoutePrediction, hostOf, renderPrompt, parseJsonContent, maskForLog, UpstreamFailure,
+  typedFetch, safeParse, logRoutePrediction, hostOf, renderPrompt, parseJsonContent, maskForLog, UpstreamFailure,
   JSON_INSTRUCTION, REPAIR_PROMPT, type GatewayInternals,
 } from "./route-call";
 import { logInfo } from "../logging/logger";
@@ -81,12 +82,13 @@ export function buildVisionRequest(
       const parts: unknown[] = [{ inline_data: { mime_type: image.mimeType, data: b64 } }, { text }];
       if (repair) parts.push({ text: REPAIR_PROMPT });
       return {
-        url: `${config.api_base_url}/models/${model}:generateContent?key=${config.api_key_enc}`,
-        headers: { "Content-Type": "application/json" },
+        url: `${config.api_base_url}/models/${model}:generateContent`,
+        headers: geminiHeaders(config.api_key_enc),
         body: {
           system_instruction: { parts: [{ text: sys }] },
           contents: [{ role: "user", parts }],
-          generationConfig: { maxOutputTokens: VISION_MAX_TOKENS, temperature: VISION_TEMPERATURE },
+          // gemini-3*: thinkingConfig + thinking headroom on top of VISION_MAX_TOKENS (AM-GEMINI-31)
+          generationConfig: geminiGenerationConfig(model, VISION_MAX_TOKENS, VISION_TEMPERATURE),
         },
       };
     }
@@ -165,7 +167,8 @@ export async function visionImpl(g: GatewayInternals, req: VisionRequest): Promi
       break;
     }
     g.circuit.success(host);
-    const parsed = adapter.parseResponse(json);
+    const parsed = safeParse(adapter, json, { useCase, provider: config.provider, model });
+    if (!parsed) { cause = "UPSTREAM_STATUS"; break; }
     promptTokens += parsed.promptTokens ?? 0;
     outputTokens += parsed.outputTokens ?? 0;
     lastContent = parsed.content ?? "";

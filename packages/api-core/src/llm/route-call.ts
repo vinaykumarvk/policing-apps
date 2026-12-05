@@ -163,6 +163,21 @@ export async function typedFetch(
   throw last;
 }
 
+/**
+ * adapter.parseResponse that turns an unusable provider reply (e.g. Gemini MAX_TOKENS with no answer text — all
+ * output spent on thinking) into null, so the caller surfaces LLM_UNAVAILABLE instead of an empty answer.
+ */
+export function safeParse(
+  adapter: LlmProviderAdapter, json: unknown, meta: { useCase: LlmUseCase; provider: string; model: string },
+): ReturnType<LlmProviderAdapter["parseResponse"]> | null {
+  try {
+    return adapter.parseResponse(json);
+  } catch (err) {
+    logWarn("llm_unusable_response", { ...meta, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}
+
 /** model_prediction_log insert with prompt_version + input_sha256 (fire-and-forget; never raw input text). */
 export function logRoutePrediction(queryFn: QueryFn, row: PredictionRow): void {
   try {
@@ -259,7 +274,8 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
       break;
     }
     g.circuit.success(host);
-    const parsed = adapter.parseResponse(json);
+    const parsed = safeParse(adapter, json, { useCase, provider, model });
+    if (!parsed) { failCause = "UPSTREAM_STATUS"; break; }
     promptTokens += parsed.promptTokens ?? 0;
     outputTokens += parsed.outputTokens ?? 0;
     lastContent = parsed.content ?? "";

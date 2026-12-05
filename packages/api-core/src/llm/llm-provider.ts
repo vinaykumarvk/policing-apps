@@ -25,6 +25,7 @@ import {
 } from "./route-call";
 import { embedImpl, type EmbedRequest, type EmbedResult } from "./embed";
 import { visionImpl, type VisionRequest, type VisionResult } from "./vision";
+import { geminiHeaders, geminiGenerationConfig, parseGeminiResponse } from "./gemini";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -219,37 +220,26 @@ const ClaudeAdapter: LlmProviderAdapter = {
   },
 };
 
+// Gemini helpers live in gemini.ts (AM-GEMINI-31: x-goog-api-key header, gemini-3* thinkingConfig, non-thought parts joined)
 const GeminiAdapter: LlmProviderAdapter = {
   buildRequest(config, messages, maxTokens, temperature, options) {
     const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : flattenMessages(messages);
     const systemMsg = finalMessages.find((m) => m.role === "system");
     const nonSystem = finalMessages.filter((m) => m.role !== "system");
-    const url = `${config.api_base_url}/models/${config.model_id}:generateContent?key=${config.api_key_enc}`;
     return {
-      url,
-      headers: { "Content-Type": "application/json" },
+      url: `${config.api_base_url}/models/${config.model_id}:generateContent`,
+      headers: geminiHeaders(config.api_key_enc),
       body: {
         ...(systemMsg ? { system_instruction: { parts: [{ text: systemMsg.content }] } } : {}),
         contents: nonSystem.map((m) => ({
           role: m.role === "assistant" ? "model" : "user",
           parts: [{ text: m.content }],
         })),
-        generationConfig: { maxOutputTokens: maxTokens, temperature },
+        generationConfig: geminiGenerationConfig(config.model_id, maxTokens, temperature),
       },
     };
   },
-  parseResponse(json: unknown) {
-    const j = json as Record<string, unknown>;
-    const candidates = j.candidates as Array<Record<string, unknown>>;
-    const content = candidates?.[0]?.content as Record<string, unknown>;
-    const parts = content?.parts as Array<Record<string, unknown>>;
-    const usage = j.usageMetadata as Record<string, number> | undefined;
-    return {
-      content: (parts?.[0]?.text as string) || "",
-      promptTokens: usage?.promptTokenCount,
-      outputTokens: usage?.candidatesTokenCount,
-    };
-  },
+  parseResponse: parseGeminiResponse,
   testPayload() {
     return { messages: [{ role: "user" as const, content: "Reply with: OK" }], maxTokens: 5, temperature: 0 };
   },
@@ -446,7 +436,7 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
       cachedConfig = {
         config_id: "env-fallback-gemini", provider: "gemini", display_name: "Gemini (env)",
         api_base_url: "https://generativelanguage.googleapis.com/v1beta", api_key_enc: geminiKey,
-        model_id: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+        model_id: process.env.GEMINI_MODEL || "gemini-3.1-pro-preview",
         is_active: true, is_default: true, max_tokens: 2048, temperature: 0.3,
         timeout_ms: 30_000, max_retries: 2, config_jsonb: {},
       };
