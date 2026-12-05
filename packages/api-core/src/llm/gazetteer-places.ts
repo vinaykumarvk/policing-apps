@@ -42,15 +42,22 @@ rampachodavaram|salur|cheepurupalli|rajam|amadalavalasa|pathapatnam|sompeta|kani
 చీపురుపల్లి|రాజాం|ఆమదాలవలస|పాతపట్నం|సోంపేట|కనిగిరి|గిద్దలూరు|దర్శి
 `));
 
-/** Multi-word place names, allowed only as whole phrases (whitespace-collapsed, lower-cased). */
+/**
+ * Full official multi-word place names, allowed only as whole phrases (whitespace-collapsed, lower-cased) and only when
+ * not followed by a name-shaped word or preceded by a person cue (LLD FR-004 AM-PPB001-5).
+ */
 export const AP_PLACE_PHRASES: readonly string[] = list(`
 andhra pradesh|tamil nadu|east godavari|west godavari|parvathipuram manyam|alluri sitharama raju|alluri sitarama raju|
-dr. b.r. ambedkar konaseema|b.r. ambedkar konaseema|ambedkar konaseema|sri potti sriramulu nellore|potti sriramulu nellore|
-sri sathya sai|sathya sai|ysr kadapa|y.s.r. kadapa|visakhapatnam range|visakhapatnam city commissionerate|eluru range|
-vijayawada (ntr) commissionerate|ntr commissionerate|vijayawada commissionerate|guntur range|kurnool range|anantapuramu range|
-nagarjuna sagar|
-తూర్పు గోదావరి|పశ్చిమ గోదావరి|పార్వతీపురం మన్యం|అల్లూరి సీతారామరాజు|డా. బి.ఆర్. అంబేద్కర్ కోనసీమ|బి.ఆర్. అంబేద్కర్ కోనసీమ|
-అంబేద్కర్ కోనసీమ|శ్రీ పొట్టి శ్రీరాములు నెల్లూరు|పొట్టి శ్రీరాములు నెల్లూరు|శ్రీ సత్యసాయి|సత్యసాయి|వైఎస్ఆర్ కడప|
-విశాఖపట్నం రేంజ్|విశాఖపట్నం నగర కమిషనరేట్|ఏలూరు రేంజ్|విజయవాడ (ఎన్టీఆర్) కమిషనరేట్|గుంటూరు రేంజ్|కర్నూలు రేంజ్|
-అనంతపురం రేంజ్|నాగార్జున సాగర్
+dr. b.r. ambedkar konaseema|sri potti sriramulu nellore|sri sathya sai|ysr kadapa|y.s.r. kadapa|visakhapatnam range|
+visakhapatnam city commissionerate|eluru range|vijayawada (ntr) commissionerate|ntr commissionerate|vijayawada commissionerate|
+guntur range|kurnool range|anantapuramu range|nagarjuna sagar|
+తూర్పు గోదావరి|పశ్చిమ గోదావరి|పార్వతీపురం మన్యం|అల్లూరి సీతారామరాజు|డా. బి.ఆర్. అంబేద్కర్ కోనసీమ|
+శ్రీ పొట్టి శ్రీరాములు నెల్లూరు|శ్రీ సత్యసాయి|వైఎస్ఆర్ కడప|విశాఖపట్నం రేంజ్|విశాఖపట్నం నగర కమిషనరేట్|ఏలూరు రేంజ్|
+విజయవాడ (ఎన్టీఆర్) కమిషనరేట్|గుంటూరు రేంజ్|కర్నూలు రేంజ్|అనంతపురం రేంజ్|నాగార్జున సాగర్
+`).sort((a, b) => b.length - a.length);
+
+/** Short forms that are also person names: protected only when a place word follows ("Sathya Sai district"). */
+export const AP_PLACE_SHORT_PHRASES: readonly string[] = list(`
+sathya sai|potti sriramulu nellore|b.r. ambedkar konaseema|ambedkar konaseema|
+సత్యసాయి|పొట్టి శ్రీరాములు నెల్లూరు|బి.ఆర్. అంబేద్కర్ కోనసీమ|అంబేద్కర్ కోనసీమ
 `).sort((a, b) => b.length - a.length);

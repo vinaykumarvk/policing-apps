@@ -2,7 +2,7 @@
  "version": 1,
  "purpose": "PPB-001 development set for the PII masker name rules (LLD FR-004 §5.3 AM-PPB001-1). Synthetic names only (combinations of common given names and house names); no real person is referenced. NOT an evaluation set: not derived from apps/kavach-api eval sets.",
  "created": "2026-12-05",
- "split_rule": "Held-back v1 (ids *-H-*, origin heldback-v1) was written before the vocabulary/gazetteer work and scored once; it missed the over-mask target and was then released to tuning (field origin). Held-back v2 (ids *-H2-*, split 'heldback') was written after that single scoring and before any further tuning; it is scored only once, at the end. Tuning used split 'tune' only.",
+ "split_rule": "Held-back v1 (ids *-H-*, origin heldback-v1) was written before the vocabulary/gazetteer work and scored once; it missed the over-mask target and was then released to tuning (field origin). Held-back v2 (ids *-H2-*, split 'heldback') was written after that single scoring and before any further tuning; it was scored once (2026-12-05) and is no longer independent. Held-back v3 (split 'heldback_v3': all-caps, script-glued and multi-line names plus name-free controls) was written for the PPB-001 repair round before any repair fix and is scored once at the end. Tuning used split 'tune' only. Document prose (kind prose / prose_free, origin document): masked in document mode (AM-PPB001-6); slice 'heldback_prose' was written before that change and is scored once.",
  "scoring": "A name mention is recalled when none of its tokens of >= 3 code points remains in the masked text. A name-free item is over-masked when the masked text contains any [PERSON_n] placeholder.",
  "items": [
   {
@@ -5317,6 +5317,845 @@
    "names": [
     "Suneetha"
    ]
+  },
+  {
+   "id": "V3-NAME-001",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "FIR NO 112/2024: ACCUSED VEMURI SATYANARAYANA AND KANDULA PRASAD BEAT THE COMPLAINANT",
+   "names": [
+    "VEMURI SATYANARAYANA",
+    "KANDULA PRASAD"
+   ]
+  },
+  {
+   "id": "V3-NAME-002",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "COMPLAINT GIVEN BY SMT. ANKAMMA W/O PEDDIRAJU, R/O KOTHAPETA",
+   "names": [
+    "ANKAMMA",
+    "PEDDIRAJU"
+   ]
+  },
+  {
+   "id": "V3-NAME-003",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "show all cases against TALLURI NARENDRA",
+   "names": [
+    "TALLURI NARENDRA"
+   ]
+  },
+  {
+   "id": "V3-NAME-004",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "IS SAMBASIVA RAO STILL ABSCONDING",
+   "names": [
+    "SAMBASIVA RAO"
+   ]
+  },
+  {
+   "id": "V3-NAME-005",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "brief: CHINTA VENKATESWARLU stole two goats from the shed",
+   "names": [
+    "CHINTA VENKATESWARLU"
+   ]
+  },
+  {
+   "id": "V3-NAME-006",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "LIST FIRS WHERE YERRAMSETTI KRISHNA IS NAMED",
+   "names": [
+    "YERRAMSETTI KRISHNA"
+   ]
+  },
+  {
+   "id": "V3-NAME-007",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "victim BHOGIREDDY LAKSHMI was taken to hospital",
+   "names": [
+    "BHOGIREDDY LAKSHMI"
+   ]
+  },
+  {
+   "id": "V3-NAME-008",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "D/O MUTHYALA RAJU, AGED 19, MISSING SINCE MONDAY",
+   "names": [
+    "MUTHYALA RAJU"
+   ]
+  },
+  {
+   "id": "V3-NAME-009",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "warrant pending for KARRI APPALANAIDU",
+   "names": [
+    "KARRI APPALANAIDU"
+   ]
+  },
+  {
+   "id": "V3-NAME-010",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "THEFT REPORTED BY NALLAMOTHU SRIDEVI AT 9 PM",
+   "names": [
+    "NALLAMOTHU SRIDEVI"
+   ]
+  },
+  {
+   "id": "V3-NAME-011",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "Accused:\nPeddinti\nRamakrishna",
+   "names": [
+    "Peddinti",
+    "Ramakrishna"
+   ]
+  },
+  {
+   "id": "V3-NAME-012",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "The complainant Mr. Kolli Sures-\nh Babu stated that his bike was stolen",
+   "names": [
+    "Kolli Sures",
+    "Babu"
+   ]
+  },
+  {
+   "id": "V3-NAME-013",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "Witnesses: 1) Gandham Prasad\n2) Mekala Durga Rao",
+   "names": [
+    "Gandham Prasad",
+    "Mekala Durga Rao"
+   ]
+  },
+  {
+   "id": "V3-NAME-014",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "cases against Nadella\nVenkata Ramana",
+   "names": [
+    "Nadella",
+    "Venkata Ramana"
+   ]
+  },
+  {
+   "id": "V3-NAME-015",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "statement of\nRayapati Chiranjeevi recorded",
+   "names": [
+    "Rayapati Chiranjeevi"
+   ]
+  },
+  {
+   "id": "V3-NAME-016",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "complaint against D'Cruz about cheating",
+   "names": [
+    "D'Cruz"
+   ]
+  },
+  {
+   "id": "V3-NAME-017",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name",
+   "text": "FIRs naming Fernandes and McKenzie",
+   "names": [
+    "Fernandes",
+    "McKenzie"
+   ]
+  },
+  {
+   "id": "V3-NAME-018",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "Venkateshకు నోటీసు ఇచ్చారా?",
+   "names": [
+    "Venkatesh"
+   ]
+  },
+  {
+   "id": "V3-NAME-019",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "Lakshmiపై వరకట్న వేధింపుల కేసు",
+   "names": [
+    "Lakshmi"
+   ]
+  },
+  {
+   "id": "V3-NAME-020",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "Kondapalliగారి ఇంట్లో దొంగతనం",
+   "names": [
+    "Kondapalli"
+   ]
+  },
+  {
+   "id": "V3-NAME-021",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "Bhaskarను అరెస్టు చేశారు, Sureshతో కలిసి",
+   "names": [
+    "Bhaskar",
+    "Suresh"
+   ]
+  },
+  {
+   "id": "V3-NAME-022",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "సుబ్బారావు Talluriపై దాడి కేసు",
+   "names": [
+    "సుబ్బారావు",
+    "Talluri"
+   ]
+  },
+  {
+   "id": "V3-NAME-023",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name",
+   "text": "ఈ కేసులో Yesupadamయొక్క పాత్ర ఏమిటి?",
+   "names": [
+    "Yesupadam"
+   ]
+  },
+  {
+   "id": "V3-NAME-024",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "కోడి నాగేశ్వరరావు పై ఎన్ని కేసులు?",
+   "names": [
+    "కోడి",
+    "నాగేశ్వరరావు"
+   ]
+  },
+  {
+   "id": "V3-NAME-025",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "పులి వెంకటరమణ ఇంట్లో చోరీ",
+   "names": [
+    "పులి",
+    "వెంకటరమణ"
+   ]
+  },
+  {
+   "id": "V3-NAME-026",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "నిందితుడు చిన్నారి పరారీలో ఉన్నాడు",
+   "names": [
+    "చిన్నారి"
+   ]
+  },
+  {
+   "id": "V3-NAME-027",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "బంగారం అనే వ్యక్తిపై దాడి",
+   "names": [
+    "బంగారం"
+   ]
+  },
+  {
+   "id": "V3-NAME-028",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "బాధితురాలు ముత్యాలు ఫిర్యాదు చేసింది",
+   "names": [
+    "ముత్యాలు"
+   ]
+  },
+  {
+   "id": "V3-NAME-029",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "సాక్షి\nరాయపాటి శ్రీనివాసరావు",
+   "names": [
+    "రాయపాటి",
+    "శ్రీనివాసరావు"
+   ]
+  },
+  {
+   "id": "V3-NAME-030",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "ఉప్పు సాంబయ్య, మామిడి సుబ్బారావు ఇద్దరిపై కేసు",
+   "names": [
+    "ఉప్పు",
+    "సాంబయ్య",
+    "మామిడి",
+    "సుబ్బారావు"
+   ]
+  },
+  {
+   "id": "V3-NAME-031",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name",
+   "text": "తోట ప్రసాద్‌కు సమన్లు పంపారా?",
+   "names": [
+    "తోట",
+    "ప్రసాద్"
+   ]
+  },
+  {
+   "id": "V3-FREE-001",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "HOW MANY FIRS WERE REGISTERED UNDER NDPS ACT IN GUNTUR DISTRICT",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-002",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "SHOW IPC 379 AND BNS 303 CASES FOR THE LAST MONTH",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-003",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "LIST PENDING CHARGESHEETS IN KURNOOL RANGE",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-004",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "TOTAL ROAD ACCIDENTS ON NH 16 IN DECEMBER",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-005",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "COMPARE THEFT CASES THIS YEAR WITH LAST YEAR",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-006",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "Show cases registered at the\nwomen police station last week",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-007",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "How many cyber fraud complaints came\nthrough the helpline?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-008",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "MOTOR VEHICLE THEFT CASES IN VIJAYAWADA CITY",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-009",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "POCSO CASES PENDING TRIAL IN EAST GODAVARI",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-010",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "CHAIN SNATCHING HOTSPOTS NEAR BUS STAND",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-011",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "Show the SOP for registering a missing person complaint",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-012",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "Number of arrests under the Arms Act this year",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-013",
+   "split": "heldback_v3",
+   "script": "latin",
+   "kind": "name_free",
+   "text": "DISTRICT WISE MURDER COUNT FOR 2024",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-014",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "Gunturలో ఎన్ని దొంగతనం కేసులు?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-015",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "NDPS కేసులు ఎన్ని నమోదయ్యాయి?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-016",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "FIRలు జిల్లాల వారీగా చూపించండి",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-017",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "Vijayawadaలో రోడ్డు ప్రమాదాలు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-018",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "POCSO కేసుల స్థితి ఏమిటి?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-019",
+   "split": "heldback_v3",
+   "script": "mixed",
+   "kind": "name_free",
+   "text": "IPC 379 కింద కేసులు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-020",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "గత నెల\nనమోదైన హత్య కేసులు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-021",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఫోన్ దొంగతనాల కేసులు ఎన్ని ఉన్నాయి?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-022",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "బంగారం దొంగతనం కేసుల్లో రికవరీ ఎంత?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-023",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కోడి పందాల కేసులు ఏ జిల్లాలో ఎక్కువ?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-024",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మామిడి తోటల్లో జరిగిన చోరీలు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-025",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఉప్పు అక్రమ రవాణా కేసులు ఉన్నాయా?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-026",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పులి చర్మం స్మగ్లింగ్ కేసులు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-027",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "చిన్నారుల అదృశ్యం కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-028",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సత్యసాయి జిల్లాలో కేసులు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-029",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "తోటల్లో పనిచేసే కూలీలపై దాడులు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-030",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కొత్త చట్టం కింద నమోదైన కేసులు",
+   "names": []
+  },
+  {
+   "id": "V3-FREE-031",
+   "split": "heldback_v3",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ వారం ౧౨ కేసులు నమోదయ్యాయా?",
+   "names": []
+  },
+  {
+   "id": "PROSE-T-001",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "ఫిర్యాదు అందిన వెంటనే స్టేషన్ హౌస్ ఆఫీసర్ ఎఫ్ఐఆర్ నమోదు చేయాలి. నేరం జరిగిన ప్రదేశాన్ని సందర్శించి సాక్ష్యాలను భద్రపరచాలి. బాధితుల వాంగ్మూలాన్ని వీడియో ద్వారా రికార్డు చేయడం మంచిది.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-002",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "సైబర్ మోసాల విషయంలో బాధితుడు 1930 హెల్ప్‌లైన్‌కు వెంటనే ఫోన్ చేయాలి. బ్యాంకు ఖాతా వివరాలు, లావాదేవీ సంఖ్య, మోసగాళ్ల ఫోన్ నంబర్లను ఫిర్యాదులో పేర్కొనాలి. పోలీసులు సంబంధిత బ్యాంకుకు లేఖ రాసి డబ్బును నిలిపివేయించాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-003",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "మహిళలపై నేరాల కేసుల్లో దర్యాప్తు అరవై రోజుల్లో పూర్తి చేయాలి. బాధితురాలి గుర్తింపు ఎట్టి పరిస్థితుల్లోనూ బహిర్గతం చేయకూడదు. వైద్య పరీక్ష మహిళా వైద్యురాలి సమక్షంలోనే జరగాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-004",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "రోడ్డు ప్రమాదం జరిగినప్పుడు గాయపడిన వారిని గోల్డెన్ అవర్‌లో ఆసుపత్రికి తరలించాలి. ప్రమాద స్థలం ఫోటోలు తీసి, వాహనాల స్థితిని నమోదు చేయాలి. డ్రైవర్ మద్యం సేవించాడా అని బ్రీత్ అనలైజర్‌తో పరీక్షించాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-005",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "స్వాధీనం చేసుకున్న మాదకద్రవ్యాలను ఇద్దరు స్వతంత్ర సాక్షుల సమక్షంలో తూకం వేసి సీలు చేయాలి. నమూనాలను ఫోరెన్సిక్ ప్రయోగశాలకు పంపాలి. పంచనామాలో ప్రతి వివరాన్ని స్పష్టంగా రాయాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-006",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "తప్పిపోయిన పిల్లల కేసుల్లో ఫిర్యాదు అందిన వెంటనే ఎఫ్ఐఆర్ నమోదు చేయాలి. పిల్లల ఫోటోను అన్ని స్టేషన్లకు, రైల్వే పోలీసులకు పంపాలి. ఇరవై నాలుగు గంటల్లో జిల్లా ఎస్పీకి నివేదిక సమర్పించాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-007",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose",
+   "text": "ఈ కేసులో నిందితుడు గొల్లపూడి శ్రీరంగం ఫిర్యాదుదారుని ఇంట్లోకి చొరబడి బంగారు గొలుసు ఎత్తుకెళ్లాడు. ఎస్సై రమేష్ కేసు దర్యాప్తు చేశారు.",
+   "names": [
+    "గొల్లపూడి శ్రీరంగం",
+    "రమేష్"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-008",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose",
+   "text": "సాక్షి వెంకటేశ్వర్లు ఇచ్చిన వాంగ్మూలం ప్రకారం సంఘటన రాత్రి పది గంటలకు జరిగింది. అతని భార్య లక్ష్మీదేవి కూడా అక్కడే ఉంది.",
+   "names": [
+    "వెంకటేశ్వర్లు",
+    "లక్ష్మీదేవి"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-009",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose",
+   "text": "నాగరాజు, సుబ్బారావు ఇద్దరూ కలిసి భూమి పత్రాలను ఫోర్జరీ చేశారని ఫిర్యాదుదారు ఆరోపించారు. పత్రాలను ఫోరెన్సిక్ పరీక్షకు పంపారు.",
+   "names": [
+    "నాగరాజు",
+    "సుబ్బారావు"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-010",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose",
+   "text": "బాధితురాలు పద్మావతి గారు తన కుమారుడు కనిపించడం లేదని ఫిర్యాదు చేశారు. పోలీసులు రెండు బృందాలుగా గాలింపు చేపట్టారు.",
+   "names": [
+    "పద్మావతి"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-011",
+   "split": "tune",
+   "script": "te",
+   "kind": "prose",
+   "text": "కొండపల్లి రవితేజకు చెందిన మోటార్ సైకిల్ బస్టాండ్ దగ్గర దొరికింది. వాహనాన్ని యజమానికి అప్పగించారు.",
+   "names": [
+    "కొండపల్లి రవితేజ"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-012",
+   "split": "tune",
+   "script": "en",
+   "kind": "prose_free",
+   "text": "On receipt of a complaint the Station House Officer shall register the FIR without delay, visit the scene of offence and preserve the evidence. The statement of the victim may be recorded on video.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-013",
+   "split": "tune",
+   "script": "en",
+   "kind": "prose_free",
+   "text": "In cases of cyber fraud the complainant should call the 1930 helpline immediately. The investigating officer shall write to the bank concerned to freeze the beneficiary account.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-014",
+   "split": "tune",
+   "script": "en",
+   "kind": "prose",
+   "text": "The accused Gollapudi Srirangam entered the house of the complainant and took away a gold chain. The case was investigated by SI Ramesh Babu.",
+   "names": [
+    "Gollapudi Srirangam",
+    "Ramesh Babu"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-015",
+   "split": "tune",
+   "script": "en",
+   "kind": "prose",
+   "text": "According to the witness Venkateswarlu, the incident took place at about 10 PM near the canal bund. His wife Lakshmi Devi was also present.",
+   "names": [
+    "Venkateswarlu",
+    "Lakshmi Devi"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-T-016",
+   "split": "tune",
+   "script": "en",
+   "kind": "prose_free",
+   "text": "Seized narcotic drugs shall be weighed and sealed in the presence of two independent witnesses and samples sent to the Forensic Science Laboratory.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-001",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "వరకట్న మరణం కేసుల్లో పోస్టుమార్టం తహసీల్దార్ సమక్షంలో జరగాలి. మృతురాలి తల్లిదండ్రుల వాంగ్మూలాన్ని వెంటనే నమోదు చేయాలి. అత్తమామలు, భర్తపై వచ్చిన ఆరోపణలను పరిశీలించాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-002",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "దొంగిలించబడిన సెల్‌ఫోన్ల కోసం సీఈఐఆర్ పోర్టల్‌లో ఐఎంఈఐ నంబర్‌ను బ్లాక్ చేయాలి. ఫోన్ దొరికిన తర్వాత యజమానికి రశీదు తీసుకుని అప్పగించాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-003",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "గ్రామాల్లో జరిగే భూ వివాదాలు హింసకు దారితీయకుండా రెవెన్యూ అధికారులతో కలిసి ముందస్తు చర్యలు తీసుకోవాలి. ఇరు వర్గాలను స్టేషన్‌కు పిలిపించి బైండోవర్ చేయాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-004",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose_free",
+   "text": "అరెస్టు చేసిన వ్యక్తిని ఇరవై నాలుగు గంటల్లోపు మేజిస్ట్రేట్ ముందు హాజరుపరచాలి. అరెస్టు విషయాన్ని అతని కుటుంబ సభ్యులకు తెలియజేయాలి. అరెస్టు మెమోపై సాక్షి సంతకం తీసుకోవాలి.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-005",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose",
+   "text": "నిందితుడు బొమ్మిడాల ఏసుపాదం గతంలో మూడు దొంగతనం కేసుల్లో అరెస్టయ్యాడు. ఈసారి అతని అనుచరుడు చిన్నబాబుతో కలిసి దుకాణంలో చోరీ చేశాడు.",
+   "names": [
+    "బొమ్మిడాల ఏసుపాదం",
+    "చిన్నబాబు"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-006",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose",
+   "text": "ఈ కేసును సీఐ శ్రీనివాసరావు పర్యవేక్షించారు. ఫిర్యాదుదారు సరోజిని ఇచ్చిన సీసీటీవీ ఫుటేజ్ ఆధారంగా నిందితులను గుర్తించారు.",
+   "names": [
+    "శ్రీనివాసరావు",
+    "సరోజిని"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-007",
+   "split": "heldback_prose",
+   "script": "te",
+   "kind": "prose",
+   "text": "మామిడి సత్యనారాయణ పొలంలో విద్యుత్ మోటార్ చోరీ జరిగింది. పక్క పొలం రైతు అప్పలనాయుడు దొంగలను చూశాడు.",
+   "names": [
+    "మామిడి సత్యనారాయణ",
+    "అప్పలనాయుడు"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-008",
+   "split": "heldback_prose",
+   "script": "en",
+   "kind": "prose_free",
+   "text": "When a person is arrested he shall be produced before the nearest Magistrate within twenty-four hours and a relative shall be informed of the arrest.",
+   "names": [],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-009",
+   "split": "heldback_prose",
+   "script": "en",
+   "kind": "prose",
+   "text": "The complainant Sujatha stated that her neighbour Kodali Suri threatened her with a knife on Sunday evening.",
+   "names": [
+    "Sujatha",
+    "Kodali Suri"
+   ],
+   "origin": "document"
+  },
+  {
+   "id": "PROSE-H-010",
+   "split": "heldback_prose",
+   "script": "en",
+   "kind": "prose_free",
+   "text": "Stolen mobile phones must be blocked on the CEIR portal using the IMEI number, and handed over to the owner on recovery after taking an acknowledgement.",
+   "names": [],
+   "origin": "document"
   }
  ]
 }

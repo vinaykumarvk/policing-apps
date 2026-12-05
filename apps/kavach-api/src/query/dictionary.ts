@@ -34,6 +34,19 @@ export class DictionaryFailedError extends Error {
 }
 
 export const MASTER_ROW_LIMIT = 300;
+
+/**
+ * Code-master tables whose rows may be shown to the model and used as allow-terms (LLD FR-004 AM-PPB001-5, S1). A table
+ * without RLS that is NOT listed is described by its columns only (no rows, no allow-terms), so a person table that
+ * lacks RLS can never leak names through the catalog. Override with KAVACH_DICT_MASTER_TABLES (schema.table, comma list).
+ */
+export const DEFAULT_MASTER_TABLES: readonly string[] = [
+  "cctns.m_act", "cctns.m_court", "cctns.m_crime_head", "cctns.m_district", "cctns.m_police_station", "cctns.m_section",
+  "cctns.m_state", "fixture_cctns_alt.offence_class", "fixture_cctns_alt.unit_master",
+];
+
+/** Master columns that may hold people (officer / owner …): never allow-terms. */
+const PERSON_COLUMN_RE = /(officer|person|accused|victim|complainant|witness|relative|father|mother|husband|wife|guardian|owner|incharge|in_charge)|(^|_)(io|sho)(_|$)/;
 export const MAX_RELATIONS = 200;
 const OMITTED_TYPES = /^(bytea|tsvector|geometry|geography|vector)\b/;
 const CELL_MAX = 60;
@@ -53,7 +66,8 @@ export function shortType(t: string): string {
 interface RelRow { schema: string; name: string; relkind: string; rls: boolean; comment: string | null; est_rows: string | number; oid: string | number }
 
 /** One read-only discovery transaction as kavach_query (§6.2). */
-export async function discover(pool: Pool): Promise<{ tables: DictTable[]; problems: string[] }> {
+export async function discover(pool: Pool, opts?: { masterTables?: readonly string[] }): Promise<{ tables: DictTable[]; problems: string[] }> {
+  const masterTables = new Set((opts?.masterTables ?? DEFAULT_MASTER_TABLES).map((t) => t.toLowerCase()));
   const c = await pool.connect();
   const problems: string[] = [];
   try {
@@ -68,7 +82,8 @@ export async function discover(pool: Pool): Promise<{ tables: DictTable[]; probl
     const byOid = new Map<string, DictTable>();
     for (const r of rels) {
       byOid.set(String(r.oid), {
-        schema: r.schema, name: r.name, qualified: `${r.schema}.${r.name}`, comment: r.comment, isMaster: !r.rls, rlsEnabled: r.rls,
+        schema: r.schema, name: r.name, qualified: `${r.schema}.${r.name}`, comment: r.comment,
+        isMaster: !r.rls && masterTables.has(`${r.schema}.${r.name}`.toLowerCase()), rlsEnabled: r.rls,
         columns: [], foreignKeys: [],
       });
     }
@@ -161,8 +176,8 @@ export function allowTermsOf(tables: DictTable[]): string[] {
   for (const t of tables) {
     if (!t.isMaster || !t.codeRows) continue;
     for (const r of t.codeRows) {
-      for (const v of Object.values(r)) {
-        if (typeof v !== "string") continue;
+      for (const [col, v] of Object.entries(r)) {
+        if (typeof v !== "string" || PERSON_COLUMN_RE.test(col.toLowerCase())) continue;
         const s = v.trim().toLowerCase();
         if (s.length >= 3) out.add(s);
       }
@@ -277,7 +292,7 @@ export function columnHintsFor(d: DataDictionary, tables: string[], resultColumn
   return hints;
 }
 
-export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: number; now?: () => number }): DictionaryService {
+export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: number; now?: () => number; masterTables?: readonly string[] }): DictionaryService {
   const now = opts.now ?? (() => Date.now());
   let snapshot: DataDictionary | null = null;
   let builtAtMs = 0;
@@ -288,7 +303,7 @@ export function createDictionaryService(opts: { queryPool: Pool; ttlSeconds: num
     const prev = st;
     st = { ...prev, state: snapshot ? prev.state : "building" };
     try {
-      const { tables, problems } = await discover(opts.queryPool);
+      const { tables, problems } = await discover(opts.queryPool, { masterTables: opts.masterTables });
       if (problems.length) throw new DictionaryFailedError(problems);
       const schemas = [...new Set(tables.map((t) => t.schema))].sort();
       const base = { schemas, tables };

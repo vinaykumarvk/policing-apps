@@ -125,7 +125,10 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   // FR-004 §4.4 steps 1-2: gateway, AST parser, live data dictionary (a failed first build fails closed, D-4.9)
   await initSqlParser();
   const llm = overrides.llmProvider ?? createLlmProvider({ queryFn: kavachQueryFn });
-  const dictionary = createDictionaryService({ queryPool, ttlSeconds: config.dictionaryTtlSeconds, now: () => now().getTime() });
+  const dictionary = createDictionaryService({
+    queryPool, ttlSeconds: config.dictionaryTtlSeconds, now: () => now().getTime(),
+    ...(config.dictionaryMasterTables ? { masterTables: config.dictionaryMasterTables } : {}),
+  });
   await dictionary.refresh();
   const store = overrides.objectStore ?? createObjectStore();
   const nlDeps = buildKavachNlDeps({

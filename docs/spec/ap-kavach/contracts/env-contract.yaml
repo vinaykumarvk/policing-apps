@@ -1072,6 +1072,23 @@ variables:
   origin: proposed (not in architecture §6)
   description: Data-dictionary cache TTL; a new column appears after ≤ TTL with no code change.
   example: null
+- id: ENV-KAVACH_DICT_MASTER_TABLES
+  version: 1
+  source_requirement:
+  - AC-004-3
+  - BR-G2
+  - PPB-001
+  depends_on:
+  - INT-CCTNS-QUERY-DB
+  status: active
+  name: KAVACH_DICT_MASTER_TABLES
+  services: *id002
+  kind: config
+  required: optional
+  default: cctns.m_act,cctns.m_court,cctns.m_crime_head,cctns.m_district,cctns.m_police_station,cctns.m_section,cctns.m_state,fixture_cctns_alt.offence_class,fixture_cctns_alt.unit_master
+  origin: proposed (LLD FR-004 AM-PPB001-5, security review S1)
+  description: Comma list of schema.table code masters whose rows (<= 300) are shown to the model as code lists and become masking allow-terms. A table without RLS that is not listed is described by its columns only. Person-like master columns (officer, owner ...) never become allow-terms.
+  example: cctns.m_district,cctns.m_police_station
 - id: ENV-KAVACH_SCOPE_REFRESH_SECONDS
   version: 2
   source_requirement:

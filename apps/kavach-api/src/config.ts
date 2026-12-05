@@ -18,6 +18,8 @@ export interface KavachConfig {
   queryDatabaseUrl: string;
   queryStatementTimeoutMs: number;
   dictionaryTtlSeconds: number;
+  /** KAVACH_DICT_MASTER_TABLES (AM-PPB001-5): schema.table list of code masters; unset = DEFAULT_MASTER_TABLES */
+  dictionaryMasterTables?: string[];
   /** IMAGE_POLICY (FR-006 D-6.2; testing = UD-001 unmasked images to the vision API; restricted = refuse all, AMB-08) */
   imagePolicy: ImagePolicy;
   /** Platform launch / delegation token verification (FR-015 WP-1, AM-015-3). */
@@ -107,6 +109,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
     queryDatabaseUrl,
     queryStatementTimeoutMs: intInRange(env, "QUERY_STATEMENT_TIMEOUT_MS", 10000, 1000, 60000),
     dictionaryTtlSeconds: intInRange(env, "KAVACH_DICTIONARY_TTL_SECONDS", 600, 30, 86400),
+    ...(env.KAVACH_DICT_MASTER_TABLES?.trim()
+      ? { dictionaryMasterTables: env.KAVACH_DICT_MASTER_TABLES.split(",").map((s) => s.trim()).filter(Boolean) }
+      : {}),
     imagePolicy,
     ...(env.PLATFORM_TOKEN_PUBLIC_KEYS ? { platformTokenPublicKeys: env.PLATFORM_TOKEN_PUBLIC_KEYS } : {}),
     ...(env.PLATFORM_TOKEN_JWKS_URL ? { platformTokenJwksUrl: env.PLATFORM_TOKEN_JWKS_URL } : {}),
