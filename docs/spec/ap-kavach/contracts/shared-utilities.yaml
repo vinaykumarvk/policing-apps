@@ -2,7 +2,7 @@
 # Implement once, reuse everywhere. A parallel re-implementation of any of these in an app is a review defect.
 contract:
   id: CONTRACT-SHARED-UTILITIES
-  version: 9
+  version: 10
   source_requirement: [AC-004-2, AC-004-6, AC-012-6, BR-G2, NFR-5]
   depends_on: [CONTRACT-API, CONTRACT-ERROR-TAXONOMY, CONTRACT-STATE-MACHINES]
   status: active
@@ -194,8 +194,8 @@ utilities:
     tests: [TS-FR004-UNIT-02, TS-FR004-SCOPE-01]
 
   - id: SU-PII-MASKER
-    version: 3
-    source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1, "requirements.md §9 AMB-22"]
+    version: 4
+    source_requirement: [BR-G2, "policing-project-context rule 2", AC-004-1, "requirements.md §9 AMB-22", PPB-001, "LLD FR-004 AM-PPB001-1..4"]
     depends_on: []
     status: active
     package: packages/api-core/src/llm/pii-masker.ts (new; port of IQW privacy.py pattern)
@@ -217,7 +217,10 @@ utilities:
     rules:
       - "Applied inside the gateway to every text message for every use case — callers cannot opt out."
       - "The token→value map is per request, server-side only, discarded when the response is sent (AMB-22)."
-      - "RESIDUAL RISK (accepted for the synthetic-data phase only — BLOCKER BEFORE ANY REAL DATA): Telugu (or English) person names that appear without a cue word and are not in knownValues can pass to the LLM unmasked (LLD FR-004 D-4.10, FR-005). Must be closed (e.g. NER / gazetteer masking) before real data is processed; tracked in OPEN-ISSUES."
+      - "v4 (PPB-001, 2026-12-05): name heuristics are default-deny for Telugu script — every Telugu-script token that is not ordinary vocabulary (packages/api-core/src/llm/gazetteer-te.ts incl. case suffixes, oblique forms and productive verb / plural endings), a numeral, an AP place (gazetteer-places.ts) or a caller allow-term is masked as PERSON_NAME; adjacent tokens merge; a trailing case marker stays outside the placeholder. Latin script adds a name gazetteer (gazetteer-names.ts; spelling keys and two-name compounds) and a preposition rule. Multi-word allow phrases are protected whole. maskRows applies the name heuristics to non-hinted string columns. (LLD FR-004 AM-PPB001-1/2)"
+      - "Callers can still only ADD allow-terms / known values; heuristics:false stays limited to template and catalog parts. Allow-terms never switch masking off: a word missing from every list is masked (fail-closed)."
+      - "Measured (LLD FR-004 AM-PPB001-3, test pii-masker-metrics): Telugu-script name recall 100 % and Latin single-token 85.7 % on an unseen held-back slice (target >= 98 % / >= 90 %); name-free Telugu queries with any [PERSON_n] 17 % unseen (target <= 5 %, NOT met — accuracy cost, not a privacy leak)."
+      - "RESIDUAL RISK (LLD FR-004 AM-PPB001-4): a person name still passes unmasked when it is an ordinary Telugu word / AP place / caller allow-term typed on its own (house names such as తోట, a name identical to a district), a Latin single token outside the gazetteer that is lower-case or not after a relation word, or a name in another script. Over-masking of ordinary Telugu prose (documents) reduces answer quality only."
       - "Deterministic placeholders per call ([PERSON_1], [PHONE_2]) so the model can still refer to them."
       - "Telugu script names and addresses covered (column hints from the data dictionary: name_te, address_text)."
       - "Images are not masked under IMAGE_POLICY=testing (BR-G2 exception); restricted policy may add face/plate blurring later."
