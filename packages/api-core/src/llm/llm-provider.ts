@@ -48,8 +48,11 @@ export type LlmUseCase =
   | "VISION_ANALYSIS"
   | "EMBEDDING";
 
-/** Where a text part came from: template/catalog parts skip name heuristics; user/data parts get them. */
-export type PartSource = "template" | "catalog" | "user" | "data";
+/**
+ * Where a text part came from. template: regex kinds only. catalog / document: name rules in document mode
+ * (AM-PPB001-6: Telugu unknown words masked only with name evidence). user / data: strict name rules.
+ */
+export type PartSource = "template" | "catalog" | "user" | "data" | "document";
 export interface LlmTextPart { type: "text"; text: string; source: PartSource }
 export interface LlmImagePart { type: "image"; bytes: Buffer; mimeType: "image/jpeg" | "image/png" | "image/webp"; sha256: string }
 

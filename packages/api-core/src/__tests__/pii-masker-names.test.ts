@@ -49,12 +49,15 @@ describe("Telugu default-deny (AM-PPB001-1)", () => {
       "ఈ సంవత్సరం జిల్లాల వారీగా హత్య కేసుల సంఖ్య చూపించండి",
       "పెండింగ్‌లో ఉన్న చార్జిషీట్ల జాబితా ఇవ్వండి",
       "2024లో పోక్సో కేసులు ఎన్ని నమోదయ్యాయి?",
-      "౨౦౨౪ లో కేసులు",
     ]) {
       const ctx = createMaskContext("t");
       expect(maskWithContext(q, ctx), q).toBe(q);
       expect(ctx.map.size).toBe(0);
     }
+  });
+
+  it("Telugu digits are normalised to ASCII, nothing else changes (AM-PPB001-5)", () => {
+    expect(maskWithContext("౨౦౨౪ లో కేసులు", createMaskContext("t"))).toBe("2024 లో కేసులు");
   });
 
   it("an unknown Telugu word is masked (fail-closed), even when it is not a name", () => {
@@ -245,7 +248,7 @@ describe("vocabulary never contains the simulator's given names", () => {
   });
 
   it("listed given names are not exact vocabulary (except the reviewed name-like words)", () => {
-    const allowedOverlap = new Set(["కొత్త", "బండి", "తోట", "మేకల", "గుర్రం", "పులి", "కోట", "చింత", "కొండ", "గుడి", "బొమ్మ", "ఉప్పు", "నల్ల", "ఎర్ర", "కత్తి", "పల్లె", "చెరుకు", "గొర్రె", "మామిడి", "శక్తి"]);
+    const allowedOverlap = new Set(["కొత్త", "బండి", "తోట", "మేకల", "గుర్రం", "పులి", "కోట", "చింత", "కొండ", "గుడి", "బొమ్మ", "ఉప్పు", "నల్ల", "ఎర్ర", "కత్తి", "పల్లె", "చెరుకు", "గొర్రె", "మామిడి", "శక్తి", "చిన్నారి", "బంగారం", "ముత్యాలు", "వజ్రం", "కనకం", "సత్యం", "కోడి", "పండు"]);
     for (const n of TE_GIVEN_NAMES) if (!allowedOverlap.has(n)) expect(TE_VOCAB.has(n), n).toBe(false);
   });
 });

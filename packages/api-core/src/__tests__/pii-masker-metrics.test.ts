@@ -21,7 +21,16 @@ import { createMaskContext, maskWithContext } from "../llm/pii-masker";
 /** Telugu over-mask of held-back v2 at its single independent scoring (ratchet; LLD AM-PPB001-3). */
 const HELDBACK_V2_INDEPENDENT_TE_OVERMASK = 17;
 
-type Item = { id: string; split: "tune" | "heldback"; script: "te" | "latin"; kind: "name" | "name_free"; text: string; names: string[] };
+/**
+ * Held-back v3 and document prose were scored once (2026-12-05, before the last fixes): v3 Telugu recall 100 %, Latin
+ * 96.8 %, Telugu over-mask 33.3 % (4/12), English / mixed 0 %; prose recall 87.5 %, prose words masked 0.8 %. Fixes made
+ * after that scoring knew the misses, so these slices are no longer independent (LLD FR-004 AM-PPB001-5/6).
+ */
+/** Held-back v3 over-mask limits (targets of AM-PPB001-3: Telugu <= 5 %, English / mixed <= 10 %). */
+const V3_TE_OVERMASK_MAX = 5;
+const V3_EN_OVERMASK_MAX = 10;
+
+type Item = { id: string; split: "tune" | "heldback" | "heldback_v3" | "heldback_prose"; script: "te" | "latin" | "mixed" | "en"; kind: "name" | "name_free" | "prose" | "prose_free"; text: string; names: string[] };
 
 const DEV = JSON.parse(readFileSync(join(__dirname, "../../test/fixtures/pii-names-dev.json"), "utf8")) as { items: Item[] };
 const SIM = join(__dirname, "../../../../apps/cctns-simulator/data");
@@ -45,6 +54,7 @@ function score(items: Item[], allowTerms: string[]) {
   const cells: Record<string, Cell> = {};
   const cell = (k: string) => (cells[k] ??= { n: 0, ok: 0, misses: [] });
   for (const it of items) {
+    if (it.kind !== "name" && it.kind !== "name_free") continue; // document prose is scored by scoreProse
     const ctx = createMaskContext(`metrics-${it.id}`, { allowTerms });
     const out = maskWithContext(it.text, ctx, { origin: "question" });
     if (it.kind === "name") {
@@ -80,7 +90,7 @@ describe("PPB-001 name-masking metrics on the development set", () => {
     expect(teNames).toBeGreaterThanOrEqual(150);
     expect(laNames).toBeGreaterThanOrEqual(50);
     expect(teFree).toBeGreaterThanOrEqual(150);
-    const held = DEV.items.filter((i) => i.split === "heldback").length;
+    const held = DEV.items.filter((i) => i.split !== "tune").length;
     expect(held / DEV.items.length).toBeGreaterThanOrEqual(0.3);
   });
 
@@ -96,5 +106,78 @@ describe("PPB-001 name-masking metrics on the development set", () => {
         if (m.enFree) expect(m.enOvermask).toBeLessThanOrEqual(10);
       });
     }
+  }
+});
+
+/**
+ * Held-back v3 (repair round, AM-PPB001-5): all-caps, script-glued and multi-line names plus name-free controls,
+ * written before the repair fixes and scored once. A mention counts as Telugu when it contains Telugu script.
+ */
+function scoreV3(items: Item[], allowTerms: string[]) {
+  let teN = 0, teOk = 0, laN = 0, laOk = 0, teFree = 0, teOver = 0, laFree = 0, laOver = 0;
+  const misses: string[] = [];
+  for (const it of items) {
+    const ctx = createMaskContext(`v3-${it.id}`, { allowTerms });
+    const out = maskWithContext(it.text, ctx, { origin: "question" });
+    if (it.kind === "name") {
+      for (const nm of it.names) {
+        const ok = nameTokens(nm).every((t) => !out.includes(t));
+        if (/[ఀ-౿]/u.test(nm)) { teN++; if (ok) teOk++; } else { laN++; if (ok) laOk++; }
+        if (!ok) misses.push(it.id);
+      }
+    } else if (it.script === "te") {
+      teFree++; if (/\[PERSON_\d+\]/.test(out)) { teOver++; misses.push(it.id); }
+    } else {
+      laFree++; if (/\[PERSON_\d+\]/.test(out)) { laOver++; misses.push(it.id); }
+    }
+  }
+  const pct = (a: number, n: number) => (n ? Math.round((1000 * a) / n) / 10 : NaN);
+  return { teRecall: pct(teOk, teN), teMentions: teN, latinRecall: pct(laOk, laN), latinMentions: laN,
+    teOvermask: pct(teOver, teFree), teFree, mixedEnOvermask: pct(laOver, laFree), mixedEnFree: laFree, misses };
+}
+
+describe("PPB-001 repair: held-back v3 (all-caps, glued-script, multi-line)", () => {
+  for (const [config, allowTerms] of [["nl-query (dictionary allow-terms)", dictionaryAllowTerms()], ["documents (built-in lists only)", [] as string[]]] as const) {
+    it(`${config} — held-back v3 meets the thresholds`, () => {
+      const m = scoreV3(DEV.items.filter((i) => i.split === "heldback_v3"), allowTerms);
+      console.log(`PII_NAME_METRICS ${JSON.stringify({ config, split: "heldback_v3", ...m })}`);
+      expect(m.teRecall).toBeGreaterThanOrEqual(98);
+      expect(m.latinRecall).toBeGreaterThanOrEqual(90);
+      expect(m.teOvermask).toBeLessThanOrEqual(V3_TE_OVERMASK_MAX);
+      expect(m.mixedEnOvermask).toBeLessThanOrEqual(V3_EN_OVERMASK_MAX);
+    });
+  }
+});
+
+/**
+ * Document prose (AM-PPB001-6): masked with origin "document" (document mode). Name recall per mention; over-masking as
+ * the share of words of name-free paragraphs replaced by a placeholder. Targets: recall >= 90 %, words masked <= 5 %.
+ */
+function scoreProse(items: Item[]) {
+  const WORD = /[ఀ-౿][ఀ-౿\u200c\u200d]*|[A-Za-z]+/gu;
+  let n = 0, ok = 0, words = 0, masked = 0;
+  const misses: string[] = [];
+  for (const it of items) {
+    const out = maskWithContext(it.text, createMaskContext(`prose-${it.id}`), { origin: "document" });
+    if (it.kind === "prose") {
+      for (const nm of it.names) { n++; if (nameTokens(nm).every((t) => !out.includes(t))) ok++; else misses.push(it.id); }
+    } else {
+      const before = (it.text.match(WORD) ?? []).length;
+      const after = (out.replace(/\[[A-Z]+_\d+\]/g, "").match(WORD) ?? []).length;
+      words += before; masked += before - after;
+      if (before !== after) misses.push(it.id);
+    }
+  }
+  return { proseRecall: n ? Math.round((1000 * ok) / n) / 10 : NaN, mentions: n, wordsMaskedPct: words ? Math.round((1000 * masked) / words) / 10 : NaN, words, misses };
+}
+
+describe("PPB-001 repair: document prose (document masking mode)", () => {
+  for (const split of ["tune", "heldback_prose"] as const) {
+    it(`${split} prose meets the thresholds`, () => {
+      const m = scoreProse(DEV.items.filter((i) => i.split === split && (i.kind === "prose" || i.kind === "prose_free")));
+      console.log(`PII_NAME_METRICS ${JSON.stringify({ config: "documents (document mode)", split, ...m })}`);
+      expect(m.proseRecall).toBeGreaterThanOrEqual(90);
+      expect(m.wordsMaskedPct).toBeLessThanOrEqual(5);
+    });
   }
 });

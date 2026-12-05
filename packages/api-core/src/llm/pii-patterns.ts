@@ -40,11 +40,12 @@ export const REGEX_KINDS: Array<{ kind: PiiKind; re: RegExp }> = [
   // fourth char includes X (AMB-02)
   { kind: "PAN", re: /\b[A-Z]{3}[ABCFGHLJPTKX][A-Z]\d{4}[A-Z]\b/gu },
   { kind: "IFSC", re: /\b(?:[A-Z]{4}0[A-Z0-9]{6}|TEST[A-Z0-9]{7})\b/gu },
-  // any 12 digits in 4-4-4 grouping, Verhoeff-valid or not
-  { kind: "AADHAAR", re: /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/gu },
-  { kind: "PHONE", re: /(?:\+91[ -]?)?\b[6-9]\d{4}[ -]?\d{5}\b/gu },
+  // any 12 digits in 4-4-4 grouping (space, hyphen or dot), Verhoeff-valid or not; digits are ASCII after normalisation
+  { kind: "AADHAAR", re: /(?<!\d)\d{4}[ .-]?\d{4}[ .-]?\d{4}(?!\d)/gu },
+  // 10 digits from 6-9 with any single space / hyphen / dot between digits, glued to letters allowed (AM-PPB001-5)
+  { kind: "PHONE", re: /(?:\+?91[ .-]?)?(?<!\d)[6-9](?:[ .-]?\d){9}(?!\d)/gu },
   { kind: "VEHICLE_REG", re: /\b[A-Z]{2}[ -]?\d{1,2}[ -]?[A-Z]{0,3}[ -]?\d{4}\b/gu },
-  { kind: "BANK_ACCOUNT", re: /\b\d{9,18}\b/gu },
+  { kind: "BANK_ACCOUNT", re: /(?<!\d)\d{9,18}(?!\d)/gu },
   {
     kind: "ADDRESS",
     re: /(?:\b(?:H\.?\s?No|D\.?\s?No|Door\s?No|Flat\s?No|Plot\s?No)\b|#\s?\d)[^,\n]{0,60}(?:,[^,\n]{1,40}){0,3}/gu,
@@ -63,8 +64,11 @@ export const TE_NAME_CUES = [
   "ఫిర్యాదుదారు", "నిందితురాలు", "నిందితుడు", "బాధితురాలు", "బాధితుడు", "శ్రీమతి", "సాక్షి", "పేరు", "శ్రీ",
 ];
 
-/** One name token: a capitalised Latin word or a run of Telugu-block characters. */
-export const NAME_TOKEN_RE = /[A-Z][a-z]+|[ఀ-౿]+/uy;
+/**
+ * One name token after a cue: a capitalised Latin word (incl. D'Souza, O'Brien, McDougall), an all-caps word, or a run
+ * of Telugu-block characters.
+ */
+export const NAME_TOKEN_RE = /(?:[A-Z](?:'[A-Z])?[a-z]+(?:[A-Z][a-z]+)?|[A-Z]{2,}(?:'[A-Z]+)?)(?![A-Za-z])|[ఀ-౿]+/uy;
 export const LATIN_CAP_TOKEN_RE = /^[A-Z][a-z]+$/u;
 export const TELUGU_RE = /[ఀ-౿]/u;
 

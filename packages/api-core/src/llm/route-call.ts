@@ -205,7 +205,8 @@ export function maskForLog(text: string, ctx: MaskContext): string {
     allowTerms: ctx.allowTerms,
     knownValues: new Map(ctx.knownValues ?? []),
   };
-  return maskWithContext(text, scratch, { heuristics: false });
+  // AM-PPB001-5 (S3): model output may echo or invent names, so the log copy gets the name rules too
+  return maskWithContext(text, scratch, { heuristics: true, origin: "other" });
 }
 
 // ── llmRoute ────────────────────────────────────────────────────────────────
@@ -226,7 +227,12 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
   const system = renderPrompt(prompt.text, req.vars);
   const maskedSystem = maskWithContext(system, ctx, { heuristics: false });
   const maskedParts = req.parts.map((p) =>
-    maskWithContext(p.text, ctx, { heuristics: p.source === "user" || p.source === "data" }),
+    // AM-PPB001-5 (S1/S2): catalog parts (code lists, document titles) get the name rules too; only the versioned
+    // prompt template is masked with regex kinds alone
+    maskWithContext(p.text, ctx, {
+      heuristics: p.source !== "template",
+      ...(p.source === "catalog" || p.source === "document" ? { mode: "document" as const } : {}),
+    }),
   );
   const maskedUser = maskedParts.join("\n\n");
 

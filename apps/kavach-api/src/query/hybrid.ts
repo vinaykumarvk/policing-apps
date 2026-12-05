@@ -24,9 +24,10 @@ export function buildHybridHooks(d: HybridDeps): NlHybridHooks {
     decide: (i) => decideRoute(d, { maskedQuestion: i.maskedQuestion, requested: i.requested, ctx: i.ctx }),
     retrieve: (maskedQuestion, ctx) => retrieve(d, maskedQuestion, ctx),
     async answerFromDocs(i) {
-      const parts: Array<{ type: "text"; source: "user" | "data"; text: string }> = [
+      const parts: Array<{ type: "text"; source: "user" | "data" | "document"; text: string }> = [
         { type: "text", source: "user", text: `QUESTION: ${i.maskedQuestion}` },
-        ...i.chunks.map((c, k) => ({ type: "text" as const, source: "data" as const, text: excerptPart(k + 1, c) })),
+        // document excerpts: document masking mode (LLD FR-005 AM-005-PPB001-2)
+        ...i.chunks.map((c, k) => ({ type: "text" as const, source: "document" as const, text: excerptPart(k + 1, c) })),
       ];
       if (i.sqlFacts) {
         parts.push({
