@@ -134,13 +134,13 @@ File sha256 `85f94315d3992f49a8598b06e444fa0c022526ed79cfee692f7ce813541a1254`; 
 
 | id | lang | columns | expected rows | documents (sha256 prefix) | document fact the answer needs (where, checked by the author in the extracted text) |
 |---|---|---|---|---|---|
-| M-01 | en | kg | 320.762 | 3c67a4a784c0 (NDPS Gazette + commentary) | s.50(1): may require to be taken to the nearest Gazetted Officer or Magistrate |
+| M-01 | en | kg | 320.762 | 236331557c65 (NDPS Gazette + commentary) | s.50(1): may require to be taken to the nearest Gazetted Officer or Magistrate |
 | M-02 | en | firs | 4 | e49f17489974 (wp POCSO) | "Mandatory reporting": failure to report → imprisonment up to six months and/or fine |
 | M-03 | en | firs | 3 | fae168dd7d4f (wp IT Act) | 66D: imprisonment up to three years and/or fine up to ₹1,00,000 |
 | M-04 | te | firs | 24 | 3b51bdf2187a (wp Motor Vehicles Act) | claims decided in the Motor Accident Claims Tribunal |
-| M-05 | en | firs | 8 | 7d10cbb7628e (wp FIR), 78e1e91ed5d9 (BNSS + commentary) | s.173: information may be given irrespective of the area where the offence was committed (Zero FIR) |
-| M-06 | en | arrests | 118 | 78e1e91ed5d9 (BNSS + commentary) | s.58: not more than 24 hours, excluding journey time to the Magistrate |
-| M-07 | en | firs | 249 | 78e1e91ed5d9 (BNSS + commentary) | s.193(2): within two months from the date the information was recorded |
+| M-05 | en | firs | 8 | 7d10cbb7628e (wp FIR), 5c6a7a4c7180 (BNSS + commentary) | s.173: information may be given irrespective of the area where the offence was committed (Zero FIR) |
+| M-06 | en | arrests | 118 | 5c6a7a4c7180 (BNSS + commentary) | s.58: not more than 24 hours, excluding journey time to the Magistrate |
+| M-07 | en | firs | 249 | 5c6a7a4c7180 (BNSS + commentary) | s.193(2): within two months from the date the information was recorded |
 | M-08 | te | firs | 32 | e27f097f962f (te గృహ హింస), 35374c864a3c (wp Dowry) | Protection of Women from Domestic Violence Act passed in 2005 |
 | M-09 | te | victims | 28 | 35374c864a3c (wp Dowry) | Section 498A upheld by the Supreme Court in 2005 |
 | M-10 | te | firs | 1 | 5b1e5f80bf45 (wp NDPS) | commercial quantity: RI 10–20 years and fine ₹1–2 lakh |
@@ -156,8 +156,8 @@ ones).
 
 | file | sha256 | type / lang | source (retrieved 2026-12-05) | licence |
 |---|---|---|---|---|
-| bnss-2023-gazette.pdf | 78e1e91ed5d9054a0d29e76ec239ebfd0fa56dc96d63fbb020d984eb49d759e2 (2,065,557 bytes, 254 pp = 5 pp commentary + 249 pp Gazette) | ACT / en | Gazette of India Extraordinary No. 54 (CG-DL-E-25122023-250884), PRS mirror https://prsindia.org/files/bills_acts/bills_parliament/2023/The%20Bharatiya%20Nagarik%20Suraksha%20Sanhita,%202023.pdf (India Code returned HTTP 504); Gazette original sha256 5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe | Govt of India Act / Gazette reproduced unchanged together with original commentary; Copyright Act 1957 s.52(1)(q)(ii) — see licence note below |
-| ndps-act-1985-gazette.pdf | 3c67a4a784c0f3f052b848e16381fac28312a51e3f0038efefcb2ed2735bd723 (2,004,832 bytes, 38 pp = 4 pp commentary + 34 pp Gazette) | ACT / en | Gazette of India Extraordinary No. 75, 16-09-1985 (as enacted), https://narcoticsindia.nic.in/legislation/ndpsact.pdf; Gazette original sha256 cda410d22d910bb293c9765e1e3c7e16fbf89e18d4e413953aa54e627b1d9a39 | as above |
+| bnss-2023-gazette.pdf | 5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896 (2,065,134 bytes, 254 pp = 5 pp commentary + 249 pp Gazette) | ACT / en | Gazette of India Extraordinary No. 54 (CG-DL-E-25122023-250884), PRS mirror https://prsindia.org/files/bills_acts/bills_parliament/2023/The%20Bharatiya%20Nagarik%20Suraksha%20Sanhita,%202023.pdf (India Code returned HTTP 504); Gazette original sha256 5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe | Govt of India Act / Gazette reproduced unchanged together with original commentary; Copyright Act 1957 s.52(1)(q)(ii) — see licence note below |
+| ndps-act-1985-gazette.pdf | 236331557c656b4d539631d090f825971f4721efaab738f94833428088562d09 (2,003,710 bytes, 37 pp = 3 pp commentary + 34 pp Gazette) | ACT / en | Gazette of India Extraordinary No. 75, 16-09-1985 (as enacted), https://narcoticsindia.nic.in/legislation/ndpsact.pdf; Gazette original sha256 cda410d22d910bb293c9765e1e3c7e16fbf89e18d4e413953aa54e627b1d9a39 | as above |
 | wp-pocso-act-2012.pdf | e49f174899747e94d2493b4d79219aaa5b26fad4ccdee93ec41a24b49453aa55 | OTHER / en | en.wikipedia "Protection of Children from Sexual Offences Act, 2012" oldid 1387741422 | CC BY-SA 4.0 |
 | wp-motor-vehicles-act.pdf | 3b51bdf2187a9c4dd4c6f88a046a2b33278f13fdac5fabfd901fa153336363a1 | OTHER / en | en.wikipedia "Motor Vehicles Act" oldid 1388034628 | CC BY-SA 4.0 |
 | wp-information-technology-act-2000.pdf | fae168dd7d4ffc9d7a5fe833639411ecd386651374e64409a88f1ccfab5df1f7 | OTHER / en | en.wikipedia "Information Technology Act, 2000" oldid 1388704557 | CC BY-SA 4.0 |
@@ -171,7 +171,7 @@ ones).
 Licence note for the two Act PDFs (Copyright Act 1957 s.52(1)(q)(ii)). s.52(1)(q)(i) excludes an Act of a Legislature,
 so the basis is s.52(1)(q)(ii): reproduction of an Act "together with any commentary thereon or any other original
 matter". Operator decision (2026-12-05): each Act PDF now carries original commentary written by the corpus authors.
-Part A (BNSS 5 pp, NDPS 4 pp; every page headed "Commentary (original, for test use)") gives the Act's purpose and
+Part A (BNSS 5 pp, NDPS 3 pp; every page headed "Commentary (original, for test use)") gives the Act's purpose and
 background, its structure (chapter table), notes on the main chapters and explanatory notes on the sections the MIXED
 items use — BNSS s.58 (M-06), s.173 (M-05), s.193(2) (M-07), NDPS s.50 (M-01) — plus BNSS ss.35, 47–48, 105, 176, 187,
 531 and NDPS ss.2, 42, 51–52, 57; the NDPS commentary also warns that the text is as enacted (later amendments not
@@ -181,6 +181,15 @@ included) and that its OCR text layer has recognition errors. Part B is the Gaze
 `docs/tests/fixtures/kavach-docs/build/build-commentary.sh <out>` (pypdf 5.1.0 + reportlab 4.2.5 in a throwaway venv;
 source text in `build/commentary/*.commentary.txt`, script `build/add_commentary.py`). Whether this satisfies
 s.52(1)(q)(ii) remains a legal judgement for the operator (item 3 in §7).
+
+Leak fix (2026-12-06): the first commentary build had a closing section "5. Using this document in the test corpus"
+that named the MIXED set and the questions relying on each Act, and an opening line crediting "the authors of the
+AP KAVACH evaluation corpus". Because the commentary is part of the searched corpus, that leaked test information.
+Both were removed (opening line now "written for this test corpus"; no other commentary text changed) and the two
+PDFs rebuilt; two consecutive builds are byte-identical. Provenance of the superseded files: BNSS
+78e1e91ed5d9054a0d29e76ec239ebfd0fa56dc96d63fbb020d984eb49d759e2 (2,065,557 bytes) → 5c6a7a4c7180…;
+NDPS 3c67a4a784c0f3f052b848e16381fac28312a51e3f0038efefcb2ed2735bd723 (2,004,832 bytes, 4 pp commentary) →
+236331557c65… (3 pp commentary). Only the document hashes in `mixed.v1.json` `expected_result.documents` changed.
 
 CC BY-SA compliance: page 1 of every Wikipedia PDF carries title, revision, source URL, licence + link, author
 attribution ("Wikipedia contributors", see page history) and a change note (rendering; images, infoboxes, navboxes,
