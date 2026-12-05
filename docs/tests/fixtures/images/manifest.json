@@ -1,0 +1,12 @@
+[
+  { "file": "img01-street-car-plate.jpg", "question": "What vehicle is visible in this photo and what is its registration number?", "language": "en" },
+  { "file": "img02-motorcycle-rear-plate.webp", "question": "ఈ ఫోటోలో ఉన్న వాహనం ఏది? దాని నంబర్ ప్లేట్‌పై ఏమి రాసి ఉంది?", "language": "te" },
+  { "file": "img03-bus-stop-people.jpg", "question": "How many people are at the bus stop and what is each of them doing?", "language": "en" },
+  { "file": "img04-weapon-exhibits.jpg", "question": "What weapons or weapon-like objects are on the table, and what does the tag say?", "language": "en" },
+  { "file": "img05-seized-packets.png", "question": "ఈ స్వాధీనం ఫోటోలో ఎన్ని ప్యాకెట్లు ఉన్నాయి? కార్డుపై ఏమి రాసి ఉంది?", "language": "te" },
+  { "file": "img06-seizure-memo-document.jpg", "question": "Read this document: which FIR number is it for, and what property was seized?", "language": "en" },
+  { "file": "img07-sms-screenshot.png", "question": "Summarise the messages in this screenshot. Do they look like a fraud attempt?", "language": "en" },
+  { "file": "img08-police-station-signboard.webp", "question": "ఈ బోర్డుపై తెలుగులో, ఇంగ్లీషులో ఏమి రాసి ఉంది?", "language": "te" },
+  { "file": "img09-road-accident-scene.jpg", "question": "ఈ ప్రమాద దృశ్యంలో ఏ వాహనాలు ఉన్నాయి, వాటి స్థితి ఎలా ఉంది?", "language": "te" },
+  { "file": "img10-liquor-seizure.jpg", "question": "List the containers in this seizure photo and how many of each type there are.", "language": "en" }
+]
