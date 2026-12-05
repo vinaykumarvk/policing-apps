@@ -675,7 +675,7 @@
     "org-unit mapping review"
   ],
   "status": {
-    "pipeline": "complete-with-provisional (P14 awaits image review + Act-PDF commentary re-run; P13, P17 approved 2026-12-05)",
+    "pipeline": "complete (all 19 phases approved 2026-12-05; release blocked - see release_blockers and pre_production_blockers)",
     "release_ready": false,
     "done_report": "docs/reviews/ap-kavach-done-report-2026-12-05.md",
     "as_of": "2026-12-05"
@@ -1844,7 +1844,7 @@
     },
     {
       "id": "RB-P14",
-      "text": "P14 real-gateway results 2026-12-05 (gemini-3.1-pro-preview): MIXED 10/10, route accuracy 98.5% over 65; retrieval-down behaviour passes; image p95 6.2 s. Release blockers: NFR-1 hybrid DOCS/BOTH p95 28.7-30.0 s vs 25 s target (operator: record, keep model); IMAGES10 review is an operator-authorised NON-HUMAN agent review - a human re-review is required before release; Act PDFs (BNSS 2023, NDPS 1985) get original commentary (s.52(1)(q)(ii)). Revisit UD-001 (unmasked images) before production."
+      "text": "P14 approved 2026-12-05 (gemini-3.1-pro-preview, synthetic data). MIXED across three runs: 10/10 (P14), 9/10 (P17 recorded), 8/10 (P14 re-run after the Act-PDF commentary; M-04 and M-06 answered with 6 passages retrieved but 0 cited); route accuracy 98.5-100%; retrieval-down behaviour passes. Release blockers: NFR-1 hybrid DOCS/BOTH p95 28.3-30.0 s vs 25 s (SQL p95 varied 13.0-22.1 s vs 15 s); occasional Gemini 503 under 10-user load; IMAGES10 review was an operator-authorised NON-HUMAN agent review (0 errors; img08 separator judgement call) - human re-review required; whether the added commentary satisfies Copyright Act s.52(1)(q)(ii) for the BNSS/NDPS PDFs is a legal call. Revisit UD-001 (unmasked images) before production."
     },
     {
       "id": "RB-P16",
@@ -1852,7 +1852,7 @@
     },
     {
       "id": "RB-P17-STABILITY",
-      "text": "Run-to-run variation with gemini-3.1-pro-preview: MIXED was 10/10 in the P14 run and 9/10 in the P17 recorded run (M-04, Telugu BOTH question, answered without a citation; harness recorded T-MV-02 CANDIDATE->REJECTED correctly). Before release, MIXED must score 10/10 in 3 consecutive recorded runs (operator decision 2026-12-05)."
+      "text": "Run-to-run variation with gemini-3.1-pro-preview: MIXED 10/10, 9/10, 8/10 over three runs; failures are answers that cite none of the retrieved passages (M-04 twice, M-06 once). The P17 harness recorded the failing run correctly (T-MV-02 CANDIDATE->REJECTED). Before release, MIXED must score 10/10 in 3 consecutive recorded runs (operator decision 2026-12-05). Not repaired by tuning against MIXED/SEALED."
     }
   ],
   "accepted_risks": [

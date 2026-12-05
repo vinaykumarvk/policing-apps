@@ -1,8 +1,8 @@
 # AP KAVACH Phase 0+1 — lifecycle done report (2026-12-05)
 
-Branch `feat/ap-kavach-p01` at `dade618` (269 commits ahead of `main`; 1,393 files, +229,320 / −8,334). Nothing pushed, no PR, nothing merged to `main`.
+Branch `feat/ap-kavach-p01` (updated 2026-12-05 after the real-gateway evaluations). Nothing pushed, no PR, nothing merged to `main`.
 
-**Verdict: build complete, not release-ready.** All 19 phases passed their gates. Three phases (P13, P14, P17) are merged provisionally until the operator supplies the LLM key and the held-out test sets. Release also needs the demo VM, the rehearsals and the items in §8.
+**Verdict: build complete, not release-ready.** All 19 phases are approved. P13, P14 and P17 were approved on 2026-12-05 after real-gateway runs with Gemini 3.1 Pro on manufactured synthetic test sets (§4a). Release still needs the latency and stability blockers closed, a human image review, the demo VM, the rehearsals and the items in §8.
 
 ## 1. Path and rationale
 
@@ -47,11 +47,11 @@ Deliver Phase 0+1 of AP KAVACH on the policing-apps monorepo:
 | P10 | CCTNS connector, Kafka, enrichment (FR-009) | auto | done |
 | P11 | AI sign-off gate core + queue (FR-012) | auto | done |
 | P12 | Legacy gate: migration 002 + wrappers (FR-012-legacy) | human, approved 2026-12-04 | done; p12.sh 34/34 |
-| P13 | NL query over CCTNS (FR-004) | human | **provisional**: RB-P13 |
-| P14 | Hybrid answers + image analysis (FR-005/006) | human | **provisional**: RB-P14 |
+| P13 | NL query over CCTNS (FR-004) | human, approved 2026-12-05 | done; SEALED 50/50; NFR-1 latency → RB-P13 |
+| P14 | Hybrid answers + image analysis (FR-005/006) | human, approved 2026-12-05 | done; MIXED 10/10, 9/10, 8/10 across runs; images 0 errors (agent review) → RB-P14 |
 | P15 | Crime pattern analytics (FR-010) | auto | done |
 | P16 | Crime map, alerts, dashboards (FR-011) | human, approved | done; OSM boundaries |
-| P17 | Evaluation harness, UAT, CI model gate (FR-013) | human | **provisional**: verdicts recorded, SEALED/MIXED runs need the key |
+| P17 | Evaluation harness, UAT, CI model gate (FR-013) | human, approved 2026-12-05 | done; recorded runs made; failing MIXED run correctly rejected → RB-P17-STABILITY |
 | P18 | Patrol + resource recommendations (FR-014) | auto | done; p18.sh 16/16 |
 | P19 | Demo bundle + security release R3 (FR-007, FR-015 WP-7..10) | human, approved 2026-12-05 | done; p19.sh 33 ok / 11 RED, all operator-only |
 
@@ -77,6 +77,38 @@ Per-phase evidence (built code with path:line, check log directories, security r
   - dopams, forensic and social-media test suites all passed;
   - kavach-api 1379/1380 (the one failure is TC-004-58, which needs the sealed set);
   - a11y 50/50.
+
+## 4a. Real-gateway evaluation (2026-12-05, Gemini 3.1 Pro)
+
+The operator has no test material or key of their own, so:
+- the test material was manufactured (`docs/reviews/ap-kavach-evalsets-evidence.md`):
+  - SEALED: 50 items, 18 in Telugu;
+  - MIXED: 10 items;
+  - a corpus of 11 public PDFs;
+  - 10 synthetic images;
+- the key came from the operator-designated `.env`, in the shell environment only. A scan of every check log and review found no copy of it.
+
+The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embedding-001`. Each run used a throwaway evaluation environment (`checks/lib/eval-env.sh`) and synthetic data only. No prompt or code was tuned against SEALED or MIXED.
+
+| Measure | Result | Target |
+|---|---|---|
+| SEALED accuracy | 50/50 | ≥ 45/50 |
+| MIXED | 10/10, 9/10, 8/10 (three runs) | 10/10 |
+| Route accuracy, 65 questions | 98.5–100 % | ≥ 90 % |
+| SQL p95, 10 users | 13.0 / 19.5 / 22.1 s | ≤ 15 s |
+| Hybrid DOCS/BOTH p95 | 28.3–30.0 s | ≤ 25 s |
+| Image p95 | 6.2–7.1 s | ≤ 25 s |
+| Pipeline p95 with a stub model | 1.3–2.5 s | — |
+| IMAGES10 factual errors | 0 | 0 |
+
+- **MIXED failures:** each failure is an answer that cites none of the 6 retrieved passages (M-04 twice, M-06 once).
+- **Latency:** nearly all of it is the two Gemini calls (NL-to-SQL 4–16 s, rationale 4–7 s). About 1 in 50 requests got a Gemini 503 under load.
+- **The IMAGES10 review is an agent review, not a human one.** The operator authorised it. Whether the img08 separator counts as an error was a judgement call.
+- **Fixes found during this work:**
+  - PDF ingest now strips NUL and control characters (3 of the 11 PDFs had failed with error 22021);
+  - the Gemini adapter (key in a header, thinkingConfig, multi-part output);
+  - the P17 check gives each step its own log ID.
+- **Act PDFs:** the BNSS 2023 and NDPS 1985 PDFs now carry original commentary, citing s.52(1)(q)(ii). Whether that is enough is a legal call.
 
 ## 5. Gates, reviews and security
 
@@ -127,9 +159,9 @@ Per-phase evidence (built code with path:line, check log directories, security r
 
 ## 8. Remaining operator work (release)
 
-1. **RB-P13:** provide the LLM key (shell env only) and `sealed.v1.json` (50 items, ≥ 15 Telugu); run P13-X2 (≥ 45/50) and the NFR-1 perf runs.
-2. **RB-P14:** provide an embeddings/chat key, a licensed public corpus with manifest, 10 test images and an image reviewer; run MIXED (10/10, route accuracy ≥ 90%) and the image review.
-3. **P17:** recorded SEALED + MIXED evaluation runs (same key and sets).
+1. **RB-P13 / RB-P14 latency (NFR-1):** SQL p95 13–22 s against the 15 s target; hybrid p95 28–30 s against the 25 s target. The operator chose to keep Gemini 3.1 Pro; this is still open.
+2. **RB-P17-STABILITY:** MIXED must score 10/10 in 3 consecutive recorded runs. The missed citations should be fixed without tuning on the held-out sets.
+3. **RB-P14:** a human re-review of IMAGES10; a legal confirmation of the Act-PDF commentary; the ground-truth doubts in the image review (img06, img08, img09); a native Telugu review of the manufactured sets.
 4. **Demo VM (P19 X3/X4/X5)** — the full list is in `deploy/kavach-demo/RELEASE-CHECKLIST.md` §G:
    - set up the VM (AMB-10), LUKS2 data disk, Docker, TLS certificate;
    - run `gen-env.sh` and `install.sh --with-alt` (the first install builds MinIO from source and needs github.com);
@@ -152,8 +184,7 @@ Per-phase evidence (built code with path:line, check log directories, security r
 
 ## 9. Remaining risks and verification gaps
 
-- **Not verified anywhere yet** (operator-only):
-  - the real-gateway accuracy and latency numbers (NFR-1);
+- **Real-gateway numbers are now measured (§4a)** on manufactured synthetic sets only, not on real data. **Not verified anywhere yet** (operator-only):
   - TLS and LUKS on the target VM;
   - the rehearsal results.
 
