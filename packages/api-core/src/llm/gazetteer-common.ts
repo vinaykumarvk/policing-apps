@@ -3,6 +3,8 @@
  * Fixed array (lower-cased): months, weekdays, ordinal/number words, police and legal vocabulary, place words,
  * question/command words that start a sentence, and common Telugu query vocabulary.
  * Callers add data-specific terms (code-master values, place names) through MaskContext.allowTerms.
+ * Telugu ordinary vocabulary for the default-deny rule lives in gazetteer-te.ts, names in gazetteer-names.ts, AP places
+ * in gazetteer-places.ts (AM-PPB001-1).
  */
 
 const MONTHS = [
@@ -43,3 +45,40 @@ export const COMMON_WORDS: ReadonlySet<string> = new Set([
 export function isCommonWord(token: string): boolean {
   return COMMON_WORDS.has(token.toLowerCase());
 }
+
+/**
+ * Capitalised English words that are not person names, used only by the preposition rule (AM-PPB001-1): after
+ * "against / by / of / from / involving / …" a capitalised token that is not here, not in COMMON_WORDS and not
+ * allow-listed is masked. Documents, acts, organisations, apps, festivals and generic nouns that are often capitalised.
+ */
+export const EN_CAPITALISED_NON_NAMES: ReadonlySet<string> = new Set([
+  "annexure", "appendix", "schedule", "rule", "rules", "order", "orders", "government", "department", "ministry", "home",
+  "affairs", "circular", "memo", "form", "table", "chapter", "part", "article", "clause", "page", "para", "paragraph",
+  "sop", "sops", "guidelines", "standard", "operating", "procedure", "procedures", "telugu", "english", "hindi", "urdu",
+  "bharatiya", "nyaya", "sanhita", "nagarik", "suraksha", "sakshya", "adhiniyam", "indian", "penal", "code", "evidence",
+  "criminal", "constitution", "supreme", "high", "national", "highway", "highways", "excise", "prohibition", "arms",
+  "explosives", "motor", "juvenile", "justice", "protection", "dowry", "prevention", "atrocities", "scheduled", "castes",
+  "tribes", "technology", "narcotic", "drugs", "psychotropic", "substances", "pocso", "cid", "cbi", "nia", "acb", "sit",
+  "dial", "annual", "review", "traffic", "zero", "whatsapp", "facebook", "instagram", "youtube",
+  "twitter", "telegram", "google", "paytm", "phonepe", "gpay", "upi", "amazon", "flipkart", "aadhaar", "aadhar", "atm",
+  "sbi", "bank", "banks", "covid", "sankranti", "sankranthi", "dasara", "dussehra", "diwali", "deepavali", "ugadi",
+  "christmas", "ramzan", "ramadan", "bakrid", "holi", "unknown", "others", "other", "rest", "none", "nil", "same", "above",
+  "below", "yes", "no", "not", "new", "old", "lakh", "lakhs", "crore", "crores", "rupees", "rs", "inr", "court",
+  "courts", "tribunal", "magistrate", "judge", "sessions", "collector", "tahsildar", "mro", "rdo", "municipal",
+  "corporation", "panchayat", "gram", "ward", "colony", "nagar", "street", "market", "temple", "church", "mosque", "school",
+  "college", "university", "hospital", "railway", "airport", "port", "bus", "stand", "depot", "ghat", "beach", "lake",
+  "river", "canal", "bridge", "junction", "main", "cross", "layout", "sector", "block", "phase", "zone", "range", "rural",
+  "urban", "city", "town", "village", "mandal", "taluk", "district", "state", "central", "east", "west", "north", "south",
+  "ap", "india", "telangana", "odisha", "karnataka", "tamil", "nadu", "kerala", "maharashtra", "delhi", "mumbai",
+  "chennai", "hyderabad", "bengaluru", "bangalore", "kolkata", "fir", "firs", "csr", "gd", "cdr", "ipdr", "cctv",
+  "dna", "ngo", "pti", "sho", "si", "ci", "asi", "hc", "pc", "dsp", "sp", "asp", "dig", "ig", "adg", "dgp", "io", "ps",
+  "accused", "victim", "victims", "complainant", "witness", "station", "police", "case", "cases", "act", "section",
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "offences", "offence", "offenses", "offense", "economic", "sexual", "cruelty", "rash", "negligent", "driving",
+  "disobedience", "attempt", "abduction", "forgery", "grievous", "house", "breaking", "drunk", "chain", "snatching",
+  "data", "details", "summary", "map", "graph", "chart", "comparison", "statistics", "stats", "solved", "unsolved",
+  "undetected", "detected", "convicted", "acquitted", "bail", "warrant", "warrants", "arrests", "seizure", "seizures",
+  "recovery", "persons", "person", "people", "men", "man", "woman", "child", "minors", "girls", "boys", "students",
+  "farmers", "youth", "other", "local", "laws", "law", "public", "servant", "human",
+]);
