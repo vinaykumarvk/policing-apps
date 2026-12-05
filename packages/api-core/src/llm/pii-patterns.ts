@@ -1,5 +1,5 @@
 /**
- * PII regex kinds and name cues (LLD FR-004 §5.3, SU-PII-MASKER v3).
+ * PII regex kinds and name cues (LLD FR-004 §5.3, SU-PII-MASKER v4).
  * Patterns are exactly the LLD ones; order matters (BANK_ACCOUNT after AADHAAR/PHONE, ADDRESS last).
  */
 
