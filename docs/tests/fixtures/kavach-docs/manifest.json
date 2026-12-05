@@ -1,19 +1,19 @@
 [
   {
     "file": "bnss-2023-gazette.pdf",
-    "title": "The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act 46 of 2023), Gazette of India Extraordinary Part II Section 1 No. 54, 25 December 2023",
+    "title": "The Bharatiya Nagarik Suraksha Sanhita, 2023 (Act 46 of 2023), Gazette of India Extraordinary Part II Section 1 No. 54, 25 December 2023, with original commentary (for test use)",
     "docType": "ACT",
     "language": "en",
     "sourceUrl": "https://prsindia.org/files/bills_acts/bills_parliament/2023/The%20Bharatiya%20Nagarik%20Suraksha%20Sanhita,%202023.pdf",
-    "licence": "Government of India Act as published in the Gazette of India; reproduction under Copyright Act 1957 s.52(1)(q) (see docs/reviews/evalsets-author-notes.md N-6)"
+    "licence": "Government of India Act as published in the Gazette of India, reproduced unchanged (Part B) together with original commentary by the test-corpus authors (Part A, marked \"Commentary (original, for test use)\"); basis: Copyright Act 1957 s.52(1)(q)(ii) (Act reproduced together with commentary or other original matter). Rebuild: build/build-commentary.sh; see docs/reviews/evalsets-author-notes.md N-6"
   },
   {
     "file": "ndps-act-1985-gazette.pdf",
-    "title": "The Narcotic Drugs and Psychotropic Substances Act, 1985 (Act 61 of 1985), Gazette of India Extraordinary Part II Section 1 No. 75, 16 September 1985 (as enacted)",
+    "title": "The Narcotic Drugs and Psychotropic Substances Act, 1985 (Act 61 of 1985), Gazette of India Extraordinary Part II Section 1 No. 75, 16 September 1985 (as enacted), with original commentary (for test use)",
     "docType": "ACT",
     "language": "en",
     "sourceUrl": "https://narcoticsindia.nic.in/legislation/ndpsact.pdf",
-    "licence": "Government of India Act as published in the Gazette of India; reproduction under Copyright Act 1957 s.52(1)(q) (see docs/reviews/evalsets-author-notes.md N-6)"
+    "licence": "Government of India Act as published in the Gazette of India, reproduced unchanged (Part B) together with original commentary by the test-corpus authors (Part A, marked \"Commentary (original, for test use)\"); basis: Copyright Act 1957 s.52(1)(q)(ii) (Act reproduced together with commentary or other original matter). Rebuild: build/build-commentary.sh; see docs/reviews/evalsets-author-notes.md N-6"
   },
   {
     "file": "wp-pocso-act-2012.pdf",
