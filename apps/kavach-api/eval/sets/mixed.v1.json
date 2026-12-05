@@ -1,0 +1,244 @@
+[
+  {
+    "id": "M-01",
+    "language": "en",
+    "question": "What is the total weight in kilograms of narcotic drugs seized across all seizure records, and under Section 50 of the NDPS Act, where can a person who is about to be searched ask to be taken?",
+    "expected_sql": "SELECT sum(s.quantity) AS kg FROM cctns.t_property_seizure s WHERE s.property_type_cd = 'DRUG' AND s.unit_cd = 'KG'",
+    "expected_result": {
+      "rows": [
+        [
+          "320.762"
+        ]
+      ],
+      "columns": [
+        "kg"
+      ],
+      "documents": [
+        "cda410d22d910bb293c9765e1e3c7e16fbf89e18d4e413953aa54e627b1d9a39"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-02",
+    "language": "en",
+    "question": "How many POCSO (sexual offences against children) FIRs were registered in 2023, and what penalty does the POCSO Act provide for a person who knows of child sexual abuse but fails to report it?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'CAW_POC' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "4"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "e49f174899747e94d2493b4d79219aaa5b26fad4ccdee93ec41a24b49453aa55"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-03",
+    "language": "en",
+    "question": "How many cyber fraud (cheating by personation) FIRs are on record in total, and what punishment does Section 66D of the Information Technology Act prescribe?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'ECO_CYB'",
+    "expected_result": {
+      "rows": [
+        [
+          "3"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "fae168dd7d4ffc9d7a5fe833639411ecd386651374e64409a88f1ccfab5df1f7"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-04",
+    "language": "te",
+    "question": "2023లో నిర్లక్ష్య డ్రైవింగ్ వల్ల మరణం కేసులు ఎన్ని నమోదయ్యాయి? మోటారు వాహనాల చట్టం ప్రకారం ప్రమాద పరిహారం దావాలను ఏ ట్రిబ్యునల్ నిర్ణయిస్తుంది?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'RTA_DTH' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "24"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "3b51bdf2187a9c4dd4c6f88a046a2b33278f13fdac5fabfd901fa153336363a1"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-05",
+    "language": "en",
+    "question": "How many FIRs were registered at police stations of Guntur district in 2024, and what is a 'Zero FIR' under Section 173 of the BNSS?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd WHERE ps.dist_cd = '2814' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "8"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "7d10cbb7628ed8a9a37ba71675feea9b9f25ff3f6afe751351a418ca6baf943a",
+        "5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-06",
+    "language": "en",
+    "question": "How many arrest records of type 'arrested' (not surrendered) have an arrest date in 2023, and under the BNSS what is the longest a person arrested without a warrant may be kept in police custody before being taken to a Magistrate?",
+    "expected_sql": "SELECT count(*) AS arrests FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2023-01-01' AND a.arrest_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "118"
+        ]
+      ],
+      "columns": [
+        "arrests"
+      ],
+      "documents": [
+        "5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-07",
+    "language": "en",
+    "question": "How many FIRs currently have the status charge-sheeted, and under the BNSS within what time must the investigation of a rape offence be completed?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'CS'",
+    "expected_result": {
+      "rows": [
+        [
+          "249"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-08",
+    "language": "te",
+    "question": "2024లో భర్త లేదా బంధువుల క్రూరత్వం కేసులు ఎన్ని నమోదయ్యాయి? గృహ హింస నుండి మహిళల రక్షణ చట్టానికి పార్లమెంటు ఏ సంవత్సరంలో ఆమోదం తెలిపింది?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'CAW_CRU' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "32"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "e27f097f962f6210996881005565767c483162a8d23299ab80e36f077149ffb8",
+        "35374c864a3c80be34ad17e5741cda0166965fadc86834d897ab98346ab63ae3"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-09",
+    "language": "te",
+    "question": "2023లో నమోదైన భర్త/బంధువుల క్రూరత్వం కేసుల్లో బాధితులైన మహిళలు ఎంత మంది? భారత శిక్షాస్మృతి సెక్షన్ 498ఎ ను సుప్రీం కోర్టు ఏ సంవత్సరంలో సమర్థించింది?",
+    "expected_sql": "SELECT count(DISTINCT fp.person_id) AS victims FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE cd.crime_head_cd = 'CAW_CRU' AND fp.role_cd = 'VIC' AND p.gender_cd = 'F' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "28"
+        ]
+      ],
+      "columns": [
+        "victims"
+      ],
+      "documents": [
+        "35374c864a3c80be34ad17e5741cda0166965fadc86834d897ab98346ab63ae3"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "M-10",
+    "language": "te",
+    "question": "2024లో మాదకద్రవ్యాల (ఎన్‌డీపీఎస్) కేసులు ఎన్ని నమోదయ్యాయి? ఎన్‌డీపీఎస్ చట్టం ప్రకారం వాణిజ్య పరిమాణంలో ఉల్లంఘనకు శిక్ష ఎంత?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'OTH_NDP' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "1"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "documents": [
+        "5b1e5f80bf451db01aa9d2d0a2f5ed16a013913b11bc1678580b333b1771d74b"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": true,
+    "scope_paths": [
+      "ap"
+    ]
+  }
+]

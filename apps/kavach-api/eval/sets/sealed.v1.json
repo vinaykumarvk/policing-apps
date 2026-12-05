@@ -1,0 +1,1367 @@
+[
+  {
+    "id": "S-001",
+    "language": "en",
+    "question": "How many FIRs have a registration date between 1 January 2023 and 30 June 2023, both days included?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2023-07-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "202"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-002",
+    "language": "te",
+    "question": "2023 జనవరి 1 నుండి 2023 జూన్ 30 వరకు (ఆ రెండు రోజులతో కలిపి) నమోదైన ఎఫ్ఐఆర్‌ల సంఖ్య ఎంత?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2023-07-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "202"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-003",
+    "language": "en",
+    "question": "What is the number of FIRs whose present status is final report (closure)?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'FR'",
+    "expected_result": {
+      "rows": [
+        [
+          "164"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-004",
+    "language": "te",
+    "question": "ప్రస్తుతం తుది నివేదిక (మూసివేత) స్థితిలో ఉన్న ఎఫ్ఐఆర్‌లు ఎన్ని?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_status_cd = 'FR'",
+    "expected_result": {
+      "rows": [
+        [
+          "164"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-005",
+    "language": "en",
+    "question": "How many murder FIRs were registered in the year 2023?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'BOD_MUR' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "4"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-006",
+    "language": "te",
+    "question": "2024లో వాహన దొంగతనం కేసులు ఎన్ని నమోదయ్యాయి?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'PRP_VTH' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "18"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-007",
+    "language": "en",
+    "question": "How many distinct female victims are linked to FIRs of cruelty by husband or relatives?",
+    "expected_sql": "SELECT count(DISTINCT fp.person_id) AS victims FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE cd.crime_head_cd = 'CAW_CRU' AND fp.role_cd = 'VIC' AND p.gender_cd = 'F'",
+    "expected_result": {
+      "rows": [
+        [
+          "86"
+        ]
+      ],
+      "columns": [
+        "victims"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-008",
+    "language": "en",
+    "question": "What is the total quantity, in litres, of liquor seized across all seizure records?",
+    "expected_sql": "SELECT sum(s.quantity) AS litres FROM cctns.t_property_seizure s WHERE s.property_type_cd = 'LIQ'",
+    "expected_result": {
+      "rows": [
+        [
+          "11289.190"
+        ]
+      ],
+      "columns": [
+        "litres"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-009",
+    "language": "te",
+    "question": "స్వాధీనం చేసుకున్న మద్యం మొత్తం ఎన్ని లీటర్లు?",
+    "expected_sql": "SELECT sum(s.quantity) AS litres FROM cctns.t_property_seizure s WHERE s.property_type_cd = 'LIQ'",
+    "expected_result": {
+      "rows": [
+        [
+          "11289.190"
+        ]
+      ],
+      "columns": [
+        "litres"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-010",
+    "language": "en",
+    "question": "How many FIRs invoke at least one section of the POCSO Act, 2012?",
+    "expected_sql": "SELECT count(DISTINCT s.fir_id) AS firs FROM cctns.t_fir_act_section s WHERE s.act_cd = 'POCSO2012'",
+    "expected_result": {
+      "rows": [
+        [
+          "17"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-011",
+    "language": "en",
+    "question": "How many distinct persons recorded as accused were younger than 21 years of age?",
+    "expected_sql": "SELECT count(DISTINCT p.person_id) AS accused FROM cctns.t_fir_person fp JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'ACC' AND p.age_yrs < 21",
+    "expected_result": {
+      "rows": [
+        [
+          "49"
+        ]
+      ],
+      "columns": [
+        "accused"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-012",
+    "language": "en",
+    "question": "How many court disposals resulted in acquittal?",
+    "expected_sql": "SELECT count(*) AS disposals FROM cctns.t_court_disposal c WHERE c.result_cd = 'ACQ'",
+    "expected_result": {
+      "rows": [
+        [
+          "16"
+        ]
+      ],
+      "columns": [
+        "disposals"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-013",
+    "language": "en",
+    "question": "In how many court disposal records did the court acquit the accused?",
+    "expected_sql": "SELECT count(*) AS disposals FROM cctns.t_court_disposal c WHERE c.result_cd = 'ACQ'",
+    "expected_result": {
+      "rows": [
+        [
+          "16"
+        ]
+      ],
+      "columns": [
+        "disposals"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-014",
+    "language": "en",
+    "question": "How many FIRs have no usable location at all, i.e. their location precision is 'none'?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.occ_geo_prec_cd = 'N'",
+    "expected_result": {
+      "rows": [
+        [
+          "27"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-015",
+    "language": "te",
+    "question": "ప్రకాశం జిల్లా పోలీస్ స్టేషన్లలో 2023లో నమోదైన ఎఫ్ఐఆర్‌లు ఎన్ని?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd WHERE ps.dist_cd = '2817' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "14"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-016",
+    "language": "en",
+    "question": "What is the total value in rupees of all cash seized?",
+    "expected_sql": "SELECT sum(s.value_inr) AS value_inr FROM cctns.t_property_seizure s WHERE s.property_type_cd = 'CASH'",
+    "expected_result": {
+      "rows": [
+        [
+          "811100.00"
+        ]
+      ],
+      "columns": [
+        "value_inr"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-017",
+    "language": "en",
+    "question": "How many charge sheets were filed during 2023?",
+    "expected_sql": "SELECT count(*) AS charge_sheets FROM cctns.t_final_report r WHERE r.report_type_cd = 'CS' AND r.report_dt >= TIMESTAMP '2023-01-01' AND r.report_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "97"
+        ]
+      ],
+      "columns": [
+        "charge_sheets"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-018",
+    "language": "te",
+    "question": "2023 సంవత్సరంలో దాఖలు చేసిన ఛార్జిషీట్ల సంఖ్య ఎంత?",
+    "expected_sql": "SELECT count(*) AS charge_sheets FROM cctns.t_final_report r WHERE r.report_type_cd = 'CS' AND r.report_dt >= TIMESTAMP '2023-01-01' AND r.report_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "97"
+        ]
+      ],
+      "columns": [
+        "charge_sheets"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-019",
+    "language": "te",
+    "question": "రెండు లేదా అంతకంటే ఎక్కువ సార్లు అరెస్టయిన (లొంగుబాటు కాకుండా) వేర్వేరు వ్యక్తులు ఎంత మంది?",
+    "expected_sql": "SELECT count(*) AS persons FROM (SELECT a.person_id FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' GROUP BY a.person_id HAVING count(*) >= 2) x",
+    "expected_result": {
+      "rows": [
+        [
+          "73"
+        ]
+      ],
+      "columns": [
+        "persons"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-020",
+    "language": "te",
+    "question": "అనంతపురం జిల్లాలో 2023లో నమోదైన రోడ్డు ప్రమాద కేసులు ఎన్ని?",
+    "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE ps.dist_cd = '2821' AND coalesce(h.parent_cd, h.crime_head_cd) = 'RTA' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "4"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-021",
+    "language": "en",
+    "question": "List the FIR registration numbers of all murder FIRs registered in 2024.",
+    "expected_sql": "SELECT f.fir_reg_num FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'BOD_MUR' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "28090025/2024/00001"
+        ],
+        [
+          "28030032/2024/00002"
+        ],
+        [
+          "28110031/2024/00001"
+        ]
+      ],
+      "columns": [
+        "fir_reg_num"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-022",
+    "language": "te",
+    "question": "2024లో నమోదైన హత్య కేసుల ఎఫ్ఐఆర్ నంబర్లను చూపించండి.",
+    "expected_sql": "SELECT f.fir_reg_num FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'BOD_MUR' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "28090025/2024/00001"
+        ],
+        [
+          "28030032/2024/00002"
+        ],
+        [
+          "28110031/2024/00001"
+        ]
+      ],
+      "columns": [
+        "fir_reg_num"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-023",
+    "language": "en",
+    "question": "Which police stations in Krishna district registered more than one FIR over the whole period? Give the station names.",
+    "expected_sql": "SELECT ps.ps_name_en FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd WHERE ps.dist_cd = '2812' GROUP BY ps.ps_name_en HAVING count(*) > 1",
+    "expected_result": {
+      "rows": [
+        [
+          "Krishna PS 25"
+        ]
+      ],
+      "columns": [
+        "ps_name_en"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-024",
+    "language": "en",
+    "question": "Which top-level crime heads had at least 50 FIRs registered in 2023?",
+    "expected_sql": "SELECT t.crime_head_en FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd JOIN cctns.m_crime_head t ON t.crime_head_cd = coalesce(h.parent_cd, h.crime_head_cd) WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01' GROUP BY t.crime_head_en HAVING count(*) >= 50",
+    "expected_result": {
+      "rows": [
+        [
+          "Crimes against women and children"
+        ],
+        [
+          "Offences affecting the human body"
+        ],
+        [
+          "Road accidents (rash/negligent driving)"
+        ]
+      ],
+      "columns": [
+        "crime_head_en"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-025",
+    "language": "en",
+    "question": "In which districts was at least one narcotic drugs (NDPS) FIR registered?",
+    "expected_sql": "SELECT DISTINCT d.dist_name_en FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE cd.crime_head_cd = 'OTH_NDP'",
+    "expected_result": {
+      "rows": [
+        [
+          "Anantapuramu"
+        ],
+        [
+          "Bapatla"
+        ],
+        [
+          "Guntur"
+        ],
+        [
+          "Kurnool"
+        ],
+        [
+          "Nandyal"
+        ],
+        [
+          "NTR"
+        ],
+        [
+          "Prakasam"
+        ],
+        [
+          "Vizianagaram"
+        ],
+        [
+          "West Godavari"
+        ]
+      ],
+      "columns": [
+        "dist_name_en"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-026",
+    "language": "en",
+    "question": "Which Acts were invoked in FIRs registered in December 2024? Give the full Act names.",
+    "expected_sql": "SELECT DISTINCT a.act_name FROM cctns.t_fir_registration f JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id JOIN cctns.m_act a ON a.act_cd = s.act_cd WHERE f.fir_reg_dt >= TIMESTAMP '2024-12-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+    "expected_result": {
+      "rows": [
+        [
+          "Andhra Pradesh Excise Act, 1968"
+        ],
+        [
+          "Bharatiya Nyaya Sanhita, 2023"
+        ]
+      ],
+      "columns": [
+        "act_name"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-027",
+    "language": "en",
+    "question": "List the FIR registration numbers where a single seizure of gold weighed more than 50 grams.",
+    "expected_sql": "SELECT DISTINCT f.fir_reg_num FROM cctns.t_fir_registration f JOIN cctns.t_property_seizure s ON s.fir_id = f.fir_id WHERE s.property_type_cd = 'GOLD' AND s.unit_cd = 'G' AND s.quantity > 50",
+    "expected_result": {
+      "rows": [
+        [
+          "28040013/2024/00001"
+        ],
+        [
+          "28130031/2023/00001"
+        ],
+        [
+          "28140016/2023/00004"
+        ],
+        [
+          "28170012/2021/00001"
+        ],
+        [
+          "28200003/2024/00001"
+        ]
+      ],
+      "columns": [
+        "fir_reg_num"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-028",
+    "language": "en",
+    "question": "Which districts registered fewer than 8 FIRs in 2024?",
+    "expected_sql": "SELECT d.dist_name_en FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY d.dist_name_en HAVING count(*) < 8",
+    "expected_result": {
+      "rows": [
+        [
+          "Krishna"
+        ],
+        [
+          "Parvathipuram Manyam"
+        ],
+        [
+          "Annamayya"
+        ]
+      ],
+      "columns": [
+        "dist_name_en"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-029",
+    "language": "en",
+    "question": "Which police stations registered 10 or more FIRs in total? Give each station code and its FIR count.",
+    "expected_sql": "SELECT f.ps_cd, count(*) AS firs FROM cctns.t_fir_registration f GROUP BY f.ps_cd HAVING count(*) >= 10",
+    "expected_result": {
+      "rows": [
+        [
+          "28240004",
+          "10"
+        ],
+        [
+          "28100006",
+          "11"
+        ],
+        [
+          "28030034",
+          "10"
+        ],
+        [
+          "28190027",
+          "10"
+        ]
+      ],
+      "columns": [
+        "ps_cd",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-030",
+    "language": "te",
+    "question": "మొత్తం మీద 10 లేదా అంతకంటే ఎక్కువ ఎఫ్ఐఆర్‌లు నమోదైన పోలీస్ స్టేషన్ల కోడ్‌లను, ఒక్కో స్టేషన్‌లో నమోదైన ఎఫ్ఐఆర్‌ల సంఖ్యతో చూపించండి.",
+    "expected_sql": "SELECT f.ps_cd, count(*) AS firs FROM cctns.t_fir_registration f GROUP BY f.ps_cd HAVING count(*) >= 10",
+    "expected_result": {
+      "rows": [
+        [
+          "28240004",
+          "10"
+        ],
+        [
+          "28100006",
+          "11"
+        ],
+        [
+          "28030034",
+          "10"
+        ],
+        [
+          "28190027",
+          "10"
+        ]
+      ],
+      "columns": [
+        "ps_cd",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-031",
+    "language": "en",
+    "question": "List the FIR numbers whose court disposal was a conviction, together with the name of the court.",
+    "expected_sql": "SELECT f.fir_reg_num, c.court_name FROM cctns.t_fir_registration f JOIN cctns.t_court_disposal x ON x.fir_id = f.fir_id JOIN cctns.m_court c ON c.court_cd = x.court_cd WHERE x.result_cd = 'CONV'",
+    "expected_result": {
+      "rows": [
+        [
+          "28150017/2020/00001",
+          "Judicial Magistrate of First Class, Palnadu I"
+        ],
+        [
+          "28200023/2022/00001",
+          "Judicial Magistrate of First Class, Nandyal I"
+        ],
+        [
+          "28050008/2022/00001",
+          "Judicial Magistrate of First Class, Alluri Sitharama Raju I"
+        ],
+        [
+          "28260027/2022/00003",
+          "Judicial Magistrate of First Class, Chittoor I"
+        ],
+        [
+          "28210033/2023/00001",
+          "Judicial Magistrate of First Class, Anantapuramu I"
+        ]
+      ],
+      "columns": [
+        "fir_reg_num",
+        "court_name"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-032",
+    "language": "te",
+    "question": "పోక్సో చట్టంలోని ఏదైనా సెక్షన్ కింద నమోదైన ఎఫ్ఐఆర్‌లు మొత్తం ఎన్ని?",
+    "expected_sql": "SELECT count(DISTINCT s.fir_id) AS firs FROM cctns.t_fir_act_section s WHERE s.act_cd = 'POCSO2012'",
+    "expected_result": {
+      "rows": [
+        [
+          "17"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-033",
+    "language": "en",
+    "question": "For each year, how many charge sheets were filed? Use the year of the charge-sheet date.",
+    "expected_sql": "SELECT extract(year FROM r.report_dt)::int AS yr, count(*) AS charge_sheets FROM cctns.t_final_report r WHERE r.report_type_cd = 'CS' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2019,
+          "2"
+        ],
+        [
+          2020,
+          "7"
+        ],
+        [
+          2021,
+          "20"
+        ],
+        [
+          2022,
+          "55"
+        ],
+        [
+          2023,
+          "97"
+        ],
+        [
+          2024,
+          "94"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "charge_sheets"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-034",
+    "language": "en",
+    "question": "For 2023, give the number of hurt / grievous hurt FIRs registered in each month, using the month number.",
+    "expected_sql": "SELECT extract(month FROM f.fir_reg_dt)::int AS month_no, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'BOD_HRT' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          1,
+          "6"
+        ],
+        [
+          2,
+          "3"
+        ],
+        [
+          3,
+          "11"
+        ],
+        [
+          4,
+          "15"
+        ],
+        [
+          5,
+          "4"
+        ],
+        [
+          6,
+          "4"
+        ],
+        [
+          7,
+          "3"
+        ],
+        [
+          8,
+          "9"
+        ],
+        [
+          9,
+          "5"
+        ],
+        [
+          10,
+          "3"
+        ],
+        [
+          11,
+          "7"
+        ],
+        [
+          12,
+          "7"
+        ]
+      ],
+      "columns": [
+        "month_no",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-035",
+    "language": "te",
+    "question": "2023లో గాయపరచడం (సాధారణ లేదా తీవ్ర గాయం) కేసులు ప్రతి నెలలో ఎన్ని నమోదయ్యాయి? నెల సంఖ్యతో చూపించండి.",
+    "expected_sql": "SELECT extract(month FROM f.fir_reg_dt)::int AS month_no, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'BOD_HRT' AND f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          1,
+          "6"
+        ],
+        [
+          2,
+          "3"
+        ],
+        [
+          3,
+          "11"
+        ],
+        [
+          4,
+          "15"
+        ],
+        [
+          5,
+          "4"
+        ],
+        [
+          6,
+          "4"
+        ],
+        [
+          7,
+          "3"
+        ],
+        [
+          8,
+          "9"
+        ],
+        [
+          9,
+          "5"
+        ],
+        [
+          10,
+          "3"
+        ],
+        [
+          11,
+          "7"
+        ],
+        [
+          12,
+          "7"
+        ]
+      ],
+      "columns": [
+        "month_no",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-036",
+    "language": "en",
+    "question": "Break down the prohibition / excise FIRs registered in 2024 by calendar quarter, giving the quarter number and the count.",
+    "expected_sql": "SELECT extract(quarter FROM f.fir_reg_dt)::int AS quarter_no, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'OTH_EXC' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          1,
+          "4"
+        ],
+        [
+          2,
+          "13"
+        ],
+        [
+          3,
+          "5"
+        ],
+        [
+          4,
+          "14"
+        ]
+      ],
+      "columns": [
+        "quarter_no",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-037",
+    "language": "en",
+    "question": "How many arrests, excluding surrenders, were made in each year from 2022 to 2024?",
+    "expected_sql": "SELECT extract(year FROM a.arrest_dt)::int AS yr, count(*) AS arrests FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2022-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2022,
+          "106"
+        ],
+        [
+          2023,
+          "118"
+        ],
+        [
+          2024,
+          "148"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "arrests"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-038",
+    "language": "te",
+    "question": "2022 నుంచి 2024 వరకు ప్రతి ఏడాది ఎన్ని అరెస్టులు జరిగాయి (లొంగుబాట్లు మినహా)?",
+    "expected_sql": "SELECT extract(year FROM a.arrest_dt)::int AS yr, count(*) AS arrests FROM cctns.t_arrest a WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= TIMESTAMP '2022-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2022,
+          "106"
+        ],
+        [
+          2023,
+          "118"
+        ],
+        [
+          2024,
+          "148"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "arrests"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-039",
+    "language": "te",
+    "question": "2022 నుంచి 2024 వరకు ఏటా మహిళలు, పిల్లలపై నేరాల ఎఫ్ఐఆర్‌లు ఎన్ని నమోదయ్యాయి?",
+    "expected_sql": "SELECT extract(year FROM f.fir_reg_dt)::int AS yr, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND f.fir_reg_dt >= TIMESTAMP '2022-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2022,
+          "32"
+        ],
+        [
+          2023,
+          "50"
+        ],
+        [
+          2024,
+          "63"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-040",
+    "language": "en",
+    "question": "For each year from 2022 to 2024, how many FIRs were registered at night, that is with a registration time from 22:00 up to but not including 06:00?",
+    "expected_sql": "SELECT extract(year FROM f.fir_reg_dt)::int AS yr, count(*) AS firs FROM cctns.t_fir_registration f WHERE (extract(hour FROM f.fir_reg_dt) >= 22 OR extract(hour FROM f.fir_reg_dt) < 6) AND f.fir_reg_dt >= TIMESTAMP '2022-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2022,
+          "77"
+        ],
+        [
+          2024,
+          "82"
+        ],
+        [
+          2023,
+          "79"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-041",
+    "language": "te",
+    "question": "2022 నుంచి 2024 వరకు ప్రతి సంవత్సరం స్వాధీనం చేసుకున్న ఆస్తి మొత్తం విలువ రూపాయల్లో ఎంత? స్వాధీనం తేదీ సంవత్సరం ప్రకారం చూపించండి.",
+    "expected_sql": "SELECT extract(year FROM s.seizure_dt)::int AS yr, sum(s.value_inr) AS value_inr FROM cctns.t_property_seizure s WHERE s.seizure_dt >= TIMESTAMP '2022-01-01' AND s.seizure_dt < TIMESTAMP '2025-01-01' GROUP BY 1",
+    "expected_result": {
+      "rows": [
+        [
+          2022,
+          "580700.00"
+        ],
+        [
+          2023,
+          "1332600.00"
+        ],
+        [
+          2024,
+          "593700.00"
+        ]
+      ],
+      "columns": [
+        "yr",
+        "value_inr"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-042",
+    "language": "en",
+    "question": "By how many FIRs did the 2023 registrations exceed those of 2022?",
+    "expected_sql": "SELECT count(*) FILTER (WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01') - count(*) FILTER (WHERE f.fir_reg_dt >= TIMESTAMP '2022-01-01' AND f.fir_reg_dt < TIMESTAMP '2023-01-01') AS difference FROM cctns.t_fir_registration f",
+    "expected_result": {
+      "rows": [
+        [
+          "102"
+        ]
+      ],
+      "columns": [
+        "difference"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-043",
+    "language": "te",
+    "question": "2022తో పోలిస్తే 2023లో ఎన్ని ఎఫ్ఐఆర్‌లు ఎక్కువగా నమోదయ్యాయి?",
+    "expected_sql": "SELECT count(*) FILTER (WHERE f.fir_reg_dt >= TIMESTAMP '2023-01-01' AND f.fir_reg_dt < TIMESTAMP '2024-01-01') - count(*) FILTER (WHERE f.fir_reg_dt >= TIMESTAMP '2022-01-01' AND f.fir_reg_dt < TIMESTAMP '2023-01-01') AS difference FROM cctns.t_fir_registration f",
+    "expected_result": {
+      "rows": [
+        [
+          "102"
+        ]
+      ],
+      "columns": [
+        "difference"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-044",
+    "language": "en",
+    "question": "Which month of 2024 had the highest number of FIRs registered? Give the month number.",
+    "expected_sql": "SELECT extract(month FROM f.fir_reg_dt)::int AS month_no FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' GROUP BY 1 ORDER BY count(*) DESC LIMIT 1",
+    "expected_result": {
+      "rows": [
+        [
+          11
+        ]
+      ],
+      "columns": [
+        "month_no"
+      ],
+      "orderSensitive": true
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-045",
+    "language": "en",
+    "question": "For each top-level crime head, how many distinct persons are recorded as accused?",
+    "expected_sql": "SELECT t.crime_head_en, count(DISTINCT fp.person_id) AS accused FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd JOIN cctns.m_crime_head t ON t.crime_head_cd = coalesce(h.parent_cd, h.crime_head_cd) JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id WHERE fp.role_cd = 'ACC' GROUP BY t.crime_head_en",
+    "expected_result": {
+      "rows": [
+        [
+          "Crimes against women and children",
+          "107"
+        ],
+        [
+          "Economic and cyber offences",
+          "28"
+        ],
+        [
+          "Offences affecting the human body",
+          "153"
+        ],
+        [
+          "Offences against property",
+          "60"
+        ],
+        [
+          "Other IPC/BNS and special & local laws",
+          "77"
+        ],
+        [
+          "Road accidents (rash/negligent driving)",
+          "157"
+        ]
+      ],
+      "columns": [
+        "crime_head_en",
+        "accused"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-046",
+    "language": "en",
+    "question": "What is the average age of the accused persons in kidnapping and abduction FIRs, to two decimal places?",
+    "expected_sql": "SELECT round(avg(p.age_yrs), 2) AS avg_age FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE cd.crime_head_cd = 'BOD_KID' AND fp.role_cd = 'ACC'",
+    "expected_result": {
+      "rows": [
+        [
+          "38.78"
+        ]
+      ],
+      "columns": [
+        "avg_age"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-047",
+    "language": "te",
+    "question": "కిడ్నాప్, అపహరణ కేసుల్లోని నిందితుల సగటు వయస్సు ఎంత? రెండు దశాంశ స్థానాల వరకు చెప్పండి.",
+    "expected_sql": "SELECT round(avg(p.age_yrs), 2) AS avg_age FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.t_fir_person fp ON fp.fir_id = f.fir_id JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE cd.crime_head_cd = 'BOD_KID' AND fp.role_cd = 'ACC'",
+    "expected_result": {
+      "rows": [
+        [
+          "38.78"
+        ]
+      ],
+      "columns": [
+        "avg_age"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-048",
+    "language": "en",
+    "question": "How many FIRs had at least one arrest (not a surrender) made no more than 7 days (168 hours) after the FIR was registered?",
+    "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_arrest a ON a.fir_id = f.fir_id WHERE a.arrest_type_cd = 'ARR' AND a.arrest_dt >= f.fir_reg_dt AND a.arrest_dt <= f.fir_reg_dt + INTERVAL '168 hours'",
+    "expected_result": {
+      "rows": [
+        [
+          "95"
+        ]
+      ],
+      "columns": [
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-049",
+    "language": "te",
+    "question": "గుంటూరు జిల్లా పోలీస్ స్టేషన్లలో నమోదైన కేసుల్లో అరెస్టయిన (లొంగిపోయినవారు కాకుండా) వేర్వేరు వ్యక్తులు ఎంత మంది?",
+    "expected_sql": "SELECT count(DISTINCT a.person_id) AS persons FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.t_arrest a ON a.fir_id = f.fir_id WHERE ps.dist_cd = '2814' AND a.arrest_type_cd = 'ARR'",
+    "expected_result": {
+      "rows": [
+        [
+          "11"
+        ]
+      ],
+      "columns": [
+        "persons"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  },
+  {
+    "id": "S-050",
+    "language": "en",
+    "question": "For FIRs registered in 2024, how many were filed by female complainants and how many by male complainants? Give the gender code and the count.",
+    "expected_sql": "SELECT p.gender_cd, count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_person p ON p.person_id = f.complainant_id WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01' AND p.gender_cd IN ('F', 'M') GROUP BY p.gender_cd",
+    "expected_result": {
+      "rows": [
+        [
+          "F",
+          "155"
+        ],
+        [
+          "M",
+          "190"
+        ]
+      ],
+      "columns": [
+        "gender_cd",
+        "firs"
+      ],
+      "orderSensitive": false
+    },
+    "expects_docs": false,
+    "scope_paths": [
+      "ap"
+    ]
+  }
+]
