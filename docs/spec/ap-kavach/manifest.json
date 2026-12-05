@@ -670,7 +670,12 @@
     "NCRB 2022 share confirmation",
     "org-unit mapping review"
   ],
-  "status": "specification complete; implementation not started",
+  "status": {
+    "pipeline": "complete-with-provisional (P13, P14, P17 await operator inputs)",
+    "release_ready": false,
+    "done_report": "docs/reviews/ap-kavach-done-report-2026-12-05.md",
+    "as_of": "2026-12-05"
+  },
   "phase_runs": {
     "P01": {
       "name": "Green test baseline (FR-001)",
