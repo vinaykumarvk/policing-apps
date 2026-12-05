@@ -76,6 +76,9 @@ for p in p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18
     "bash $TE down >/dev/null 2>&1; eval \"\$(bash $TE up 2>/dev/null)\" && CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/$p.sh"
 done
 bash $TE down >/dev/null 2>&1   # nothing after this point needs the databases
+# The re-run p13/p14/p17 build and remove their own evaluation environment (checks/lib/eval-env.sh up/down around their
+# eval / recorded-run / perf criteria; GEMINI_API_KEY from the driver's environment); make sure none is left behind.
+bash docs/spec/ap-kavach/pipeline/checks/lib/eval-env.sh down >/dev/null 2>&1
 
 human_note "before start (operator): AMB-10 VMs, TLS certificate, LUKS2 data disk"
 human_note "before exit (operator): REHEARSAL set + alt-schema fixture, presentation reviewers, LLM key on the bundle"

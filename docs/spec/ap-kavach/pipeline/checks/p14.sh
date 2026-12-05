@@ -20,8 +20,13 @@ preflight_gate P14
 
 # P14-X1
 run_ok P14-X1 "kavach-api hybrid + images" "npm --workspace apps/kavach-api run test -- hybrid images"
+# Evaluation environment (checks/lib/eval-env.sh, 2026-12-05): kavach DB (migrations, roles, prompts, SEALED/MIXED loaded +
+# registered, D-DOCS corpus ingested with real embeddings) + D-SIM-1K (seed 42, 1000 FIRs) + MinIO, for X2 and V-perf only.
+# The LLM key stays in the driver's environment; the exports live only in this shell and are applied per criterion.
+EE=docs/spec/ap-kavach/pipeline/checks/lib/eval-env.sh
+EVAL_ENV=$(bash "$EE" up 2>"$CHECK_LOG_DIR/eval-env.log") || { EVAL_ENV=""; red "eval-env up failed (log: $CHECK_LOG_DIR/eval-env.log)"; }
 # P14-X2  THR-FR005-MIXED: eval.ts exits 0 iff 10/10 and route accuracy >= 0.90 (lld/FR-005.md §9.2)
-run_ok P14-X2 "eval MIXED (10/10, route accuracy >= 90%)" "npm --workspace apps/kavach-api run eval -- --set MIXED"
+run_ok P14-X2 "eval MIXED (10/10, route accuracy >= 90%)" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run eval -- --set MIXED"
 # P14-X3  PARTIAL oracle: the review export exists and the reviewer footer is filled with 0 errors (lld/FR-006.md §IMAGES10).
 #   Whether the reviewer's judgement is right stays with the human gate.
 latest=$(ls -1 docs/reviews/kavach-image-review-*.md 2>/dev/null | tail -1)
@@ -34,7 +39,8 @@ else red "P14-X3 no docs/reviews/kavach-image-review-*.md (run eval --set IMAGES
 run_ok P14-X4 "playwright retrieval-trace + image-analysis" "npx playwright test --config=e2e/playwright.kavach.config.ts retrieval-trace image-analysis"
 
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
-run_ok P14-V-perf "perf query-latency" "npm --workspace apps/kavach-api run test:perf -- query-latency"
+run_ok P14-V-perf "perf query-latency" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run test:perf -- query-latency"
+bash "$EE" down >/dev/null 2>&1   # nothing after this point needs the evaluation environment
 run_ok P14-V "contracts + error codes + licences + locales" \
   "python3 docs/spec/ap-kavach/contracts/validate.py && node scripts/check-error-codes.mjs apps/kavach-api && npm run check:licences && node scripts/check-locales.mjs && node scripts/check-i18n-usage.mjs"
 mobile_first_static P14-UI apps/kavach-ui/src
