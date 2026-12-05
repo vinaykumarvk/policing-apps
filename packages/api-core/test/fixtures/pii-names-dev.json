@@ -7249,6 +7249,246 @@
    "names": [
     "నాగమణి"
    ]
+  },
+  {
+   "id": "LEGAL-T-F001",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ట్రిబ్యునల్ ఆదేశించిన పరిహారం చెల్లించని కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F002",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "పార్లమెంటు ఆమోదించిన భారతీయ న్యాయ సంహిత ఎప్పుడు అమలైంది?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F003",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సుప్రీం కోర్టు మార్గదర్శకాల ప్రకారం అరెస్టు విధానం",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F004",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "హైకోర్టు స్టే ఉన్న కేసుల జాబితా",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F005",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "జాతీయ మానవ హక్కుల కమిషన్‌కు నివేదిక పంపిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F006",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కేంద్ర ప్రభుత్వ నోటిఫికేషన్ ప్రకారం సైబర్ హెల్ప్‌లైన్ నంబర్ ఏది?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F007",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాష్ట్ర శాసనసభలో ఆమోదించిన గుండా చట్టం సవరణ",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F008",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "రాజ్యాంగ అధికరణ 22 ప్రకారం అరెస్టు చేసిన వ్యక్తి హక్కులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F009",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "భారత శిక్షాస్మృతి సెక్షన్ 304బి వరకట్న మరణం కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F010",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "సెక్షన్ 66సి ఐటీ చట్టం కింద గుర్తింపు దొంగతనం కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F011",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఎన్డీపీఎస్ సెక్షన్ 20(బి)(ii)(సి) కింద శిక్ష",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F012",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "అల్ప పరిమాణంలో దొరికిన గంజాయి కేసుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F013",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "వాణిజ్య పరిమాణానికి మించిన స్వాధీనాలు ఎన్ని?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F014",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "కనీస శిక్ష పదేళ్లు ఉన్న నేరాలు ఏవి?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F015",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "మధ్యంతర పరిహారం కోసం దరఖాస్తు చేసిన బాధితులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F016",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నష్టపరిహారం దావాల సంఖ్య సంవత్సరం వారీగా",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F017",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నేరాల రేటు జాతీయ సగటు కంటే ఎక్కువా?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F018",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ఈ సంవత్సరం శిక్షల రేటు ఎంత?",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F019",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "నాన్ బెయిలబుల్ నేరాల్లో అరెస్టుల సంఖ్య",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-F020",
+   "split": "tune",
+   "script": "te",
+   "kind": "name_free",
+   "text": "ముందస్తు బెయిల్ తిరస్కరించిన కేసులు",
+   "names": []
+  },
+  {
+   "id": "LEGAL-T-N001",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "ట్రిబ్యునల్ వెంకటరమణకు పరిహారం మంజూరు చేసింది",
+   "names": [
+    "వెంకటరమణ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N002",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "హైకోర్టు శేఖర్ బెయిల్ రద్దు చేసింది",
+   "names": [
+    "శేఖర్"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N003",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "సెక్షన్ 304బి కేసులో భర్త మహేష్ అరెస్టు",
+   "names": [
+    "మహేష్"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N004",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "సుప్రీం కోర్టు తీర్పుతో పార్వతమ్మ కుటుంబానికి పరిహారం",
+   "names": [
+    "పార్వతమ్మ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N005",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "రాష్ట్ర మహిళా కమిషన్ ఉషారాణి ఫిర్యాదు స్వీకరించింది",
+   "names": [
+    "ఉషారాణి"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N006",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "భారత శిక్షాస్మృతి 420 కింద బాబూరావుపై కేసు",
+   "names": [
+    "బాబూరావు"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N007",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "వాణిజ్య పరిమాణంలో గంజాయితో రఫీ పట్టుబడ్డాడు",
+   "names": [
+    "రఫీ"
+   ]
+  },
+  {
+   "id": "LEGAL-T-N008",
+   "split": "tune",
+   "script": "te",
+   "kind": "name",
+   "text": "జీవిత ఖైదు పడిన నూకరాజు అప్పీలు చేశాడు",
+   "names": [
+    "నూకరాజు"
+   ]
   }
  ]
 }

@@ -752,6 +752,16 @@ const TE_GAP_NONEMPTY = (g: string) => g.length > 0 && TE_GAP_RE.test(g);
  * (TE_MERGEABLE_NOUNS) directly before a candidate joins it (house names that are words: కోడి రామారావు); a trailing case
  * marker on the last token stays outside the placeholder.
  */
+/**
+ * Section / clause label: one or two Telugu letters (a letter with its vowel sign) glued to a number (498ఎ, 66డి) or in
+ * brackets after a number or bracket (3(1)(బి)). Never a name (AM-PPB001-7).
+ */
+function isSectionLabel(text: string, start: number, w: string): boolean {
+  if ([...w].length > 4 || (w.match(/[క-హఅ-ఔ]/gu)?.length ?? 0) > 2) return false;
+  const before = text.slice(Math.max(0, start - 2), start);
+  return /\d$/u.test(before) || /[\d)]\($/u.test(before);
+}
+
 /** Endings of Telugu given names / surnames (after a case suffix is cut): used by the document rule. */
 const TE_NAME_ENDINGS_RE = /(?:రావు|రెడ్డి|నాయుడు|చౌదరి|శర్మ|వర్మ|రాజు|బాబు|కుమార్|కుమారి|లక్ష్మి|లక్ష్మీ|దేవి|రాణి|మూర్తి|ప్రసాద్|శేఖర్|నాథ్|వతి|మతి|య్య|మ్మ|ప్ప|న్న|ష్|శ్|ణ్|్లు|ులు|ఈశ్వర్|శ్వరి|శ్రీ|పాదం|రంగం|రత్నం|నారాయణ)$/u;
 /** Titles that precede a name in case diaries and circulars. */
@@ -772,7 +782,8 @@ function teluguSpans(ctx: MaskContext, mode: "strict" | "document" = "strict"): 
       const s = m.index ?? 0;
       const w = normTe(raw);
       let st: "cand" | "weak" | "noun" | "ok" = "ok";
-      if (!teRecognised(w, ctx)) st = "cand";
+      if (isSectionLabel(text, s, w)) st = "ok"; // 498ఎ, 376ఎ, 3(1)(బి) (AM-PPB001-7)
+      else if (!teRecognised(w, ctx)) st = "cand";
       else if (TE_GIVEN_NAMES.has(w)) st = "weak";
       else if (TE_MERGEABLE_NOUNS.has(w)) st = "noun";
       toks.push({ s, e: s + raw.length, raw, w, st });
