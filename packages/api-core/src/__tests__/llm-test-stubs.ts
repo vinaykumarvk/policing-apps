@@ -24,7 +24,7 @@ export interface StubOpts {
 export interface Stub {
   llm: LlmProvider;
   baseUrl: string;
-  fetchCalls: Array<{ url: string; body: any; raw: string }>;
+  fetchCalls: Array<{ url: string; body: any; raw: string; headers: Record<string, string> }>;
   predictionInserts: Array<{ text: string; params: unknown[] }>;
   queries: Array<{ text: string; params?: unknown[] }>;
 }
@@ -74,7 +74,7 @@ export function makeStub(opts: StubOpts = {}): Stub {
 
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const raw = String(init?.body ?? "");
-    fetchCalls.push({ url: String(url), body: raw ? JSON.parse(raw) : undefined, raw });
+    fetchCalls.push({ url: String(url), body: raw ? JSON.parse(raw) : undefined, raw, headers: { ...((init?.headers ?? {}) as Record<string, string>) } });
     const next = replies.shift();
     if (!next) throw new Error("stub: no scripted reply left");
     if (next instanceof Error) throw next;

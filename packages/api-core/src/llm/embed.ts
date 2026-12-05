@@ -11,6 +11,7 @@ import { LlmUnavailableError } from "./errors";
 import { createMaskContext, maskWithContext, sha256Hex, type MaskContext } from "./pii-masker";
 import { typedFetch, logRoutePrediction, hostOf, UpstreamFailure, type GatewayInternals } from "./route-call";
 import { logInfo } from "../logging/logger";
+import { geminiHeaders } from "./gemini";
 
 export const EMBEDDING_DIMENSIONS = 1536 as const;
 export const MAX_EMBED_BATCH = 64;
@@ -57,8 +58,8 @@ export function buildEmbedRequest(t: EmbedTarget, maskedTexts: string[]): { url:
     };
   }
   return {
-    url: `${t.baseUrl}/models/${t.model}:batchEmbedContents?key=${t.apiKey}`,
-    headers: { "Content-Type": "application/json" },
+    url: `${t.baseUrl}/models/${t.model}:batchEmbedContents`,
+    headers: geminiHeaders(t.apiKey),
     body: {
       requests: maskedTexts.map((text) => ({
         model: `models/${t.model}`,

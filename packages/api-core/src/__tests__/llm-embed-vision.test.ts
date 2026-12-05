@@ -37,7 +37,8 @@ describe("TC-005-21 embed contract", () => {
     const s = makeStub({ provider: "gemini", replies: [{ body: { embeddings: [{ values: vec(1536) }] } }] });
     const r = await s.llm.embed({ texts: ["one chunk"], useCase: "EMBEDDING" });
     expect(r.model).toBe("gemini-embedding-001");
-    expect(s.fetchCalls[0].url).toBe(`${s.baseUrl}/models/gemini-embedding-001:batchEmbedContents?key=${TEST_KEY}`);
+    expect(s.fetchCalls[0].url).toBe(`${s.baseUrl}/models/gemini-embedding-001:batchEmbedContents`);
+    expect(s.fetchCalls[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
     expect(s.fetchCalls[0].body).toEqual({
       requests: [{ model: "models/gemini-embedding-001", content: { parts: [{ text: "one chunk" }] }, outputDimensionality: 1536 }],
     });
@@ -132,7 +133,8 @@ describe("TC-006-23 vision adapter formats", () => {
     const s = makeStub({ provider: "gemini", prompts: VISION_PROMPTS, env: { LLM_VISION_MODEL: "gemini-vision-test" }, replies: [geminiReply(VISION_JSON)] });
     const r = await s.llm.vision(visionReq());
     expect(r.model).toBe("gemini-vision-test");
-    expect(s.fetchCalls[0].url).toBe(`${s.baseUrl}/models/gemini-vision-test:generateContent?key=${TEST_KEY}`);
+    expect(s.fetchCalls[0].url).toBe(`${s.baseUrl}/models/gemini-vision-test:generateContent`);
+    expect(s.fetchCalls[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
     expect(s.fetchCalls[0].body).toEqual({
       system_instruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: "user", parts: [{ inline_data: { mime_type: "image/png", data: PNG_B64 } }, { text: MASKED_TEXT }] }],
