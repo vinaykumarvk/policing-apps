@@ -401,10 +401,30 @@ variables:
   - social-media-api
   kind: config
   required: optional
-  default: gemini-2.0-flash
-  origin: existing code
-  description: Existing model override (llm-provider.ts:393).
-  example: null
+  default: gemini-3.1-pro-preview
+  origin: existing code; default amended 2026-12-05 (operator directive "use Gemini 3.1 pro"; gemini-2.0-flash is retired by Google)
+  description: Gemini chat/NL-to-SQL model when the gateway falls back to GEMINI_API_KEY (llm-provider.ts env fallback). Vision uses LLM_VISION_MODEL, else this model.
+  example: gemini-3.1-pro-preview
+- id: ENV-GEMINI_THINKING_LEVEL
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  status: active
+  name: GEMINI_THINKING_LEVEL
+  services:
+  - kavach-api
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  kind: config
+  required: optional
+  default: low
+  origin: conductor amendment 2026-12-05 (Gemini 3.x thinking tokens count against maxOutputTokens; measured 400-1200 thought tokens per NL-to-SQL call)
+  description: 'generationConfig.thinkingConfig.thinkingLevel sent to Gemini 3.x models only (low | medium | high); unset = low. Ignored for other models and providers.'
+  example: low
 - id: ENV-AUTH_DIRECT_LOGIN
   version: 3
   source_requirement:
