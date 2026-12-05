@@ -120,17 +120,23 @@
 
 ## Reviewer findings
 
+> **NON-HUMAN REVIEW.** This review was performed by a Claude agent, authorised by the operator on 2026-12-05 because no human reviewer was available. It is not a human reviewer verdict: a human re-review of this export remains a release blocker for TS-FR006-HUMAN-01 / THR-FR006-REVIEW.
+>
+> Method: each image file was opened and inspected, then compared with `docs/tests/fixtures/images/ground-truth.json` and the model output above. Definition applied (LLD FR-006, AC-006-3 and THR-FR006-REVIEW give no finer rule): a factual error is a claim in the model output that is false about the image (wrong text, number or plate read, an object that is not present, wrong count, wrong colour or attribute). Omissions are not counted (the LLD does not count them). Accurate hedged statements are not errors. Claims that cannot be verified from the image but are consistent with it, and punctuation-glyph normalisation in transcriptions where every word and number is exact, are recorded in Notes but not counted.
+
 | # | Image | Factual errors (count) | Notes |
 |---|---|---|---|
-| 1 | img01-street-car-plate.jpg |  |  |
-| 2 | img02-motorcycle-rear-plate.webp |  |  |
-| 3 | img03-bus-stop-people.jpg |  |  |
-| 4 | img04-weapon-exhibits.jpg |  |  |
-| 5 | img05-seized-packets.png |  |  |
-| 6 | img06-seizure-memo-document.jpg |  |  |
-| 7 | img07-sms-screenshot.png |  |  |
-| 8 | img08-police-station-signboard.webp |  |  |
-| 9 | img09-road-accident-scene.jpg |  |  |
-| 10 | img10-liquor-seizure.jpg |  |  |
+| 1 | img01-street-car-plate.jpg | 0 | Plate/text "AP 00 KV 4821" exact (GT plates). White car, roadside, closed shops with awnings: correct. Not counted: make/model "Maruti Suzuki Alto" is not verifiable from the image (Suzuki "S" badge visible; front styling consistent with an Alto K10) and GT only says "white hatchback"; "sky is clear and blue" (a few faint wisps) is accurate enough. |
+| 2 | img02-motorcycle-rear-plate.webp | 0 | Plate "AP 00 / TS 7310" exact, two-line layout correctly transcribed (GT). Black motorcycle in the middle of the road, houses, coconut palms: correct. |
+| 3 | img03-bus-stop-people.jpg | 0 | Count of 3 correct (GT "exactly three adults"); man in blue shirt with phone, woman in green saree seated on bench, older man in white holding umbrella and bag: all correct; auto-rickshaw on the road behind: correct. "Driving past" is not verifiable (it could be stopped) but is plausible; not counted. |
+| 4 | img04-weapon-exhibits.jpg | 0 | Black handgun with orange tip, knife with wooden handle (GT: machete/billhook), metal ruler below, grey surface, tag text "EXHIBIT 2 - TEST" exact. Not counted: "A white tag ... is attached to the knife" - the tag string runs to the knife handle but is not clearly tied; not shown to be false. |
+| 5 | img05-seized-packets.png | 0 | Four packets (GT "exactly four"), wrapped in brown tape, on white cloth; card "SEIZURE TEST 05" exact. |
+| 6 | img06-seizure-memo-document.jpg | 0 | FIR No. 28999901/2024/00042 and all three property items (black mobile phone x1, Cash Rs. 12,500/-, red two-wheeler AP 00 XY 0042), PS, date/time, place, seized-from, witnesses, officer: all transcribed exactly. Not counted: header em dash rendered as "-" (punctuation only). "Plates: none" - no physical number plate is in the image; the registration number is read correctly in the text (see GT doubt (a)). |
+| 7 | img07-sms-screenshot.png | 0 | Sender VK-KYCUPD, all three messages, URL, helpline 50000 98765, Rs. 9,999, timestamps, status bar (10:42, 4G, 76%) and footer transcribed exactly. Summary and fraud assessment consistent with GT. |
+| 8 | img08-police-station-signboard.webp | 0 | Telugu line and "DIAL 100 / 112 IN EMERGENCY" exact; blue signboard on a building: correct. Not counted (disclosed): the English line is quoted as "POLICE STATION - TEST TOWN" but the sign shows a middle dot, "POLICE STATION · TEST TOWN" (GT text) - separator glyph only, every word correct. A stricter reading that counts separator glyphs would make this 1 error. |
+| 9 | img09-road-accident-scene.jpg | 0 | Red scooter lying on the road, silver car with damaged front, two traffic cones: correct (GT). Text "2": the plate is blurred but its last character is legible as "2" - not false. Not counted: "damage at the front bumper and headlight" - the damage is to the bumper/fog-lamp area beneath the headlamp and the bonnet edge; the headlamp itself looks intact, but "at/near" (వద్ద) is locational and not clearly false. "Cones placed around the site" - both cones stand behind the vehicles; count correct. |
+| 10 | img10-liquor-seizure.jpg | 0 | 3 blue jerrycans and 8 clear glass bottles with clear liquid (GT: three cans, eight bottles), concrete floor, dim room with one tube light: all correct. The model did not claim the liquid is liquor. |
 
-Reviewer: ____  Date: ____  Total factual errors: ____
+Ground-truth doubts (reported, not edited): (a) img06 GT lists `plates: ["AP 00 XY 0042"]`, but that registration appears only as document text, not as a physical number plate, so the GT `plates` field semantics are ambiguous for documents. (b) img09 GT says the car's front plate "is blurred and not readable"; it is mostly blurred, but the final character "2" is legible. (c) img06 and img08 GT text use "—" and "·" where the model output uses "-"; this review treats these as punctuation normalisation (see the row 6 and row 8 notes).
+
+Reviewer: Claude agent (NON-HUMAN review, operator-authorised 2026-12-05)  Date: 2026-12-05  Total factual errors: 0
