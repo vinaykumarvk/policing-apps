@@ -655,6 +655,10 @@
     {
       "id": "PPB-006",
       "text": "kavach-api POST /api/v1/auth/platform-sso returns the RATE_LIMITED body with HTTP 200 instead of 429 when the sign-in limiter trips (the request is still refused; domain apps return 429). P19 E-9, operator decision 2026-12-05."
+    },
+    {
+      "id": "PPB-007",
+      "text": "Legacy per-app LLM providers (apps/dopams-api and apps/social-media-api src/services/llm-provider.ts) still default to the retired gemini-2.0-flash, and social-media puts the Gemini key in the URL query string (llm-provider.ts:187). Port the AM-GEMINI-31 gateway fixes (header key, gemini-3.1-pro-preview default, thinkingConfig, part joining) or route these apps through api-core. Found 2026-12-05."
     }
   ],
   "operator_inputs_needed": [
