@@ -33,8 +33,13 @@ run_ok P17-X4 "playwright model-evaluation" "npx playwright test --config=e2e/pl
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
 run_ok P17-V "analytics eval tests" \
   "cd services/analytics && pytest -q tests/test_eval_sets.py tests/test_evaluate_transitions.py tests/test_pass_rule.py tests/test_cli.py"
+# Evaluation environment (checks/lib/eval-env.sh, 2026-12-05) for the recorded runs: kavach DB with llm-sealed / llm-mixed
+# registered (KAVACH_MIGRATOR_DATABASE_URL for recordLlmRouteRun), D-SIM-1K, D-DOCS corpus, MinIO. LLM key: driver's env only.
+EE=docs/spec/ap-kavach/pipeline/checks/lib/eval-env.sh
+EVAL_ENV=$(bash "$EE" up 2>"$CHECK_LOG_DIR/eval-env.log") || { EVAL_ENV=""; red "eval-env up failed (log: $CHECK_LOG_DIR/eval-env.log)"; }
 run_ok P17-V "recorded SEALED + MIXED runs (needs LLM key in env)" \
-  "npm --workspace apps/kavach-api run eval -- --set SEALED --record && npm --workspace apps/kavach-api run eval -- --set MIXED --record"
+  "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run eval -- --set SEALED --record && npm --workspace apps/kavach-api run eval -- --set MIXED --record"
+bash "$EE" down >/dev/null 2>&1
 run_ok P17-V "check:locales + contracts" "npm run check:locales && python3 docs/spec/ap-kavach/contracts/validate.py"
 mobile_first_static P17-UI apps/kavach-ui/src
 citizen_bilingual P17-UI
