@@ -927,3 +927,6 @@ amendments:
   - id: AM-PPB001-R3
     text: "Executor 2026-12-06 (PPB-001 round 3): strict question mode over-masked ordinary legal Telugu; gazetteer-te.ts gains a broad legal / institutional / statistical lexicon and section labels glued to numbers (498ఎ, 3(1)(బి)) are never names (LLD FR-004 AM-PPB001-7). Held-back v4 (84 name-free + 42 name-bearing legal questions, single scoring): recall 100 %, over-mask 4.8 %. PPB-001 stays OPEN pending AM-PPB001-4."
     moves: {to: P08}
+  - id: AM-PPB001-R4
+    text: "Executor 2026-12-06 (PPB-001 round 4): EmbedRequest.textKind ('document' | 'question', default strict) — ingest / re-embed embed chunks in document mode, retrieval embeds the question in strict mode (LLD FR-005 AM-005-PPB001-3)."
+    moves: {to: P08}

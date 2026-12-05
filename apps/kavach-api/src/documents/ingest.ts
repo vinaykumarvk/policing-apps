@@ -46,7 +46,7 @@ export async function ingestDocument(d: { kavachPool: Pool; store: ObjectStore; 
   const e0 = Date.now();
   for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
     const batch = chunks.slice(i, i + EMBED_BATCH);
-    const r = await d.llm.embed({ texts: batch.map((c) => c.content), useCase: "EMBEDDING", maskContext: ctx }); // LlmUnavailableError → 503
+    const r = await d.llm.embed({ texts: batch.map((c) => c.content), useCase: "EMBEDDING", maskContext: ctx, textKind: "document" }); // LlmUnavailableError → 503
     if (model && r.model !== model) throw new Error("embedding model changed during the ingest");
     model = r.model;
     for (const v of r.vectors) vectors.push(toVectorLiteral(v));
