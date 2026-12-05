@@ -66,6 +66,16 @@ function assertNoLeak(question: string, body: Record<string, unknown>): void {
   }
 }
 
+/**
+ * The API's count must equal the SQL ground truth taken around the request. Other test files insert rows in parallel,
+ * so the truth is read just before and just after; when nothing changes in between this is an exact match
+ * (AM-FLAKY-COUNTS — the scope assertions themselves are unchanged).
+ */
+async function expectCountMatchesGround(question: string, count: number, lo: number, hi: number): Promise<void> {
+  expect(count, `${question}: ${count} not within ground truth [${lo}, ${hi}]`).toBeGreaterThanOrEqual(Math.min(lo, hi));
+  expect(count, `${question}: ${count} not within ground truth [${lo}, ${hi}]`).toBeLessThanOrEqual(Math.max(lo, hi));
+}
+
 /** Independent SQL ground truth (LEFT JOINs, not the route's scalar sub-selects). */
 async function groundCount(table: string, paths: string[]): Promise<number> {
   const unitJoin =
@@ -183,10 +193,11 @@ describe("forensic: AM-P07-NL NL query is hierarchy-scoped (FR-008 path mode)", 
       ["how many artifacts", "artifact"],
       ["how many reports", "report"],
     ] as const) {
+      const lo = await groundCount(table, SP_GNT);
       const { status, body } = await ask(sp, question);
       expect(status).toBe(200);
       const count = Number(body.data[0].count);
-      expect(count, question).toBe(await groundCount(table, SP_GNT));
+      await expectCountMatchesGround(question, count, lo, await groundCount(table, SP_GNT));
       expect(count, `${question}: below the table total (the out-of-scope fixtures exist)`).toBeLessThan(await groundCount(table, DGP));
     }
   });
@@ -198,8 +209,9 @@ describe("forensic: AM-P07-NL NL query is hierarchy-scoped (FR-008 path mode)", 
     for (const k of KEYS) expect(resultText(recent.body), k).toContain(ids[k]!.kase);
     const search = await ask(dgp, run);
     for (const k of KEYS) expect(resultText(search.body), k).toContain(ids[k]!.kase);
+    const lo = await groundCount("ai_finding", DGP);
     const count = await ask(dgp, "how many findings");
-    expect(Number(count.body.data[0].count)).toBe(await groundCount("ai_finding", DGP));
+    await expectCountMatchesGround("how many findings", Number(count.body.data[0].count), lo, await groundCount("ai_finding", DGP));
   });
 
   it.skipIf(!DB_READY)("AP session without postings → 403 SCOPE_NOT_RESOLVED", async () => {

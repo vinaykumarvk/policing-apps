@@ -1,0 +1,15 @@
+{
+  "name": "kavach-demo",
+  "description": "AP KAVACH single-host demo bundle (LLD FR-007; FR-015 R3 WP-7..WP-10). Synthetic data only (BR-G1; PPB-001 open). The per-install record (commit, install start/finish, dry-run number) is written by install.sh to run/bundle.json (git-ignored) and stored in the rehearsal run header (CAV-B10).",
+  "composeProject": "kavach-demo",
+  "publishedPorts": [443, 80],
+  "tls": "TLS 1.3 only (nginx/kavach.conf); port 80 = 308 redirect",
+  "services": ["kavach-db", "kafka", "minio", "cctns-simulator", "kavach-api", "kavach-worker", "analytics", "martin", "platform-api", "platform-web", "kavach-ui", "kavach-proxy"],
+  "profiles": {"alt": ["kavach-api-alt"], "tools": ["minio-init", "bundle-init", "rehearsal"]},
+  "dataset": {"generator": "cctns-simulator generate --seed 42 --firs 100000 --profile train", "label": "synthetic"},
+  "boundaries": {"file": "boundaries/ap-districts.osm.geojson", "licence": "ODbL-1.0", "attribution": "© OpenStreetMap contributors"},
+  "basemap": {"file": "apps/kavach-ui/public/tiles/ap.pmtiles (not committed)", "pin": "apps/kavach-ui/public/tiles/ap.pmtiles.sha256", "fetch": "scripts/fetch-basemap.sh", "licence": "ODbL-1.0"},
+  "runbook": "README.md",
+  "releaseChecklist": "RELEASE-CHECKLIST.md",
+  "operatorOnly": ["uninstall.sh (destructive)", "TLS certificate for the demo host", "LUKS2 data disk", "LLM API key", "rehearsal analyst + TOTP", "presentation reviewers", "Telugu native review"]
+}

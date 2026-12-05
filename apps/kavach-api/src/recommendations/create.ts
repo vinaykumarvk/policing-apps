@@ -89,7 +89,7 @@ export async function createPlan(input: CreateInput, ctx: CreateContext): Promis
     res = checkAnswer(raw, topN, new Set(st.rows.map((x: { ps_cd: string }) => x.ps_cd)));
   } catch (e) {
     // the reason stays in the log; the client gets a generic 500 (no internal validation detail)
-    ctx.log?.error({ code: "ANALYTICS_DEFECT", why: (e as Error).message }, "AN-005 answer rejected");
+    ctx.log?.error({ event: "ANALYTICS_DEFECT", why: (e as Error).message }, "AN-005 answer rejected");
     throw new RecoHttpError(500, "INTERNAL_ERROR", "Unexpected analytics answer");
   }
   if (res.areas.length === 0) {
@@ -99,7 +99,7 @@ export async function createPlan(input: CreateInput, ctx: CreateContext): Promis
   const mv = await pool.query("SELECT model_name, status, version, params FROM kavach.model_version WHERE model_version_id = $1::uuid", [res.modelVersionId]);
   const m = mv.rows[0] as { model_name: string; status: string; version: string; params: { bandwidth_m?: unknown } | null } | undefined;
   if (!m || m.model_name !== KDE_MODEL) {
-    ctx.log?.error({ code: "ANALYTICS_DEFECT", why: "model version is not hotspot_kde" }, "AN-005 answer rejected");
+    ctx.log?.error({ event: "ANALYTICS_DEFECT", why: "model version is not hotspot_kde" }, "AN-005 answer rejected");
     throw new RecoHttpError(500, "INTERNAL_ERROR", "Unexpected analytics answer");
   }
   if (m.status !== "APPROVED") throw unavailable("NO_APPROVED_MODEL");

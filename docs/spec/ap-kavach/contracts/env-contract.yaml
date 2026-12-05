@@ -427,6 +427,26 @@ variables:
     and NODE_ENV is not development or test (LLD FR-015 A-7). When false, POST /api/v1/auth/login (and LDAP login) returns 403 DIRECT_LOGIN_DISABLED
     and GET /api/v1/auth/config reports directLogin=false so the UI redirects to PLATFORM_LOGIN_URL.'
   example: 'false'
+- id: ENV-TRUST_PROXY
+  version: 1
+  source_requirement:
+  - AM-P12-TRUSTPROXY
+  - P11 L-4
+  - P12 S-03
+  depends_on: []
+  status: active
+  name: TRUST_PROXY
+  services:
+  - dopams-api
+  - forensic-api
+  - social-media-api
+  - kavach-api
+  kind: config
+  required: false
+  default: ''
+  origin: phased-plan.yaml AM-P12-TRUSTPROXY (operator decision 2026-12-04)
+  description: 'Comma-separated IPv4/IPv6 addresses or CIDR ranges of the reverse proxy (nginx) whose X-Forwarded-For is trusted. Unset = trust no proxy hop (request.ip is the socket peer). true, *, /0 and the unspecified address are refused at start-up (name only in the error).'
+  example: 172.30.0.10
 - id: ENV-ALLOWED_ORIGINS
   version: 1
   source_requirement:

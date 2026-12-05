@@ -115,7 +115,9 @@ describe("single transaction and registry", () => {
   it.skipIf(!DB_READY)("subject_ref table missing from the registry → INTERNAL_ERROR before any insert (no ai_output, no ai_signoff)", async () => {
     const id = await newMapping(caseId);
     const { legal_mapping: _omit, ...partial } = FORENSIC_LEGACY_REGISTRY;
-    const before = (await query(`SELECT count(*)::int AS n FROM ai_output`)).rows[0].n;
+    // scoped to this subject: a global count races with other test files inserting ai_output rows in parallel (AM-FLAKY-COUNTS)
+    const subjectCount = async () => (await query(`SELECT count(*)::int AS n FROM ai_output WHERE subject_ref = $1`, [`legal_mapping:${id}`])).rows[0].n;
+    const before = await subjectCount();
     const c = await pool.connect();
     try {
       await expect(
@@ -124,7 +126,7 @@ describe("single transaction and registry", () => {
     } finally {
       c.release();
     }
-    expect((await query(`SELECT count(*)::int AS n FROM ai_output`)).rows[0].n).toBe(before);
+    expect(await subjectCount()).toBe(before);
     expect((await gateRows(query, `legal_mapping:${id}`)).signoffs).toHaveLength(0);
   });
 

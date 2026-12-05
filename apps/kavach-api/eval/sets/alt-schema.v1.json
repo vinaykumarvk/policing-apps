@@ -1,0 +1,328 @@
+{
+  "version": 1,
+  "status": "draft",
+  "dataset": {
+    "fixture": "docs/tests/fixtures/fixture_cctns_alt.sql",
+    "generator": "deploy/kavach-demo/fixtures/gen-fixture-cctns-alt.mjs",
+    "schema": "fixture_cctns_alt",
+    "synthetic": true
+  },
+  "review": {
+    "status": "pending",
+    "note": "AC-007-2 / CAV-B06 alternate-schema set (LLD FR-007 §7). Expected rows are computed by `rehearsal compute-expected --set ALT_SCHEMA` against the fixture (scope ap) and frozen; Telugu wording (ALT-09, ALT-10) is DRAFT until the Telugu native review (operator release item). The operator sets status 'frozen' after review; `rehearsal run` refuses a set that is not frozen (exit 4)."
+  },
+  "items": [
+    {
+      "id": "ALT-01",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many cases are registered in total?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS cases FROM fixture_cctns_alt.case_register",
+      "expected": {
+        "columns": [
+          "cases"
+        ],
+        "rows": [
+          [
+            "640"
+          ]
+        ],
+        "orderSensitive": false
+      }
+    },
+    {
+      "id": "ALT-02",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many cases were registered under each offence class?",
+      "kind": "rows",
+      "expected_sql": "SELECT o.label_en AS offence_class, count(*) AS cases FROM fixture_cctns_alt.case_register c JOIN fixture_cctns_alt.offence_class o ON o.class_code = c.offence_class_code GROUP BY o.label_en ORDER BY cases DESC, o.label_en",
+      "expected": {
+        "columns": [
+          "offence_class",
+          "cases"
+        ],
+        "rows": [
+          [
+            "Other IPC/BNS and special & local laws",
+            "123"
+          ],
+          [
+            "Economic and cyber offences",
+            "121"
+          ],
+          [
+            "Offences against property",
+            "112"
+          ],
+          [
+            "Crimes against women and children",
+            "103"
+          ],
+          [
+            "Offences affecting the human body",
+            "93"
+          ],
+          [
+            "Road accidents (rash/negligent driving)",
+            "88"
+          ]
+        ],
+        "orderSensitive": true
+      }
+    },
+    {
+      "id": "ALT-03",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many cases were registered in each district in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT u.district_label AS district, count(*) AS cases FROM fixture_cctns_alt.case_register c JOIN fixture_cctns_alt.unit_master u ON u.unit_code = c.unit_code WHERE c.registered_on >= DATE '2025-01-01' AND c.registered_on < DATE '2026-01-01' GROUP BY u.district_label ORDER BY cases DESC, u.district_label",
+      "expected": {
+        "columns": [
+          "district",
+          "cases"
+        ],
+        "rows": [
+          [
+            "Visakhapatnam",
+            "98"
+          ],
+          [
+            "Guntur",
+            "90"
+          ],
+          [
+            "NTR",
+            "77"
+          ],
+          [
+            "Kurnool",
+            "74"
+          ]
+        ],
+        "orderSensitive": true
+      }
+    },
+    {
+      "id": "ALT-04",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many cases are still open (under investigation)?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS open_cases FROM fixture_cctns_alt.case_register WHERE status_code = 'OPN'",
+      "expected": {
+        "columns": [
+          "open_cases"
+        ],
+        "rows": [
+          [
+            "311"
+          ]
+        ],
+        "orderSensitive": false
+      }
+    },
+    {
+      "id": "ALT-05",
+      "category": "TREND",
+      "language": "en",
+      "question": "Show the number of cases registered per month in 2025.",
+      "kind": "rows",
+      "expected_sql": "SELECT to_char(date_trunc('month', c.registered_on), 'YYYY-MM-DD') AS month, count(*) AS cases FROM fixture_cctns_alt.case_register c WHERE c.registered_on >= DATE '2025-01-01' AND c.registered_on < DATE '2026-01-01' GROUP BY 1 ORDER BY 1",
+      "expected": {
+        "columns": [
+          "month",
+          "cases"
+        ],
+        "rows": [
+          [
+            "2025-01-01",
+            "22"
+          ],
+          [
+            "2025-02-01",
+            "26"
+          ],
+          [
+            "2025-03-01",
+            "28"
+          ],
+          [
+            "2025-04-01",
+            "25"
+          ],
+          [
+            "2025-05-01",
+            "31"
+          ],
+          [
+            "2025-06-01",
+            "22"
+          ],
+          [
+            "2025-07-01",
+            "33"
+          ],
+          [
+            "2025-08-01",
+            "32"
+          ],
+          [
+            "2025-09-01",
+            "33"
+          ],
+          [
+            "2025-10-01",
+            "25"
+          ],
+          [
+            "2025-11-01",
+            "33"
+          ],
+          [
+            "2025-12-01",
+            "29"
+          ]
+        ],
+        "orderSensitive": true
+      }
+    },
+    {
+      "id": "ALT-06",
+      "category": "JOIN",
+      "language": "en",
+      "question": "Which five police units registered the most cases?",
+      "kind": "rows",
+      "expected_sql": "SELECT u.unit_label AS unit, count(*) AS cases FROM fixture_cctns_alt.case_register c JOIN fixture_cctns_alt.unit_master u ON u.unit_code = c.unit_code GROUP BY u.unit_label ORDER BY cases DESC, u.unit_label LIMIT 5",
+      "expected": {
+        "columns": [
+          "unit",
+          "cases"
+        ],
+        "rows": [
+          [
+            "Visakhapatnam PS 17",
+            "41"
+          ],
+          [
+            "Visakhapatnam PS 05",
+            "39"
+          ],
+          [
+            "Visakhapatnam PS 13",
+            "39"
+          ],
+          [
+            "Guntur PS 33",
+            "38"
+          ],
+          [
+            "Visakhapatnam PS 01",
+            "38"
+          ]
+        ],
+        "orderSensitive": true
+      }
+    },
+    {
+      "id": "ALT-07",
+      "category": "COUNT",
+      "language": "en",
+      "question": "How many different persons were arrested in 2025?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(DISTINCT e.party_ref) AS persons_arrested FROM fixture_cctns_alt.custody_event e WHERE e.event_kind = 'ARR' AND e.event_on >= DATE '2025-01-01' AND e.event_on < DATE '2026-01-01'",
+      "expected": {
+        "columns": [
+          "persons_arrested"
+        ],
+        "rows": [
+          [
+            "240"
+          ]
+        ],
+        "orderSensitive": false
+      }
+    },
+    {
+      "id": "ALT-08",
+      "category": "JOIN",
+      "language": "en",
+      "question": "How many accused persons are there in each offence class?",
+      "kind": "rows",
+      "expected_sql": "SELECT o.label_en AS offence_class, count(*) AS accused FROM fixture_cctns_alt.case_party p JOIN fixture_cctns_alt.case_register c ON c.case_ref = p.case_ref JOIN fixture_cctns_alt.offence_class o ON o.class_code = c.offence_class_code WHERE p.party_role = 'A' GROUP BY o.label_en ORDER BY accused DESC, o.label_en",
+      "expected": {
+        "columns": [
+          "offence_class",
+          "accused"
+        ],
+        "rows": [
+          [
+            "Economic and cyber offences",
+            "127"
+          ],
+          [
+            "Offences against property",
+            "114"
+          ],
+          [
+            "Other IPC/BNS and special & local laws",
+            "110"
+          ],
+          [
+            "Offences affecting the human body",
+            "101"
+          ],
+          [
+            "Crimes against women and children",
+            "99"
+          ],
+          [
+            "Road accidents (rash/negligent driving)",
+            "87"
+          ]
+        ],
+        "orderSensitive": true
+      }
+    },
+    {
+      "id": "ALT-09",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "గుంటూరు జిల్లాలో మొత్తం ఎన్ని కేసులు నమోదయ్యాయి?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS cases FROM fixture_cctns_alt.case_register c JOIN fixture_cctns_alt.unit_master u ON u.unit_code = c.unit_code WHERE u.district_label = 'Guntur'",
+      "expected": {
+        "columns": [
+          "cases"
+        ],
+        "rows": [
+          [
+            "158"
+          ]
+        ],
+        "orderSensitive": false
+      }
+    },
+    {
+      "id": "ALT-10",
+      "category": "TELUGU",
+      "language": "te",
+      "question": "2024లో నమోదైన కేసుల్లో మహిళా నిందితులు ఎంత మంది?",
+      "kind": "rows",
+      "expected_sql": "SELECT count(*) AS female_accused FROM fixture_cctns_alt.case_party p JOIN fixture_cctns_alt.party a ON a.party_ref = p.party_ref JOIN fixture_cctns_alt.case_register c ON c.case_ref = p.case_ref WHERE p.party_role = 'A' AND a.gender_code = 'F' AND c.registered_on >= DATE '2024-01-01' AND c.registered_on < DATE '2025-01-01'",
+      "expected": {
+        "columns": [
+          "female_accused"
+        ],
+        "rows": [
+          [
+            "54"
+          ]
+        ],
+        "orderSensitive": false
+      }
+    }
+  ]
+}

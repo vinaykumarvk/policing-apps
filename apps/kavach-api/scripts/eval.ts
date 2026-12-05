@@ -42,6 +42,7 @@ import { createObjectStore } from "../src/storage/object-store";
 import { fieldEncryptionKeyProblem } from "@puda/api-core";
 import { userInfo } from "node:os";
 import { recordLlmRouteRun, type RecordInput } from "../src/evaluation/llm-route-recorder";
+import { toEvalRow, type SetFile } from "../src/rehearsal/run-files";
 
 export type EvalSetName = "SEALED" | "SCOPE_ESCAPE" | "MIXED";
 export type EvalCliSet = EvalSetName | "IMAGES10";
@@ -289,7 +290,12 @@ async function main(): Promise<number> {
         ["REHEARSAL(DOCS)", REHEARSAL_FILE, (i: EvalItem) => (i.expected_result as { category?: string } | null)?.category === "DOCS"],
       ] as Array<[string, string, (i: EvalItem) => boolean]>) {
         if (existsSync(file)) {
-          population.push(...(JSON.parse(readFileSync(file, "utf8")) as EvalItem[]).filter(filter));
+          // the REHEARSAL file is the LLD FR-007 §8.1 object {version, items:[…]} (mapped like load-set); SEALED is an EvalItem[]
+          const parsed = JSON.parse(readFileSync(file, "utf8")) as EvalItem[] | SetFile;
+          const asItems: EvalItem[] = Array.isArray(parsed)
+            ? parsed
+            : parsed.items.map((it) => ({ id: it.id, ...toEvalRow(it) }) as unknown as EvalItem);
+          population.push(...asItems.filter(filter));
           included.push(name);
         } else {
           console.error(`[EVAL] route accuracy: ${name} set not present (${path.basename(file)}) — not in the population`);

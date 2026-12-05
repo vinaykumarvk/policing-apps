@@ -36,6 +36,12 @@ function loadTaxonomy() {
       for (const c of m[1].split(",").map((s) => s.trim())) if (/^[A-Z][A-Z0-9_]*$/.test(c)) codes.add(c);
     }
   }
+  // CCTNS crime-head codes are reference data (apps/cctns-simulator/data/crime-heads.json, LLD FR-002 §4.3), carried as
+  // `{code: "PRP_THF"}` in FR-014 reasons; accept exactly the declared codes, nothing pattern-based (P19 E-4).
+  try {
+    const heads = JSON.parse(readFileSync(path.join(ROOT, "apps/cctns-simulator/data/crime-heads.json"), "utf8"));
+    for (const k of Object.keys(heads)) if (Array.isArray(heads[k])) for (const h of heads[k]) if (h && typeof h.crime_head_cd === "string") codes.add(h.crime_head_cd);
+  } catch { /* dictionary absent: no data codes accepted */ }
   if (codes.size === 0) throw new Error(`no codes parsed from ${TAXONOMY}`);
   return codes;
 }

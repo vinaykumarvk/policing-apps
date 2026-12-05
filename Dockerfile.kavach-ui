@@ -1,0 +1,43 @@
+# ==============================================================================
+# AP KAVACH web UI (kavach-ui) — static SPA behind kavach-proxy (LLD FR-007 §3.1; pattern of Dockerfile.dopams-ui)
+#   Vite build with base /kavach/ → nginxinc/nginx-unprivileged:1.27-alpine (non-root), apps/kavach-ui/nginx.conf
+#   Basemap (FR-011 AC-011-5, DEP-DATA-PROTOMAPS-OSM): apps/kavach-ui/public/tiles/ap.pmtiles is NOT committed; the bundle
+#   build places it (deploy/kavach-demo/scripts/fetch-basemap.sh). When present it must match the committed sha256 in
+#   apps/kavach-ui/public/tiles/ap.pmtiles.sha256 (build fails otherwise); when absent the map shows boundaries only.
+#   Data © OpenStreetMap contributors, ODbL-1.0 — attribution is shown on every map.
+# ==============================================================================
+
+# --- Stage 1: build ---
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/kavach-ui/package.json apps/kavach-ui/package.json
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/ai-signoff/package.json packages/ai-signoff/package.json
+RUN npm ci --workspace=apps/kavach-ui --include-workspace-root
+COPY tsconfig.base.json ./
+COPY packages/ai-signoff/src/eligibility.ts packages/ai-signoff/src/eligibility.ts
+COPY apps/kavach-ui/ apps/kavach-ui/
+RUN npm --workspace apps/kavach-ui run build \
+ && mkdir -p /out/kavach /out/tiles \
+ && if [ -f apps/kavach-ui/dist/tiles/ap.pmtiles ]; then \
+      want="$(awk '{print $1; exit}' apps/kavach-ui/public/tiles/ap.pmtiles.sha256)"; \
+      have="$(sha256sum apps/kavach-ui/dist/tiles/ap.pmtiles | awk '{print $1}')"; \
+      [ "$want" = "$have" ] || { echo "ap.pmtiles sha256 $have != pinned $want" >&2; exit 1; }; \
+      mv apps/kavach-ui/dist/tiles/ap.pmtiles /out/tiles/ap.pmtiles; \
+    else echo "note: ap.pmtiles not bundled (deploy/kavach-demo/scripts/fetch-basemap.sh) — basemap layer empty"; fi \
+ && rm -rf apps/kavach-ui/dist/tiles \
+ && cp -r apps/kavach-ui/dist/. /out/kavach/
+
+# --- Stage 2: serve (unprivileged nginx, port 8080) ---
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS production
+COPY --from=build /out/kavach/ /usr/share/nginx/html/kavach/
+COPY --from=build /out/tiles/ /usr/share/nginx/html/tiles/
+COPY apps/kavach-ui/nginx.conf /etc/nginx/templates/default.conf.template
+ENV PORT=8080
+# Martin (boundary tiles) behind /tiles/martin/area_boundary/{z}/{x}/{y} only (P16 review S2); set per deployment
+ENV TILE_SERVER_URL=http://martin:3000
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-8080}/kavach/ || exit 1
+CMD ["sh", "-c", "envsubst '$PORT $TILE_SERVER_URL' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]

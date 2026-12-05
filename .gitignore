@@ -39,3 +39,12 @@ evidence-local/
 
 # Local credentials workbooks (dev secrets, test accounts)
 docs/deployed-apps-credentials.xlsx
+
+# AP KAVACH demo bundle + local TLS (LLD FR-007 §3.1, FR-015 WP-7): secrets, run records, certificates, binaries
+deploy/kavach-demo/.env
+deploy/kavach-demo/secrets/
+deploy/kavach-demo/run/
+deploy/kavach-demo/tls/
+deploy/tls/certs/
+apps/kavach-ui/public/tiles/ap.pmtiles
+apps/kavach-ui/public/tiles/ap.pmtiles.tmp

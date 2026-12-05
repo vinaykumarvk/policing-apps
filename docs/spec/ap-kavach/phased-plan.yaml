@@ -906,3 +906,11 @@ amendments:
   - id: AM-P12-TRUSTPROXY
     text: "Operator decision 2026-12-04 (P12 gate): Fastify trustProxy is set to the nginx proxy address in dopams-, forensic- and social-media-api as well as kavach-api (P11 L-4), via the demo bundle and the release runbook, so per-IP login limits and audit IPs see the real client."
     moves: {to: P19}
+  - id: AM-P19-E1
+    text: "Conductor 2026-12-05 (P19 E-1): env-contract ENV-TRUST_PROXY added (config, optional, four APIs; unset = trust no proxy; true/*//0 refused) — follows operator decision AM-P12-TRUSTPROXY."
+  - id: AM-P19-E4
+    text: "Conductor 2026-12-05 (P19 E-4): error-taxonomy REASON-CODES v3 lists FR-014 recommendation reasons (RECOMMENDATION_REASON) and VALIDATION_ERROR details.reason SHIFT_PAST/SHIFT_FUTURE; check-error-codes.mjs accepts exactly the CCTNS crime-head codes declared in apps/cctns-simulator/data/crime-heads.json (data codes); kavach-api log field code: -> event: for ANALYTICS_DEFECT."
+  - id: AM-FLAKY-COUNTS
+    text: "Conductor 2026-12-05 (P19-X6 re-runs): count assertions that raced with parallel test files are scoped or bracketed — forensic signoff.test.ts counts ai_output for its own subject_ref only; dopams/forensic nl-query-scope.test.ts compare the API count with SQL ground truth read just before and after the request (exact when quiescent). Scope/leak assertions unchanged."
+  - id: AM-P19-E10
+    text: "Conductor 2026-12-05 (P19 E-10): p19.sh P19-X6 re-runs every phase check on a fresh test-env (down + up per phase), because the domain suites are not re-runnable on a used database."

@@ -174,7 +174,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
       logWarnFn: logWarn,
       readiness,
       // VAL-POLICY: strict bodies — unknown properties are rejected, never silently stripped or coerced
-      fastifyOptions: { ajv: { customOptions: { removeAdditional: false, coerceTypes: false } } },
+      // AM-P12-TRUSTPROXY: honour X-Forwarded-For only from the configured proxy (per-IP sign-in limit + audit IP)
+      fastifyOptions: { ajv: { customOptions: { removeAdditional: false, coerceTypes: false } }, trustProxy: config.trustProxy ?? false },
       // BR-G3: no BlueOak-1.0.0 code in the production closure (the demo proxy compresses; no Swagger UI)
       compression: false,
       swaggerUi: false,

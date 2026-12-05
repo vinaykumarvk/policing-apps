@@ -59,9 +59,14 @@ run_ok P19-X6 "TG-LICENCE (npm + pip)" \
   "npm run check:licences && (cd services/analytics && pip-licenses --from=mixed --partial-match --allow-only=\"MIT;BSD;Apache;PostgreSQL;ISC;Python Software Foundation;Mozilla Public License 2.0;GNU Lesser General Public License\")"
 run_ok P19-X6 "full regression (3 APIs + kavach-api + a11y)" \
   "npm run test:dopams && npm run test:forensic && npm run test:social-media && npm --workspace apps/kavach-api run test && npm run test:e2e:a11y"
+# E-10 (2026-12-05): the domain suites are not re-runnable on a used database, so every phase re-run gets a FRESH
+# throwaway test environment (test-env.sh down + up) in a subshell (run_ok); the caller's own environment is torn down by the loop.
+TE=docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh
 for p in p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18; do
-  run_ok P19-X6-$p "re-run checks/$p.sh" "CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/$p.sh"
+  run_ok P19-X6-$p "re-run checks/$p.sh (fresh test-env)" \
+    "bash $TE down >/dev/null 2>&1; eval \"\$(bash $TE up 2>/dev/null)\" && CHECK_FULL=1 bash docs/spec/ap-kavach/pipeline/checks/$p.sh"
 done
+bash $TE down >/dev/null 2>&1   # nothing after this point needs the databases
 
 human_note "before start (operator): AMB-10 VMs, TLS certificate, LUKS2 data disk"
 human_note "before exit (operator): REHEARSAL set + alt-schema fixture, presentation reviewers, LLM key on the bundle"
