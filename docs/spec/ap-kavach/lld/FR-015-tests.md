@@ -105,7 +105,7 @@
 | TC-080 | Published ports (AT-FR015-01, AMB-19, TS-FR015-OPS-02) | Ops/static | `docker compose -f deploy/kavach-demo/docker-compose.yml config --format json \| node scripts/check-published-ports.mjs --proxy-conf deploy/kavach-demo/nginx/kavach.conf`; `ss -ltnp` after up | exit 0; only 443 and 80 listening from the bundle |
 | TC-081 | Port checker negatives | Unit (script) | fixture compose publishing `5432:5432`; proxy port-80 block with `proxy_pass` | exit 1 naming `postgres:5432`; exit 1 naming the block |
 | TC-082 | TLS 1.3 only (TS-FR015-OPS-01) | Ops | `testssl.sh --protocols host:443` and `host:8443` (local) | TLS 1.3 offered; 1.2, 1.1, 1.0, SSLv3 not offered |
-| TC-083 | Plain HTTP serves no content | Ops | `curl -si http://host/api/v1/auth/config` | 308 with `Location: https://…`; empty body |
+| TC-083 | Plain HTTP serves no content | Ops | `curl -si http://host/api/v1/auth/config` | 308 with `Location: https://…`; no application content (nginx's standard redirect page is allowed; amended 2026-12-05, P19 E-3) |
 | TC-084 | Local compose has no direct app ports | Static | `docker compose -f deploy/docker-compose/policing-platform.yml config --format json \| node scripts/check-published-ports.mjs --local --proxy-conf deploy/nginx/policing-platform.local.conf` | exit 0 |
 | TC-085 | No TSL features (AT-FR015-16) | Static + DB | `node scripts/check-timescale-apache.mjs`; `SHOW timescaledb.license`; continuous aggregates count | exit 0; `apache`; 0 |
 | TC-086 | Checker negative | Unit (script) | fixture SQL with `add_compression_policy` | exit 1 with file:line |

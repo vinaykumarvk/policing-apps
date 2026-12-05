@@ -910,6 +910,8 @@ amendments:
     text: "Conductor 2026-12-05 (P19 E-1): env-contract ENV-TRUST_PROXY added (config, optional, four APIs; unset = trust no proxy; true/*//0 refused) — follows operator decision AM-P12-TRUSTPROXY."
   - id: AM-P19-E4
     text: "Conductor 2026-12-05 (P19 E-4): error-taxonomy REASON-CODES v3 lists FR-014 recommendation reasons (RECOMMENDATION_REASON) and VALIDATION_ERROR details.reason SHIFT_PAST/SHIFT_FUTURE; check-error-codes.mjs accepts exactly the CCTNS crime-head codes declared in apps/cctns-simulator/data/crime-heads.json (data codes); kavach-api log field code: -> event: for ANALYTICS_DEFECT."
+  - id: AM-P19-GATE
+    text: "Operator decisions 2026-12-05 (P19 gate): E-2 MinIO built from source at the pinned tags is the bundle default (LLD FR-007 AM-007-1, dependency register); E-3 TC-083 amended to 'no application content'; E-5 P19-X3 tightened to generated rehearsal reports + presentation CSVs; E-6/E-7 confirmed (AM-007-2/3); E-9 kavach-api sign-in 200-instead-of-429 -> PPB-006."
   - id: AM-FLAKY-COUNTS
     text: "Conductor 2026-12-05 (P19-X6 re-runs): count assertions that raced with parallel test files are scoped or bracketed — forensic signoff.test.ts counts ai_output for its own subject_ref only; dopams/forensic nl-query-scope.test.ts compare the API count with SQL ground truth read just before and after the request (exact when quiescent). Scope/leak assertions unchanged."
   - id: AM-P19-E10

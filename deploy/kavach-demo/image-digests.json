@@ -6,7 +6,7 @@
     "martin": {"tag": "ghcr.io/maplibre/martin:v0.15.0", "digest": "sha256:9bf94e0c214563bf34ffc35e7e3cdb1520b090f9516d86fcf01eff4ffe369c45", "licence": "MIT OR Apache-2.0"},
     "kavach-proxy": {"tag": "nginx:1.27-alpine", "digest": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10", "licence": "BSD-2-Clause"},
     "kavach-db (base)": {"tag": "postgres:16-bookworm", "digest": "sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37", "licence": "PostgreSQL; PostGIS GPL-2.0 (separate process, BR-G3 note); TimescaleDB -oss Apache-2.0; pgvector PostgreSQL"},
-    "minio": {"tag": "minio/minio:RELEASE.2025-04-22T22-12-26Z", "digest": null, "licence": "AGPL-3.0 (separate container)", "note": "NOT PULLABLE anonymously on 2026-12-04 (Docker Hub and quay.io deny access) — build from source: docker-compose.minio-source.yml; docs/reviews/P19-escalation.md E-2"},
+    "minio": {"tag": "minio/minio:RELEASE.2025-04-22T22-12-26Z", "digest": null, "licence": "AGPL-3.0 (separate container)", "note": "upstream image not pullable (2026-12-04); built from source at this tag by deploy/kavach-demo/minio/Dockerfile (default since operator decision E-2, 2026-12-05)"},
     "minio-init": {"tag": "minio/mc:RELEASE.2025-04-16T18-13-26Z", "digest": null, "licence": "AGPL-3.0 (separate container)", "note": "as minio (E-2)"}
   }
 }

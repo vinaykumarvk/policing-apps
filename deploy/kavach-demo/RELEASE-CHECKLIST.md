@@ -24,7 +24,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 | A9 | Database TLS inside the bundle | kavach-db `ssl=on`, `ssl_min_protocol_version=TLSv1.3`, bundle-local CA; clients verify (`DATABASE_SSL_CA_PATH` / `sslmode=verify-full`) | config in P19; VM: **operator** (health-report) |
 | A10 | Real client IP behind the proxy (AM-P12-TRUSTPROXY) | `TRUST_PROXY` = proxy address in kavach-api (bundle: 172.30.19.10) and in dopams-/forensic-/social-media-api deployments; proxy overwrites `X-Forwarded-For` | code + tests in P19; env-contract entry pending (E-1); domain-app deployments: **operator** (set `TRUST_PROXY`) |
 | A11 | MinIO SSE-S3 + least-privilege app user | `minio/init.sh`, `minio/kavach-rw.json` | config in P19; VM: **operator** |
-| A12 | MinIO image availability | upstream images not pullable (E-2); `docker-compose.minio-source.yml` builds the pinned tags from source | **operator decision E-2** |
+| A12 | MinIO image availability | upstream images not pullable (E-2); docker-compose.yml builds MinIO from source by default (operator decision E-2, 2026-12-05); builds the pinned tags from source | **operator decision E-2** |
 
 ## B. Demo bundle and rehearsal (FR-007; AT-FR007-01..09)
 

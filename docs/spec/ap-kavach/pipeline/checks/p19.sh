@@ -25,11 +25,20 @@ run_ok P19-X1 "published ports" "docker compose -f deploy/kavach-demo/docker-com
 # P19-X2
 run_ok P19-X2 "timescale apache-only + compose-lint" "node scripts/check-timescale-apache.mjs && bash deploy/kavach-demo/tests/compose-lint.sh"
 
-# P19-X3  PARTIAL oracle: the rehearsal runs need the VM, the LLM key and an operator. The check only asserts that run
-#   records were committed to docs/reviews/; ">= 50 scored per run, 2 runs within 48 h, 10/10 alt-schema" is judged at the gate.
-n=$(ls -1 docs/reviews/ 2>/dev/null | grep -ciE 'rehearsal' | tr -d ' ')
-[ "${n:-0}" -ge 2 ] && grn "P19-X3 rehearsal records in docs/reviews/ ($n)" || red "P19-X3 fewer than 2 rehearsal records in docs/reviews/ (${n:-0})"
-grep -rlsiE 'ALT_SCHEMA|alt-schema' docs/reviews/ >/dev/null 2>&1 && grn "P19-X3 alt-schema rehearsal record present" || red "P19-X3 no ALT_SCHEMA rehearsal record in docs/reviews/"
+# P19-X3  PARTIAL oracle: the rehearsal runs need the VM, the LLM key and an operator. Tightened 2026-12-05 (operator
+#   decision on E-5): only reports written by `rehearsal report` count — docs/reviews/kavach-rehearsal-*.md whose
+#   header is the generated one, with >= 2 REHEARSAL run sections and >= 1 ALT_SCHEMA run section — plus >= 2 presentation
+#   CSVs. ">= 50 scored per run, 2 runs within 48 h, 10/10 alt-schema, reviewer scores" is still judged at the gate.
+rep=$(grep -lsE '^# KAVACH rehearsal dry-run report' docs/reviews/kavach-rehearsal-*.md 2>/dev/null)
+nr=0; na=0
+if [ -n "$rep" ]; then
+  nr=$(cat $rep | grep -cE '^### Run [^ ]+ — REHEARSAL ' | tr -d ' ')
+  na=$(cat $rep | grep -cE '^### Run [^ ]+ — ALT_SCHEMA ' | tr -d ' ')
+fi
+nc=$(ls -1 docs/reviews/kavach-rehearsal-*-presentation.csv 2>/dev/null | wc -l | tr -d ' ')
+[ "${nr:-0}" -ge 2 ] && grn "P19-X3 REHEARSAL run sections in generated reports ($nr)" || red "P19-X3 fewer than 2 REHEARSAL runs in docs/reviews/kavach-rehearsal-*.md (${nr:-0})"
+[ "${na:-0}" -ge 1 ] && grn "P19-X3 ALT_SCHEMA run section in a generated report ($na)" || red "P19-X3 no ALT_SCHEMA run in docs/reviews/kavach-rehearsal-*.md"
+[ "${nc:-0}" -ge 2 ] && grn "P19-X3 presentation CSVs ($nc)" || red "P19-X3 fewer than 2 docs/reviews/kavach-rehearsal-*-presentation.csv (${nc:-0})"
 
 # P19-X4  TLS 1.3 only (on the VM)
 if [ -n "${P19_DEMO_HOST:-}" ] && command -v testssl.sh >/dev/null; then

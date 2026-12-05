@@ -42,7 +42,7 @@ def bad(m):
     global fail; fail = True; print("FAIL " + m)
 # TC-007-03 pinned images (LLD FR-007 §3.2 tags) and no :latest
 PINNED = {
-  "kafka": "apache/kafka:3.8.1", "minio": "minio/minio:RELEASE.2025-04-22T22-12-26Z", "minio-init": "minio/mc:RELEASE.2025-04-16T18-13-26Z",
+  "kafka": "apache/kafka:3.8.1", "minio": "kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z", "minio-init": "kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z",  # E-2: from-source build at the LLD tags
   "martin": "ghcr.io/maplibre/martin:v0.15.0", "kavach-proxy": "nginx:1.27-alpine",
 }
 for name, doc in (("bundle", bundle), ("test", test)):
@@ -50,7 +50,7 @@ for name, doc in (("bundle", bundle), ("test", test)):
         img = s.get("image", "")
         if img.endswith(":latest") or (img and ":" not in img.split("/")[-1] and not s.get("build")):
             bad(f"TC-007-03 {name}:{svc} image '{img}' is not pinned")
-        if svc in PINNED and not s.get("build") and img != PINNED[svc]:
+        if svc in PINNED and img != PINNED[svc]:
             bad(f"TC-007-03 {name}:{svc} image '{img}' != LLD tag {PINNED[svc]}")
 for f in compose_files:
     if re.search(r":latest\b", open(f).read()): bad(f"TC-007-03 {f} mentions :latest")

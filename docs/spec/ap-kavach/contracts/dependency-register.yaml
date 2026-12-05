@@ -547,7 +547,7 @@ dependencies:
     status: active
     name: MinIO
     ecosystem: container (minio/minio)
-    version_range: "minio/minio:RELEASE.2025-04-22T22-12-26Z (pinned, LLD FR-007 A-8)"
+    version_range: "minio RELEASE.2025-04-22T22-12-26Z, built from source (github.com/minio/minio at that tag) as kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z — upstream image no longer pullable (P19 E-2, operator 2026-12-05; LLD FR-007 A-8)"
     licence: AGPL-3.0
     osi_approved: true
     linkage: "separate-process (S3 API over HTTP only; no MinIO client SDK linked — @aws-sdk/client-s3)"
@@ -591,7 +591,7 @@ dependencies:
     status: active
     name: MinIO client (mc)
     ecosystem: container (minio/mc)
-    version_range: "minio/mc:RELEASE.2025-04-16T18-13-26Z"
+    version_range: "mc RELEASE.2025-04-16T18-13-26Z, built from source into kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z (P19 E-2, operator 2026-12-05)"
     licence: AGPL-3.0
     osi_approved: true
     linkage: "separate-process (one-shot init container that creates buckets and the bucket-scoped user)"

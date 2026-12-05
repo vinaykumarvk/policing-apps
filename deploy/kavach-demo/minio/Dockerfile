@@ -1,7 +1,7 @@
 # MinIO server + mc built FROM SOURCE at the exact release tags LLD FR-007 §3.2 pins (AGPL-3.0, separate containers;
 # open-source build, no binary from a vendor registry). Why: the minio/minio and minio/mc images are no longer pullable
 # from Docker Hub / quay.io anonymously (P19 finding, docs/reviews/P19-escalation.md E-2). Same tags, same commands, same
-# `mc ready local` health check. Used via docker-compose.minio-source.yml (opt-in override) until the operator decides E-2.
+# `mc ready local` health check. Default in docker-compose.yml since the operator accepted it (E-2, 2026-12-05).
 FROM golang:1.24-alpine AS build
 RUN apk add --no-cache git
 ARG MINIO_TAG=RELEASE.2025-04-22T22-12-26Z

@@ -79,7 +79,8 @@ services:
     networks: [kavach]
 
   minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    build: ./minio   # E-2 (operator 2026-12-05): MinIO server + mc built from source at the pinned release tags
+    image: kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z
     restart: unless-stopped
     command: ["server", "/data"]
     env_file:
@@ -96,7 +97,7 @@ services:
     networks: [kavach]
 
   minio-init:
-    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    image: kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z   # same from-source image carries mc RELEASE.2025-04-16T18-13-26Z (E-2)
     profiles: [tools]
     entrypoint: ["sh", "/init/init.sh"]
     env_file:

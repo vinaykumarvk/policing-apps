@@ -61,12 +61,9 @@ deploy/kavach-demo/scripts/fetch-basemap.sh     # offline AP basemap (ODbL), ver
 cd deploy/kavach-demo
 ```
 
-MinIO images: `minio/minio` and `minio/mc` can no longer be pulled anonymously (P19 escalation E-2). Until the operator
-decides otherwise, build them from source at the same release tags:
-
-```bash
-export COMPOSE_FILE=docker-compose.yml:docker-compose.minio-source.yml
-```
+MinIO: `minio/minio` and `minio/mc` can no longer be pulled anonymously, so `docker-compose.yml` builds both from
+source at the pinned release tags (`minio/Dockerfile`; operator decision E-2, 2026-12-05). The first install needs
+github.com reachable for that build; later installs reuse the local image.
 
 ## 6. Configuration
 
@@ -183,7 +180,7 @@ then steps 2, 6–13 with `--dry-run-no 2`. The whole pair within 48 h.
 | retrieval down / DOCS answers 503 | embedding key missing or corpus not ingested (step 11) |
 | worker not ready, no Kafka topics | the worker creates its topics on start (FR-009 `ensureTopics`); `KAFKA_AUTO_CREATE_TOPICS_ENABLE` stays `false` |
 | image questions refused | `IMAGE_POLICY` is `testing` in the bundle; `restricted` refuses every upload (AMB-08) |
-| step 2 cannot pull `minio/minio` | use `docker-compose.minio-source.yml` (§5) |
+| step 2 MinIO build fails | needs github.com reachable for the source build (deploy/kavach-demo/minio/Dockerfile, E-2) |
 | rehearsal exit 4 | set not frozen or not loaded (§10) |
 | rehearsal exit 3 | `run/rehearsal-credentials.json` missing/wrong, or TOTP clock skew (`timedatectl`) |
 | proxy restarts | `tls/tls.crt` / `tls.key` missing; or 172.30.19.0/24 collides with a host network |
