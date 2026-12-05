@@ -25,6 +25,16 @@ function lib(): PdfJs {
   return pdfjs;
 }
 
+/**
+ * Remove characters PostgreSQL text cannot store (U+0000) and other C0/C1 control characters a PDF text layer can carry
+ * (fonts without a usable ToUnicode map, e.g. some Indic-script PDFs); newline and tab are kept. Without this the
+ * chunk INSERT fails with 22021 and the whole document is lost (evalenv escalation E-1, 2026-12-05).
+ */
+export function sanitizeExtractedText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "");
+}
+
 export const isPdfMagic = (bytes: Buffer) => bytes.length >= 5 && bytes.subarray(0, 5).toString("latin1") === "%PDF-";
 
 export async function extractPdfText(bytes: Buffer): Promise<PdfPage[]> {
@@ -66,7 +76,7 @@ export async function extractPdfText(bytes: Buffer): Promise<PdfPage[]> {
       } catch {
         throw new PdfRejectedError("PDF could not be read");
       }
-      text = text.replace(/[ \t\f\v ]+/g, " ").replace(/ *\n */g, "\n").trim();
+      text = sanitizeExtractedText(text).replace(/[ \t\f\v ]+/g, " ").replace(/ *\n */g, "\n").trim();
       nonWhitespace += text.replace(/\s+/g, "").length;
       totalChars += text.length;
       if (totalChars > MAX_PDF_TEXT_CHARS) throw new PdfRejectedError("PDF holds too much text");
