@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { createMaskContext, maskWithContext, maskRows, maskText, addKnownValue } from "../llm/pii-masker";
-import { LATIN_NAMES, TE_GIVEN_NAMES } from "../llm/gazetteer-names";
+import { LATIN_NAMES, TE_GIVEN_NAMES, isLatinName } from "../llm/gazetteer-names";
 import { COMMON_WORDS, EN_CAPITALISED_NON_NAMES } from "../llm/gazetteer-common";
 import { TE_VOCAB } from "../llm/gazetteer-te";
 
@@ -192,6 +192,17 @@ describe("Latin single-token gazetteer and preposition rule", () => {
     expect(maskText("cases registered on Sunday nights").text).toBe("cases registered on Sunday nights");
   });
 
+  it("spelling variants and compounds of listed names are names", () => {
+    for (const n of ["Shirisha", "Sireesha", "Venkateshwarlu", "Swati", "venugopal", "Sivaramakrishna"]) expect(isLatinName(n), n).toBe(true);
+    expect(maskText("Shirisha received threatening messages").text).toBe("[PERSON_1] received threatening messages");
+  });
+
+  it("641 frequent English / police-domain words are never names (test/fixtures/en-common-words.txt)", () => {
+    const ws = readFileSync(join(__dirname, "../../test/fixtures/en-common-words.txt"), "utf8").split(/\s+/).filter(Boolean);
+    expect(ws.length).toBeGreaterThan(600);
+    expect(ws.filter((w) => isLatinName(w))).toEqual([]);
+  });
+
   it("gazetteers contain no common words", () => {
     for (const n of LATIN_NAMES) {
       expect(COMMON_WORDS.has(n), n).toBe(false);
@@ -205,10 +216,31 @@ describe("vocabulary never contains the simulator's given names", () => {
     const names = sim("names.json");
     for (const k of ["male", "female"]) {
       for (const pair of names[k] as string[][]) {
-        const te = (pair.join(" ").match(/[ఀ-౿‌]+/g) ?? []).join(" ");
+        const te = (pair.join(" ").match(/[ఀ-౿\u200c]+/g) ?? []).join(" ");
         const out = maskText(`${te} పై ఎన్ని కేసులు ఉన్నాయి?`).text;
         for (const tok of te.split(" ")) expect(out, te).not.toContain(tok);
       }
+    }
+  });
+
+  it("200 common Telugu given names / surnames (guard list) are masked with and without a case marker", () => {
+    const guard = `వెంకటేశ్వరరావు సుబ్రహ్మణ్యం నాగభూషణం ప్రకాశరావు రాఘవరావు శ్రీరామమూర్తి సత్యనారాయణరాజు వీరాంజనేయులు బాలసుబ్రహ్మణ్యం
+వెంకటరామయ్య రంగనాయకులు కోటేశ్వరమ్మ నాగేంద్రమ్మ సావిత్రమ్మ రాజేశ్వరమ్మ పద్మావతమ్మ అన్నపూర్ణమ్మ సీతారామయ్య కనకయ్య
+యల్లయ్య పోలయ్య ఓబులేసు ఓబులమ్మ నారాయణమ్మ చెన్నమ్మ పెద్దక్క చిన్నక్క రామాంజనేయులు వెంకటసుబ్బారావు సాంబయ్య
+శేషయ్య శేషమ్మ సుబ్బమ్మ రామలక్ష్మి సత్యవతి కాంతమ్మ దుర్గమ్మ గంగమ్మ పోలమ్మ మహాలక్ష్మి విజయమ్మ జయమ్మ సరోజమ్మ
+అరుణకుమారి స్వర్ణలత సుమతి సునంద సుభాషిణి శిరీష హైమావతి ఇందిర గాయత్రి గౌరి జాహ్నవి కల్పన కరుణ కీర్తి లావణ్య
+లీల మాధురి మమత మానస మీనాక్షి మృదుల నళిని నీలిమ పల్లవి ప్రియాంక రాధిక రేఖ రేవతి రుక్మిణి శైలజ సంధ్య సంగీత
+సరిత శశికళ శోభ స్వప్న స్వరూప తులసి వసంత వసుంధర విమల యమున యశోద అమల అనురాధ అపర్ణ అర్చన భాగ్యలక్ష్మి చంద్రకళ
+దీపిక దివ్య హారిక హేమ జానకి జయలక్ష్మి కమల కౌసల్య లక్ష్మీప్రసన్న మల్లీశ్వరి నాగవేణి పూజ ప్రమీల రాజేశ్వరి సాహితి
+ఆదిత్య అజయ్ అఖిల్ అమర్ ఆనంద్ అనిల్ అర్జున్ అరుణ్ అశోక్ బాలు భరత్ భాస్కర్ చైతన్య చక్రి దినేష్ గోపీచంద్ హర్ష హేమంత్
+జగన్ జీవన్ కళ్యాణ్ కార్తీక్ కిషోర్ లోకేష్ మధు మనోజ్ మోహన్ మురళీకృష్ణ నవీన్ నితిన్ పవన్ ప్రదీప్ ప్రకాష్ ప్రవీణ్
+రఘు రాహుల్ రాకేష్ సందీప్ సంతోష్ శరత్ శేఖర్ శివకుమార్ శ్రీకాంత్ సుధీర్ సుమంత్ తరుణ్ ఉదయ్ వంశీ వరుణ్ విక్రమ్ వినయ్
+వినోద్ విష్ణు యశ్వంత్ షేక్ ఇమామ్ హుస్సేన్ కరీం ఖాజా మస్తాన్ రహీం సలీం జాకీర్ సుల్తానా షబానా నస్రీన్ పర్వీన్
+ఆబ్రహాం దానియేలు యోహాను పౌలు ఏసుదాసు సాల్మన్ ఇస్సాకు మరియమ్మ రూతు ఎస్తేరు దేవసహాయం జీవరత్నం ప్రభుదాస్
+రావు రెడ్డి నాయుడు చౌదరి వర్మ శర్మ శాస్త్రి గౌడ్ యాదవ్ నాయక్ పట్నాయక్ శెట్టి గుప్తా`.split(/\s+/).filter(Boolean);
+    expect(guard.length).toBe(200);
+    for (const n of guard) {
+      for (const t of [`${n} పై ఎన్ని కేసులు?`, `${n}కు నోటీసు`, `${n}ను అరెస్టు చేశారు`]) expect(maskText(t).text, t).not.toContain(n);
     }
   });
 

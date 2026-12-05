@@ -12,7 +12,7 @@
  */
 
 function list(s: string): string[] {
-  return s.split("|").map((w) => w.trim().replace(/[‌‍]/g, "").replace(/\s+/g, " ").toLowerCase()).filter(Boolean);
+  return s.split("|").map((w) => w.trim().replace(/[\u200c\u200d]/g, "").replace(/\s+/g, " ").toLowerCase()).filter(Boolean);
 }
 
 /** Single-token place names (Latin lower-cased; Telugu as written). */

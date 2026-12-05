@@ -80,7 +80,8 @@ suneetha sunanda swarnalatha tejasri usharani varalaxmi vasantha venkamma vijaya
 `);
 
 const MUSLIM = list(`
-abdul abdullah ahmed ahmad akbar ali amjad anwar arif asif ayesha ayub azeez aziz basha begum   dawood fareed
+hasina haseena shabnam shabana nazia nazeema najma rubina reshma ruksana farzana yasmin yasmeen afreen tabassum
+kausar mumtaz zareena zarina jabeen sameena sabiha sajida abdul abdullah ahmed ahmad akbar ali amjad anwar arif asif ayesha ayub azeez aziz basha begum   dawood fareed
 farooq fathima fatima feroz ghouse gouse habeeb hafeez hussain hussein ibrahim imam imran irfan ismail jaffar jameel
 jani kareem karimulla khader khaleel khan khaja mahaboob mahammad mahamood mastan mehaboob moinuddin mohammad mohammed
 mohd mujeeb munna mustafa nagoor nasreen nawaz noor noorjahan parveen rabbani rafi rafiq rahaman rahim rahman rasheed
@@ -114,6 +115,47 @@ somisetti sajja tirumalasetti vadde vallabhaneni veeramachaneni yadlapalli   tho
 /** Every Latin name token (lower-cased). Do not add ordinary English words. */
 export const LATIN_NAMES: ReadonlySet<string> = new Set([...MALE, ...FEMALE, ...MUSLIM, ...CHRISTIAN, ...SURNAMES]);
 
+/**
+ * Spelling key for Indian names written in Latin script: the same name is spelt many ways (Sirisha / Shirisha /
+ * Sireesha, Venkateswarlu / Venkateshwarlu, Swathi / Swati). Aspirates and long vowels are folded and doubled letters
+ * collapsed, so a spelling variant of a listed name is found.
+ */
+export function latinNameKey(token: string): string {
+  return token
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+    .replace(/([bcdgjkpt])h/g, "$1")
+    .replace(/sh/g, "s")
+    .replace(/ee|ii|ie/g, "i")
+    .replace(/oo|ou|uu/g, "u")
+    .replace(/aa/g, "a")
+    .replace(/w/g, "v")
+    .replace(/z/g, "j")
+    .replace(/y$/g, "i")
+    .replace(/(.)\1+/g, "$1");
+}
+
+const LATIN_NAME_KEYS: ReadonlySet<string> = new Set([...LATIN_NAMES].map(latinNameKey));
+
+/**
+ * A Latin token is a listed name when it is in LATIN_NAMES, has (5+ letters) the spelling key of a listed name, or is a
+ * compound (7+ letters) of two listed names of at least three letters each (venugopal = venu + gopal).
+ */
+export function isLatinName(token: string): boolean {
+  const t = token.toLowerCase();
+  if (t.length < 3) return false;
+  if (LATIN_NAMES.has(t)) return true;
+  // spelling keys only for 5+ letters and not for English inflections (say ≠ Sai, wires ≠ Veeresh)
+  if (t.length >= 5 && !/(?:s|ed|ing|ly|er|tion|ment|ness)$/.test(t) && LATIN_NAME_KEYS.has(latinNameKey(t))) return true;
+  if (t.length < 7) return false;
+  for (let i = 3; i <= t.length - 3; i++) {
+    const a = t.slice(0, i);
+    const b = t.slice(i);
+    if (LATIN_NAMES.has(a) && LATIN_NAMES.has(b)) return true;
+  }
+  return false;
+}
+
 /** Telugu-script given names / house names (see header). */
 export const TE_GIVEN_NAMES: ReadonlySet<string> = new Set(
   `రాజు రాము రవి కృష్ణ కృష్ణా ప్రకాశం ప్రకాష్ లక్ష్మి లక్ష్మీ భవాని రజని సుజని మోహిని రోహిణి పద్మిని జానకి శ్రీను భాను వేణు సాయి
@@ -121,6 +163,6 @@ export const TE_GIVEN_NAMES: ReadonlySet<string> = new Set(
   నాని చిన్నా చిన్ని బుజ్జి కిరణ్ విజయ్ విజయ సూర్య చంద్ర శాంతి శక్తి భారతి సరస్వతి గంగ యమున గోదావరి తులసి రత్నం
   అన్నమయ్య ఎన్టీఆర్ అంబేద్కర్ శ్రీరాములు సత్యసాయి సీతారామరాజు పార్వతి సీత రాధ ఉమ ఉష పావని జ్యోతి
   కొత్త బండి తోట మేకల గుర్రం పులి కోట చింత కొండ గుడి బొమ్మ ఉప్పు ఉప్పల నల్ల ఎర్ర కత్తి కర్రి పల్లె చెరుకు గొర్రె మామిడి
-  వేముల గుడివాడ దుగ్గిరాల గద్దె బొల్లు పోతుల`
-    .split(/\s+/u).map((w) => w.replace(/[‌‍]/g, "")).filter(Boolean),
+  వేముల గుడివాడ దుగ్గిరాల గద్దె బొల్లు పోతుల అమల`
+    .split(/\s+/u).map((w) => w.replace(/[\u200c\u200d]/g, "")).filter(Boolean),
 );

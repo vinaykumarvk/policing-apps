@@ -12,7 +12,7 @@
  *      a. multi-word allow phrases (caller allow-terms + AP place phrases) are protected as whole spans
  *      b. cue rule (EN / TE cue words)
  *      c. capitalised n-gram rule (Latin)
- *      d. single-token gazetteer rule (Latin; LATIN_NAMES, any case; initials join)
+ *      d. single-token gazetteer rule (Latin; LATIN_NAMES incl. spelling variants and compounds, any case; initials join)
  *      e. preposition rule (Latin; "against / by / of … <Capitalised>" not a known non-name)
  *      f. Telugu default-deny: every Telugu-script token that is not ordinary vocabulary (gazetteer-te.ts, with case
  *         suffixes / oblique forms), a numeral, an AP place or a caller allow-term is masked; adjacent tokens merge;
@@ -31,8 +31,8 @@ import {
   TELUGU_RE, escapeRegExp,
 } from "./pii-patterns";
 import { isCommonWord, EN_CAPITALISED_NON_NAMES } from "./gazetteer-common";
-import { TE_VOCAB, TE_ALLOW_SUFFIXES, TE_NAME_SUFFIXES, normTe } from "./gazetteer-te";
-import { LATIN_NAMES, TE_GIVEN_NAMES } from "./gazetteer-names";
+import { TE_VOCAB, TE_ALLOW_SUFFIXES, TE_NAME_SUFFIXES, TE_MORPH_ENDINGS, normTe } from "./gazetteer-te";
+import { isLatinName, TE_GIVEN_NAMES } from "./gazetteer-names";
 import { AP_PLACE_TOKENS, AP_PLACE_PHRASES } from "./gazetteer-places";
 
 export type { PiiKind } from "./pii-patterns";
@@ -217,7 +217,7 @@ function allowSets(ctx: MaskContext): AllowSets {
 }
 
 function isNameLike(token: string): boolean {
-  return LATIN_NAMES.has(token.toLowerCase()) || TE_GIVEN_NAMES.has(normTe(token));
+  return TELUGU_RE.test(token) ? TE_GIVEN_NAMES.has(normTe(token)) : isLatinName(token);
 }
 
 /** A token never treated as a name on its own: caller allow-term, AP place, common word or Telugu vocabulary. */
@@ -245,9 +245,14 @@ const TE_CONSONANT_END = /[క-హ]$/u;
 function teStemVariants(stem: string): string[] {
   const out = [stem];
   if (stem.endsWith("ాని")) out.push(`${stem.slice(0, -3)}ం`);
+  if (stem.endsWith("ాన్")) out.push(`${stem.slice(0, -3)}ం`); // చిత్రాన్ని → చిత్రాన్ + ని → చిత్రం
+  if (stem.endsWith("న్")) out.push(`${stem.slice(0, -1)}ి`); // దీన్ని → దీన్ + ని → దీని
   if (stem.endsWith("ా")) out.push(`${stem.slice(0, -1)}ం`);
   if (stem.endsWith("ి")) out.push(`${stem.slice(0, -1)}ు`);
+  if (stem.endsWith("ు")) out.push(`${stem.slice(0, -1)}ి`); // ఆసుపత్రుల్లో → ఆసుపత్రు + ల్లో → ఆసుపత్రి (i-stem plural)
   if (stem.endsWith("ల")) out.push(`${stem}ు`);
+  if (stem.endsWith("మ")) out.push(`${stem.slice(0, -1)}ం`); // అతివేగమా → అతివేగమ + ా → అతివేగం
+  if (TE_CONSONANT_END.test(stem)) out.push(`${stem}ం`); // ం dropped in compounds: గ్రామ (సచివాలయం), తీర (ప్రాంతాలు)
   return out;
 }
 
@@ -260,18 +265,35 @@ function teVowelRestored(stem: string, ctx: MaskContext): boolean {
 }
 
 /**
- * True when a Telugu token (ZWNJ-free) is ordinary vocabulary: known as is (or as an oblique/plural variant), or after
- * stripping up to three case / number / clitic suffixes (TE_ALLOW_SUFFIXES) with stem variants. A derived match never
+ * True when a Telugu token (ZWNJ-free) is ordinary vocabulary: known as is (or as an oblique/plural variant), a
+ * productive verb / plural form (teMorph), or so after stripping up to three case / number / clitic suffixes
+ * (TE_ALLOW_SUFFIXES) with stem variants. A derived match never
  * applies to a token that is itself a listed given name (చిన్నా is not చిన్న + ా).
  */
+const TE_CONSONANTS = /[క-హ]/gu;
+
+/** A productive verb / plural ending (TE_MORPH_ENDINGS) after at least two consonants. */
+/** -ాయి after a conjunct (పడ్డాయి, వచ్చాయి, అయ్యాయి) or after -ిగ (జరిగాయి); never సాయి / బాయి. */
+const TE_AAYI_RE = /(?:్[క-హ]|ిగ)ాయి(?:ా|ని|ో)?$/u;
+
+function teMorph(w: string): boolean {
+  if (TE_AAYI_RE.test(w) && (w.match(TE_CONSONANTS)?.length ?? 0) >= 3) return true;
+  for (const end of TE_MORPH_ENDINGS) {
+    if (w.endsWith(end) && (w.slice(0, -end.length).match(TE_CONSONANTS)?.length ?? 0) >= 2) return true;
+  }
+  return false;
+}
+
 function teRecognised(w: string, ctx: MaskContext, depth = 0): boolean {
   if (teKnown(w, ctx)) return true;
   if (depth === 0 && TE_GIVEN_NAMES.has(w)) return false;
+  if (teMorph(w)) return true;
   if (depth === 0 && teStemVariants(w).some((v) => teKnown(v, ctx))) return true;
   if (depth >= 3) return false;
   for (const suf of TE_ALLOW_SUFFIXES) {
     if (!w.endsWith(suf) || w.length - suf.length < 2) continue;
     const stem = w.slice(0, -suf.length);
+    if (TE_GIVEN_NAMES.has(stem)) continue; // అమలకు is అమల + కు, not అమలు
     for (const v of teStemVariants(stem)) if (teKnown(v, ctx)) return true;
     if (teVowelRestored(stem, ctx)) return true;
     if (teRecognised(stem, ctx, depth + 1)) return true;
@@ -291,8 +313,8 @@ function teNameCut(raw: string): number {
     if (!w.endsWith(suf) || w.length - suf.length < 3) continue;
     let i = raw.length;
     let n = suf.length;
-    while (n > 0 && i > 0) { i--; if (!/[‌‍]/.test(raw[i])) n--; }
-    while (i > 0 && /[‌‍]/.test(raw[i - 1])) i--;
+    while (n > 0 && i > 0) { i--; if (!/[\u200c\u200d]/.test(raw[i])) n--; }
+    while (i > 0 && /[\u200c\u200d]/.test(raw[i - 1])) i--;
     return i;
   }
   return raw.length;
@@ -399,8 +421,8 @@ const LATIN_GAP_RE = /^[ \t]+$/u;
 const INITIALS_BEFORE_RE = /(?:(?<![\p{L}\p{M}\p{N}])[A-Z]\.[ \t]?){1,3}$/u;
 
 /**
- * Single-token gazetteer rule (Latin): a word in LATIN_NAMES (any case) that is not common and not allow-listed is a
- * name; adjacent listed names (incl. allow-listed ones next to a non-allowed name) merge into one span, and leading
+ * Single-token gazetteer rule (Latin): a word that is a listed name (isLatinName: LATIN_NAMES, a spelling variant or a
+ * compound of two listed names; any case), not common and not allow-listed, is a name; adjacent listed names (incl. allow-listed ones next to a non-allowed name) merge into one span, and leading
  * initials ("K. ", "K.V. ") join it.
  */
 function latinGazetteerSpans(ctx: MaskContext): (text: string) => Span[] {
@@ -410,7 +432,7 @@ function latinGazetteerSpans(ctx: MaskContext): (text: string) => Span[] {
       const t = m[0];
       const s = m.index ?? 0;
       let st: "name" | "weak" | "other" = "other";
-      if (LATIN_NAMES.has(t.toLowerCase()) && !isCommonWord(t)) st = isAllowed(t, ctx) ? "weak" : "name";
+      if (!isCommonWord(t) && !EN_CAPITALISED_NON_NAMES.has(t.toLowerCase()) && isLatinName(t)) st = isAllowed(t, ctx) ? "weak" : "name";
       toks.push({ s, e: s + t.length, t, st });
     }
     const adj = (a: number, b: number) => LATIN_GAP_RE.test(text.slice(toks[a].e, toks[b].s));
@@ -462,7 +484,7 @@ function prepositionSpans(ctx: MaskContext): (text: string) => Span[] {
 
 // ── Telugu default-deny rule ────────────────────────────────────────────────────────────────────────────────
 
-const TE_WORD_RE = /[ఀ-౿](?:[ఀ-౿‌‍]*[ఀ-౿])?/gu;
+const TE_WORD_RE = /[ఀ-౿](?:[ఀ-౿\u200c\u200d]*[ఀ-౿])?/gu;
 const TE_GAP_RE = /^(?:[ \t]+|[ \t]*\.[ \t]*)$/u;
 
 /**
