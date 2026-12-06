@@ -32,11 +32,14 @@ info:
     (F-003), CctnsChange.ps_cd and change-feed lock wording (LLD FR-003/FR-009 amendments).
     v7 (2026-12-02): contract amendments of LLD FR-004…FR-016 and the operator decisions (patrol-plan requesters,
     platform auth operations, posting cancel, role templates, KAVACH hierarchy picker, recommendation strength snapshot).
+    v9 (2026-12-06): AM-PPB003 (PPB-003) — dopams/forensic/social-media sessions are cookie-only: bearerAuth removed
+    from their domain-only operations, kept on shared operations for kavach-api only; a bearer session there is
+    401 SESSION_COOKIE_REQUIRED. delegationToken on /api/v1/ai-outputs* unchanged.
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 8
+    version: 9
     source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
@@ -1881,8 +1884,9 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
-      x-contract: {id: API-SIGN-001, version: 4, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 6", ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, OUT_OF_SCOPE]
+      x-contract: {id: API-SIGN-001, version: 5, source_requirement: [AC-012-1, AC-012-6, "architecture.md §4 flow 6", ADR-K8, AM-PPB003], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); bearerAuth applies to kavach-api only; delegationToken (Bearer) is unchanged on /api/v1/ai-outputs*"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, SCOPE_NOT_RESOLVED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, OUT_OF_SCOPE]
       parameters:
         - {name: status, in: query, schema: {$ref: "#/components/schemas/AiOutputStatus"}}
         - {name: outputType, in: query, schema: {type: string}}
@@ -1918,8 +1922,9 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
-      x-contract: {id: API-SIGN-002, version: 3, source_requirement: [AC-012-1, AC-012-2, ADR-K8], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
-      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      x-contract: {id: API-SIGN-002, version: 4, source_requirement: [AC-012-1, AC-012-2, ADR-K8, AM-PPB003], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); bearerAuth applies to kavach-api only; delegationToken (Bearer) is unchanged on /api/v1/ai-outputs*"
+      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       parameters:
         - {$ref: "#/components/parameters/OutputId"}
       responses:
@@ -1959,8 +1964,9 @@ paths:
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-audit-action: signoff.submit
-      x-contract: {id: API-SIGN-003, version: 4, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8, "Gate C F-002"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, CONFLICT, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
+      x-contract: {id: API-SIGN-003, version: 5, source_requirement: [AC-012-2, AC-012-3, AC-012-5, AC-012-6, "§5 row 9", ADR-K8, "Gate C F-002", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-AI-OUTPUT, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); bearerAuth applies to kavach-api only; delegationToken (Bearer) is unchanged on /api/v1/ai-outputs*"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, CONFLICT, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED]}
       parameters:
         - {$ref: "#/components/parameters/OutputId"}
@@ -1996,8 +2002,9 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
-      x-contract: {id: API-SIGN-004, version: 1, source_requirement: [AC-012-4], depends_on: [SU-AI-SIGNOFF], status: active}
-      x-error-codes: [AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
+      x-contract: {id: API-SIGN-004, version: 2, source_requirement: [AC-012-4, AM-PPB003], depends_on: [SU-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); bearerAuth applies to kavach-api only"
+      x-error-codes: [AUTHENTICATION_REQUIRED, SESSION_COOKIE_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE]
       responses:
         "200":
           description: Types
@@ -2023,8 +2030,9 @@ paths:
       x-service: [kavach-api, dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-audit-action: ai_output_type.update
-      x-contract: {id: API-SIGN-005, version: 2, source_requirement: [AC-012-4], depends_on: [SM-AI-OUTPUT-TYPE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, AI_OUTPUT_TYPE_UNKNOWN, AI_OUTPUT_TYPE_PROTECTED, AI_OUTPUT_TYPE_FLAGS_INVALID]
+      x-contract: {id: API-SIGN-005, version: 3, source_requirement: [AC-012-4, AM-PPB003], depends_on: [SM-AI-OUTPUT-TYPE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); bearerAuth applies to kavach-api only"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, AI_OUTPUT_TYPE_UNKNOWN, AI_OUTPUT_TYPE_PROTECTED, AI_OUTPUT_TYPE_FLAGS_INVALID]
       parameters:
         - {name: outputType, in: path, required: true, schema: {type: string, pattern: "^[A-Z][A-Z0-9_]{2,63}$"}}
       requestBody:
@@ -2130,15 +2138,16 @@ paths:
         officer-initiated non-AI escalations; AI-sourced requests keep 'AI' (one-way, SM-LEGACY-GATE). DOPAMS needs the
         additive alert columns (LLD §8 decision 1).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-1, S-1]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-001, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      x-contract: {id: API-LEG-001, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2176,15 +2185,16 @@ paths:
         applyLegacyState (CONCUR): pending_approval=false, approved_by/at, escalation_level+1, unit move to the
         parent (S-3), state_id='ESCALATED'. MODIFY not allowed for ESCALATION (AI_SIGNOFF_MODIFY_NOT_ALLOWED).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-2, S-3]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-002, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-002, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, REJECTED], legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2223,15 +2233,16 @@ paths:
         Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
         decision must be REJECT; applyLegacyState = the existing reject UPDATE (not gated, recorded).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-3, S-4]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-003, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-003, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, REJECTED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2271,15 +2282,16 @@ paths:
         ESCALATION output (system requester) and run signOffAndApply() with the existing ESCALATE update, one transaction.
         decision/basis are required only for ESCALATE. Other actions keep their existing behaviour and schema fields.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-4, S-5]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-004, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-004, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2324,15 +2336,16 @@ paths:
         (no state change). Unknown transition → 409 TRANSITION_NOT_FOUND; not allowed from the current state → 409
         INVALID_STATE (FR-001 D-4). sm_alert: only escalation_source = 'AI' escalations are gated (SM-LEGACY-GATE).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-5, S-6]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-005, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
+      x-contract: {id: API-LEG-005, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2374,15 +2387,16 @@ paths:
         Pattern A per inserted row in the same transaction; requestedBy = system:<app>:legal-mapper. RULE_ENGINE is an
         allowed mapping_source after the CHECK widening (LLD §8 decision 3) and counts as AI-originated.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-10, D-11, F-5, S-10]
       x-legacy-table: [legal_mapping]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-006, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      x-contract: {id: API-LEG-006, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -2422,15 +2436,16 @@ paths:
         approved_by/at (one confirmed meaning, SM-LEGACY-GATE A-LG-01). MODIFY replaces statute_id/provision_code (LLD §5.1).
         Unlinked AI rows are raised lazily inside the transaction (requested_by system:<app>:legacy-backfill).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-7, F-1, S-7]
       x-legacy-table: [legal_mapping]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-007, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-007, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED], legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2470,15 +2485,16 @@ paths:
         APPROVE ⇔ CONCUR/MODIFY → reviewer_status='APPROVED', confirmed=true; REJECT → reviewer_status='REJECTED'.
         The basis is stored as rationale_text. DOPAMS column names fixed first (LLD §8 decision 2).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-8, S-8]
       x-legacy-table: [legal_mapping]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-008, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-008, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2517,15 +2533,16 @@ paths:
         Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
         applyLegacyState: state_id='CONFIRMED', confirmed=TRUE, confirmed_by/at, approved_by/at; rationale = basis.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [F-2]
       x-legacy-table: [legal_mapping]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-009, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-009, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2564,15 +2581,16 @@ paths:
         Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
         decision must be REJECT; applyLegacyState: state_id='REJECTED', rejected_by/at, rejection_reason = basis.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [F-3]
       x-legacy-table: [legal_mapping]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-010, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-010, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, REJECTED]}
       parameters:
         - {name: mappingId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2613,15 +2631,16 @@ paths:
         plus transition (not gated). NEEDS_REVIEW is not gated and needs no decision. Unknown transition → 409
         TRANSITION_NOT_FOUND; wrong state → 409 INVALID_STATE.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [F-6]
       x-legacy-table: [ai_finding]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-011, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
+      x-contract: {id: API-LEG-011, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2665,15 +2684,16 @@ paths:
         mismatch; MODIFY not allowed. Non-AI reports unchanged (decision/basis ignored). Publish step-up per FR-14 (FR-001 FX-16).
         Unknown transition → 409 TRANSITION_NOT_FOUND; wrong state → 409 INVALID_STATE.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [F-7, S-13]
       x-legacy-table: [report, report_instance]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-012, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE, MFA_REQUIRED]
+      x-contract: {id: API-LEG-012, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE, MFA_REQUIRED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2715,15 +2735,16 @@ paths:
         The generated text is stored only as ai_output.payload (contentHash + sources); the response adds outputId. Saving
         the text into a report must send that outputId (see report save operations).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-14, S-14]
       x-legacy-table: [report_instance]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-013, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED, LLM_UNAVAILABLE]
+      x-contract: {id: API-LEG-013, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED, LLM_UNAVAILABLE]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -2754,15 +2775,16 @@ paths:
       description: |
         Pattern A: subjectRef 'unocross_draft:<id>', node = common ancestor of the linked subjects' units, else 'ap'.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-12]
       x-legacy-table: [unocross_draft]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-014, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
+      x-contract: {id: API-LEG-014, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -2794,15 +2816,16 @@ paths:
         APPROVE ⇔ CONCUR → state_id='APPROVED', approved_by/at; REJECT → state_id='REJECTED', rejection_reason = basis.
         The existing self-approval check stays and the DB re-checks it (AI_SIGNOFF_SELF). contentHash mismatch → 409 CONFLICT.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-12]
       x-legacy-table: [unocross_draft]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-015, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-015, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2840,11 +2863,12 @@ paths:
       description: Legacy exact-unit scoping (accepted for these FR-001 routes, Gate C att. 2 F-008) — reports of cases whose unit_id equals authUser.unitId. A caller with no unit gets an empty list (deny by default; the former "unit NULL = all" branch is removed). platform_administrator is denied (403).
       servers: [{url: http://forensic-api:3012}]
       tags: [legacy]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
-      x-contract: {id: API-FR001-002, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN]
+      x-contract: {id: API-FR001-002, version: 3, source_requirement: [FR-001, "LLD FR-001 FX-21", AM-PPB003], depends_on: [], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN]
       parameters:
         - {name: state_id, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}, description: "> 200 → 400 VALIDATION_ERROR (no clamping, FR-001 F12)"}
@@ -2865,15 +2889,16 @@ paths:
         When outputId is present: subject must be re-bound — the API raises/links per pattern A so subject_ref = '<table>:<pk>'
         of the new row; a contentHash mismatch → 409 CONFLICT.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api, social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [D-14, S-14, F-7]
       x-legacy-table: [report, report_instance]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-016, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-016, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -2908,15 +2933,16 @@ paths:
         (AI_GATE_LINK_FROZEN / ORIGIN_ONE_WAY) and the contentHash check.
       servers: [{url: http://social-media-api:3013}]
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [social-media-api]
       x-auth: protected
       x-breaking-change: true
       x-legacy-paths: [S-14]
       x-legacy-table: [report_instance]
       x-audit-action: report.update
-      x-contract: {id: API-LEG-017, version: 1, source_requirement: [AC-012-6, "LLD FR-012-legacy-enforcement §5", "Gate C F-003"], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
+      x-contract: {id: API-LEG-017, version: 2, source_requirement: [AC-012-6, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -2947,11 +2973,12 @@ paths:
       description: Exact-unit scoping as forensicListReports; another unit, or a caller with no unit → 404 REPORT_NOT_FOUND; platform_administrator → 403.
       servers: [{url: http://forensic-api:3012}]
       tags: [legacy]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
-      x-contract: {id: API-FR001-003, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-21"], depends_on: [], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, REPORT_NOT_FOUND]
+      x-contract: {id: API-FR001-003, version: 3, source_requirement: [FR-001, "LLD FR-001 FX-21", AM-PPB003], depends_on: [], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, REPORT_NOT_FOUND]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -2971,12 +2998,13 @@ paths:
       operationId: forensicListAlertRules
       summary: Forensic — list alert rules (FR-001 FX-20, new route; FR-13 AC-FR-13-01)
       tags: [legacy]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
       x-full-path: /api/v1/alert-rules
-      x-contract: {id: API-FR001-001, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, INTERNAL_ERROR]
+      x-contract: {id: API-FR001-001, version: 3, source_requirement: [FR-001, "LLD FR-001 FX-20", AM-PPB003], depends_on: [], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, INTERNAL_ERROR]
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
@@ -2994,12 +3022,13 @@ paths:
       operationId: forensicCreateAlertRule
       summary: Forensic — create an alert rule (FR-001 FX-20, new route)
       tags: [legacy]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [forensic-api]
       x-auth: protected
       x-full-path: /api/v1/alert-rules
-      x-contract: {id: API-FR001-004, version: 1, source_requirement: [FR-001, "LLD FR-001 FX-20"], depends_on: [], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, INTERNAL_ERROR]
+      x-contract: {id: API-FR001-004, version: 2, source_requirement: [FR-001, "LLD FR-001 FX-20", AM-PPB003], depends_on: [], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, INTERNAL_ERROR]
       requestBody:
         required: true
         content:
@@ -3039,12 +3068,13 @@ paths:
         (null when the AI row is not yet linked). The UI signs either through the legacy confirm/approve endpoint or the
         generic sign-off — with outputId when linked, or with the subject route below when unlinked (lazy raise).
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}]
+      security: [{cookieAuth: []}]
       x-service: [dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-breaking-change: false
-      x-contract: {id: API-LEG-018, version: 1, source_requirement: [AC-012-6, "ux/handoff.md SCR-015", "Gate C att. 2 F-011"], depends_on: [SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND]
+      x-contract: {id: API-LEG-018, version: 2, source_requirement: [AC-012-6, "ux/handoff.md SCR-015", "Gate C att. 2 F-011", AM-PPB003], depends_on: [SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND]
       parameters:
         - {name: entityType, in: path, required: true, schema: {type: string, maxLength: 64}, description: "e.g. case, forensic_case, forensic_finding, sm_alert, sm_case"}
         - {name: entityId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3087,12 +3117,13 @@ paths:
         lazily raises and links the output if the row is unlinked (requested_by system:<app>:legacy-backfill), signs,
         and applies the legacy state. Rejects a subjectRef of a table without a registry handler.
       tags: [signoff]
-      security: [{bearerAuth: []}, {cookieAuth: []}, {delegationToken: []}]
+      security: [{cookieAuth: []}, {delegationToken: []}]
       x-service: [dopams-api, forensic-api, social-media-api]
       x-auth: protected
       x-audit-action: signoff.submit
-      x-contract: {id: API-SIGN-006, version: 1, source_requirement: [AC-012-2, AC-012-3, AC-012-6, "Gate C att. 2 F-004", "Gate C att. 2 F-011"], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
-      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, INTERNAL_ERROR, RATE_LIMITED]
+      x-contract: {id: API-SIGN-006, version: 2, source_requirement: [AC-012-2, AC-012-3, AC-012-6, "Gate C att. 2 F-004", "Gate C att. 2 F-011", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SU-DELEGATION-TOKEN, SM-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED); delegationToken (Bearer) is unchanged on /api/v1/ai-outputs*"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, DELEGATION_TOKEN_INVALID, DELEGATION_TOKEN_EXPIRED, DELEGATION_TOKEN_AUDIENCE, INTERNAL_ERROR, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, SIGNED_MODIFIED, REJECTED], legacy_gate: [AI_UNLINKED, AI_LINKED, AI_APPROVED, AI_REJECTED]}
       parameters:
         - {name: subjectRef, in: path, required: true, schema: {type: string, pattern: "^[a-z_]+:[0-9a-fA-F-]{36}$"}, description: "'<table>:<uuid pk>', URL-encoded"}
@@ -3582,8 +3613,8 @@ paths:
 
 components:
   securitySchemes:
-    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "app-local session JWT (HS256 with that app's own JWT_SECRET, issued and verified only by the same app) minted at platform-sso exchange; never accepted across apps"}
-    cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "HttpOnly, Secure, SameSite=Strict session cookie (kavach: Path=/kavach/); the only session carrier for browser UIs (AM-P05-M2) — tokens are never returned in JSON bodies; each domain app uses its own cookie name"}
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT, description: "app-local session JWT (HS256 with that app's own JWT_SECRET, issued and verified only by the same app) minted at platform-sso exchange; never accepted across apps. AM-PPB003: accepted as a bearer by kavach-api only; dopams/forensic/social-media take the session from their cookie only and answer a bearer with 401 SESSION_COOKIE_REQUIRED (a delegationToken on /api/v1/ai-outputs* is unaffected)"}
+    cookieAuth: {type: apiKey, in: cookie, name: kavach_session, description: "HttpOnly, Secure, SameSite=Strict session cookie (kavach: Path=/kavach/); the only session carrier for browser UIs (AM-P05-M2) — tokens are never returned in JSON bodies; each domain app uses its own cookie name (dopams_auth, forensic_auth, sm_auth), the only session carrier those apps accept (AM-PPB003)"}
     platformSession: {type: apiKey, in: cookie, name: platform_session, description: "existing platform-api signed session cookie"}
     delegationToken: {type: http, scheme: bearer, bearerFormat: JWT, description: "ADR-K8 platform delegation token: JWS, alg pinned to EdDSA (Ed25519), kid required, signed only by platform-api, verified via the platform JWKS; HS256, alg=none and unknown/foreign keys are rejected. TTL: aud = kavach (launch or session mode) 900 s; app audiences only by exchange, min(300 s, subject exp). Accepted only by dopams/forensic/social-media on /api/v1/ai-outputs* (aud = that app); kavach-api never accepts it as a credential. The aud = kavach token is used only as subjectToken in the exchange body."}
     analyticsServiceToken: {type: http, scheme: bearer, description: "ANALYTICS_SERVICE_TOKEN shared bearer (kavach-api → services/analytics only; network-internal)"}

@@ -25,6 +25,15 @@ export interface AuthMiddlewareConfig {
    * other app (PUDA apps/api, citizen, officer, kavach).
    */
   cookieSameSite?: "strict";
+  /**
+   * Opt-in cookie-only session transport (AP KAVACH PPB-003, amendment AM-PPB003): the session JWT is read ONLY from
+   * the session cookie. A request that carries `Authorization: Bearer …` on a non-public route that was not already
+   * authenticated by createDelegationAuth (platform delegation token on /api/v1/ai-outputs*) is refused with 401
+   * SESSION_COOKIE_REQUIRED, even when a session cookie is present too; the header is never used as a fallback.
+   * Enabled for dopams-api, forensic-api and social-media-api. Default false keeps the previous cookie-or-bearer
+   * behaviour for every other caller (PUDA apps/api, kavach-api, platform-api).
+   */
+  cookieOnly?: boolean;
 }
 
 /** FR-015 D-6 / ADR-K9: app sessions last at most 15 minutes. */
@@ -81,6 +90,7 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     oidcAuth,
     appId,
     cookieSameSite,
+    cookieOnly = false,
   } = config;
   const issuerAudience = appId ? { issuer: appId, audience: appId } : {};
 
@@ -225,7 +235,19 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
 
       const authHeader = request.headers.authorization;
       const cookieToken = (request.cookies as Record<string, string> | undefined)?.[cookieName];
-      const token = cookieToken || (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null);
+      if (cookieOnly && typeof authHeader === "string" && /^bearer\s/i.test(authHeader)) {
+        // AM-PPB003: browser sessions are cookie-only; a bearer credential that createDelegationAuth did not accept is
+        // refused outright (no fallback to the header, and no silent preference for a cookie sent alongside it).
+        reply.code(401).send({
+          error: "SESSION_COOKIE_REQUIRED",
+          message: "Session tokens are accepted only from the session cookie; Authorization: Bearer is not accepted here",
+          statusCode: 401,
+        });
+        return;
+      }
+      const token = cookieOnly
+        ? cookieToken || null
+        : cookieToken || (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null);
       if (!token) {
         reply.code(401).send({ error: "AUTHENTICATION_REQUIRED", message: "Missing authentication", statusCode: 401 });
         return;

@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 8
+  version: 9   # v9 (2026-12-06, AM-PPB003): SESSION_COOKIE_REQUIRED
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -185,7 +185,7 @@ errors:
     triggers_alert: false
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
-    meaning: "No session cookie or bearer token (existing auth-middleware.ts:178)."
+    meaning: "No session cookie or bearer token (existing auth-middleware.ts:178). dopams/forensic/social-media read the session only from the cookie (AM-PPB003); a bearer there is SESSION_COOKIE_REQUIRED."
   - id: ERR-INVALID_TOKEN
     version: 1
     source_requirement: [NFR-5]
@@ -228,6 +228,20 @@ errors:
     origin: api
     emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
     meaning: "Session idle longer than the inactivity timeout (15 min default)."
+  - id: ERR-SESSION_COOKIE_REQUIRED
+    version: 1
+    source_requirement: ["PPB-003 operator decision 2026-12-04", "P12 escalation E-3", AM-PPB003]
+    depends_on: [ENV-API-CORE, SR-DELEGATED]
+    status: active
+    code: SESSION_COOKIE_REQUIRED
+    http_status: 401
+    retryable: false
+    user_message_key: null
+    user_visible: false
+    triggers_alert: false
+    origin: api
+    emitted_by: [dopams-api, forensic-api, social-media-api]
+    meaning: "AM-PPB003 (packages/api-core auth-middleware cookieOnly): a request to a non-public domain route carries `Authorization: Bearer` that is not a platform delegation token accepted on /api/v1/ai-outputs* (SR-DELEGATED). Domain sessions are cookie-only; the header is refused even when the session cookie is also sent and is never used as a fallback. Browser UIs never send it (cookie only, AM-P05-M2), so it has no user message."
   - id: ERR-MFA_REQUIRED
     version: 2
     source_requirement: [AC-015-2]
