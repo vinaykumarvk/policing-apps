@@ -179,11 +179,48 @@ const ClaudeAdapter: LlmProviderAdapter = {
   },
 };
 
+// ── Gemini helpers (PPB-007 / AM-GEMINI-31 port) ─────────────────────────────
+// Mirrors packages/api-core/src/llm/gemini.ts (not exported from @puda/api-core):
+// - the API key travels in the x-goog-api-key header, never in the URL query string;
+// - default model gemini-3.1-pro-preview (ENV-GEMINI_MODEL); gemini-2.0-flash is retired;
+// - Gemini 3.x models get generationConfig.thinkingConfig.thinkingLevel from GEMINI_THINKING_LEVEL
+//   (low | medium | high; unset/invalid -> low) plus output-token headroom, because thought tokens
+//   count against maxOutputTokens;
+// - replies join every non-thought text part; MAX_TOKENS with no answer text is an error.
+
+export const DEFAULT_GEMINI_MODEL = "gemini-3.1-pro-preview";
+
+export type GeminiThinkingLevel = "low" | "medium" | "high";
+const GEMINI_THINKING_LEVELS: readonly GeminiThinkingLevel[] = ["low", "medium", "high"];
+export const GEMINI_THINKING_HEADROOM: Readonly<Record<GeminiThinkingLevel, number>> = { low: 2048, medium: 4096, high: 8192 };
+
+/** ENV-GEMINI_THINKING_LEVEL: low | medium | high (case-insensitive); unset or invalid -> low. */
+export function geminiThinkingLevel(raw: string | undefined = process.env.GEMINI_THINKING_LEVEL): GeminiThinkingLevel {
+  const v = (raw ?? "").trim().toLowerCase();
+  return (GEMINI_THINKING_LEVELS as readonly string[]).includes(v) ? (v as GeminiThinkingLevel) : "low";
+}
+
+function isGemini3Model(modelId: string): boolean {
+  return /^(models\/)?gemini-3/.test(modelId ?? "");
+}
+
+/** generationConfig for a Gemini model: thinkingConfig + token headroom only for gemini-3*. */
+function geminiGenerationConfig(modelId: string, maxTokens: number, temperature: number): Record<string, unknown> {
+  if (!isGemini3Model(modelId)) return { maxOutputTokens: maxTokens, temperature };
+  const thinkingLevel = geminiThinkingLevel();
+  return {
+    maxOutputTokens: maxTokens + GEMINI_THINKING_HEADROOM[thinkingLevel],
+    temperature,
+    thinkingConfig: { thinkingLevel },
+  };
+}
+
 const GeminiAdapter: LlmProviderAdapter = {
   buildRequest(config, messages, maxTokens, temperature, options) {
     const finalMessages = options?.jsonMode ? injectJsonInstruction(messages) : messages;
     const systemMsg = finalMessages.find((m) => m.role === "system");
     const nonSystem = finalMessages.filter((m) => m.role !== "system");
+    // Key in the x-goog-api-key header, never in the URL (URLs end up in logs and proxies).
     const url = `${config.api_base_url}/models/${config.model_id}:generateContent`;
     return {
       url,
@@ -199,18 +236,27 @@ const GeminiAdapter: LlmProviderAdapter = {
           role: m.role === "assistant" ? "model" : "user",
           parts: [{ text: m.content }],
         })),
-        generationConfig: { maxOutputTokens: maxTokens, temperature },
+        generationConfig: geminiGenerationConfig(config.model_id, maxTokens, temperature),
       },
     };
   },
   parseResponse(json: unknown) {
-    const j = json as Record<string, unknown>;
-    const candidates = j.candidates as Array<Record<string, unknown>>;
-    const content = candidates?.[0]?.content as Record<string, unknown>;
-    const parts = content?.parts as Array<Record<string, unknown>>;
+    const j = (json ?? {}) as Record<string, unknown>;
+    const candidates = j.candidates as Array<Record<string, unknown>> | undefined;
+    const candidate = Array.isArray(candidates) ? candidates[0] : undefined;
+    const content = candidate?.content as Record<string, unknown> | undefined;
+    const parts = Array.isArray(content?.parts) ? (content.parts as Array<Record<string, unknown>>) : [];
     const usage = j.usageMetadata as Record<string, number> | undefined;
+    // Join every non-thought text part (Gemini 3.x may split the answer across parts).
+    const text = parts
+      .filter((p) => p && p.thought !== true && typeof p.text === "string")
+      .map((p) => p.text as string)
+      .join("");
+    if (!text.trim() && candidate?.finishReason === "MAX_TOKENS") {
+      throw new Error("Gemini response finished with MAX_TOKENS and no answer text");
+    }
     return {
-      content: (parts?.[0]?.text as string) || "",
+      content: text,
       promptTokens: usage?.promptTokenCount,
       outputTokens: usage?.candidatesTokenCount,
     };
@@ -382,7 +428,7 @@ async function loadDefaultConfig(): Promise<LlmProviderConfig | null> {
       display_name: "Gemini (env)",
       api_base_url: "https://generativelanguage.googleapis.com/v1beta",
       api_key_enc: geminiKey,
-      model_id: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+      model_id: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
       is_active: true,
       is_default: true,
       max_tokens: 2048,

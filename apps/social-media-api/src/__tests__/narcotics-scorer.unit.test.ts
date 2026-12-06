@@ -1,8 +1,10 @@
 /**
  * Unit tests for narcotics-scorer.
  * Mocks the slang normalizer (DB-dependent) to test scoring logic in isolation.
+ * F-NARC-LLM: also mocks the LLM provider (ambiguous 20-60 scores call llmCompleteJson), so the suite never reads
+ * llm_provider_config / env keys and never makes an outbound call; a global fetch guard proves it.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
 
 // Mock the slang normalizer to avoid DB dependency
 vi.mock("../services/slang-normalizer", () => ({
@@ -14,14 +16,41 @@ vi.mock("../services/slang-normalizer", () => ({
   calculateSlangRiskBonus: vi.fn().mockReturnValue(0),
 }));
 
+// Mock the LLM provider: no provider available -> rule-based score only, no network.
+vi.mock("../services/llm-provider", () => ({
+  llmCompleteJson: vi.fn().mockResolvedValue(null),
+}));
+
 import { classifyNarcotics } from "../services/narcotics-scorer";
 import { normalizeSlangCached, calculateSlangRiskBonus } from "../services/slang-normalizer";
+import { llmCompleteJson } from "../services/llm-provider";
 
 const mockNormalizeSlangCached = vi.mocked(normalizeSlangCached);
 const mockCalculateSlangRiskBonus = vi.mocked(calculateSlangRiskBonus);
+const mockLlmCompleteJson = vi.mocked(llmCompleteJson);
+
+// Network guard: any outbound fetch from this suite is a defect. Counters survive vi.clearAllMocks().
+const outboundFetches: string[] = [];
+vi.stubGlobal("fetch", async (url: unknown) => {
+  outboundFetches.push(String(url));
+  throw new Error("unexpected outbound fetch in narcotics-scorer unit test");
+});
+let llmCallsSeen = 0;
+
+afterEach(() => {
+  llmCallsSeen += mockLlmCompleteJson.mock.calls.length;
+});
+
+afterAll(() => {
+  expect(outboundFetches).toEqual([]);
+  // The mocked provider was actually exercised (ambiguous-score path), so the mock is what kept the suite offline.
+  expect(llmCallsSeen).toBeGreaterThan(0);
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockLlmCompleteJson.mockResolvedValue(null);
   // Default: return text as-is, no slang matches
   mockNormalizeSlangCached.mockImplementation(async (text: string) => ({
     normalizedText: text,
