@@ -4,6 +4,7 @@
 //  3. the gateway route HYBRID_ROUTER decides from the masked question, the data list (one line per non-master
 //     dictionary table: schema.table — comment) and the document catalogue (doc_type — title, ≤ 100 rows);
 //     reason stored as "LLM: <reason ≤ 200 chars>". No keyword fallback: a router failure is LLM_UNAVAILABLE.
+//     Before step 3 starts, onLlmStage() (AM-NFR1-PAR) tells the pipeline it may start speculative work.
 // Document titles are public-corpus text supplied by the platform administrator; they go in a "catalog" part (never
 // instructions) and the reply is constrained to the three route literals (schema enum → repair → BAD_SHAPE).
 import type { Pool } from "pg";
@@ -51,10 +52,12 @@ export interface RouteDecision {
 
 export async function decideRoute(
   d: { kavachPool: Pool; llm: LlmProvider; dictionary: () => Promise<DataDictionary | null> },
-  i: { maskedQuestion: string; requested: NlRequestedRoute; ctx: MaskContext; queryId?: string },
+  i: { maskedQuestion: string; requested: NlRequestedRoute; ctx: MaskContext; queryId?: string; onLlmStage?: () => void },
 ): Promise<RouteDecision> {
   if (i.requested !== "AUTO") return { route: i.requested, reason: "USER_FORCED", rule: "USER_FORCED" };
   if (await corpusEmpty(d.kavachPool)) return { route: "SQL", reason: "NO_DOCUMENTS", rule: "NO_DOCUMENTS" };
+  // AM-NFR1-PAR: rules 1–2 did not decide — the pipeline may start speculative work now (overlaps the catalogue reads too)
+  i.onLlmStage?.();
   const [dict, docs] = await Promise.all([d.dictionary().catch(() => null), documentCatalogue(d.kavachPool)]);
   const r = await d.llm.llmRoute<{ route: NlRoute; reason: string }>({
     useCase: "HYBRID_ROUTER",

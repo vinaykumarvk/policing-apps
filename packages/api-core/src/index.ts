@@ -120,7 +120,7 @@ export type {
   LlmImagePart,
 } from "./llm/llm-provider";
 // LLM gateway route layer (AP KAVACH: SU-GATEWAY-ROUTES, SU-PII-MASKER, SU-GATEWAY-EMBED, SU-GATEWAY-VISION)
-export { LlmUnavailableError, isLlmUnavailableError } from "./llm/errors";
+export { LlmUnavailableError, isLlmUnavailableError, LlmCallAbortedError, isLlmCallAbortedError } from "./llm/errors";
 export type { LlmUnavailableCause } from "./llm/errors";
 export { renderPrompt, JSON_INSTRUCTION, REPAIR_PROMPT } from "./llm/route-call";
 export type { RouteCallRequest, RouteCallResult, JsonSchemaLite, JsonFieldType } from "./llm/route-call";

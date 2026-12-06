@@ -67,7 +67,7 @@ type DocsReply = { answer: string; citations: Array<{ n: number; chunkId: string
 
 export function buildHybridHooks(d: HybridDeps): NlHybridHooks {
   return {
-    decide: (i) => decideRoute(d, { maskedQuestion: i.maskedQuestion, requested: i.requested, ctx: i.ctx }),
+    decide: (i) => decideRoute(d, { maskedQuestion: i.maskedQuestion, requested: i.requested, ctx: i.ctx, ...(i.onLlmStage ? { onLlmStage: i.onLlmStage } : {}) }),
     retrieve: (maskedQuestion, ctx) => retrieve(d, maskedQuestion, ctx),
     async answerFromDocs(i) {
       const parts = docsAnswerParts(i);
@@ -82,6 +82,8 @@ export function buildHybridHooks(d: HybridDeps): NlHybridHooks {
         timeoutMs: 10000,
         entityType: "kavach.query_log",
         entityId: i.queryId,
+        // AM-NFR1-PAR: a concurrent DOCS_ANSWER is cancelled when RATIONALE fails (first call and re-ask alike)
+        ...(i.signal ? { signal: i.signal } : {}),
       });
       const norm = (r: { data: DocsReply }) => ({
         answer: String(r.data.answer ?? ""),

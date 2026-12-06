@@ -17,7 +17,8 @@ import { randomUUID } from "node:crypto";
 import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { QueryFn } from "../types";
 import type { LlmProvider, LlmTextPart, LlmUseCase } from "../llm/llm-provider";
-import { isLlmUnavailableError } from "../llm/errors";
+import { isLlmCallAbortedError, isLlmUnavailableError } from "../llm/errors";
+import type { RouteCallResult } from "../llm/route-call";
 import {
   createMaskContext, maskWithContext, maskRows, unmaskForCaller, addKnownValue, type MaskContext, type PiiKind,
 } from "../llm/pii-masker";
@@ -86,6 +87,13 @@ export interface NlQueryRouteDeps {
    * docs answer. Absent → the route is fixed to SQL (FR-004 behaviour).
    */
   hybrid?: NlHybridHooks;
+  /**
+   * AM-NFR1-PAR (NFR-1 hybrid latency): with the hybrid hook, (a) speculative start — on an AUTO route that reaches
+   * the router's LLM stage, NL_TO_SQL and RETRIEVE start alongside HYBRID_ROUTER and are used or discarded once the
+   * route is known; a forced BOTH starts both at once; (b) concurrent finish — on BOTH, DOCS_ANSWER runs alongside
+   * RATIONALE. Default false (sequential FR-004 / FR-005 order).
+   */
+  parallelHybrid?: boolean;
 }
 
 // ── Pipeline types (LLD FR-004 §7.2) ──────────────────────────────────────────────────────────────────
@@ -122,6 +130,10 @@ export interface NlMaskingHooks {
   lookupKnownNames?(i: { question: string; principal: NlPrincipal; dictionary: NlDictionary | null; allowTerms: string[] }): Promise<string[]>;
 }
 export interface TraceStep { step: string; startedAt: string; durationMs: number; detail?: Record<string, unknown> }
+/** A step that ran (timed) but is not yet in the trace (AM-NFR1-PAR). */
+type Measured<T> = { ok: true; value: T; entry: TraceStep } | { ok: false; err: unknown; entry: TraceStep };
+/** Work started ahead of need or alongside other work; consumed (take) or discarded. */
+interface Task<T> { step: string; t0: number; done: Measured<T> | null; ctl?: AbortController; promise: Promise<Measured<T>> }
 export interface NlQueryInput { requestId: string; principal: NlPrincipal; question: string; language?: NlLanguage; route?: NlRequestedRoute }
 export interface NlQueryResponse {
   queryId: string; route: NlRoute; routeReason: string | null; outcome: "ANSWERED"; answer: string; sql: string | null;
@@ -149,8 +161,12 @@ export interface NlCall { promptVersion: string; provider: string; model: string
 export interface NlRetrievedChunk { chunkId: string; documentId: string; title: string; page: number | null; content: string; score: number }
 /** LLD FR-005 §5 HybridHooks (+ citation post-processing and the fixed not-found text, both kavach-owned). */
 export interface NlHybridHooks {
-  /** D-5.1 routing rule; throws LlmUnavailableError when the HYBRID_ROUTER route fails */
-  decide(i: { maskedQuestion: string; requested: NlRequestedRoute; dict: NlDictionary | null; ctx: MaskContext; language: NlLanguage }):
+  /**
+   * D-5.1 routing rule; throws LlmUnavailableError when the HYBRID_ROUTER route fails. onLlmStage (AM-NFR1-PAR): called
+   * once, synchronously, when rules 1–2 did not decide and the HYBRID_ROUTER call is about to be made — the pipeline's
+   * cue to start speculative work. Never called for USER_FORCED or NO_DOCUMENTS.
+   */
+  decide(i: { maskedQuestion: string; requested: NlRequestedRoute; dict: NlDictionary | null; ctx: MaskContext; language: NlLanguage; onLlmStage?: () => void }):
     Promise<{ route: NlRoute; reason: string; rule: "USER_FORCED" | "NO_DOCUMENTS" | "LLM"; call?: NlCall }>;
   /** D-5.2 hybrid retrieval; throws an error with code "RETRIEVAL_UNAVAILABLE" on an embedding or search outage (AMB-06) */
   retrieve(maskedQuestion: string, ctx: MaskContext): Promise<{ chunks: NlRetrievedChunk[]; embeddingModel: string; vectorMs: number; lexicalMs: number; call: NlCall }>;
@@ -158,6 +174,8 @@ export interface NlHybridHooks {
   answerFromDocs(i: {
     maskedQuestion: string; chunks: NlRetrievedChunk[]; sqlFacts?: { sql: string; total: number; rowsForLlm: object[] };
     language: NlLanguage; ctx: MaskContext; queryId: string;
+    /** AM-NFR1-PAR: cancellation of a concurrent DOCS_ANSWER (passed to every llmRoute call, the re-ask included) */
+    signal?: AbortSignal;
   }): Promise<{ answer: string; citations: Array<{ n: number; chunkId: string }>; call: NlCall; /** AM-RBP17: the one citation re-ask ran */ reasked?: boolean }>;
   /** §4.4: every [n] marker resolvable, every citation referenced */
   finaliseCitations(answer: string, llmCitations: Array<{ n: number; chunkId: string }>, provided: NlRetrievedChunk[]): { answer: string; citations: Array<{ chunkId: string }> };
@@ -472,22 +490,67 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
   let storedAnswer: string | null = null;
   let storedRationale: string | null = null;
 
-  const timed = async <T>(step: string, fn: () => Promise<T>, detail?: (r: T) => Record<string, unknown>): Promise<T> => {
+  /**
+   * A step run and timed WITHOUT touching the trace: the entry is pushed only when the result is consumed (commit), so
+   * the trace keeps the logical step order even when steps overlap (AM-NFR1-PAR), and discarded work never enters it.
+   */
+  const measure = async <T>(step: string, fn: () => Promise<T>, detail?: (r: T) => Record<string, unknown>): Promise<Measured<T>> => {
     const startedAt = new Date();
     const s = Date.now();
     try {
       const r = await fn();
-      trace.push({ step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, ...(detail ? { detail: detail(r) } : {}) });
-      return r;
+      return { ok: true, value: r, entry: { step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, ...(detail ? { detail: detail(r) } : {}) } };
     } catch (err) {
-      trace.push({ step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error: isLlmUnavailableError(err) ? `LLM_UNAVAILABLE ${err.cause}` : "failed" } });
-      throw err;
+      const error = isLlmUnavailableError(err) ? `LLM_UNAVAILABLE ${err.cause}` : isLlmCallAbortedError(err) ? "ABORTED" : "failed";
+      return { ok: false, err, entry: { step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error } } };
     }
+  };
+  const commit = <T>(m: Measured<T>): T => {
+    trace.push(m.entry);
+    if (!m.ok) throw m.err;
+    return m.value;
+  };
+  const timed = async <T>(step: string, fn: () => Promise<T>, detail?: (r: T) => Record<string, unknown>): Promise<T> =>
+    commit(await measure(step, fn, detail));
+
+  // ── AM-NFR1-PAR: work started before it is known to be needed (speculation) or alongside other work ──────────────
+  const parallel = deps.parallelHybrid === true && !!hybrid;
+  const specStarted: string[] = [];
+  const specDiscarded: Array<{ step: string; state: "completed" | "failed" | "aborted" | "running"; durationMs: number }> = [];
+  const pending = new Set<Task<unknown>>();
+  const track = <T>(step: string, p: Promise<Measured<T>>, ctl?: AbortController): Task<T> => {
+    const t: Task<T> = { step, t0: Date.now(), done: null, ctl, promise: p };
+    pending.add(t as Task<unknown>);
+    void p.then((m) => { t.done = m; });
+    return t;
+  };
+  /** the result is used: it leaves the pending set and is committed by the caller */
+  const take = async <T>(t: Task<T>): Promise<Measured<T>> => {
+    pending.delete(t as Task<unknown>);
+    return t.promise;
+  };
+  /** thrown away: aborted if still in flight and abortable; only step / state / duration are recorded (never content) */
+  const discard = (t: Task<unknown> | null): void => {
+    if (!t || !pending.has(t)) return;
+    pending.delete(t);
+    const m = t.done;
+    if (!m) t.ctl?.abort();
+    specDiscarded.push({
+      step: t.step,
+      state: m ? (m.ok ? "completed" : "failed") : t.ctl ? "aborted" : "running",
+      durationMs: m ? m.entry.durationMs : Date.now() - t.t0,
+    });
   };
 
   const finish = async (
     out: NlQueryOutcome, logOutcome: NlQueryLogEntry["outcome"], rejectReason: string | null,
   ): Promise<NlQueryOutcome> => {
+    // nothing started ahead of need survives the question (refusal / failure paths included)
+    for (const t of [...pending]) discard(t);
+    if (specStarted.length > 0 || specDiscarded.length > 0) {
+      const routeStep = trace.find((t) => t.step === "ROUTE");
+      if (routeStep) routeStep.detail = { ...(routeStep.detail ?? {}), speculative: { started: [...specStarted], discarded: [...specDiscarded] } };
+    }
     const latencyMs = Date.now() - t0;
     const promptVersion = calls.length ? calls.map((c) => c.promptVersion).join(",") : "none";
     const model = calls.length ? [...new Set(calls.map((c) => `${c.provider}:${c.model}`))].join(",") : "none";
@@ -507,6 +570,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     logInfo("kavach_query", {
       queryId, route, routeRule, outcome: logOutcome, rejectReason, rowCount, latencyMs, steps, promptVersion, model,
       retrievedChunks, citedChunks: out.kind === "answered" ? citations.length : 0, retrievalDown,
+      speculativeDiscarded: specDiscarded.map((d) => d.step),
     });
     return out;
   };
@@ -522,42 +586,42 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
   const dbUnavailable = (why: string) => finish({ kind: "db_unavailable", status: 503, queryId }, "ERROR", `CCTNS_DB_UNAVAILABLE ${why}`);
   const retrievalUnavailable = () => finish({ kind: "retrieval_unavailable", status: 503, queryId }, "ERROR", "RETRIEVAL_UNAVAILABLE");
 
-  /** RETRIEVE step (LLD FR-005 §5): null when retrieval is unavailable (AMB-06); the trace carries the notice source. */
-  const retrieveStep = async (maskedQuestion: string, ctx: MaskContext) => {
-    const startedAt = new Date();
-    const s = Date.now();
-    try {
-      const r = await hybrid!.retrieve(maskedQuestion, ctx);
-      calls.push(r.call);
-      retrievedChunks = r.chunks.length;
-      trace.push({
-        step: "RETRIEVE", startedAt: startedAt.toISOString(), durationMs: Date.now() - s,
-        detail: {
-          embeddingModel: r.embeddingModel, vectorMs: r.vectorMs, lexicalMs: r.lexicalMs,
-          sources: r.chunks.map((c) => ({ chunkId: c.chunkId, documentId: c.documentId, title: c.title, page: c.page, score: c.score })),
-        },
-      });
-      return r;
-    } catch (err) {
-      if (isRetrievalUnavailableError(err)) {
-        trace.push({ step: "RETRIEVE", startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error: "RETRIEVAL_UNAVAILABLE" } });
-        retrievalDown = true;
-        return null;
-      }
-      trace.push({ step: "RETRIEVE", startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error: "failed" } });
-      throw err;
+  /** RETRIEVE step, run (LLD FR-005 §5). Pure: shared state changes only in commitRetrieve. */
+  type RetrieveOut = Awaited<ReturnType<NlHybridHooks["retrieve"]>>;
+  const measureRetrieve = (maskedQuestion: string, ctx: MaskContext): Promise<Measured<RetrieveOut>> =>
+    measure("RETRIEVE", () => hybrid!.retrieve(maskedQuestion, ctx), (r) => ({
+      embeddingModel: r.embeddingModel, vectorMs: r.vectorMs, lexicalMs: r.lexicalMs,
+      sources: r.chunks.map((c) => ({ chunkId: c.chunkId, documentId: c.documentId, title: c.title, page: c.page, score: c.score })),
+    }));
+  /** RETRIEVE step, consumed: null when retrieval is unavailable (AMB-06); the trace carries the notice source. */
+  const commitRetrieve = (m: Measured<RetrieveOut>): RetrieveOut | null => {
+    if (!m.ok && isRetrievalUnavailableError(m.err)) {
+      m.entry.detail = { error: "RETRIEVAL_UNAVAILABLE" };
+      trace.push(m.entry);
+      retrievalDown = true;
+      return null;
     }
+    if (!m.ok) m.entry.detail = { error: "failed" };
+    const r = commit(m);
+    calls.push(r.call);
+    retrievedChunks = r.chunks.length;
+    return r;
   };
 
-  /** DOCS_ANSWER step + citation post-processing; `cited` chunk ids go into the trace detail. */
-  const docsAnswerStep = async (
-    maskedQuestion: string, ctx: MaskContext, chunks: NlRetrievedChunk[], sqlFacts?: { sql: string; total: number; rowsForLlm: object[] },
-  ) => {
-    const a = await timed("DOCS_ANSWER", () => hybrid!.answerFromDocs({ maskedQuestion, chunks, sqlFacts, language, ctx, queryId }));
-    calls.push(a.call);
+  /** DOCS_ANSWER step, run (the caller may cancel it: AM-NFR1-PAR concurrent finish). */
+  type DocsOut = Awaited<ReturnType<NlHybridHooks["answerFromDocs"]>>;
+  const measureDocs = (
+    maskedQuestion: string, ctx: MaskContext, chunks: NlRetrievedChunk[], sqlFacts?: { sql: string; total: number; rowsForLlm: object[] }, signal?: AbortSignal,
+  ): Promise<Measured<DocsOut>> =>
+    measure("DOCS_ANSWER", () => hybrid!.answerFromDocs({ maskedQuestion, chunks, sqlFacts, language, ctx, queryId, ...(signal ? { signal } : {}) }));
+  /** DOCS_ANSWER step, consumed: citation post-processing; `cited` chunk ids go into the trace detail. */
+  const commitDocs = (m: Measured<DocsOut>, chunks: NlRetrievedChunk[]) => {
+    if (!m.ok) commit(m);
+    const a = (m as { value: DocsOut }).value;
     const f = hybrid!.finaliseCitations(String(a.answer ?? ""), Array.isArray(a.citations) ? a.citations : [], chunks);
-    const step = trace[trace.length - 1];
-    step.detail = { cited: f.citations.map((c) => c.chunkId), ...(a.reasked ? { reasked: true } : {}) };
+    m.entry.detail = { cited: f.citations.map((c) => c.chunkId), ...(a.reasked ? { reasked: true } : {}) };
+    commit(m);
+    calls.push(a.call);
     return f;
   };
 
@@ -594,13 +658,48 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       return { counts };
     });
 
-    // 4. ROUTE (FR-005 hybrid hook, D-5.1; without it the route is fixed to SQL)
+    // NL_TO_SQL request parts (fixed before ROUTE so a speculative start sends exactly what a sequential one would)
+    const catalogText = dict ? dict.render({ language }) : deps.dbSchemaContext;
+    const baseParts: LlmTextPart[] = [
+      { type: "text", source: "catalog", text: catalogText },
+      ...(deps.fewShot ? [{ type: "text" as const, source: "catalog" as const, text: deps.fewShot }] : []),
+      { type: "text", source: "user", text: `QUESTION (${language}): ${maskedQuestion}` },
+    ];
+    type GenOut = RouteCallResult<{ sql: string; tables: string[]; assumptions: string[] }>;
+    // every part is masked inside llmRoute (strict / document mode by source) — speculative calls included
+    const measureGen = (parts: LlmTextPart[], signal?: AbortSignal): Promise<Measured<GenOut>> =>
+      measure(useCases.generate, () => llm.llmRoute<{ sql: string; tables: string[]; assumptions: string[] }>({
+        useCase: useCases.generate,
+        vars: deps.promptVars?.(useCases.generate) ?? {},
+        parts,
+        schema: { required: ["sql", "tables", "assumptions"], types: { sql: "string", tables: "array", assumptions: "array" } },
+        maskContext: ctx, temperature: 0, maxTokens: 1024, timeoutMs: 8000,
+        entityType: "kavach.query_log", entityId: queryId,
+        ...(signal ? { signal } : {}),
+      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+
+    // 4. ROUTE (FR-005 hybrid hook, D-5.1; without it the route is fixed to SQL).
+    // AM-NFR1-PAR speculative start: when the route is AUTO and the hook reaches its LLM stage (rules 1–2 did not
+    // decide), NL_TO_SQL (abortable) and RETRIEVE start alongside HYBRID_ROUTER. Their results are consumed only after
+    // the route is accepted; VALIDATE and EXECUTE never run before that. USER_FORCED / NO_DOCUMENTS start nothing early.
+    let sqlTask: Task<GenOut> | null = null;
+    let retTask: Task<RetrieveOut> | null = null;
+    const startSpeculation = () => {
+      if (sqlTask || retTask) return;
+      const ctl = new AbortController();
+      sqlTask = track(useCases.generate, measureGen(baseParts, ctl.signal), ctl);
+      retTask = track("RETRIEVE", measureRetrieve(maskedQuestion, ctx));
+      specStarted.push(useCases.generate, "RETRIEVE");
+    };
     if (hybrid) {
+      const requested = input.route ?? "AUTO";
       let d: Awaited<ReturnType<NlHybridHooks["decide"]>>;
       try {
-        d = await timed("ROUTE", () => hybrid.decide({ maskedQuestion, requested: input.route ?? "AUTO", dict, ctx, language }),
-          (r) => ({ route: r.route, reason: r.reason, rule: r.rule }));
+        d = await timed("ROUTE", () => hybrid.decide({
+          maskedQuestion, requested, dict, ctx, language, ...(parallel && requested === "AUTO" ? { onLlmStage: startSpeculation } : {}),
+        }), (r) => ({ route: r.route, reason: r.reason, rule: r.rule }));
       } catch (err) {
+        // finish() discards (aborts) any speculative work: nothing of it reaches the response, query_log or rows
         if (isLlmUnavailableError(err)) return await unavailable(err, "HYBRID_ROUTER");
         throw err;
       }
@@ -611,16 +710,24 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     } else {
       trace.push({ step: "ROUTE", startedAt: new Date().toISOString(), durationMs: 0, detail: { route, reason: routeReason } });
     }
+    // route accepted: keep what it needs, discard the rest (DOCS → NL_TO_SQL aborted; SQL → retrieval thrown away)
+    if (route === "DOCS") discard(sqlTask);
+    if (route === "SQL") discard(retTask);
+    if (route === "BOTH" && hybrid && parallel) {
+      // BOTH (speculated or forced): RETRIEVE and NL_TO_SQL run concurrently; the trace keeps RETRIEVE first (D-5.3)
+      retTask ??= track("RETRIEVE", measureRetrieve(maskedQuestion, ctx));
+      sqlTask ??= track(useCases.generate, measureGen(baseParts));
+    }
 
     // 5. DOCS branch: RETRIEVE → DOCS_ANSWER (no SQL); uncited claims are never shown (D-5.6)
     if (route === "DOCS" && hybrid) {
-      const r = await retrieveStep(maskedQuestion, ctx);
+      const r = commitRetrieve(retTask ? await take(retTask) : await measureRetrieve(maskedQuestion, ctx));
       if (!r) return await retrievalUnavailable();
       storedAnswer = hybrid.docsNotFound(language);
       if (r.chunks.length > 0) {
         let f: { answer: string; citations: Array<{ chunkId: string }> };
         try {
-          f = await docsAnswerStep(maskedQuestion, ctx, r.chunks);
+          f = commitDocs(await measureDocs(maskedQuestion, ctx, r.chunks), r.chunks);
         } catch (err) {
           if (isLlmUnavailableError(err)) return await unavailable(err, "DOCS_ANSWER");
           throw err;
@@ -639,21 +746,17 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       return await finish({ kind: "answered", status: 200, body: docsBody }, "ANSWERED", null);
     }
 
-    // BOTH: RETRIEVE first (sequential, D-5.3); an outage continues SQL-only with a notice (AMB-06)
+    // BOTH: RETRIEVE (committed first, D-5.3); an outage continues SQL-only with a notice (AMB-06)
     let bothChunks: NlRetrievedChunk[] = [];
     if (route === "BOTH" && hybrid) {
-      const r = await retrieveStep(maskedQuestion, ctx);
+      const r = commitRetrieve(retTask ? await take(retTask) : await measureRetrieve(maskedQuestion, ctx));
       if (!r) notices.push("RETRIEVAL_UNAVAILABLE");
       else bothChunks = r.chunks;
     }
 
-    // 5–8. NL_TO_SQL → placeholder substitution → VALIDATE → EXECUTE, with at most one repair round (D-4.7)
-    const catalogText = dict ? dict.render({ language }) : deps.dbSchemaContext;
-    const baseParts: LlmTextPart[] = [
-      { type: "text", source: "catalog", text: catalogText },
-      ...(deps.fewShot ? [{ type: "text" as const, source: "catalog" as const, text: deps.fewShot }] : []),
-      { type: "text", source: "user", text: `QUESTION (${language}): ${maskedQuestion}` },
-    ];
+    // 5–8. NL_TO_SQL → placeholder substitution → VALIDATE → EXECUTE, with at most one repair round (D-4.7).
+    // Only here — after the route accepted SQL — is a speculative NL_TO_SQL result used; it then goes through the same
+    // placeholder substitution, VALIDATE and (only if valid) EXECUTE as a sequential one.
     let repairParts: LlmTextPart[] = [];
     let exec: NlScopedResult | null = null;
     let tables: string[] = [];
@@ -661,14 +764,8 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     for (let attempt = 1; attempt <= 2; attempt++) {
       let gen: { data: { sql?: unknown }; promptVersion: string; provider: string; model: string };
       try {
-        gen = await timed(useCases.generate, () => llm.llmRoute<{ sql: string; tables: string[]; assumptions: string[] }>({
-          useCase: useCases.generate,
-          vars: deps.promptVars?.(useCases.generate) ?? {},
-          parts: [...baseParts, ...repairParts],
-          schema: { required: ["sql", "tables", "assumptions"], types: { sql: "string", tables: "array", assumptions: "array" } },
-          maskContext: ctx, temperature: 0, maxTokens: 1024, timeoutMs: 8000,
-          entityType: "kavach.query_log", entityId: queryId,
-        }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+        const firstTask: Task<GenOut> | null = attempt === 1 ? sqlTask : null;
+        gen = commit(firstTask ? await take(firstTask) : await measureGen([...baseParts, ...repairParts]));
       } catch (err) {
         if (isLlmUnavailableError(err)) return await unavailable(err, useCases.generate);
         throw err;
@@ -721,6 +818,16 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const flat = rows.slice(0, fit).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== null && typeof v === "object" && !(v instanceof Date) ? JSON.stringify(v) : v])));
     const rowsForLlm = maskRows(flat, hints, ctx, scopeNode);
     const languageName = language === "te" ? "Telugu" : "English";
+    // AM-NFR1-PAR concurrent finish (BOTH): DOCS_ANSWER needs only the masked rows / SQL facts and the chunks, so it
+    // starts with RATIONALE, not after it. DOCS_ANSWER@2 and its single re-ask are unchanged (inside the hook). A
+    // RATIONALE failure aborts it (recorded as discarded); the trace keeps RATIONALE before DOCS_ANSWER.
+    const bothDocs = route === "BOTH" && !!hybrid && !retrievalDown && bothChunks.length > 0;
+    const sqlFacts = bothDocs ? { sql: maskWithContext(validSql, ctx, { heuristics: false }), total: exec.rowCount, rowsForLlm } : undefined;
+    let docsTask: Task<DocsOut> | null = null;
+    if (bothDocs && parallel) {
+      const ctl = new AbortController();
+      docsTask = track("DOCS_ANSWER", measureDocs(maskedQuestion, ctx, bothChunks, sqlFacts, ctl.signal), ctl);
+    }
     let rat: { data: { answer?: unknown; rationale?: unknown }; promptVersion: string; provider: string; model: string };
     try {
       rat = await timed("RATIONALE", () => llm.llmRoute<{ answer: string; rationale: string; language: string }>({
@@ -750,12 +857,10 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     rowsSample = maskRows(rows, hints, ctx, scopeNode);
 
     // BOTH: DOCS_ANSWER with the masked SQL facts (D-5.4); any failure → the whole question 503 (D-5.5)
-    if (route === "BOTH" && hybrid && !retrievalDown && bothChunks.length > 0) {
+    if (bothDocs) {
       let f: { answer: string; citations: Array<{ chunkId: string }> };
       try {
-        f = await docsAnswerStep(maskedQuestion, ctx, bothChunks, {
-          sql: maskWithContext(validSql, ctx, { heuristics: false }), total: exec.rowCount, rowsForLlm,
-        });
+        f = commitDocs(docsTask ? await take(docsTask) : await measureDocs(maskedQuestion, ctx, bothChunks, sqlFacts), bothChunks);
       } catch (err) {
         if (isLlmUnavailableError(err)) return await unavailable(err, "DOCS_ANSWER");
         throw err;

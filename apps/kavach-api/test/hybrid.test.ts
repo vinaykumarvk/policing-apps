@@ -232,9 +232,25 @@ describe("TS-FR005-INT-01 BOTH (D-5.3, D-5.4)", () => {
     expect(r.status).toBe(200);
     const steps = r.body.trace.map((t: { step: string }) => t.step);
     expect(steps).toEqual(["DICTIONARY", "MASK", "ROUTE", "RETRIEVE", "NL_TO_SQL", "VALIDATE", "EXECUTE", "RATIONALE", "DOCS_ANSWER"]);
-    let sum = 0;
-    for (const t of r.body.trace) { expect(t.durationMs).toBeGreaterThanOrEqual(0); sum += t.durationMs; }
-    expect(sum).toBeLessThanOrEqual(r.body.latencyMs);
+    // AM-NFR1-PAR: RETRIEVE / NL_TO_SQL may overlap ROUTE and DOCS_ANSWER may overlap RATIONALE, each with its true
+    // duration. Every step lies inside the request window; the dependency chain never overlaps (VALIDATE after ROUTE
+    // and NL_TO_SQL; RATIONALE and DOCS_ANSWER after EXECUTE); the critical path's durations sum to ≤ latencyMs.
+    const at = (s: string) => r.body.trace.find((t: { step: string }) => t.step === s) as { startedAt: string; durationMs: number };
+    const start = (s: string) => Date.parse(at(s).startedAt);
+    const end = (s: string) => start(s) + at(s).durationMs;
+    const t0 = start("DICTIONARY");
+    for (const t of r.body.trace) {
+      expect(t.durationMs).toBeGreaterThanOrEqual(0);
+      expect(Date.parse(t.startedAt)).toBeGreaterThanOrEqual(t0);
+      expect(Date.parse(t.startedAt) + t.durationMs).toBeLessThanOrEqual(t0 + r.body.latencyMs + 1);
+    }
+    expect(start("VALIDATE")).toBeGreaterThanOrEqual(Math.max(end("ROUTE"), end("NL_TO_SQL")) - 1);
+    expect(start("RATIONALE")).toBeGreaterThanOrEqual(end("EXECUTE") - 1);
+    expect(start("DOCS_ANSWER")).toBeGreaterThanOrEqual(end("EXECUTE") - 1);
+    const critical = ["DICTIONARY", "MASK"].reduce((a, s) => a + at(s).durationMs, 0)
+      + Math.max(at("ROUTE").durationMs, at("RETRIEVE").durationMs, at("NL_TO_SQL").durationMs)
+      + at("VALIDATE").durationMs + at("EXECUTE").durationMs + Math.max(at("RATIONALE").durationMs, at("DOCS_ANSWER").durationMs);
+    expect(critical).toBeLessThanOrEqual(r.body.latencyMs);
     const docs = r.body.trace.find((t: { step: string }) => t.step === "DOCS_ANSWER");
     expect(docs.detail.cited).toEqual(r.body.citations.map((c: { chunkId: string }) => c.chunkId));
     const ret = r.body.trace.find((t: { step: string }) => t.step === "RETRIEVE");

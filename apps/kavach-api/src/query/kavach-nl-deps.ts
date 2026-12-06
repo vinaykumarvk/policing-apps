@@ -97,5 +97,7 @@ export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
     fewShot: few,
     promptVars: (useCase: LlmUseCase): Record<string, string> => (useCase === "NL_TO_SQL" ? { allowed_functions: ALLOWED_FUNCTIONS.join(", ") } : {}),
     ...(d.hybrid ? { hybrid: d.hybrid } : {}),
+    // AM-NFR1-PAR (NFR-1 hybrid p95): speculative NL_TO_SQL / RETRIEVE during routing; DOCS_ANSWER alongside RATIONALE
+    parallelHybrid: true,
   };
 }
