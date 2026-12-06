@@ -28,12 +28,14 @@ run_ok P03-X3 "truth-isolation as runtime logins" "npm --workspace apps/cctns-si
 
 # P03-X4  contract test against a running simulator (started here, stopped on exit)
 srv_log="$CHECK_LOG_DIR/sim-server.log"
-npm --workspace apps/cctns-simulator run start >"$srv_log" 2>&1 &
+# CCTNS_SIM_PORT: override when 8090 is taken on the check host (default unchanged)
+sim_port="${CCTNS_SIM_PORT:-8090}"
+PORT="$sim_port" npm --workspace apps/cctns-simulator run start >"$srv_log" 2>&1 &
 srv=$!
 trap 'pkill -P $srv 2>/dev/null; kill $srv 2>/dev/null' EXIT
-for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:8090/health 2>/dev/null && break; sleep 1; done
-run_ok P03-X4 "contract test (CCTNS_SIM_BASE_URL=http://localhost:8090/cctns/v1)" \
-  "CCTNS_SIM_BASE_URL=http://localhost:8090/cctns/v1 npm --workspace apps/cctns-simulator run test:contract"
+for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:$sim_port/health 2>/dev/null && break; sleep 1; done
+run_ok P03-X4 "contract test (CCTNS_SIM_BASE_URL=http://localhost:$sim_port/cctns/v1)" \
+  "CCTNS_SIM_BASE_URL=http://localhost:$sim_port/cctns/v1 npm --workspace apps/cctns-simulator run test:contract"
 pkill -P $srv 2>/dev/null; kill $srv 2>/dev/null; trap - EXIT
 
 # P03-X5  THR-FR002-LOAD: 100k FIRs <= 1800 s on 4 vCPU. Plan uses GNU /usr/bin/time -f %e (not on macOS);

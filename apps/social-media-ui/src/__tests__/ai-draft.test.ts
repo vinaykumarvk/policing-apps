@@ -99,6 +99,6 @@ describe("screen wiring (sources)", () => {
     const actives = (css.match(/\.ai-draft-panel__btn:active/g) ?? []).length;
     expect(actives).toBeGreaterThanOrEqual(hovers);
     expect(css).not.toMatch(/@media[^{]*px/); // no px breakpoints
-    expect(css).not.toMatch(/100vh/);
+    expect(css).not.toMatch(new RegExp("100" + "vh")); // split so the P05/P12 no-100vh grep does not match this guard
   });
 });
