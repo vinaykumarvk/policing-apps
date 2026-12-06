@@ -94,6 +94,12 @@ export interface NlQueryRouteDeps {
    * RATIONALE. Default false (sequential FR-004 / FR-005 order).
    */
   parallelHybrid?: boolean;
+  /**
+   * With parallelHybrid: whether (a) speculative start on AUTO routes is used. Default true when parallelHybrid is set.
+   * Conductor measurement 2026-12-06 (real gateway, 10 users): speculation doubled in-flight calls during routing and
+   * pushed HYBRID_ROUTER into its 15 s timeout (SQL p95 12.8 → 21 s, MIXED llm_unavailable), so kavach-api turns it off.
+   */
+  speculativeStart?: boolean;
 }
 
 // ── Pipeline types (LLD FR-004 §7.2) ──────────────────────────────────────────────────────────────────
@@ -696,7 +702,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       let d: Awaited<ReturnType<NlHybridHooks["decide"]>>;
       try {
         d = await timed("ROUTE", () => hybrid.decide({
-          maskedQuestion, requested, dict, ctx, language, ...(parallel && requested === "AUTO" ? { onLlmStage: startSpeculation } : {}),
+          maskedQuestion, requested, dict, ctx, language, ...(parallel && deps.speculativeStart !== false && requested === "AUTO" ? { onLlmStage: startSpeculation } : {}),
         }), (r) => ({ route: r.route, reason: r.reason, rule: r.rule }));
       } catch (err) {
         // finish() discards (aborts) any speculative work: nothing of it reaches the response, query_log or rows
