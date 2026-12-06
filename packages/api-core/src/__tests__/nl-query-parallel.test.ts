@@ -149,7 +149,7 @@ interface H {
   deps: NlQueryRouteDeps; logs: NlQueryLogEntry[]; executed: string[]; validated: string[];
   gw: ReturnType<typeof gateway>; hy: ReturnType<typeof fakeHybrid>;
 }
-function harness(script: Partial<Record<LlmUseCase, Script>>, o: HybridOpts & { parallel?: boolean; validate?: (sql: string) => NlSqlValidation } = {}): H {
+function harness(script: Partial<Record<LlmUseCase, Script>>, o: HybridOpts & { parallel?: boolean; spec?: boolean; validate?: (sql: string) => NlSqlValidation } = {}): H {
   const gw = gateway(script);
   const hy = fakeHybrid(gw.llm, o);
   const logs: NlQueryLogEntry[] = [];
@@ -170,6 +170,7 @@ function harness(script: Partial<Record<LlmUseCase, Script>>, o: HybridOpts & { 
     promptVars: (uc): Record<string, string> => (uc === "NL_TO_SQL" ? { allowed_functions: "count" } : {}),
     hybrid: hy.hooks,
     parallelHybrid: o.parallel ?? true,
+    ...(o.spec === false ? { speculativeStart: false } : {}),
   };
   return { deps, logs, executed, validated, gw, hy };
 }
@@ -425,6 +426,30 @@ describe("AM-NFR1-PAR masking of speculative and concurrent calls", () => {
       }
       expect(h.gw.of("NL_TO_SQL")[0].user).toContain("[PHONE_1]");
     }
+  });
+});
+
+describe("AM-NFR1-PAR with speculativeStart false (kavach-api setting after the conductor's load run)", () => {
+  it("AUTO → DOCS: no NL_TO_SQL call at all; AUTO → BOTH: NL_TO_SQL starts after the router, DOCS_ANSWER still alongside RATIONALE", async () => {
+    const d = harness({ HYBRID_ROUTER: { delay: 50, content: routeReply("DOCS") }, DOCS_ANSWER: { delay: 10, content: docsReply } }, { spec: false });
+    const outD = await ask(d);
+    if (outD.kind !== "answered") throw new Error(outD.kind);
+    expect(d.gw.of("NL_TO_SQL")).toHaveLength(0);
+    expect(specOf(outD.body.trace)).toBeUndefined();
+
+    const b = harness({
+      HYBRID_ROUTER: { delay: 50, content: routeReply("BOTH") }, NL_TO_SQL: { delay: 10, content: sqlReply() },
+      ANSWER_RATIONALE: { delay: 150, content: ratReply }, DOCS_ANSWER: { delay: 150, content: docsReply },
+    }, { spec: false });
+    const outB = await ask(b);
+    if (outB.kind !== "answered") throw new Error(outB.kind);
+    const [router] = b.gw.of("HYBRID_ROUTER");
+    const [gen] = b.gw.of("NL_TO_SQL");
+    expect(gen.start).toBeGreaterThanOrEqual(router.end);
+    const [rat] = b.gw.of("ANSWER_RATIONALE");
+    const [docs] = b.gw.of("DOCS_ANSWER");
+    expect(docs.start).toBeLessThan(rat.end);
+    expect(b.gw.fetches).toHaveLength(4);
   });
 });
 

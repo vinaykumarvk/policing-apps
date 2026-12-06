@@ -99,5 +99,7 @@ export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
     ...(d.hybrid ? { hybrid: d.hybrid } : {}),
     // AM-NFR1-PAR (NFR-1 hybrid p95): speculative NL_TO_SQL / RETRIEVE during routing; DOCS_ANSWER alongside RATIONALE
     parallelHybrid: true,
+    // Speculative start off (conductor 2026-12-06): it pushed HYBRID_ROUTER past its 15 s timeout under load.
+    speculativeStart: false,
   };
 }
