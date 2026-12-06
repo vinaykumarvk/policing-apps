@@ -21,6 +21,8 @@ import { applyHierarchyBackfill, DEFAULT_HIERARCHY_FILES, DEFAULT_ORG_UNIT_MAP, 
 import type { QueryFn } from "../types";
 
 type AppId = "dopams" | "forensic" | "social-media";
+/** Session cookie of each domain app (createAuthMiddleware cookieName). */
+const SESSION_COOKIE: Record<AppId, string> = { dopams: "dopams_auth", forensic: "forensic_auth", "social-media": "sm_auth" };
 
 export interface ScopeSuiteConfig {
   appId: AppId;
@@ -110,7 +112,8 @@ export function runFr008ScopeSuite(cfg: ScopeSuiteConfig): void {
     return decodeURIComponent(cookie.slice(eq + 1));
   }
 
-  const get = (token: string, url: string) => app.inject({ method: "GET", url, headers: { authorization: `Bearer ${token}` } });
+  // PPB-003 (AM-PPB003): the domain apps accept the session only from their session cookie.
+  const get = (token: string, url: string) => app.inject({ method: "GET", url, cookies: { [SESSION_COOKIE[appId]]: token } });
 
   async function visibleFixtures(token: string): Promise<FixtureKey[]> {
     const res = await get(token, cfg.entity.listUrl);

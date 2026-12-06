@@ -80,7 +80,8 @@ function cookieValue(setCookie: string | string[] | undefined, name: string): st
 
 /**
  * Platform-SSO session for `username` with `postings` (launch-token j = posting paths). Returns the session JWT taken
- * from the HttpOnly cookie (the JSON body carries no token after AM-P05-M2); send it as `Authorization: Bearer`.
+ * from the HttpOnly cookie (the JSON body carries no token after AM-P05-M2); `inject` sends it back as that cookie
+ * (the domain apps refuse `Authorization: Bearer` sessions, AM-PPB003).
  */
 export async function ssoSession(
   app: FastifyInstance,
@@ -114,12 +115,37 @@ export async function delegationToken(
   return token;
 }
 
-/** fastify inject with a bearer credential (session JWT or delegation token). */
-export function inject(app: FastifyInstance, bearer: string, method: string, url: string, payload?: unknown) {
+/** Session cookie of each domain app (the session JWT's iss / aud is the app id, LLD FR-015 D-6). */
+export const SESSION_COOKIE_NAMES: Record<Exclude<Audience, "kavach">, string> = {
+  dopams: "dopams_auth",
+  forensic: "forensic_auth",
+  "social-media": "sm_auth",
+};
+
+/** The domain session cookie for an app-local session JWT (iss = a domain app id); null for any other token. */
+function sessionCookieOf(token: string): Record<string, string> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { iss?: unknown };
+    const name = typeof claims.iss === "string" ? SESSION_COOKIE_NAMES[claims.iss as Exclude<Audience, "kavach">] : undefined;
+    return name ? { [name]: token } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * fastify inject with a credential. An app session JWT (iss = dopams | forensic | social-media) is sent as that app's
+ * session cookie: the domain apps accept sessions only from the cookie (PPB-003, AM-PPB003). Any other token (platform
+ * delegation token, or the foreign / malformed tokens of negative cases) is sent as `Authorization: Bearer`.
+ */
+export function inject(app: FastifyInstance, credential: string, method: string, url: string, payload?: unknown) {
+  const cookies = sessionCookieOf(credential);
   return app.inject({
     method: method as "GET",
     url,
-    headers: { authorization: `Bearer ${bearer}` },
+    ...(cookies ? { cookies } : { headers: { authorization: `Bearer ${credential}` } }),
     ...(payload !== undefined ? { payload: payload as object } : {}),
   });
 }

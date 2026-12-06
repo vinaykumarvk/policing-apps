@@ -6,6 +6,7 @@ const helpers = createTestHelpers({
   buildApp,
   dbUrlEnvVar: "FORENSIC_DATABASE_URL",
   defaultDbUrl: "postgres://puda:puda@localhost:5432/forensic",
+  cookieName: "forensic_auth", // PPB-003 (AM-PPB003): the session travels only in the cookie
 });
 
 export type TestApp = FastifyInstance;

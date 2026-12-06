@@ -185,7 +185,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       ],
       components: {
         securitySchemes: {
-          bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+          // PPB-003 (AM-PPB003): sessions are cookie-only; a bearer is accepted only as a platform delegation token on /api/v1/ai-outputs*.
+          cookieAuth: { type: "apiKey", in: "cookie", name: "dopams_auth" },
+          delegationToken: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "platform delegation token; /api/v1/ai-outputs* only" },
         },
       },
     },
@@ -309,6 +311,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       bindPassword: process.env.LDAP_BIND_PASSWORD,
     }, query);
     const auth = createAuthMiddleware({
+      cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
       cookieName: "dopams_auth",
       defaultDevSecret: DEV_JWT_SECRET,
       queryFn: query,
@@ -322,6 +325,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // OIDC routes (conditionally enabled via env)
   if (process.env.OIDC_ISSUER_URL) {
     const auth = createAuthMiddleware({
+      cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
       cookieName: "dopams_auth",
       defaultDevSecret: DEV_JWT_SECRET,
       queryFn: query,

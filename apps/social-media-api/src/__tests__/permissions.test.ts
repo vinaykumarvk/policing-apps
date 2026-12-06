@@ -51,11 +51,11 @@ describe("Social Media API — Permissions", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("request with invalid Bearer token returns 401", async () => {
+  it("request with invalid session token (session cookie, PPB-003) returns 401", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/alerts",
-      headers: { authorization: "Bearer invalid.jwt.token" },
+      cookies: { sm_auth: "invalid.jwt.token" },
     });
     expect(res.statusCode).toBe(401);
     expect(JSON.parse(res.payload).error).toBe("INVALID_TOKEN");

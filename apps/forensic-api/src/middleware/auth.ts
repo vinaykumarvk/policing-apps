@@ -5,6 +5,7 @@ import { query } from "../db";
 export type { AuthPayload } from "@puda/api-core";
 
 const auth = createAuthMiddleware({
+  cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
   cookieName: "forensic_auth",
   cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
   defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",

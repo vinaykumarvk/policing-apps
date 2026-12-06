@@ -67,7 +67,7 @@ async function session(paths: string[], tenant = "ap-police"): Promise<string> {
 }
 
 async function ask(token: string, question: string) {
-  const res = await app.inject({ method: "POST", url: "/api/v1/query", headers: { authorization: `Bearer ${token}` }, payload: { question } });
+  const res = await app.inject({ method: "POST", url: "/api/v1/query", cookies: { dopams_auth: token }, payload: { question } });
   return { status: res.statusCode, body: JSON.parse(res.body) };
 }
 

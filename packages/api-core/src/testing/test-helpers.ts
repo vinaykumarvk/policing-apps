@@ -4,10 +4,15 @@ export interface TestHelperConfig {
   buildApp: (logger?: boolean) => Promise<FastifyInstance>;
   dbUrlEnvVar: string;
   defaultDbUrl: string;
+  /**
+   * The app's session cookie name. When set, authInject sends the session JWT as this cookie instead of
+   * `Authorization: Bearer` (apps whose auth middleware is cookieOnly — dopams/forensic/social-media, AM-PPB003).
+   */
+  cookieName?: string;
 }
 
 export function createTestHelpers(config: TestHelperConfig) {
-  const { buildApp, dbUrlEnvVar, defaultDbUrl } = config;
+  const { buildApp, dbUrlEnvVar, defaultDbUrl, cookieName } = config;
 
   async function buildTestApp(): Promise<FastifyInstance> {
     process.env.VITEST = "true";
@@ -49,7 +54,7 @@ export function createTestHelpers(config: TestHelperConfig) {
     return app.inject({
       method: opts.method,
       url: opts.url,
-      headers: { authorization: `Bearer ${token}` },
+      ...(cookieName ? { cookies: { [cookieName]: token } } : { headers: { authorization: `Bearer ${token}` } }),
       ...(opts.payload !== undefined ? { payload: opts.payload } : {}),
     });
   }

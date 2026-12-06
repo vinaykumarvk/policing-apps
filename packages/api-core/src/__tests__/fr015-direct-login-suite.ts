@@ -210,11 +210,11 @@ export function runFr015DirectLoginSuite(cfg: DirectLoginSuiteConfig): void {
       expect(me.statusCode).toBe(200);
       expect(JSON.parse(me.body).user).toMatchObject({ scopePaths: ["ap.guntur"] });
 
-      const data = await app.inject({ method: "GET", url: cfg.dataRoute, headers: { authorization: `Bearer ${sessionToken}` } });
+      const data = await app.inject({ method: "GET", url: cfg.dataRoute, cookies: { [cfg.cookieName]: sessionToken } });
       expect(data.statusCode, cfg.dataRoute).toBe(200);
 
       // TC-042: logout is reachable with direct login off.
-      const logout = await app.inject({ method: "POST", url: "/api/v1/auth/logout", headers: { authorization: `Bearer ${sessionToken}` }, payload: {} });
+      const logout = await app.inject({ method: "POST", url: "/api/v1/auth/logout", cookies: { [cfg.cookieName]: sessionToken }, payload: {} });
       expect(logout.statusCode).toBe(200);
 
       // TC-026: the token never appears in a log line; the jti does.
@@ -311,7 +311,7 @@ export function runFr015DirectLoginSuite(cfg: DirectLoginSuiteConfig): void {
         createAuthMiddleware({ cookieName: "x", defaultDevSecret: cfg.devJwtSecret, queryFn: cfg.query, ...(otherAppId ? { appId: otherAppId } : {}) })
           .generateToken({ user_id: randomUUID(), user_type: "OFFICER", roles: ["ADMINISTRATOR"], unit_id: null });
       for (const token of [mint(cfg.otherAppId), mint()]) {
-        const res = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers: { authorization: `Bearer ${token}` } });
+        const res = await app.inject({ method: "GET", url: "/api/v1/auth/me", cookies: { [cfg.cookieName]: token } });
         expect(res.statusCode).toBe(401);
         expect(errorOf(res)).toBe("INVALID_TOKEN");
       }

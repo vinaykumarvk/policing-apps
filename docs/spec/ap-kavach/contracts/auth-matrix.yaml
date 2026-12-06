@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 9
+  version: 10
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -26,6 +26,37 @@ http_status_rules:
   unauthorised: 403
   out_of_scope_single_resource: 404
   out_of_scope_target_on_write: 403
+  bearer_session_on_domain_app: 401   # SESSION_COOKIE_REQUIRED (AM-PPB003)
+session_transport:
+  id: AM-PPB003
+  version: 1
+  source_requirement:
+  - PPB-003 (operator decision 2026-12-04)
+  - P12 escalation E-3
+  - AM-P05-M2
+  depends_on:
+  - SR-DELEGATED
+  - ERR-SESSION_COOKIE_REQUIRED
+  status: active
+  amended: '2026-12-06'
+  rule: >-
+    dopams-api, forensic-api and social-media-api accept the app-local session JWT ONLY from their session cookie
+    (dopams_auth, forensic_auth, sm_auth; HttpOnly, SameSite=Strict, Secure in production). On every non-public route a
+    request carrying an `Authorization: Bearer` header is refused with 401 SESSION_COOKIE_REQUIRED, also when the
+    session cookie is sent alongside; the header is never a fallback. Implemented by createAuthMiddleware({ cookieOnly:
+    true }) in packages/api-core (opt-in; default off).
+  unchanged:
+  - >-
+    delegated_officer on /api/v1/ai-outputs*: the platform delegation token is still sent as `Authorization: Bearer`
+    and is verified by createDelegationAuth BEFORE the session middleware (SR-DELEGATED); outside that prefix it stays
+    403 DELEGATION_TOKEN_AUDIENCE.
+  - >-
+    public routes (health, ready, auth login / logout / config / platform-sso, OIDC authorize / callback) ignore the
+    header.
+  - >-
+    kavach-api, platform-api and PUDA apps/api keep their own session transport (kavach-api still accepts a bearer
+    session for API clients such as the rehearsal CLI); the domain UIs and kavach-ui send cookies only.
+  role_cells: unchanged — this amendment changes how a human session is presented, not who may call what.
 roles:
 - id: dgp
   version: 1

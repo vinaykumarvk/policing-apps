@@ -45,11 +45,11 @@ describe("Authentication enforcement", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("returns 401 with an invalid Bearer token", async () => {
+  it("returns 401 with an invalid session token (session cookie, PPB-003)", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/alerts",
-      headers: { authorization: "Bearer invalid.token.value" },
+      cookies: { dopams_auth: "invalid.token.value" },
     });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.body);

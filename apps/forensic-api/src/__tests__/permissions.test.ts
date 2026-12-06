@@ -53,11 +53,11 @@ describe("Permissions — Unauthenticated access", () => {
 });
 
 describe("Permissions — Invalid token", () => {
-  it("returns 401 for requests with an invalid Bearer token", async () => {
+  it("returns 401 for requests with an invalid session token (session cookie, PPB-003)", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/cases",
-      headers: { authorization: "Bearer invalid-token-value" },
+      cookies: { forensic_auth: "invalid-token-value" },
     });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.payload);
