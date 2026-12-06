@@ -1095,6 +1095,20 @@ const en: Record<string, string> = {
   "errors.forbidden": "You are not allowed to decide this item.",
   "errors.signoff_failed": "The decision could not be recorded.",
   "errors.network": "The server could not be reached. Check your connection and try again.",
+  // PPB-005 / AM-PPB005: AI draft alerts
+  "ai_draft.badge": "AI suggestion — pending review",
+  "ai_draft.panel_title": "AI suggestion — pending review",
+  "ai_draft.explainer": "This alert was created automatically from an AI classification that no officer has signed off yet. It cannot be assigned, escalated, converted to a case, exported, shared or closed until the classification is reviewed.",
+  "ai_draft.review_signoff": "Review and sign off",
+  "ai_draft.reject": "Reject AI suggestion",
+  "ai_draft.signoff_title": "Sign off the AI classification",
+  "ai_draft.signoff_summary": "Concur to make this a normal alert. Reject to dismiss it, with your basis recorded as the reason.",
+  "ai_draft.actions_blocked": "Actions are blocked until the AI classification is signed off.",
+  "ai_draft.rejected_badge": "AI suggestion rejected",
+  "ai_draft.rejected_title": "AI suggestion rejected",
+  "ai_draft.rejected_reason": "Reason",
+  "ai_draft.signed_off": "Classification signed off — this is now a normal alert.",
+  "errors.ai_draft_pending": "This alert is an AI suggestion pending review. Sign off its classification first.",
 };
 
 export default en;

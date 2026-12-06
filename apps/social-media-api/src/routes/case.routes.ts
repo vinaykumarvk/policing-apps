@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
+import { refuseIfAiDraft } from "../services/ai-draft-alert";
 import { sendError, send400, send403, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
 import { executeTransition } from "../workflow-bridge";
@@ -88,6 +89,9 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     if (!requireAnalyst(request, reply)) return;
     const { title, description, alertId, dueAt } = request.body as { title: string; description?: string; alertId?: string; dueAt?: string };
     const { userId } = request.authUser!;
+    // AM-PPB005: a case cannot be opened from an AI draft alert before its classification is signed off
+    const draftRefusal = await refuseIfAiDraft(reply, alertId);
+    if (draftRefusal) return draftRefusal;
     const unitId = request.authUser?.unitId || null;
     const refResult = await query(`SELECT 'TEF-CASE-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('sm_case_ref_seq')::text, 6, '0') AS ref`);
     const caseRef = refResult.rows[0].ref;

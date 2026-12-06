@@ -36,6 +36,7 @@ async function forwardHighSeverityAlerts(): Promise<void> {
        WHERE priority IN ('CRITICAL', 'HIGH')
          AND state_id NOT IN ('DISMISSED', 'FALSE_POSITIVE', 'CLOSED')
          AND siem_forwarded_at IS NULL
+         AND is_ai_draft IS NOT TRUE   -- AM-PPB005: forwarded once its classification is signed off
        ORDER BY created_at ASC
        LIMIT 50`,
     );

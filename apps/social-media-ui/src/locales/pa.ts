@@ -1095,6 +1095,20 @@ const pa: Record<string, string> = {
   "errors.forbidden": "ਤੁਹਾਨੂੰ ਇਸ ਆਈਟਮ ਦਾ ਫ਼ੈਸਲਾ ਕਰਨ ਦੀ ਇਜਾਜ਼ਤ ਨਹੀਂ ਹੈ।",
   "errors.signoff_failed": "ਫ਼ੈਸਲਾ ਦਰਜ ਨਹੀਂ ਹੋ ਸਕਿਆ।",
   "errors.network": "ਸਰਵਰ ਤੱਕ ਨਹੀਂ ਪਹੁੰਚਿਆ ਜਾ ਸਕਿਆ। ਕਨੈਕਸ਼ਨ ਜਾਂਚੋ ਅਤੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  // PPB-005 / AM-PPB005: AI draft alerts
+  "ai_draft.badge": "AI ਸੁਝਾਅ — ਸਮੀਖਿਆ ਬਾਕੀ",
+  "ai_draft.panel_title": "AI ਸੁਝਾਅ — ਸਮੀਖਿਆ ਬਾਕੀ",
+  "ai_draft.explainer": "ਇਹ ਅਲਰਟ ਇੱਕ ਅਜਿਹੇ AI ਵਰਗੀਕਰਨ ਤੋਂ ਆਪਣੇ-ਆਪ ਬਣਿਆ ਹੈ ਜਿਸ 'ਤੇ ਹਾਲੇ ਕਿਸੇ ਅਧਿਕਾਰੀ ਨੇ ਦਸਤਖ਼ਤ ਨਹੀਂ ਕੀਤੇ। ਵਰਗੀਕਰਨ ਦੀ ਸਮੀਖਿਆ ਹੋਣ ਤੱਕ ਇਸ ਨੂੰ ਸੌਂਪਿਆ, ਐਸਕੇਲੇਟ, ਕੇਸ ਵਿੱਚ ਬਦਲਿਆ, ਨਿਰਯਾਤ, ਸਾਂਝਾ ਜਾਂ ਬੰਦ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਦਾ।",
+  "ai_draft.review_signoff": "ਸਮੀਖਿਆ ਕਰੋ ਅਤੇ ਦਸਤਖ਼ਤ ਕਰੋ",
+  "ai_draft.reject": "AI ਸੁਝਾਅ ਰੱਦ ਕਰੋ",
+  "ai_draft.signoff_title": "AI ਵਰਗੀਕਰਨ 'ਤੇ ਦਸਤਖ਼ਤ ਕਰੋ",
+  "ai_draft.signoff_summary": "ਇਸ ਨੂੰ ਆਮ ਅਲਰਟ ਬਣਾਉਣ ਲਈ ਸਹਿਮਤੀ ਦਿਓ। ਆਪਣੇ ਆਧਾਰ ਨੂੰ ਕਾਰਨ ਵਜੋਂ ਦਰਜ ਕਰਕੇ ਇਸ ਨੂੰ ਖ਼ਾਰਜ ਕਰਨ ਲਈ ਰੱਦ ਕਰੋ।",
+  "ai_draft.actions_blocked": "AI ਵਰਗੀਕਰਨ 'ਤੇ ਦਸਤਖ਼ਤ ਹੋਣ ਤੱਕ ਕਾਰਵਾਈਆਂ ਰੋਕੀਆਂ ਗਈਆਂ ਹਨ।",
+  "ai_draft.rejected_badge": "AI ਸੁਝਾਅ ਰੱਦ ਕੀਤਾ ਗਿਆ",
+  "ai_draft.rejected_title": "AI ਸੁਝਾਅ ਰੱਦ ਕੀਤਾ ਗਿਆ",
+  "ai_draft.rejected_reason": "ਕਾਰਨ",
+  "ai_draft.signed_off": "ਵਰਗੀਕਰਨ 'ਤੇ ਦਸਤਖ਼ਤ ਹੋ ਗਏ — ਹੁਣ ਇਹ ਆਮ ਅਲਰਟ ਹੈ।",
+  "errors.ai_draft_pending": "ਇਹ ਅਲਰਟ ਸਮੀਖਿਆ-ਬਾਕੀ AI ਸੁਝਾਅ ਹੈ। ਪਹਿਲਾਂ ਇਸ ਦੇ ਵਰਗੀਕਰਨ 'ਤੇ ਦਸਤਖ਼ਤ ਕਰੋ।",
 };
 
 export default pa;

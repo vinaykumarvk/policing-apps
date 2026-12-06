@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { classifyEntity, getClassification, overrideClassification } from "../services/classifier";
 import { sendError } from "../errors";
 import { query } from "../db";
+import { createAlertFromClassification } from "../services/ai-draft-alert";
 
 const ALERT_THRESHOLD = 50;
 
@@ -45,21 +46,16 @@ export async function registerClassifyRoutes(app: FastifyInstance): Promise<void
             );
             const content = ci.rows[0] || {};
             const priority = calcPriority(riskScore);
-            await query(
-              `INSERT INTO sm_alert
-                 (alert_type, priority, title, description, content_id, state_id,
-                  alert_ref)
-               VALUES
-                 ('AUTO_DETECTED', $1, $2, $3, $4, 'NEW',
-                  'SM-ALERT-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('sm_alert_ref_seq')::text, 6, '0'))`,
-              [
-                priority,
-                `${content.platform || "Unknown"} — ${(content.content_text || "").slice(0, 100)}`,
-                `Classified ${result.category} content. Risk score: ${riskScore}. Author: ${content.author_handle || "unknown"}. URL: ${content.content_url || "N/A"}`,
-                entityId,
-              ],
-            );
-            request.log.info({ entityId, riskScore, priority }, "Auto-created alert from classification");
+            // AM-PPB005 (PPB-005): linked to the classification; an AI DRAFT unless the classification is REVIEWED
+            const created = await createAlertFromClassification({
+              classificationId: String(result.classification_id),
+              contentId: entityId,
+              priority,
+              title: `${content.platform || "Unknown"} — ${(content.content_text || "").slice(0, 100)}`,
+              description: `Classified ${result.category} content. Risk score: ${riskScore}. Author: ${content.author_handle || "unknown"}. URL: ${content.content_url || "N/A"}`,
+              service: "classify",
+            });
+            request.log.info({ entityId, riskScore, priority, alertId: created.alertId, isAiDraft: created.isAiDraft }, "Auto-created alert from classification");
           }
         }
       }

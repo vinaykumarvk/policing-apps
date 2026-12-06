@@ -95,6 +95,11 @@ export type SMAlert = {
   row_version: number;
   created_at: string;
   updated_at: string;
+  /** AM-PPB005: an AI draft (created from an unsigned AI classification) until the classification is signed off */
+  is_ai_draft?: boolean;
+  source_classification_id?: string | null;
+  ai_draft_resolution?: "SIGNED_OFF" | "REJECTED" | null;
+  ai_draft_resolution_reason?: string | null;
 };
 
 export type EvidenceItem = {

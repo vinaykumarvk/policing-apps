@@ -7,8 +7,9 @@ import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { generateAndLogWatermark } from "../services/watermark";
 import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
 import { pool } from "../db";
-import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
+import { LEGACY_SIGNOFF_PROPERTIES, legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
 import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { aiDraftStateOf, refuseIfAiDraft } from "../services/ai-draft-alert";
 
 /** sm_alert workflow escalations (S-6): entering ESCALATED_* is an approval event of the legacy gate. */
 const ESCALATING_TRANSITIONS = new Set(["ESCALATE_SUP", "ESCALATE_CR", "AUTO_ESCALATE"]);
@@ -41,6 +42,7 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       const result = await query(
         `SELECT alert_id, alert_ref, alert_type, priority, title, description, content_id,
                 category_id, state_id, assigned_to, created_at,
+                is_ai_draft, source_classification_id, ai_draft_resolution,
                 COUNT(*) OVER() AS total_count
          FROM sm_alert
          WHERE ($1::text IS NULL OR state_id = $1)
@@ -82,7 +84,8 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       const pathFilter = scope.mode === "paths" ? ` AND ${pathPredicate("sm_alert.unit_id", 2)}` : "";
       const result = await query(
         `SELECT alert_id, alert_ref, alert_type, priority, title, description, content_id,
-                category_id, state_id, row_version, assigned_to, due_at, created_at, updated_at
+                category_id, state_id, row_version, assigned_to, due_at, created_at, updated_at,
+                is_ai_draft, source_classification_id, ai_draft_resolution, ai_draft_resolved_at, ai_draft_resolution_reason
          FROM sm_alert WHERE alert_id = $1${pathFilter}`,
         scope.mode === "paths" ? [id, scope.paths] : [id],
       );
@@ -101,12 +104,35 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
   }, async (request, reply) => {
     try {
       const { id } = request.params as { id: string };
-      const result = await query(`SELECT state_id FROM sm_alert WHERE alert_id = $1`, [id]);
+      const result = await query(`SELECT state_id, is_ai_draft FROM sm_alert WHERE alert_id = $1`, [id]);
       if (result.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+      // AM-PPB005: an AI draft offers no transition until its classification is signed off
+      if (result.rows[0].is_ai_draft === true) return { transitions: [], aiDraft: true };
       return { transitions: getAvailableTransitions("sm_alert", result.rows[0].state_id) };
     } catch (err: unknown) {
       request.log.error(err, "Failed to get alert transitions");
       return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+    }
+  });
+
+  // AM-PPB005 (API-LEG-012): sign off the classification an AI draft alert was created from — a thin wrapper over
+  // signOffAndApply on subjectRef classification_result:<id> (lazy raise when unlinked). CONCUR promotes the draft to a
+  // normal alert, REJECT dismisses it with the basis (registry handler classification_result, one transaction).
+  // Rank and jurisdiction are judged by the gate, as on the other legacy sign-off wrappers.
+  app.post("/api/v1/alerts/:id/ai-draft/signoff", {
+    schema: {
+      params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+      body: legacySignoffBodySchema(),
+    },
+  }, async (request, reply) => {
+    try {
+      const { id } = request.params as { id: string };
+      const st = await aiDraftStateOf(id);
+      if (!st) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+      if (!st.isDraft || st.resolution !== null || !st.classificationId) throw signoffError("AI_SIGNOFF_NOT_PENDING");
+      return sendOutcome(reply, await runLegacySignoff(legacyDeps(), request, `classification_result:${st.classificationId}`, request.body as SignoffBody));
+    } catch (err: unknown) {
+      return sendGateError(reply, err, request.log);
     }
   });
 
@@ -130,6 +156,10 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       const body = request.body as { transitionId: string; remarks?: string } & Partial<SignoffBody>;
       const { transitionId, remarks } = body;
       const { userId, roles } = request.authUser!;
+
+      // AM-PPB005: no transition (incl. an escalation sign-off) on an AI draft alert
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
 
       if (transitionId === "AUTO_ESCALATE") {
         if (!body.decision) {
@@ -220,6 +250,9 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       // Verify alert exists
       const alertResult = await query(`SELECT alert_id, state_id, priority FROM sm_alert WHERE alert_id = $1`, [id]);
       if (alertResult.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+      // AM-PPB005: ACKNOWLEDGE/assign, ESCALATE, SHARE and DISMISS are all refused on an AI draft alert
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
 
       switch (actionType) {
         case "ACKNOWLEDGE": {
@@ -323,6 +356,7 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       const result = await query(
         `SELECT a.alert_id, a.alert_ref, a.alert_type, a.priority, a.priority_queue, a.title, a.description,
                 a.content_id, a.category_id, a.state_id, a.assigned_to, a.created_at,
+                a.is_ai_draft, a.ai_draft_resolution,
                 cr.risk_score,
                 COUNT(*) OVER() AS total_count
          FROM sm_alert a
@@ -501,6 +535,9 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       if (alertResult.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
 
       const alert = alertResult.rows[0];
+      // AM-PPB005: an AI draft alert cannot become a case before its classification is signed off
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
       const terminalStates = ["CONVERTED_TO_CASE", "CLOSED_NO_ACTION", "FALSE_POSITIVE", "DISMISSED", "CLOSED"];
       if (terminalStates.includes(alert.state_id)) {
         return sendError(reply, 400, "INVALID_STATE", `Alert is in state ${alert.state_id} and cannot be converted`);
@@ -574,6 +611,9 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
         [id],
       );
       if (result.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+      // AM-PPB005: an AI draft alert is not exported before its classification is signed off
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
 
       const alert = result.rows[0];
 
@@ -621,6 +661,9 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       // Verify alert exists and is not already FALSE_POSITIVE
       const alertResult = await query(`SELECT alert_id, state_id FROM sm_alert WHERE alert_id = $1`, [id]);
       if (alertResult.rows.length === 0) return send404(reply, "ALERT_NOT_FOUND", "Alert not found");
+      // AM-PPB005: an AI draft is closed only by rejecting its classification (sign-off REJECT dismisses it)
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
 
       if (alertResult.rows[0].state_id === "FALSE_POSITIVE") {
         return sendError(reply, 400, "ALREADY_FALSE_POSITIVE", "Alert is already marked as false positive");

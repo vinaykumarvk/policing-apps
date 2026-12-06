@@ -46,8 +46,9 @@ describe("Social Media API — Workflow Transitions", () => {
     // truth for transitions since dae019c; an unknown transition returns 409 TRANSITION_NOT_FOUND.
     it("POST /api/v1/alerts/:id/transition with invalid transitionId on existing alert returns 409", async () => {
       // First, list alerts to find one if any exist
-      const listRes = await authInject(app, token, "GET", "/api/v1/alerts?limit=1");
-      const alerts = JSON.parse(listRes.payload).alerts;
+      // AM-PPB005: an AI draft alert refuses every transition until its classification is signed off — pick a normal one
+      const listRes = await authInject(app, token, "GET", "/api/v1/alerts?limit=200");
+      const alerts = JSON.parse(listRes.payload).alerts.filter((a: { is_ai_draft?: boolean }) => a.is_ai_draft !== true);
       if (alerts.length === 0) return; // skip if no seed alerts
 
       const alertId = alerts[0].alert_id;

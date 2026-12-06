@@ -1,0 +1,117 @@
+/* PPB-005 / AM-PPB005 — "AI suggestion — pending review" badge and panel. Mobile-first: stacked, full-width actions on
+   phones; side-by-side actions from 48rem. Tokens only; every interactive element is at least 2.75rem tall. */
+
+.ai-draft-badge {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  border: 1px dashed currentColor;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.ai-draft-badge--rejected {
+  background: var(--color-surface-alt, var(--color-bg));
+  color: var(--color-text-muted);
+  border-style: solid;
+}
+
+.ai-draft-badge .bilingual__secondary {
+  font-size: 0.75rem;
+}
+
+.ai-draft-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--color-warning);
+  background: var(--color-warning-soft);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.ai-draft-panel--rejected {
+  border-style: solid;
+  border-color: var(--color-border, var(--color-text-muted));
+  background: var(--color-surface-alt, var(--color-bg));
+}
+
+.ai-draft-panel__title {
+  margin: 0;
+  font-size: clamp(1rem, 0.95rem + 0.4vw, 1.125rem);
+  line-height: 1.2;
+}
+
+.ai-draft-panel__text,
+.ai-draft-panel__hint {
+  margin: 0;
+  max-width: 65ch;
+  line-height: 1.5;
+  font-size: 0.875rem;
+}
+
+.ai-draft-panel__hint {
+  color: var(--color-text-muted);
+}
+
+.ai-draft-panel__reason {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  min-width: 0;
+}
+
+.ai-draft-panel__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.ai-draft-panel__value {
+  word-break: break-word;
+}
+
+.ai-draft-panel__actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ai-draft-panel__btn {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.ai-draft-panel__btn:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.ai-draft-panel__btn:active:not(:disabled) {
+  filter: brightness(0.9);
+  transform: translateY(1px);
+}
+
+@media (min-width: 48rem) {
+  .ai-draft-panel__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .ai-draft-panel__btn {
+    width: auto;
+    min-height: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-draft-panel__btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+[data-reduce-motion="true"] .ai-draft-panel__btn:active:not(:disabled) {
+  transform: none;
+}

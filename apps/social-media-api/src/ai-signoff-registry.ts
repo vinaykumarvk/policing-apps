@@ -19,6 +19,7 @@ import {
   type LegacyStateRegistry,
 } from "@puda/ai-signoff";
 import { executeTransition } from "./workflow-bridge";
+import { resolveDraftAlerts } from "./services/ai-draft-alert";
 
 const APP = "social-media" as const;
 const MODEL_REF = "legacy:social-media";
@@ -194,7 +195,7 @@ const legalMappingHandler: LegacyStateHandler = {
   },
 };
 
-// ── classification_result (RISK_FLAG; S-11 — no REVIEWED writer today) ─────────────────────────────────────────────
+// ── classification_result (RISK_FLAG; S-11 — REVIEWED by sign-off; AM-PPB005 resolves its AI-draft alerts) ─────────────────────────────────────────────
 
 const classificationHandler: LegacyStateHandler = {
   table: "classification_result",
@@ -230,7 +231,17 @@ const classificationHandler: LegacyStateHandler = {
     return outputId;
   },
   async apply(client, pk, outcome, ctx) {
-    if (outcome === "REJECTED") return {};
+    if (outcome === "REJECTED") {
+      // AM-PPB005: the classification keeps its legacy state; its open AI-draft alerts are dismissed with the basis
+      const open = await client.query(
+        `SELECT 1 FROM sm_alert WHERE source_classification_id = $1::uuid AND is_ai_draft AND ai_draft_resolution IS NULL LIMIT 1`,
+        [pk],
+      );
+      if (!open.rows[0]) return {};
+      const rejector = await localActor(client, ctx.signer.userId);
+      const dismissed = await resolveDraftAlerts(client, pk, "REJECTED", rejector.userId, ctx.basis);
+      return { classification_id: pk, dismissedAlertIds: dismissed };
+    }
     const actor = await localActor(client, ctx.signer.userId);
     const r = await client.query(
       `UPDATE classification_result SET ai_output_id = $2::uuid, review_status = 'REVIEWED', reviewed_by = $3::uuid, reviewed_at = NOW(),
@@ -240,7 +251,9 @@ const classificationHandler: LegacyStateHandler = {
       [pk, ctx.outputId, actor.userId],
     );
     if (!r.rows[0]) throw signoffError("AI_SIGNOFF_NOT_PENDING");
-    return r.rows[0];
+    // AM-PPB005: the signed-off classification's AI-draft alerts become normal alerts (same transaction)
+    const promoted = await resolveDraftAlerts(client, pk, "SIGNED_OFF", actor.userId, ctx.basis);
+    return { ...r.rows[0], promotedAlertIds: promoted };
   },
 };
 
