@@ -38,9 +38,7 @@ describe("per-IP platform-sso limiter behind the proxy (AM-P12-TRUSTPROXY)", () 
       jwks: null,
       session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     });
-  // LIMITED = the limiter's RATE_LIMITED answer. Observed in P19: on this route kavach-api currently sends that body with
-  // HTTP 200 instead of 429 (reported to the phase; not part of AM-P12-TRUSTPROXY) — the bucket assertions below do not
-  // depend on the status line.
+  // LIMITED = the limiter's answer: HTTP 429 with the RATE_LIMITED body (PPB-006: it used to be sent with HTTP 200).
   async function hit(remoteAddress: string, xff?: string): Promise<"LIMITED" | "PASSED"> {
     const res = await app!.inject({
       method: "POST",
@@ -49,7 +47,9 @@ describe("per-IP platform-sso limiter behind the proxy (AM-P12-TRUSTPROXY)", () 
       headers: xff ? { "x-forwarded-for": xff } : {},
       payload: {},
     });
-    return (res.json() as { error?: string }).error === "RATE_LIMITED" ? "LIMITED" : "PASSED";
+    const limited = (res.json() as { error?: string }).error === "RATE_LIMITED";
+    expect(res.statusCode === 429).toBe(limited);
+    return limited ? "LIMITED" : "PASSED";
   }
 
   it("two real clients via the proxy have separate buckets; a spoofed XFF from a non-proxy host collapses to its socket address", async () => {

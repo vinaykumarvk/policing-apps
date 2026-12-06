@@ -155,7 +155,7 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
   - PPB-003: domain apps still accept Bearer session tokens.
   - PPB-004: `/reports/generate/pdf` has no gate, role check or audit.
   - PPB-005: social-media `AUTO_ACCEPTED` classifications create alerts without sign-off.
-  - PPB-006: kavach-api sign-in returns 200 instead of 429 when rate-limited.
+  - PPB-006: kavach-api sign-in returns 200 instead of 429 when rate-limited.  CLOSED 2026-12-06: 429 RATE_LIMITED now returned (test added).
 
 ## 8. Remaining operator work (release)
 

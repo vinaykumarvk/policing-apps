@@ -656,7 +656,9 @@
     },
     {
       "id": "PPB-006",
-      "text": "kavach-api POST /api/v1/auth/platform-sso returns the RATE_LIMITED body with HTTP 200 instead of 429 when the sign-in limiter trips (the request is still refused; domain apps return 429). P19 E-9, operator decision 2026-12-05."
+      "text": "kavach-api POST /api/v1/auth/platform-sso returns the RATE_LIMITED body with HTTP 200 instead of 429 when the sign-in limiter trips (the request is still refused; domain apps return 429). P19 E-9, operator decision 2026-12-05.",
+      "status": "closed 2026-12-06",
+      "closure": "kavach-api auth scope error handler now answers the @fastify/rate-limit refusal with HTTP 429 RATE_LIMITED (the thrown builder object used to be rethrown and sent with 200). trust-proxy.test.ts asserts 429 exactly when the body is RATE_LIMITED (fails without the fix). Contract api.openapi.yaml already lists 429 for the route. kavach-api: tsc clean, 1387/1387 tests."
     },
     {
       "id": "PPB-007",
