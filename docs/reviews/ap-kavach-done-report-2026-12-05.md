@@ -156,6 +156,7 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
   - PPB-004: `/reports/generate/pdf` has no gate, role check or audit.  CLOSED 2026-12-06 (see manifest closure note).
   - PPB-005: social-media `AUTO_ACCEPTED` classifications create alerts without sign-off.  CLOSED 2026-12-06 (see manifest closure note).
   - PPB-006: kavach-api sign-in returns 200 instead of 429 when rate-limited.  CLOSED 2026-12-06: 429 RATE_LIMITED now returned (test added).
+  - PPB-007: legacy dopams/social-media LLM providers defaulted to the retired gemini-2.0-flash and social-media put the Gemini key in the URL; F-NARC-LLM narcotics test made outbound LLM calls.  CLOSED 2026-12-06 (see manifest closure note).
 
 ## 8. Remaining operator work (release)
 
