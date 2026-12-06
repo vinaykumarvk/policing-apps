@@ -21,7 +21,9 @@ need_dir(){ if [ -d "$1" ]; then grn "dir $1"; else red "missing dir: $1"; fi; }
 # run_ok <criterion-id> <label> <command...> — GREEN iff the command exits 0. Output kept in the log dir.
 run_ok(){
   local id="$1" label="$2"; shift 2
-  local log="$CHECK_LOG_DIR/${id}.log"
+  local log="$CHECK_LOG_DIR/${id}.log" n=2
+  # a repeated id gets its own log (id-2.log, id-3.log …) instead of overwriting the earlier step's evidence
+  while [ -e "$log" ]; do log="$CHECK_LOG_DIR/${id}-${n}.log"; n=$((n+1)); done
   if ( eval "$*" ) >"$log" 2>&1; then grn "$id $label"; else
     red "$id $label (exit non-zero; log: $log)"; tail -n 15 "$log" 2>/dev/null | sed 's/^/         | /'; fi
 }

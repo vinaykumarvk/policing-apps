@@ -53,10 +53,10 @@ run_ok P09-X5 "verify.sh + validate.py + check-locales" \
   "bash docs/spec/ap-kavach/data-model/verify.sh && python3 docs/spec/ap-kavach/contracts/validate.py && node scripts/check-locales.mjs"
 
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
-run_ok P09-V "authz delegation + platform-api delegation-tokens/launch/registry" \
+run_ok P09-V-authz "authz delegation + platform-api delegation-tokens/launch/registry" \
   "npm --workspace packages/authz run test -- delegation && npm --workspace apps/platform-api run test -- delegation-tokens launch registry"
-run_ok P09-V "a11y + i18n usage" "npm run test:e2e:a11y && node scripts/check-i18n-usage.mjs"
-run_ok P09-V "error-code closure + licences" "node scripts/check-error-codes.mjs apps/kavach-api && npm run check:licences"
+run_ok P09-V-a11y "a11y + i18n usage" "npm run test:e2e:a11y && node scripts/check-i18n-usage.mjs"
+run_ok P09-V-codes "error-code closure + licences" "node scripts/check-error-codes.mjs apps/kavach-api && npm run check:licences"
 mobile_first_static P09-UI apps/kavach-ui/src
 citizen_bilingual P09-UI
 
