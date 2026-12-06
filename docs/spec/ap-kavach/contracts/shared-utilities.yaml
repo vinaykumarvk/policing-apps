@@ -230,7 +230,7 @@ utilities:
     tests: [TS-GW-UNIT-01]
 
   - id: SU-GATEWAY-ROUTES
-    version: 2
+    version: 3
     source_requirement: [BR-G2, AC-004-5, AC-013-1]
     depends_on: [INT-LLM-GATEWAY, SU-PII-MASKER]
     status: active
@@ -243,11 +243,13 @@ utilities:
       interface LlmCompletionResponse { /* existing */ promptVersion: string /* '<USE_CASE>@<n>' */; inputSha256: string }
       class LlmUnavailableError extends Error { code = 'LLM_UNAVAILABLE' }   // thrown instead of returning null for new use cases
       interface LlmMessage { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string; source?: 'template' | 'catalog' | 'user' | 'data' } | { type: 'image'; bytes: Buffer; mimeType: string }> }
-      LlmProvider.llmRoute<T>(req: RouteCallRequest): Promise<{ data: T; promptVersion: string; model: string; inputSha256: string; latencyMs: number }>   // one call path for all KAVACH routes (LLD FR-004 A-6)
+      LlmProvider.llmRoute<T>(req: RouteCallRequest): Promise<{ data: T; promptVersion: string; model: string; inputSha256: string; latencyMs: number;
+        hedge?: { hedged: true; winner: 'original' | 'hedge' | 'none'; firedAfterMs: number } /* v3, AM-NFR1-HEDGE */ }>   // one call path for all KAVACH routes (LLD FR-004 A-6)
       LlmProvider.getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null>
     invariants:
       - "Existing callers keep current behaviour (PUDA createNlQueryRoutes contract, gap-analysis X-01)."
       - "Every call logs use case, prompt version, model, input hash, output, latency (model_prediction_log; table clash gap-analysis X-06)."
+      - "v3 (AM-NFR1-HEDGE, LLD FR-004 'Amendment AM-NFR1-HEDGE'): a round with no reply after LLM_HEDGE_AFTER_MS_<USE_CASE> gets ONE hedge request — the same url / headers / body object (same masked payload, never re-masked); first successful reply wins, the other is aborted (not a failure, circuit untouched, one prediction row {hedged, aborted, request}). At most one hedge per llmRoute call; none while the circuit is open or half-open, while LLM_HEDGE_MAX_INFLIGHT hedges are in flight process-wide, or with < 1 s of the shared deadline left. Shared deadline = the original chain's worst case; both fail → the original chain's error. LLM_HEDGE_ENABLED=false is the kill switch. EMBEDDING / VISION_ANALYSIS never hedge."
 
   - id: SU-GATEWAY-VISION
     version: 2

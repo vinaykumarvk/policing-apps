@@ -11,7 +11,9 @@
  *                executor and principal (developer convenience only — never an oracle);
  *   outcome      answered / rejected / unavailable …; route as decided;
  *   latency      total and per step (ms), p50 / p95 over answered items, overall and by decided route;
- *   llmCalls     generative gateway calls per question by use case (aborted ones counted separately) and embeddings.
+ *   llmCalls     generative gateway calls per question by use case (aborted ones counted separately) and embeddings;
+ *   hedges       AM-NFR1-HEDGE: hedges fired / won per use case and generative HTTP sends (original attempts, retries,
+ *                repair rounds and hedges) — the extra provider load. LLM_HEDGE_ENABLED=false turns hedging off.
  *   npx tsx scripts/dev-hybrid.ts [--set <file>[,<file>…]] [--runs N] [--route AUTO|BOTH] [--only id,id]
  *                                 [--concurrency N] [--sequential] [--out <json>]
  * --concurrency N runs N questions at a time (a closed-loop load of N users; NFR-1 uses 10). --sequential turns the
@@ -47,7 +49,11 @@ export function refusedSetFile(file: string): boolean {
   return /sealed|mixed\.v/i.test(path.basename(file));
 }
 
-interface CallCount { byUseCase: Record<string, number>; aborted: Record<string, number>; embeddings: number }
+interface CallCount {
+  byUseCase: Record<string, number>; aborted: Record<string, number>; embeddings: number;
+  /** AM-NFR1-HEDGE: hedges sent / whose reply was used, by use case; generative HTTP requests sent */
+  hedged: Record<string, number>; hedgeWon: Record<string, number>; sends: number;
+}
 const STEPS = ["MASK", "ROUTE", "RETRIEVE", "NL_TO_SQL", "EXECUTE", "RATIONALE", "DOCS_ANSWER"] as const;
 
 async function main(): Promise<number> {
@@ -82,26 +88,40 @@ async function main(): Promise<number> {
   const queryPool = createQueryPool(queryUrl);
   try {
     const kavachQueryFn: QueryFn = (t, p) => kavach.query(t, p);
-    const base = createLlmProvider({ queryFn: kavachQueryFn });
+    // per-question gateway call counts (AsyncLocalStorage: correct under concurrency); a re-ask is a second DOCS_ANSWER
+    const als = new AsyncLocalStorage<CallCount>();
+    // generative HTTP sends per question (embedding requests excluded): original attempts, retries, repairs, hedges
+    const countingFetch: typeof fetch = (input, init) => {
+      const c = als.getStore();
+      if (c && !/embed/i.test(String(input))) c.sends++;
+      return fetch(input, init);
+    };
+    const base = createLlmProvider({ queryFn: kavachQueryFn, fetchFn: countingFetch });
     const active = await base.getActiveProvider();
     if (!active.available) {
       console.error("[DEV-HYBRID] no LLM provider configured");
       return 1;
     }
-    // per-question gateway call counts (AsyncLocalStorage: correct under concurrency); a re-ask is a second DOCS_ANSWER
-    const als = new AsyncLocalStorage<CallCount>();
     const llm = {
       ...base,
       llmRoute: (async (req: { useCase: string }) => {
         const c = als.getStore();
         if (c) c.byUseCase[req.useCase] = (c.byUseCase[req.useCase] ?? 0) + 1;
+        const noteHedge = (h: { winner?: string } | undefined) => {
+          if (!c || !h) return;
+          c.hedged[req.useCase] = (c.hedged[req.useCase] ?? 0) + 1;
+          if (h.winner === "hedge") c.hedgeWon[req.useCase] = (c.hedgeWon[req.useCase] ?? 0) + 1;
+        };
         try {
-          return await (base.llmRoute as (r: unknown) => Promise<unknown>)(req);
+          const r = await (base.llmRoute as (r: unknown) => Promise<{ hedge?: { winner?: string } }>)(req);
+          noteHedge(r.hedge);
+          return r;
         } catch (err) {
+          noteHedge((err as { detail?: { hedge?: { winner?: string } }; hedge?: { winner?: string } }).detail?.hedge);
           if (c && (err as { code?: string }).code === "LLM_CALL_ABORTED") c.aborted[req.useCase] = (c.aborted[req.useCase] ?? 0) + 1;
           throw err;
         }
-      }) as typeof base.llmRoute,
+      }) as unknown as typeof base.llmRoute,
       embed: (async (req: unknown) => {
         const c = als.getStore();
         if (c) c.embeddings++;
@@ -140,7 +160,7 @@ async function main(): Promise<number> {
     const worker = async () => {
       for (let job = queue.shift(); job; job = queue.shift()) {
         const { run, it } = job;
-        const counts: CallCount = { byUseCase: {}, aborted: {}, embeddings: 0 };
+        const counts: CallCount = { byUseCase: {}, aborted: {}, embeddings: 0, hedged: {}, hedgeWon: {}, sends: 0 };
         const t0 = Date.now();
         const out = await als.run(counts, () => runNlQuery(deps, {
           requestId: `dev-hybrid-${run}-${it.id}`, principal, question: it.question, language: it.language, route,
@@ -192,12 +212,20 @@ async function main(): Promise<number> {
     const totalCalls: Record<string, number> = {};
     const totalAborted: Record<string, number> = {};
     let embeddings = 0;
+    let sends = 0;
+    const hedged: Record<string, number> = {};
+    const hedgeWon: Record<string, number> = {};
     for (const r of results) {
       const c = r.calls as CallCount;
       for (const [k, v] of Object.entries(c.byUseCase)) totalCalls[k] = (totalCalls[k] ?? 0) + v;
       for (const [k, v] of Object.entries(c.aborted)) totalAborted[k] = (totalAborted[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(c.hedged)) hedged[k] = (hedged[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(c.hedgeWon)) hedgeWon[k] = (hedgeWon[k] ?? 0) + v;
       embeddings += c.embeddings;
+      sends += c.sends;
     }
+    const sumOf = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+    const logicalCalls = sumOf(totalCalls);
     const summary = {
       sets: files.map((f) => path.basename(f)), runs, route, concurrency, parallelHybrid: !sequential, items: items.length, questions: n,
       provider: active.provider, model: active.model, wallMs,
@@ -212,7 +240,14 @@ async function main(): Promise<number> {
       latencyMs: p5095(answered.map((r) => r.ms as number)),
       hybridLatencyMs: p5095(hybridAnswered.map((r) => r.ms as number)),
       byRoute,
-      gatewayCalls: { started: totalCalls, aborted: totalAborted, embeddings, perQuestion: Object.values(totalCalls).reduce((a, b) => a + b, 0) / Math.max(1, n) },
+      gatewayCalls: { started: totalCalls, aborted: totalAborted, embeddings, perQuestion: logicalCalls / Math.max(1, n) },
+      hedging: {
+        enabled: !/^(0|false|off|no)$/i.test((process.env.LLM_HEDGE_ENABLED ?? "").trim()),
+        fired: hedged, won: hedgeWon, firedTotal: sumOf(hedged), wonTotal: sumOf(hedgeWon),
+        // generative HTTP requests actually sent (attempts + retries + repairs + hedges) vs logical llmRoute calls
+        sends, sendsPer100Questions: Math.round((sends / Math.max(1, n)) * 1000) / 10, logicalCalls,
+        hedgesPer100Questions: Math.round((sumOf(hedged) / Math.max(1, n)) * 1000) / 10,
+      },
       perRun: Array.from({ length: runs }, (_, i) => {
         const rr = results.filter((r) => r.run === i + 1);
         return { run: i + 1, cited: rr.filter((r) => (r.cited as number) > 0).length, rowsOk: rr.filter((r) => r.rowsOk === true).length, of: rr.length };

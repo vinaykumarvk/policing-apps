@@ -76,7 +76,7 @@ export async function decideRoute(
   const reason = oneLine(String(r.data.reason ?? ""), 200);
   return {
     route: r.data.route, reason: `LLM: ${reason}`, rule: "LLM",
-    call: { promptVersion: r.promptVersion, provider: r.provider, model: r.model },
+    call: { promptVersion: r.promptVersion, provider: r.provider, model: r.model, ...(r.hedge ? { hedge: r.hedge } : {}) },
   };
 }
 
