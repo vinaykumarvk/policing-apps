@@ -348,6 +348,17 @@ export function invalidateProviderCache() {
   cacheExpiry = 0;
 }
 
+/** The env var holding a provider's own key; undefined for providers that take none (ollama) or are unknown. */
+export function envKeyForProvider(provider: string): string | undefined {
+  switch (provider) {
+    case "openai": return process.env.OPEN_AI_API_KEY || undefined;
+    case "claude":
+    case "anthropic": return process.env.ANTHROPIC_API_KEY || undefined;
+    case "gemini": return process.env.GEMINI_API_KEY || undefined;
+    default: return undefined;
+  }
+}
+
 async function loadDefaultConfig(): Promise<LlmProviderConfig | null> {
   if (cachedConfig && Date.now() < cacheExpiry) return cachedConfig;
 
@@ -360,9 +371,11 @@ async function loadDefaultConfig(): Promise<LlmProviderConfig | null> {
     );
     if (res.rows.length > 0) {
       cachedConfig = res.rows[0] as unknown as LlmProviderConfig;
-      // If DB row has no API key, fill from env var (same provider or openai default)
-      if (!cachedConfig.api_key_enc && envKey) {
-        cachedConfig.api_key_enc = envKey;
+      // If the DB row has no API key, fill it from that provider's own env var only (PPB-007 follow-up: never send
+      // one vendor's key to another vendor, e.g. the OpenAI key to Google for a keyless gemini row).
+      if (!cachedConfig.api_key_enc) {
+        const providerKey = envKeyForProvider(cachedConfig.provider);
+        if (providerKey) cachedConfig.api_key_enc = providerKey;
       }
       if (envModel && cachedConfig.provider === "openai") {
         cachedConfig.model_id = envModel;
