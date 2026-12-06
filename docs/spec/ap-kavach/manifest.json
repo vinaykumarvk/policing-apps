@@ -1856,7 +1856,9 @@
     },
     {
       "id": "RB-P17-STABILITY",
-      "text": "Run-to-run variation with gemini-3.1-pro-preview: MIXED 10/10, 9/10, 8/10 over three runs; failures are answers that cite none of the retrieved passages (M-04 twice, M-06 once). The P17 harness recorded the failing run correctly (T-MV-02 CANDIDATE->REJECTED). Before release, MIXED must score 10/10 in 3 consecutive recorded runs (operator decision 2026-12-05). Not repaired by tuning against MIXED/SEALED."
+      "text": "Run-to-run variation with gemini-3.1-pro-preview: MIXED 10/10, 9/10, 8/10 over three runs; failures are answers that cite none of the retrieved passages (M-04 twice, M-06 once). The P17 harness recorded the failing run correctly (T-MV-02 CANDIDATE->REJECTED). Before release, MIXED must score 10/10 in 3 consecutive recorded runs (operator decision 2026-12-05). Not repaired by tuning against MIXED/SEALED.",
+      "status": "closed 2026-12-06 (operator gate)",
+      "closure": "AM-RBP17 merged: grouped citation parsing ([1, 2], [1-3]; supplied indices only), DOCS_ANSWER@2, at most one re-ask when excerpts were supplied and nothing is cited. Independent conductor runs 2026-12-06, Gemini 3.1 Pro thinking low, masker v4: SEALED 50/50; MIXED 10/10, 10/10, 10/10; route accuracy 100 %; re-ask fired 0 times; MIXED hybrid latency p50 18-20 s, p95 21-29 s (n=12 per run). Operator accepted the TC-005-08 rule change: an in-range [k] marker in the answer text counts as a citation even if omitted from the model's citations list (never a chunk not supplied). Developed on dev-hybrid.v1 only; SEALED/MIXED not read by the executor."
     }
   ],
   "accepted_risks": [

@@ -160,7 +160,7 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
 ## 8. Remaining operator work (release)
 
 1. **RB-P13 / RB-P14 latency (NFR-1):** SQL p95 13–22 s against the 15 s target; hybrid p95 28–30 s against the 25 s target. The operator chose to keep Gemini 3.1 Pro; this is still open.
-2. **RB-P17-STABILITY:** MIXED must score 10/10 in 3 consecutive recorded runs. The missed citations should be fixed without tuning on the held-out sets.
+2. **RB-P17-STABILITY:** MIXED must score 10/10 in 3 consecutive recorded runs. The missed citations should be fixed without tuning on the held-out sets. **CLOSED 2026-12-06 (operator gate):** AM-RBP17 (grouped citation parsing, DOCS_ANSWER@2, one re-ask safety net), built on a separate dev set; independent runs SEALED 50/50, MIXED 10/10 ×3, route accuracy 100 %, re-ask fired 0 times. TC-005-08 rule change accepted.
 3. **RB-P14:** a human re-review of IMAGES10; a legal confirmation of the Act-PDF commentary; the ground-truth doubts in the image review (img06, img08, img09); a native Telugu review of the manufactured sets.
 4. **Demo VM (P19 X3/X4/X5)** — the full list is in `deploy/kavach-demo/RELEASE-CHECKLIST.md` §G:
    - set up the VM (AMB-10), LUKS2 data disk, Docker, TLS certificate;
