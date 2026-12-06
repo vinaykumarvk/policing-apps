@@ -164,7 +164,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
   const [aiCasesLoading, setAiCasesLoading] = useState(false);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiMarkdown, setAiMarkdown] = useState<string | null>(null);
-  const [aiMeta, setAiMeta] = useState<{ caseRef: string; provider: string; model: string; latencyMs: number } | null>(null);
+  const [aiMeta, setAiMeta] = useState<{ caseRef: string; provider: string; model: string; latencyMs: number; outputId?: string } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
   // E-Court ingestion state
@@ -267,7 +267,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
       const data = await res.json();
       setAiMarkdown(data.markdown);
-      setAiMeta({ caseRef: data.caseRef, provider: data.provider, model: data.model, latencyMs: data.latencyMs });
+      setAiMeta({ caseRef: data.caseRef, provider: data.provider, model: data.model, latencyMs: data.latencyMs, outputId: data.outputId ?? undefined });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Generation failed";
       setAiError(msg);
@@ -287,10 +287,20 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
           markdown: aiMarkdown,
           reportType: aiReportType,
           caseRef: aiMeta?.caseRef,
+          // PPB-004: a signed-off draft (same content) prints without the DRAFT watermark
+          ...(aiMeta?.outputId ? { outputId: aiMeta.outputId } : {}),
         }),
       });
 
-      if (!res.ok) throw new Error("PDF generation failed");
+      if (!res.ok) {
+        // PPB-004 (AM-PPB004): the route is role-gated, size-limited and rate-limited
+        const key = res.status === 403 ? "report_gen.pdf_forbidden"
+          : res.status === 429 ? "report_gen.pdf_rate_limited"
+          : res.status === 400 || res.status === 413 ? "report_gen.pdf_too_large"
+          : "report_gen.generation_failed";
+        showToast("error", t(key));
+        return;
+      }
 
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

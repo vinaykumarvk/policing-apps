@@ -10,9 +10,12 @@ import { sendError, send404 } from "../errors";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";
-import { createPdfGenerator } from "@puda/api-integrations";
 import { raiseGeneratedDraft } from "../services/report-ai-draft";
 import { sendGateError } from "../ai-signoff-audit";
+import { createRoleGuard } from "@puda/api-core";
+import { REPORT_PDF_MAX_MARKDOWN, REPORT_PDF_ROLES, renderGatedReportPdf, reportPdfRateLimit } from "../services/report-pdf-gate";
+
+const requireReportPdfRole = createRoleGuard(REPORT_PDF_ROLES);
 
 // ── System prompts per report type ──────────────────────────────────────────
 
@@ -258,37 +261,54 @@ export async function registerReportGenerateRoutes(app: FastifyInstance) {
   });
 
   /**
-   * POST /api/v1/reports/generate/pdf
-   * Convert markdown to PDF using the ReportTemplate pipeline.
+   * POST /api/v1/reports/generate/pdf — PPB-004 (AM-PPB004, API-LEG-019)
+   * Render markdown to PDF. Report roles only (403 before validation), markdown <= REPORT_PDF_MAX_MARKDOWN chars,
+   * REPORT_PDF_RATE_LIMIT per user (429). Every page carries the bilingual DRAFT notice + requester + timestamp unless
+   * outputId names a signed-off DRAFTED_DOCUMENT whose contentHash equals the markdown's. One REPORT_PDF_GENERATE audit
+   * row (hash, never the text) is written before the PDF is sent.
    */
-  app.post("/api/v1/reports/generate/pdf", async (request, reply) => {
-    const { markdown, reportType, caseRef, title } = request.body as {
-      markdown?: string;
+  app.post("/api/v1/reports/generate/pdf", {
+    config: { rateLimit: reportPdfRateLimit(), auditOmitBody: true },
+    preValidation: async (request, reply) => {
+      if (!requireReportPdfRole(request, reply)) return reply;
+    },
+    schema: {
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["markdown"],
+        properties: {
+          markdown: { type: "string", minLength: 1, maxLength: REPORT_PDF_MAX_MARKDOWN },
+          reportType: { type: "string", maxLength: 100 },
+          caseRef: { type: "string", maxLength: 200 },
+          title: { type: "string", maxLength: 500 },
+          outputId: { type: "string", format: "uuid" },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { markdown, reportType, caseRef, title, outputId } = request.body as {
+      markdown: string;
       reportType?: string;
       caseRef?: string;
       title?: string;
+      outputId?: string;
     };
-
-    if (!markdown) {
-      return sendError(reply, 400, "markdown is required");
+    try {
+      const pdf = await renderGatedReportPdf(request, {
+        markdown, outputId, reportType, caseRef,
+        title: title || REPORT_TITLES[reportType || ""] || "Report",
+        subtitle: reportType ? REPORT_TITLES[reportType] : undefined,
+      }, markdownToReportTemplate);
+      return reply
+        .header("Content-Type", "application/pdf")
+        .header("Content-Disposition", `attachment; filename="${pdf.fileName}"`)
+        .header("X-Report-Watermarked", pdf.watermarked ? "true" : "false")
+        .header("X-Report-Generation-Id", pdf.generationId)
+        .send(pdf.buffer);
+    } catch (err) {
+      request.log.error({ error: (err as Error)?.message, metric: "report_pdf_failed_total" }, "report PDF generation failed");
+      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
     }
-
-    const reportTitle = title || REPORT_TITLES[reportType || ""] || "Report";
-
-    const template = markdownToReportTemplate(markdown, {
-      title: reportTitle,
-      subtitle: reportType ? REPORT_TITLES[reportType] : undefined,
-      referenceNumber: caseRef,
-    });
-
-    const pdfGen = createPdfGenerator();
-    const buffer = await pdfGen.generate(template);
-
-    const fileName = `${reportType || "report"}_${caseRef || "unknown"}_${new Date().toISOString().slice(0, 10)}.pdf`;
-
-    return reply
-      .header("Content-Type", "application/pdf")
-      .header("Content-Disposition", `attachment; filename="${fileName}"`)
-      .send(buffer);
   });
 }

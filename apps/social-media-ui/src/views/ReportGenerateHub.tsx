@@ -43,7 +43,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
   const [selectedCaseId, setSelectedCaseId] = useState("");
   const [generating, setGenerating] = useState(false);
   const [markdown, setMarkdown] = useState<string | null>(null);
-  const [meta, setMeta] = useState<{ caseRef: string; provider: string; model: string; latencyMs: number } | null>(null);
+  const [meta, setMeta] = useState<{ caseRef: string; provider: string; model: string; latencyMs: number; outputId?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Fetch cases for selector
@@ -76,7 +76,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
 
       const data = await res.json();
       setMarkdown(data.markdown);
-      setMeta({ caseRef: data.caseRef, provider: data.provider, model: data.model, latencyMs: data.latencyMs });
+      setMeta({ caseRef: data.caseRef, provider: data.provider, model: data.model, latencyMs: data.latencyMs, outputId: data.outputId });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Generation failed";
       setError(msg);
@@ -95,10 +95,20 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
           markdown,
           reportType: selectedType,
           caseRef: meta?.caseRef,
+          // PPB-004: a signed-off draft (same content) prints without the DRAFT watermark
+          ...(meta?.outputId ? { outputId: meta.outputId } : {}),
         }),
       });
 
-      if (!res.ok) throw new Error("PDF generation failed");
+      if (!res.ok) {
+        // PPB-004 (AM-PPB004): the route is role-gated, size-limited and rate-limited
+        const key = res.status === 403 ? "report_gen.pdf_forbidden"
+          : res.status === 429 ? "report_gen.pdf_rate_limited"
+          : res.status === 400 || res.status === 413 ? "report_gen.pdf_too_large"
+          : "report_gen.generation_failed";
+        showToast("error", t(key));
+        return;
+      }
 
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

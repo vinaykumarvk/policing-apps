@@ -4,7 +4,7 @@
 # license-checker (npm) and pip-licenses (Python) against `allow_list` below.
 contract:
   id: CONTRACT-DEPENDENCY-REGISTER
-  version: 8
+  version: 9
   source_requirement: [BR-G3, "policing-project-context rule 5", "architecture.md §2"]
   depends_on: []
   status: active
@@ -224,7 +224,7 @@ dependencies:
     licence: Apache-2.0
     osi_approved: true
     linkage: linked
-    used_by: [kavach-api (document ingestion)]
+    used_by: [kavach-api (document ingestion), "dopams-api, social-media-api, api-integrations — devDependency, tests only (AM-PPB004 watermark text extraction)"]
     purpose: "PDF text extraction per page for chunking and citations"
     br_g3: pass
   - id: DEP-NPM-H3
@@ -294,7 +294,7 @@ dependencies:
     licence: OFL-1.1
     osi_approved: true
     linkage: "font asset (self-hosted woff2), not code"
-    used_by: [kavach-ui, platform-web, dopams-ui, forensic-ui, social-media-ui]
+    used_by: [kavach-ui, platform-web, dopams-ui, forensic-ui, social-media-ui, "packages/api-integrations (AM-PPB004: Telugu DRAFT notice embedded by pdfkit in dopams-api and social-media-api report PDFs)"]
     purpose: "Consistent Telugu glyphs; added to --font-sans after Manrope"
     br_g3: "pass (allow_list_fonts)"
 

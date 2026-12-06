@@ -2,6 +2,13 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { QueryFn } from "../types";
 import { redactValue } from "../logging/redact";
 
+declare module "fastify" {
+  interface FastifyContextConfig {
+    /** PPB-004 (AM-PPB004): the generic audit row records `{ bodyOmitted: true }` instead of the request body. */
+    auditOmitBody?: boolean;
+  }
+}
+
 export interface AuditLoggerConfig {
   queryFn: QueryFn;
   tableName?: string;
@@ -92,7 +99,12 @@ export function createAuditLogger(config: AuditLoggerConfig) {
         const { entityType, entityId } = extractEntityInfo(request.url);
 
         let payloadSummary: string | null = null;
-        if (request.body) {
+        // PPB-004 (AM-PPB004): a route whose body is free document content (config.auditOmitBody) never has it copied
+        // into the generic audit row; the route writes its own entry with a content hash instead.
+        const omitBody = request.routeOptions?.config?.auditOmitBody === true;
+        if (omitBody) {
+          payloadSummary = JSON.stringify({ bodyOmitted: true });
+        } else if (request.body) {
           const full = JSON.stringify(redactValue(request.body));
           if (full.length > 4000) {
             app.log.warn({ originalSize: full.length, url: request.url }, "AUDIT_PAYLOAD_TRUNCATED");
