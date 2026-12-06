@@ -35,15 +35,76 @@ describe("TC-005-08 / AT-FR005-03 citation clean-up", () => {
   });
 
   it("no valid citation → no marker left and citations [] (the pipeline then shows docs.not_found, D-5.6)", () => {
-    const r = finaliseCitations("Section 303 says something [1].", [], SIX);
+    const r = finaliseCitations("Section 303 says something [9].", [], SIX);
     expect(r).toEqual({ answer: "Section 303 says something.", citations: [] });
     expect(finaliseCitations("x [7]", [{ n: 7, chunkId: "a" }], SIX).citations).toEqual([]); // n outside 1..K
+    expect(finaliseCitations("No marker at all.", [{ n: 2, chunkId: SIX[1].chunkId }], SIX)).toEqual({ answer: "No marker at all.", citations: [] });
+    expect(finaliseCitations("Nothing supplied [1].", [{ n: 1, chunkId: "a" }], []).citations).toEqual([]); // K = 0
   });
 
   it("excerpt ≤ 1200 characters (contract Citation.excerpt)", () => {
     const long = chunk(1, "x".repeat(5000));
     const r = finaliseCitations("A [1].", [{ n: 1, chunkId: long.chunkId }], [long]);
     expect(r.citations[0].excerpt.length).toBe(EXCERPT_MAX);
+  });
+});
+
+describe("AM-RBP17 grouped markers and marker-only citations", () => {
+  const ids = (r: ReturnType<typeof finaliseCitations>) => r.citations.map((c) => c.chunkId);
+
+  it("an in-range marker the model left out of its citations list still cites the SUPPLIED excerpt", () => {
+    const r = finaliseCitations("Rule A [2].", [], SIX);
+    expect(r.answer).toBe("Rule A [1].");
+    expect(ids(r)).toEqual([SIX[1].chunkId]);
+  });
+
+  it.each([
+    ["Rule [1, 2].", "Rule [1][2]."],
+    ["Rule [1,2].", "Rule [1][2]."],
+    ["Rule [1; 2].", "Rule [1][2]."],
+    ["Rule [1][2].", "Rule [1][2]."],
+    ["Rule [1-3].", "Rule [1][2][3]."],
+    ["Rule [1–3].", "Rule [1][2][3]."],
+    ["Rule [1 - 3].", "Rule [1][2][3]."],
+    ["Rule [Excerpt 1, 2].", "Rule [1][2]."],
+    ["Rule [excerpts 1-2].", "Rule [1][2]."],
+  ])("%s → %s", (answer, want) => {
+    const r = finaliseCitations(answer, [], SIX);
+    expect(r.answer).toBe(want);
+    expect(r.citations.map((c) => c.n)).toEqual(r.citations.map((_, i) => i + 1));
+    expect(ids(r).every((id) => SIX.some((c) => c.chunkId === id))).toBe(true);
+  });
+
+  it("grouped markers renumber by first appearance and keep the supplied chunks", () => {
+    const r = finaliseCitations("A [3, 5]. B [5-6]. C [3].", [], SIX);
+    expect(r.answer).toBe("A [1][2]. B [2][3]. C [1].");
+    expect(ids(r)).toEqual([SIX[2].chunkId, SIX[4].chunkId, SIX[5].chunkId]);
+  });
+
+  it("out-of-range numbers inside a group are dropped; the in-range ones are kept", () => {
+    const r = finaliseCitations("A [2, 9]. B [5-8].", [], SIX);
+    expect(r.answer).toBe("A [1]. B [2][3].");
+    expect(ids(r)).toEqual([SIX[1].chunkId, SIX[4].chunkId, SIX[5].chunkId]);
+  });
+
+  it("never invents a citation: a group with no supplied number, a reversed or huge range, or a year span stays text", () => {
+    for (const a of ["Years [2019-2024].", "Odd [7, 8].", "Reversed [3-1].", "Huge [1-500].", "Zero [0]."]) {
+      const r = finaliseCitations(a, [], SIX);
+      expect(r.citations, a).toEqual([]);
+    }
+    expect(finaliseCitations("Years [2019-2024].", [], SIX).answer).toBe("Years [2019-2024].");
+    expect(finaliseCitations("Rule [1, 2].", [], [SIX[0]]).answer).toBe("Rule [1]."); // K = 1: 2 was never supplied
+    expect(ids(finaliseCitations("Rule [1, 2].", [], [SIX[0]]))).toEqual([SIX[0].chunkId]);
+  });
+
+  it("a model-written chunkId never replaces the supplied chunk, also for grouped markers", () => {
+    const r = finaliseCitations("A [1, 2].", [{ n: 1, chunkId: "ffffffff-ffff-4fff-8fff-ffffffffffff" }, { n: 2, chunkId: SIX[5].chunkId }], SIX);
+    expect(ids(r)).toEqual([SIX[0].chunkId, SIX[1].chunkId]);
+  });
+
+  it("citations given as bare numbers are accepted like {n}", () => {
+    const r = finaliseCitations("A [2].", [2 as unknown as { n: number; chunkId: string }], SIX);
+    expect(ids(r)).toEqual([SIX[1].chunkId]);
   });
 });
 

@@ -158,7 +158,7 @@ export interface NlHybridHooks {
   answerFromDocs(i: {
     maskedQuestion: string; chunks: NlRetrievedChunk[]; sqlFacts?: { sql: string; total: number; rowsForLlm: object[] };
     language: NlLanguage; ctx: MaskContext; queryId: string;
-  }): Promise<{ answer: string; citations: Array<{ n: number; chunkId: string }>; call: NlCall }>;
+  }): Promise<{ answer: string; citations: Array<{ n: number; chunkId: string }>; call: NlCall; /** AM-RBP17: the one citation re-ask ran */ reasked?: boolean }>;
   /** §4.4: every [n] marker resolvable, every citation referenced */
   finaliseCitations(answer: string, llmCitations: Array<{ n: number; chunkId: string }>, provided: NlRetrievedChunk[]): { answer: string; citations: Array<{ chunkId: string }> };
   /** D-5.6 fixed server text docs.not_found */
@@ -557,7 +557,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     calls.push(a.call);
     const f = hybrid!.finaliseCitations(String(a.answer ?? ""), Array.isArray(a.citations) ? a.citations : [], chunks);
     const step = trace[trace.length - 1];
-    step.detail = { cited: f.citations.map((c) => c.chunkId) };
+    step.detail = { cited: f.citations.map((c) => c.chunkId), ...(a.reasked ? { reasked: true } : {}) };
     return f;
   };
 

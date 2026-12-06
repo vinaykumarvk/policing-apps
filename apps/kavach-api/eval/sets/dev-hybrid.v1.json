@@ -1,0 +1,453 @@
+{
+ "version": 1,
+ "status": "frozen",
+ "dataset": {
+  "seed": 42,
+  "firs": 1000,
+  "profile": "train",
+  "note": "D-SIM-1K (run_id 5b3f7207-a684-55af-82b9-6eee32e01efd) + the D-DOCS public corpus (docs/tests/fixtures/kavach-docs); expected rows computed with expected_sql on exactly this dataset"
+ },
+ "review": {
+  "status": "executor-authored",
+  "note": "DEVELOPMENT set for RB-P17-STABILITY (AM-RBP17), written by the executor from the D-DOCS corpus text and the cctns schema only. Not an oracle: prompts were tuned against it. The SEALED and MIXED sets were not read. Items carry names/places the PII masker replaces. Runner: scripts/dev-hybrid.ts."
+ },
+ "items": [
+  {
+   "id": "DH-01",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs were registered under the NDPS Act, and when did the NDPS Act come into force?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id WHERE s.act_cd = 'NDPS1985'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      12
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5b1e5f80bf451db01aa9d2d0a2f5ed16a013913b11bc1678580b333b1771d74b",
+     "236331557c656b4d539631d090f825971f4721efaab738f94833428088562d09"
+    ],
+    "mustMention": [],
+    "note": "count; doc fact 14 November 1985"
+   }
+  },
+  {
+   "id": "DH-02",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs for sexual offences against children (POCSO) were registered in 2024, and what does the POCSO Act provide for the speedy trial of such cases?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'CAW_POC' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      7
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "e49f174899747e94d2493b4d79219aaa5b26fad4ccdee93ec41a24b49453aa55"
+    ],
+    "mustMention": [],
+    "note": "designated Special Courts"
+   }
+  },
+  {
+   "id": "DH-03",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs were registered in Guntur district in 2024, and what does the BNSS say about giving information of an offence committed outside the police station's area (zero FIR)?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE d.dist_name_en = 'Guntur' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      8
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896",
+     "7d10cbb7628ed8a9a37ba71675feea9b9f25ff3f6afe751351a418ca6baf943a"
+    ],
+    "mustMention": [],
+    "note": "place name; section 173(1)"
+   }
+  },
+  {
+   "id": "DH-04",
+   "category": "MIXED",
+   "language": "en",
+   "question": "In how many FIRs is Duggirala Rajesh named as an accused, and under the BNSS what must the police tell a person they arrest without a warrant?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT fp.fir_id) AS firs FROM cctns.t_fir_person fp JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'ACC' AND p.name_en = 'Duggirala Rajesh'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      9
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "person name masked; section 47"
+   }
+  },
+  {
+   "id": "DH-05",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many arrests were made in Kurnool district in 2024, and how long can the police keep an arrested person before producing them before a Magistrate?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(*) AS arrests FROM cctns.t_arrest a JOIN cctns.m_police_station ps ON ps.ps_cd = a.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE a.arrest_type_cd = 'ARR' AND d.dist_name_en = 'Kurnool' AND a.arrest_dt >= TIMESTAMP '2024-01-01' AND a.arrest_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "arrests"
+    ],
+    "rows": [
+     [
+      5
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "place; 24 hours (section 58)"
+   }
+  },
+  {
+   "id": "DH-06",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs were registered under the IT Act, and when was the Information Technology Act, 2000 notified?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id WHERE s.act_cd = 'ITA2000'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      3
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "fae168dd7d4ffc9d7a5fe833639411ecd386651374e64409a88f1ccfab5df1f7"
+    ],
+    "mustMention": [],
+    "note": "17 October 2000"
+   }
+  },
+  {
+   "id": "DH-07",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many cases of cruelty by husband or relatives were registered in 2024, and when did the Dowry Prohibition Act come into force?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'CAW_CRU' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      32
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "35374c864a3c80be34ad17e5741cda0166965fadc86834d897ab98346ab63ae3"
+    ],
+    "mustMention": [],
+    "note": "1 July 1961"
+   }
+  },
+  {
+   "id": "DH-08",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs for death by negligent driving were registered in 2024, and what does the Motor Vehicles Act regulate?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'RTA_DTH' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      19
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "3b51bdf2187a9c4dd4c6f88a046a2b33278f13fdac5fabfd901fa153336363a1"
+    ],
+    "mustMention": [],
+    "note": "road transport vehicles"
+   }
+  },
+  {
+   "id": "DH-09",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs in West Godavari district are still under investigation, and within how many days must the police inform the informant or victim of the progress of the investigation under the BNSS?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd WHERE d.dist_name_en = 'West Godavari' AND f.fir_status_cd = 'UI'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      23
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "place; ninety days (193(3)(ii))"
+   }
+  },
+  {
+   "id": "DH-10",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs name Karri Ravi as an accused, and what does the BNSS say about bail for a person who apprehends arrest?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT fp.fir_id) AS firs FROM cctns.t_fir_person fp JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'ACC' AND p.name_en = 'Karri Ravi'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      7
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "person name masked; section 482"
+   }
+  },
+  {
+   "id": "DH-11",
+   "category": "MIXED",
+   "language": "en",
+   "question": "How many FIRs were registered in 2024, and who heads the Andhra Pradesh Police force?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      345
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "78eccec1efacda49905dd23c2269a2343699b27630726e8d6334249aae790629"
+    ],
+    "mustMention": [],
+    "note": "excerpt carries a masked person name (the DGP)"
+   }
+  },
+  {
+   "id": "DH-12",
+   "category": "MIXED",
+   "language": "te",
+   "question": "2024లో పోక్సో చట్టం కింద ఎన్ని కేసులు నమోదయ్యాయి, పోక్సో బిల్లును పార్లమెంటు ఎప్పుడు ఆమోదించింది?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id WHERE s.act_cd = 'POCSO2012' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      7
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "e49f174899747e94d2493b4d79219aaa5b26fad4ccdee93ec41a24b49453aa55"
+    ],
+    "mustMention": [],
+    "note": "22 May 2012"
+   }
+  },
+  {
+   "id": "DH-13",
+   "category": "MIXED",
+   "language": "te",
+   "question": "2024లో భర్త లేదా బంధువుల క్రూరత్వం కేసులు ఎన్ని నమోదయ్యాయి, గృహ హింస నుండి మహిళల రక్షణ చట్టాన్ని పార్లమెంటు ఎప్పుడు ఆమోదించింది?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id WHERE cd.crime_head_cd = 'CAW_CRU' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      32
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "e27f097f962f6210996881005565767c483162a8d23299ab80e36f077149ffb8"
+    ],
+    "mustMention": [],
+    "note": "2005 (Telugu document)"
+   }
+  },
+  {
+   "id": "DH-14",
+   "category": "MIXED",
+   "language": "te",
+   "question": "విశాఖపట్నం జిల్లాలో 2024లో మహిళలు, పిల్లలపై నేరాల కేసులు ఎన్ని నమోదయ్యాయి, వరకట్నం అంటే ఏమిటి?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd JOIN cctns.t_crime_details cd ON cd.fir_id = f.fir_id JOIN cctns.m_crime_head h ON h.crime_head_cd = cd.crime_head_cd WHERE coalesce(h.parent_cd, h.crime_head_cd) = 'CAW' AND d.dist_name_en = 'Visakhapatnam' AND f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      2
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "0f0b24d5c9027b75c30a35783ecbe6569f70afdc93eb919770cc9623aa006362",
+     "35374c864a3c80be34ad17e5741cda0166965fadc86834d897ab98346ab63ae3"
+    ],
+    "mustMention": [],
+    "note": "place; Telugu document"
+   }
+  },
+  {
+   "id": "DH-15",
+   "category": "MIXED",
+   "language": "te",
+   "question": "దుగ్గిరాల రాజేష్ ఎన్ని ఎఫ్ఐఆర్‌లలో నిందితుడిగా ఉన్నాడు, అరెస్టు చేసిన వ్యక్తిని ఎన్ని గంటల్లో మేజిస్ట్రేట్ ముందు హాజరుపరచాలి?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT fp.fir_id) AS firs FROM cctns.t_fir_person fp JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'ACC' AND p.name_te = 'దుగ్గిరాల రాజేష్'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      9
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "Telugu person name masked; 24 hours"
+   }
+  },
+  {
+   "id": "DH-16",
+   "category": "MIXED",
+   "language": "te",
+   "question": "కర్నూలు జిల్లాలో ఎన్డీపీఎస్ చట్టం కింద ఎన్ని కేసులు నమోదయ్యాయి, ఎన్డీపీఎస్ చట్టం ఎప్పుడు అమలులోకి వచ్చింది?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT f.fir_id) AS firs FROM cctns.t_fir_registration f JOIN cctns.m_police_station ps ON ps.ps_cd = f.ps_cd JOIN cctns.m_district d ON d.dist_cd = ps.dist_cd JOIN cctns.t_fir_act_section s ON s.fir_id = f.fir_id WHERE s.act_cd = 'NDPS1985' AND d.dist_name_en = 'Kurnool'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      1
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5b1e5f80bf451db01aa9d2d0a2f5ed16a013913b11bc1678580b333b1771d74b",
+     "236331557c656b4d539631d090f825971f4721efaab738f94833428088562d09"
+    ],
+    "mustMention": [],
+    "note": "place; 14 November 1985"
+   }
+  },
+  {
+   "id": "DH-17",
+   "category": "MIXED",
+   "language": "te",
+   "question": "2024లో మొత్తం ఎన్ని ఎఫ్ఐఆర్‌లు నమోదయ్యాయి, జీరో ఎఫ్ఐఆర్ గురించి బీఎన్ఎస్ఎస్ ఏమి చెబుతుంది?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(*) AS firs FROM cctns.t_fir_registration f WHERE f.fir_reg_dt >= TIMESTAMP '2024-01-01' AND f.fir_reg_dt < TIMESTAMP '2025-01-01'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      345
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896",
+     "7d10cbb7628ed8a9a37ba71675feea9b9f25ff3f6afe751351a418ca6baf943a"
+    ],
+    "mustMention": [],
+    "note": "section 173(1)"
+   }
+  },
+  {
+   "id": "DH-18",
+   "category": "MIXED",
+   "language": "te",
+   "question": "గుడివాడ ప్రసాద్ ఎన్ని కేసుల్లో నిందితుడిగా ఉన్నాడు, సోదాలు మరియు జప్తులను వీడియో రికార్డు చేయడం గురించి బీఎన్ఎస్ఎస్ ఏమి చెబుతుంది?",
+   "kind": "mixed",
+   "expected_sql": "SELECT count(DISTINCT fp.fir_id) AS firs FROM cctns.t_fir_person fp JOIN cctns.t_person p ON p.person_id = fp.person_id WHERE fp.role_cd = 'ACC' AND p.name_te = 'గుడివాడ ప్రసాద్'",
+   "expected": {
+    "columns": [
+     "firs"
+    ],
+    "rows": [
+     [
+      7
+     ]
+    ],
+    "orderSensitive": false,
+    "documents": [
+     "5c6a7a4c7180509b203b14e96e5b8f2272631e866b18f99baf58495248f65896"
+    ],
+    "mustMention": [],
+    "note": "Telugu person name masked; section 105"
+   }
+  }
+ ]
+}
