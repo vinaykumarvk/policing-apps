@@ -1,5 +1,5 @@
 # AP KAVACH demo bundle (LLD FR-007 §3.2; NFR-4; AC-007-1; FR-015 R3 WP-7..WP-10). One host, one compose project.
-# SYNTHETIC DATA ONLY (BR-G1; PPB-001 open: no real data may reach a cloud LLM until the Telugu-name masking gap closes).
+# SYNTHETIC DATA ONLY (BR-G1; PPB-001 closed 2026-12-06; cloud LLM use stays synthetic/public-data only under UD-001).
 #
 #   ./gen-env.sh <public-host>      # .env (contract variable names only) + secrets/ + tls/ (never committed)
 #   ./install.sh --with-alt --dry-run-no 1

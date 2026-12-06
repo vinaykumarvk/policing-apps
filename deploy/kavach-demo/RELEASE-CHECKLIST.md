@@ -46,11 +46,11 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 
 | ID | Blocker | Effect on this release |
 |---|---|---|
-| PPB-001 | Telugu-name masking gap (FR-004/005): no real data to a cloud LLM until closed | bundle runs **synthetic data only**; record the PPB-001 decision before any real data |
+| PPB-001 | Telugu-name masking gap (FR-004/005): no real data to a cloud LLM until closed | bundle runs **synthetic data only**; record the PPB-001 decision before any real data **Closed 2026-12-06** (operator gate; residual risks accepted, see manifest). Cloud LLM use stays limited to synthetic/public data under UD-001. |
 | PPB-002 | **Fixed (AM-PPB002)**: the logout deny-list (`kavach.session_revocation`) and every kavach-api rate limiter (`kavach.rate_limit_counter`) live in the kavach DB (migration 015), shared by all replicas, fail closed (503 `AUTH_STATE_UNAVAILABLE`); the domain sign-off limiters use `ai_signoff_rate_limit` (ai-signoff 004, P11 S4). `TRUST_PROXY` = kavach-proxy (172.30.19.10) verified | the bundle still runs one replica. O-8 sticky sessions are **no longer needed for the deny-list or rate limits**; they are needed only for the in-process delegation store (cross-app sign-off, not configured in this bundle; without them a second replica loses only the `/auth/me` display name) |
-| PPB-003 | Domain apps still accept `Authorization: Bearer` session tokens; browser sessions must become cookie-only (P12 E-3) | domain apps are not in the bundle; blocker before their production use |
-| PPB-004 | `POST /api/v1/reports/generate/pdf` (social-media, dopams) renders arbitrary markdown without sign-off, role guard, watermark or audit | not in the bundle; blocker before production |
-| PPB-005 | Social-media `AUTO_ACCEPTED` classification drives alert auto-creation without sign-off (P12 E-4) | not in the bundle; decide gating before production |
+| PPB-003 | Domain apps still accept `Authorization: Bearer` session tokens; browser sessions must become cookie-only (P12 E-3) | domain apps are not in the bundle; blocker before their production use **Closed 2026-12-06 (AM-PPB003)**: domain sessions are cookie-only. |
+| PPB-004 | `POST /api/v1/reports/generate/pdf` (social-media, dopams) renders arbitrary markdown without sign-off, role guard, watermark or audit | not in the bundle; blocker before production **Closed 2026-12-06 (AM-PPB004)**: role guard, DRAFT watermark, audit, limits. |
+| PPB-005 | Social-media `AUTO_ACCEPTED` classification drives alert auto-creation without sign-off (P12 E-4) | not in the bundle; decide gating before production **Closed 2026-12-06 (AM-PPB005)**: AI-draft alerts need classification sign-off. |
 
 ## D. Accepted risks (manifest `accepted_risks`)
 
@@ -72,7 +72,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 
 | ID | Finding | Disposition |
 |---|---|---|
-| F-1 | kavach-api `POST /api/v1/auth/platform-sso` answers a rate-limited caller with the `RATE_LIMITED` body but HTTP 200 (domain apps return 429); the request is still blocked | open — contract says 429; fix in kavach auth error mapping |
+| F-1 | kavach-api `POST /api/v1/auth/platform-sso` answers a rate-limited caller with the `RATE_LIMITED` body but HTTP 200 (domain apps return 429); the request is still blocked | open — contract says 429; fix in kavach auth error mapping **Closed 2026-12-06 (PPB-006)**: 429 RATE_LIMITED. |
 | F-2 | `apps/kavach-ui/nginx.conf` Martin location regex was unquoted (`{1,2}`), so the kavach-ui container could not start | **fixed in P19** (quoted regex; container smoke: `/kavach/` 200, `/tiles/martin/catalog` 404) |
 | F-3 | Port-80 redirect carries nginx's 164-byte default redirect page; TC-083 says "empty body" while WP-7 fixes the block to `return 308` only | escalated (E-3) — no content is served |
 | F-4 | `minio/minio`, `minio/mc` images no longer pullable | escalated (E-2); from-source override provided |

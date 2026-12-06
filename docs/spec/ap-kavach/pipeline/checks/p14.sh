@@ -29,12 +29,20 @@ EVAL_ENV=$(bash "$EE" up 2>"$CHECK_LOG_DIR/eval-env.log") || { EVAL_ENV=""; red 
 run_ok P14-X2 "eval MIXED (10/10, route accuracy >= 90%)" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run eval -- --set MIXED"
 # P14-X3  PARTIAL oracle: the review export exists and the reviewer footer is filled with 0 errors (lld/FR-006.md §IMAGES10).
 #   Whether the reviewer's judgement is right stays with the human gate.
-latest=$(ls -1 docs/reviews/kavach-image-review-*.md 2>/dev/null | tail -1)
-if [ -n "$latest" ]; then
-  grn "P14-X3 review export $latest"
-  grep -qE 'Reviewer: *[^_ ][^ ]' "$latest" && grn "P14-X3 reviewer named" || red "P14-X3 reviewer name not filled in $latest"
-  grep -qE 'Total factual errors: *0([^0-9]|$)' "$latest" && grn "P14-X3 total factual errors recorded as 0" || red "P14-X3 'Total factual errors: 0' not recorded in $latest"
-else red "P14-X3 no docs/reviews/kavach-image-review-*.md (run eval --set IMAGES10 --export docs/reviews/ then human review)"; fi
+#   Tightened 2026-12-06 (kits README inconsistency 2): a review marked NON-HUMAN never satisfies X3, and every
+#   review file is considered (not only the alphabetically last one), so a "-human" file is not shadowed.
+reviews=$(ls -1 docs/reviews/kavach-image-review-*.md 2>/dev/null)
+if [ -z "$reviews" ]; then
+  red "P14-X3 no docs/reviews/kavach-image-review-*.md (run eval --set IMAGES10 --export docs/reviews/ then human review)"
+else
+  human_ok=""
+  for f in $reviews; do
+    grep -q 'NON-HUMAN' "$f" && { grn "P14-X3 $f is a NON-HUMAN review (does not count)"; continue; }
+    grep -qE 'Reviewer: *[^_ ][^ ]' "$f" && grep -qE 'Total factual errors: *0([^0-9]|$)' "$f" && human_ok="$f"
+  done
+  [ -n "$human_ok" ] && grn "P14-X3 human review $human_ok: reviewer named, total factual errors 0" \
+    || red "P14-X3 no human-signed image review (reviewer named, 'Total factual errors: 0', not marked NON-HUMAN) — see docs/reviews/kits/kit-1-image-review.md"
+fi
 # P14-X4
 run_ok P14-X4 "playwright retrieval-trace + image-analysis" "npx playwright test --config=e2e/playwright.kavach.config.ts retrieval-trace image-analysis"
 

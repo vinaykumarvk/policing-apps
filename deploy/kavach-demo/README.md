@@ -1,8 +1,8 @@
 # AP KAVACH demo bundle — operator runbook
 
 LLD FR-007 §6 (runbook), FR-015 R3 (WP-7..WP-10). One Ubuntu 24.04 VM, one Docker Compose project, < 2 h from a fresh
-VM to rehearsal-ready (AC-007-1, NFR-4). **Synthetic data only** (BR-G1): PPB-001 is open — no real case data may reach a
-cloud LLM until the Telugu-name masking gap is closed. Telugu UI copy and Telugu rehearsal questions are **draft** until
+VM to rehearsal-ready (AC-007-1, NFR-4). **Synthetic data only** (BR-G1): PPB-001 closed 2026-12-06, but the demo stays on synthetic
+data: cloud LLM use is limited to synthetic/public data (UD-001). Telugu UI copy and Telugu rehearsal questions are **draft** until
 the Telugu native review is signed.
 
 Release sign-off steps (TLS, LUKS2, ports, Timescale, audit, blockers) are in [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md).
