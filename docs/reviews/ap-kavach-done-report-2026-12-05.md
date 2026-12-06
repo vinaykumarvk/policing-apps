@@ -150,7 +150,7 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
   - AR-P12-3: 403 instead of 404 for out-of-scope IDs;
   - UD-001: cloud LLM image tests, revisit before production.
 - **Deferred to pre-production (blockers):**
-  - PPB-001: Telugu-name masking gap. No real data may go to a cloud LLM until it is closed.
+  - PPB-001: CLOSED 2026-12-06 at the operator gate. Masker v4 verified (P08 green, SEALED 49/50, MIXED 7/7/6 vs old masker 9/9/7/8); residual risks accepted (AM-PPB001-4: ambiguous Telugu words typed alone, lower-case Latin names outside the gazetteer, English words as names, lone Telugu given name in documents, hand-written word lists). The MIXED citation drop moves to RB-P17-STABILITY.
   - PPB-002: in-memory deny-list and rate limiter in kavach-api; needs a shared store before running more than one replica.
   - PPB-003: domain apps still accept Bearer session tokens.
   - PPB-004: `/reports/generate/pdf` has no gate, role check or audit.

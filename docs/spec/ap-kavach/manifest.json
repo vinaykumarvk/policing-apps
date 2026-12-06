@@ -634,7 +634,9 @@
   "pre_production_blockers": [
     {
       "id": "PPB-001",
-      "text": "Close the Telugu-name masking gap (FR-004/005) before any real data reaches a cloud LLM"
+      "text": "Close the Telugu-name masking gap (FR-004/005) before any real data reaches a cloud LLM",
+      "status": "closed 2026-12-06 (operator gate, residual risks accepted)",
+      "closure": "SU-PII-MASKER v4 merged (e24e28f): Telugu default-deny in strict mode, document mode needs name evidence, explicit master-table allow-list, embed textKind. Verified 2026-12-06 with Gemini 3.1 Pro: P08 green, SEALED 49/50, MIXED 7/7/6 (old masker 9/9/7/8). Accepted residual risks (AM-PPB001-4): a Telugu name that is also an ordinary word or place name typed alone; lower-case Latin names outside the gazetteer; English words used as names; a lone Telugu given name in document text with no name evidence; hand-written word lists (DEP-DATA-PII-WORDLISTS). The MIXED drop is the DOCS_ANSWER no-citation weakness, tracked under RB-P17-STABILITY. UD-001 data rules are unchanged."
     },
     {
       "id": "PPB-002",
