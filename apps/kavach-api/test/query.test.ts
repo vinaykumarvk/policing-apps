@@ -551,7 +551,7 @@ describe("TC-004-12 / TC-004-13 sync-prompts (fresh kavach DB)", () => {
       await runKavachMigrations(mig, () => undefined);
       cpSync(path.join(REPO, "apps/kavach-api/prompts"), dir, { recursive: true });
       const first = await syncPrompts(mig, { dir, log: () => undefined });
-      expect(first.inserted.sort()).toEqual(["ANSWER_RATIONALE@1", "DOCS_ANSWER@1", "HYBRID_ROUTER@1", "NL_TO_SQL@1", "VISION_ANALYSIS@1"]); // + FR-005/006 prompts (P14)
+      expect(first.inserted.sort()).toEqual(["ANSWER_RATIONALE@1", "DOCS_ANSWER@1", "DOCS_ANSWER@2", "HYBRID_ROUTER@1", "NL_TO_SQL@1", "VISION_ANALYSIS@1"]); // + FR-005/006 prompts (P14); DOCS_ANSWER@2 (AM-RBP17)
       expect((await syncPrompts(mig, { dir, log: () => undefined })).inserted).toEqual([]);
       // edited without a version bump
       const v1 = path.join(dir, "NL_TO_SQL.v1.txt");
