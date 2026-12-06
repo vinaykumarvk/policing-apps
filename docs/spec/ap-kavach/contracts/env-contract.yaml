@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 10
+  version: 11
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -38,6 +38,9 @@ rules:
     KAFKA_LOG_DIRS) — except KAFKA_AUTO_CREATE_TOPICS_ENABLE, which is a contract setting and listed. MinIO and PostgreSQL image variables that
     carry secrets are listed (LLD FR-007 A-2).
   pattern_connector_mode: CONNECTOR_MODE_<NAME> per connector (requirements §0.5); only CONNECTOR_MODE_CCTNS exists in this phase.
+  pattern_llm_hedge: 'LLM_HEDGE_AFTER_MS_<USE_CASE> (AM-NFR1-HEDGE, contract v11) is read with a computed name by packages/api-core/src/llm/hedge.ts
+    for the llmRoute use cases; the four KAVACH generative use cases are listed individually below. Any other <USE_CASE> defaults to 0 (no hedge);
+    EMBEDDING and VISION_ANALYSIS are never hedged whatever the variable says.'
   origin_values:
     architecture.md §6: listed in architecture §6/§5
     existing code: already read by existing code
@@ -425,6 +428,114 @@ variables:
   origin: conductor amendment 2026-12-05 (Gemini 3.x thinking tokens count against maxOutputTokens; measured 400-1200 thought tokens per NL-to-SQL call)
   description: 'generationConfig.thinkingConfig.thinkingLevel sent to Gemini 3.x models only (low | medium | high); unset = low. Ignored for other models and providers.'
   example: low
+- id: ENV-LLM_HEDGE_ENABLED
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_ENABLED
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: 'true'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Global kill switch for hedged gateway requests (AM-NFR1-HEDGE). false | 0 | off | no turns hedging off for every use case; anything else (or unset) leaves it on with the per-use-case thresholds below.'
+  example: 'false'
+- id: ENV-LLM_HEDGE_MAX_INFLIGHT
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_MAX_INFLIGHT
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: '3'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Process-wide cap on hedge requests in flight (integer >= 1; invalid -> 3). At the cap no new hedge is sent, so a provider-wide slowdown cannot double the load.'
+  example: '3'
+- id: ENV-LLM_HEDGE_AFTER_MS_NL_TO_SQL
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_AFTER_MS_NL_TO_SQL
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: '8000'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Hedge threshold for NL_TO_SQL (ms since the round started; 0 = never hedge this use case; invalid -> default 8000). A call with no reply by then gets ONE identical second request (same masked payload); first reply wins, the other is aborted; shared deadline (never extends the call).'
+  example: '8000'
+- id: ENV-LLM_HEDGE_AFTER_MS_ANSWER_RATIONALE
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_AFTER_MS_ANSWER_RATIONALE
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: '8000'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Hedge threshold for ANSWER_RATIONALE (ms since the round started; 0 = never hedge this use case; invalid -> default 8000). A call with no reply by then gets ONE identical second request (same masked payload); first reply wins, the other is aborted; shared deadline (never extends the call).'
+  example: '8000'
+- id: ENV-LLM_HEDGE_AFTER_MS_DOCS_ANSWER
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_AFTER_MS_DOCS_ANSWER
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: '8000'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Hedge threshold for DOCS_ANSWER (ms since the round started; 0 = never hedge this use case; invalid -> default 8000). A call with no reply by then gets ONE identical second request (same masked payload); first reply wins, the other is aborted; shared deadline (never extends the call).'
+  example: '8000'
+- id: ENV-LLM_HEDGE_AFTER_MS_HYBRID_ROUTER
+  version: 1
+  source_requirement:
+  - NFR-1
+  - INT-LLM-GATEWAY
+  depends_on:
+  - INT-LLM-GATEWAY
+  - SU-GATEWAY-ROUTES
+  status: active
+  name: LLM_HEDGE_AFTER_MS_HYBRID_ROUTER
+  services:
+  - kavach-api
+  kind: config
+  required: optional
+  default: '6000'
+  origin: phased-plan.yaml AM-NFR1-HEDGE (operator decision 2026-12-06, NFR-1 tail latency)
+  description: 'Hedge threshold for HYBRID_ROUTER (ms since the round started; 0 = never hedge this use case; invalid -> default 6000). A call with no reply by then gets ONE identical second request (same masked payload); first reply wins, the other is aborted; shared deadline (never extends the call).'
+  example: '6000'
 - id: ENV-AUTH_DIRECT_LOGIN
   version: 3
   source_requirement:

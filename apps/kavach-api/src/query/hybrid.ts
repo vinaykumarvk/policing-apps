@@ -90,6 +90,8 @@ export function buildHybridHooks(d: HybridDeps): NlHybridHooks {
         citations: Array.isArray(r.data.citations) ? r.data.citations : [],
       });
       let r = await call(parts);
+      // AM-NFR1-HEDGE: a hedge on the first call or the re-ask is recorded on the DOCS_ANSWER step detail
+      let hedge = r.hedge;
       let out = norm(r);
       let reasked = false;
       if (docsNeedsReask(out.answer, out.citations, i.chunks)) {
@@ -101,12 +103,13 @@ export function buildHybridHooks(d: HybridDeps): NlHybridHooks {
             { type: "text", source: "template", text: REASK_TEXT },
           ]);
           out = norm(r);
+          hedge = r.hedge ?? hedge;
         } catch (err) {
           // a failed re-ask keeps the first (uncited) reply: the pipeline then answers as without the re-ask
           if (!isLlmUnavailableError(err)) throw err;
         }
       }
-      return { ...out, reasked, call: { promptVersion: r.promptVersion, provider: r.provider, model: r.model } };
+      return { ...out, reasked, call: { promptVersion: r.promptVersion, provider: r.provider, model: r.model, ...(hedge ? { hedge } : {}) } };
     },
     finaliseCitations: (answer, llmCitations, provided) => finaliseCitations(answer, llmCitations, provided),
     docsNotFound: (language) => serverMessage("docs.not_found", language),

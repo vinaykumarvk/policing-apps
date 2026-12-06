@@ -14,6 +14,7 @@ import type { QueryFn } from "../types";
 import { LlmCallAbortedError, LlmUnavailableError, type LlmUnavailableCause } from "./errors";
 import { maskWithContext, sha256Hex, type MaskContext } from "./pii-masker";
 import { logInfo, logWarn } from "../logging/logger";
+import { hedgePolicy, hedgedFetch, type HedgeInfo } from "./hedge";
 
 // ── shared constants (also used by llm-provider.ts and vision.ts) ───────────
 
@@ -63,6 +64,8 @@ export interface RouteCallResult<T> {
   model: string;
   latencyMs: number;
   inputSha256: string;
+  /** AM-NFR1-HEDGE: present only when a hedge request was sent; which request's reply was used */
+  hedge?: HedgeInfo;
 }
 
 export interface PredictionRow {
@@ -89,7 +92,11 @@ export interface GatewayInternals {
   loadDefaultConfig(): Promise<LlmProviderConfig | null>;
   getSystemPromptVersioned(useCase: LlmUseCase): Promise<{ text: string; version: number } | null>;
   adapters: Record<string, LlmProviderAdapter>;
-  circuit: { isOpen(host: string): boolean; failure(host: string): void; success(host: string): void };
+  circuit: {
+    isOpen(host: string): boolean; failure(host: string): void; success(host: string): void;
+    /** AM-NFR1-HEDGE: closed = no unrecovered failure; half-open = failures below the threshold or the first call after a cooldown */
+    state?(host: string): "closed" | "half-open" | "open";
+  };
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -286,14 +293,34 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
   let failCause: LlmUnavailableCause | null = null;
   let data: T | undefined;
   let aborted: CallerAborted | null = req.signal?.aborted ? new CallerAborted(false) : null;
+  // AM-NFR1-HEDGE: at most one hedge per llmRoute call (the repair round never hedges once round 0 did)
+  const policy = hedgePolicy(g.env, useCase);
+  let hedge: HedgeInfo | undefined;
+  const logHedgeLoser = (loser: "original" | "hedge") => {
+    // the aborted loser had left the process (may be billed): one row, never a failure, circuit untouched
+    logRoutePrediction(g.queryFn, {
+      provider, model, useCase, entityType: req.entityType, entityId: req.entityId,
+      prediction: { hedged: true, aborted: true, request: loser },
+      latencyMs: Date.now() - start, fallbackUsed: false, promptVersion, inputSha256,
+    });
+  };
 
   for (let round = 0; round < 2 && !aborted; round++) {
     const messages: LlmMessage[] = round === 0 ? baseMessages : [...baseMessages, { role: "user", content: REPAIR_PROMPT }];
+    // built ONCE per round: a hedge sends this very url / headers / body (same masked payload, same parameters)
     const { url, headers, body } = adapter.buildRequest(config, messages, req.maxTokens, req.temperature, { jsonMode: true });
     let json: unknown;
     try {
-      json = await typedFetch(g, url, headers, body, timeoutMs, maxRetries, req.signal);
+      const r = await hedgedFetch(g, url, headers, body, timeoutMs, maxRetries, req.signal, policy && !hedge ? {
+        policy,
+        breakerClosed: () => !g.circuit.isOpen(host) && (g.circuit.state?.(host) ?? "closed") === "closed",
+        onLoserAborted: logHedgeLoser,
+      } : null);
+      json = r.json;
+      if (r.hedge) hedge = r.hedge;
     } catch (err) {
+      const h = (err as { hedge?: HedgeInfo } | null)?.hedge;
+      if (h) hedge = h;
       // AM-NFR1-PAR: a caller abort is not a provider failure — the circuit is not charged
       if (err instanceof CallerAborted) { aborted = new CallerAborted(err.sent || round > 0); break; }
       g.circuit.failure(host);
@@ -322,24 +349,24 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
     if (aborted.sent) {
       logRoutePrediction(g.queryFn, {
         provider, model, promptTokens: promptTokens || undefined, outputTokens: outputTokens || undefined, useCase,
-        entityType: req.entityType, entityId: req.entityId, prediction: { aborted: true },
+        entityType: req.entityType, entityId: req.entityId, prediction: { aborted: true, ...(hedge ? { hedge } : {}) },
         latencyMs, fallbackUsed: false, promptVersion, inputSha256,
       });
     }
-    logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, aborted: true, sent: aborted.sent });
+    logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, aborted: true, sent: aborted.sent, ...(hedge ? { hedge } : {}) });
     throw new LlmCallAbortedError(useCase, promptVersion, aborted.sent);
   }
   // 7. prediction log — always, success or failure
   logRoutePrediction(g.queryFn, {
     provider, model, promptTokens: promptTokens || undefined, outputTokens: outputTokens || undefined, useCase,
     entityType: req.entityType, entityId: req.entityId,
-    prediction: { content: maskForLog(lastContent, ctx).slice(0, 2000) },
+    prediction: { content: maskForLog(lastContent, ctx).slice(0, 2000), ...(hedge ? { hedge } : {}) },
     latencyMs, fallbackUsed: failCause !== null, promptVersion, inputSha256,
   });
-  logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, ok: failCause === null, cause: failCause ?? undefined });
+  logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, ok: failCause === null, cause: failCause ?? undefined, ...(hedge ? { hedge } : {}) });
 
   if (failCause !== null || data === undefined) {
-    throw new LlmUnavailableError(useCase, promptVersion, provider, model, failCause ?? "BAD_SHAPE");
+    throw new LlmUnavailableError(useCase, promptVersion, provider, model, failCause ?? "BAD_SHAPE", hedge ? { hedge } : undefined);
   }
-  return { data, promptVersion, provider, model, latencyMs, inputSha256 };
+  return { data, promptVersion, provider, model, latencyMs, inputSha256, ...(hedge ? { hedge } : {}) };
 }

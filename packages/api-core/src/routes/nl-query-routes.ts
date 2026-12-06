@@ -19,6 +19,7 @@ import type { QueryFn } from "../types";
 import type { LlmProvider, LlmTextPart, LlmUseCase } from "../llm/llm-provider";
 import { isLlmCallAbortedError, isLlmUnavailableError } from "../llm/errors";
 import type { RouteCallResult } from "../llm/route-call";
+import type { HedgeInfo } from "../llm/hedge";
 import {
   createMaskContext, maskWithContext, maskRows, unmaskForCaller, addKnownValue, type MaskContext, type PiiKind,
 } from "../llm/pii-masker";
@@ -163,7 +164,8 @@ export interface NlQueryLogEntry {
   promptVersion: string; model: string; latencyMs: number;
 }
 /** One gateway call of a pipeline step (prompt version + provider + model; logged in query_log). */
-export interface NlCall { promptVersion: string; provider: string; model: string }
+/** hedge (AM-NFR1-HEDGE): present when the gateway sent a hedge request for this call — recorded on the step detail */
+export interface NlCall { promptVersion: string; provider: string; model: string; hedge?: HedgeInfo }
 export interface NlRetrievedChunk { chunkId: string; documentId: string; title: string; page: number | null; content: string; score: number }
 /** LLD FR-005 §5 HybridHooks (+ citation post-processing and the fixed not-found text, both kavach-owned). */
 export interface NlHybridHooks {
@@ -508,7 +510,9 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       return { ok: true, value: r, entry: { step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, ...(detail ? { detail: detail(r) } : {}) } };
     } catch (err) {
       const error = isLlmUnavailableError(err) ? `LLM_UNAVAILABLE ${err.cause}` : isLlmCallAbortedError(err) ? "ABORTED" : "failed";
-      return { ok: false, err, entry: { step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error } } };
+      // AM-NFR1-HEDGE: a failed call that had been hedged says so (both requests failed: winner "none")
+      const hedge = isLlmUnavailableError(err) ? (err.detail as { hedge?: HedgeInfo } | undefined)?.hedge : undefined;
+      return { ok: false, err, entry: { step, startedAt: startedAt.toISOString(), durationMs: Date.now() - s, detail: { error, ...(hedge ? { hedge } : {}) } } };
     }
   };
   const commit = <T>(m: Measured<T>): T => {
@@ -625,7 +629,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     if (!m.ok) commit(m);
     const a = (m as { value: DocsOut }).value;
     const f = hybrid!.finaliseCitations(String(a.answer ?? ""), Array.isArray(a.citations) ? a.citations : [], chunks);
-    m.entry.detail = { cited: f.citations.map((c) => c.chunkId), ...(a.reasked ? { reasked: true } : {}) };
+    m.entry.detail = { cited: f.citations.map((c) => c.chunkId), ...(a.reasked ? { reasked: true } : {}), ...(a.call?.hedge ? { hedge: a.call.hedge } : {}) };
     commit(m);
     calls.push(a.call);
     return f;
@@ -682,7 +686,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
         maskContext: ctx, temperature: 0, maxTokens: 1024, timeoutMs: 8000,
         entityType: "kavach.query_log", entityId: queryId,
         ...(signal ? { signal } : {}),
-      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs, ...(r.hedge ? { hedge: r.hedge } : {}) }));
 
     // 4. ROUTE (FR-005 hybrid hook, D-5.1; without it the route is fixed to SQL).
     // AM-NFR1-PAR speculative start: when the route is AUTO and the hook reaches its LLM stage (rules 1–2 did not
@@ -703,7 +707,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       try {
         d = await timed("ROUTE", () => hybrid.decide({
           maskedQuestion, requested, dict, ctx, language, ...(parallel && deps.speculativeStart !== false && requested === "AUTO" ? { onLlmStage: startSpeculation } : {}),
-        }), (r) => ({ route: r.route, reason: r.reason, rule: r.rule }));
+        }), (r) => ({ route: r.route, reason: r.reason, rule: r.rule, ...(r.call?.hedge ? { hedge: r.call.hedge } : {}) }));
       } catch (err) {
         // finish() discards (aborts) any speculative work: nothing of it reaches the response, query_log or rows
         if (isLlmUnavailableError(err)) return await unavailable(err, "HYBRID_ROUTER");
@@ -848,7 +852,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
         schema: { required: ["answer", "rationale", "language"], types: { answer: "string", rationale: "string", language: "string" } },
         maskContext: ctx, temperature: 0.2, maxTokens: 1024, timeoutMs: 8000,
         entityType: "kavach.query_log", entityId: queryId,
-      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs }));
+      }), (r) => ({ promptVersion: r.promptVersion, latencyMs: r.latencyMs, ...(r.hedge ? { hedge: r.hedge } : {}) }));
     } catch (err) {
       // rows are NOT returned when the rationale fails (§5 row 1)
       rowsSample = maskRows(rows, hints, ctx, scopeNode);

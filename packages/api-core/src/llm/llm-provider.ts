@@ -279,7 +279,7 @@ const ADAPTERS: Record<string, LlmProviderAdapter> = {
 
 // ── Circuit Breaker (per host) ───────────────────────────────────────────────
 
-const circuitState: Record<string, { failures: number; openUntil: number }> = {};
+const circuitState: Record<string, { failures: number; openUntil: number; probing?: boolean }> = {};
 const CB_THRESHOLD = 5;
 const CB_COOLDOWN_MS = 60_000;
 
@@ -289,8 +289,19 @@ function isCircuitOpen(host: string): boolean {
   if (s.failures >= CB_THRESHOLD && Date.now() < s.openUntil) return true;
   // Reset only when a cooldown has elapsed. (Before P08 this reset ran whenever openUntil was 0, i.e. before every
   // call, so consecutive failures never accumulated and the breaker could not open.)
-  if (s.openUntil > 0 && Date.now() >= s.openUntil) { s.failures = 0; s.openUntil = 0; }
+  if (s.openUntil > 0 && Date.now() >= s.openUntil) { s.failures = 0; s.openUntil = 0; s.probing = true; }
   return false;
+}
+
+/**
+ * AM-NFR1-HEDGE breaker state for the hedge gate: open while the cooldown runs; half-open when the host has failures
+ * not yet cleared by a success, or after a cooldown until the first success; closed otherwise.
+ */
+function circuitStateOf(host: string): "closed" | "half-open" | "open" {
+  if (isCircuitOpen(host)) return "open";
+  const s = circuitState[host];
+  if (!s) return "closed";
+  return s.failures > 0 || s.probing ? "half-open" : "closed";
 }
 
 function recordFailure(host: string) {
@@ -303,7 +314,7 @@ function recordFailure(host: string) {
 }
 
 function recordSuccess(host: string) {
-  if (circuitState[host]) circuitState[host].failures = 0;
+  if (circuitState[host]) { circuitState[host].failures = 0; circuitState[host].probing = false; }
 }
 
 // ── Resilient Fetch ──────────────────────────────────────────────────────────
@@ -649,7 +660,7 @@ export function createLlmProvider(deps: LlmProviderDeps): LlmProvider {
     loadDefaultConfig,
     getSystemPromptVersioned,
     adapters: ADAPTERS,
-    circuit: { isOpen: isCircuitOpen, failure: recordFailure, success: recordSuccess },
+    circuit: { isOpen: isCircuitOpen, failure: recordFailure, success: recordSuccess, state: circuitStateOf },
   };
 
   return {

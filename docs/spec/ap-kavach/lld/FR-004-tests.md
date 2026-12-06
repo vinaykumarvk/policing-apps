@@ -148,3 +148,21 @@ SELECT count(*) FROM cctns_scope.txn_scope WHERE bound_at < now() - interval '1 
 - [x] External failure — gateway before and after execution, query DB down
 - [x] Scope / injection — TC-004-59..65
 - [x] SQL invariants defined
+
+## Amendment AM-NFR1-HEDGE test cases (unit, `packages/api-core/src/__tests__/llm-hedge.test.ts`; fake provider = the real gateway over a fetch stub whose n-th request answers after a scripted delay / hangs / fails and honours the AbortSignal; thresholds via the env seam)
+| ID | Case | Expected |
+|---|---|---|
+| TC-004-H01 | policy | defaults per use case; EMBEDDING / VISION_ANALYSIS / other use cases never hedge; overrides, 0 = off, invalid → default; LLM_HEDGE_ENABLED=false/0/off/no → off; deadline = (retries+1)·timeout + Σ backoff |
+| TC-004-H02 | slow original | hedge sent after the threshold; first successful reply (the hedge) used; original aborted; `hedge {hedged, winner: "hedge", firedAfterMs}` |
+| TC-004-H03 | original wins after the hedge fired | winner "original"; hedge aborted |
+| TC-004-H04 | aborted loser | one prediction row `{hedged, aborted, request}` with fallback_used false; 7 consecutive hedged calls leave the breaker closed (still hedging) |
+| TC-004-H05 | fast reply | no hedge, one request, no `hedge` on result or log row |
+| TC-004-H06 | breaker half-open / open | no hedge after an unrecovered failure; open → CIRCUIT_OPEN, nothing sent |
+| TC-004-H07 | in-flight cap | LLM_HEDGE_MAX_INFLIGHT=1, two slow concurrent calls → exactly one hedge |
+| TC-004-H08 | shared deadline | both hang → TIMEOUT at the original deadline (not threshold + timeout); < 1 s left at the threshold → no hedge |
+| TC-004-H09 | both fail | the original chain's cause (UPSTREAM_STATUS, not the hedge's TIMEOUT); sends = max_retries + 2; one failure row |
+| TC-004-H10 | original fails while the hedge is in flight | the hedge's reply is used |
+| TC-004-H11 | masking | hedge url / headers / body byte-identical to the original; no canary phone / name in either payload or any log row; one input_sha256 |
+| TC-004-H12 | one hedge per call | the repair round does not hedge after round 0 did |
+| TC-004-H13 | kill switch / caller abort | LLM_HEDGE_ENABLED=false → never hedged; caller abort during a hedge → both aborted, LlmCallAbortedError, breaker closed |
+| TC-004-H14 | trace + query_log | runNlQuery NL_TO_SQL step detail (response trace and the logged trace) carries `hedge {hedged, winner}`; an unhedged step carries none |

@@ -124,6 +124,8 @@ export { LlmUnavailableError, isLlmUnavailableError, LlmCallAbortedError, isLlmC
 export type { LlmUnavailableCause } from "./llm/errors";
 export { renderPrompt, JSON_INSTRUCTION, REPAIR_PROMPT } from "./llm/route-call";
 export type { RouteCallRequest, RouteCallResult, JsonSchemaLite, JsonFieldType } from "./llm/route-call";
+export { hedgePolicy, HEDGE_DEFAULT_AFTER_MS, HEDGE_DEFAULT_MAX_INFLIGHT } from "./llm/hedge";
+export type { HedgeInfo, HedgePolicy } from "./llm/hedge";
 export {
   createMaskContext, maskWithContext, maskRows, unmaskForCaller, maskText, addKnownValue, isWithinScope,
 } from "./llm/pii-masker";
