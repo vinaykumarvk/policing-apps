@@ -82,6 +82,8 @@ export async function responseNeedsDecision(res: Response): Promise<boolean> {
   try {
     const body = await res.clone().json();
     const code = typeof body?.error === "string" ? body.error : body?.error?.code;
+    // AM-PPB005: an AI-draft refusal is not a request for this action's decision — the classification needs sign-off
+    if (code === "AI_GATE_SIGNOFF_REQUIRED" && body?.aiDraft) return false;
     if (code === "AI_GATE_SIGNOFF_REQUIRED") return true;
     if (code === "VALIDATION_ERROR" && /decision|basis/i.test(String(body?.message ?? ""))) return true;
   } catch {

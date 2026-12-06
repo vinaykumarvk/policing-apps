@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 11
+  version: 12
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -11,6 +11,7 @@ contract:
   - AC-012-5
   - NFR-5
   - AM-PPB004 (row AUTH-LEG-019, 2026-12-06)
+  - AM-PPB005 (row AUTH-LEG-020, 2026-12-06; v12 — renumbered from a parallel AUTH-LEG-019 at merge)
   depends_on:
   - CONTRACT-API
   status: active
@@ -28,6 +29,7 @@ http_status_rules:
   out_of_scope_single_resource: 404
   out_of_scope_target_on_write: 403
   bearer_session_on_domain_app: 401   # SESSION_COOKIE_REQUIRED (AM-PPB003)
+  ai_draft_alert_action: 409          # AI_GATE_SIGNOFF_REQUIRED on social-media AI draft alerts, any role (AM-PPB005)
 session_transport:
   id: AM-PPB003
   version: 1
@@ -1766,6 +1768,44 @@ rows:
     svc_analytics: deny
     svc_ci: deny
   notes: Existing guard and entity scoping; amended response (status, mapping_source, ai_output_id).
+- id: AUTH-LEG-020
+  version: 1
+  source_requirement:
+  - AC-012-5
+  - AC-012-6
+  - AM-PPB005
+  depends_on:
+  - API-LEG-020
+  - SR-SIGNER
+  status: active
+  operationId: smAiDraftAlertSignoff
+  method: POST
+  path: /api/v1/alerts/{id}/ai-draft/signoff
+  service:
+  - social-media-api
+  auth: protected
+  scope_rule: SR-SIGNER
+  audit_action: signoff.submit
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: deny
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: 'AM-PPB005: SR-SIGNER on the RISK_FLAG output of the alert''s classification (min rank 3; node = the classification
+    entity''s unit, else the state node). The same sign-off is reachable through API-SIGN-003 / API-SIGN-006 (federated queue).'
 - id: AUTH-SIGN-006
   version: 1
   source_requirement:

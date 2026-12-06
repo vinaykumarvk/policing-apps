@@ -4,6 +4,8 @@ import { Alert as AlertUI, Badge, Button, Field, Input, ProgressBar, Select, Tab
 import { apiBaseUrl, SMAlert } from "../types";
 import SignoffDecisionForm, { responseNeedsDecision, transitionDecisions, type SignoffBody, type SignoffDecision } from "../components/SignoffDecisionForm";
 import EmptyState from "../components/EmptyState";
+import { AiDraftBadge, AiDraftPanel } from "../components/AiDraftNotice";
+import { aiDraftSignoffUrl, alertActionsAllowed } from "../ai-draft";
 
 type Props = { id: string; authHeaders: () => Record<string, string>; isOffline: boolean; onBack: () => void };
 
@@ -35,6 +37,8 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const [riskNarrative, setRiskNarrative] = useState<string | null>(null);
   const [narrativeProvider, setNarrativeProvider] = useState<string | null>(null);
   const [autoMapping, setAutoMapping] = useState(false);
+  /** AM-PPB005: the classification sign-off of an AI draft alert (decision the officer tapped). */
+  const [draftReview, setDraftReview] = useState<"CONCUR" | "REJECT" | null>(null);
 
   const fetchTransitions = () => {
     fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transitions`, authHeaders())
@@ -213,9 +217,19 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     finally { setSubmittingNote(false); }
   };
 
+  const reloadAlert = async (): Promise<SMAlert | null> => {
+    let next: SMAlert | null = null;
+    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    if (entityRes.ok) { const d = await entityRes.json(); next = d.alert || d; setAlert(next); }
+    fetchTransitions();
+    fetchActivity();
+    return next;
+  };
+
   if (loading) return <div className="loading-center">{t("common.loading")}</div>;
   if (error) return <AlertUI variant="error">{error}</AlertUI>;
   if (!alert) return null;
+  const actionsAllowed = alertActionsAllowed(alert);
 
   return (
     <>
@@ -224,7 +238,9 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
         <h1>{alert.title}</h1>
         <span className={`badge badge--${alert.priority?.toLowerCase() || "default"}`}>{alert.priority}</span>
         <span className="badge badge--default">{alert.state_id}</span>
+        <AiDraftBadge alert={alert} />
       </div>
+      <AiDraftPanel alert={alert} isOffline={isOffline} onReview={setDraftReview} />
       <Tabs tabs={[
         { key: "details", label: t("detail.tab_details"), content: (
           <>
@@ -349,6 +365,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
                   {(alert as any).escalation_reason && <span style={{ marginLeft: "var(--space-2)", fontSize: "0.875rem", color: "var(--color-text-muted)" }}>{(alert as any).escalation_reason}</span>}
                 </p>
               )}
+              {!actionsAllowed ? <p className="ai-draft-panel__hint">{t("ai_draft.actions_blocked")}</p> : (
               <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "flex-end" }}>
                 <div style={{ flex: 1 }}>
                   <Field label={t("escalation.reason")} htmlFor="esc-reason">
@@ -359,6 +376,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
                   {escalating ? t("common.loading") : t("escalation.request")}
                 </Button>
               </div>
+              )}
             </div>
             <div className="detail-section">
               <h3 className="detail-section__title">{t("llm.risk_narrative")}</h3>
@@ -444,7 +462,26 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
           void afterTransition();
         }}
       />
-      {availableTransitions.length > 0 && (
+      {draftReview ? (
+        <SignoffDecisionForm
+          open
+          titleKey="ai_draft.signoff_title"
+          summary={<span>{t("ai_draft.signoff_summary")}</span>}
+          decisions={["CONCUR", "REJECT"]}
+          initialDecision={draftReview}
+          isOffline={isOffline}
+          onClose={() => setDraftReview(null)}
+          onSubmit={(b) => fetch(aiDraftSignoffUrl(apiBaseUrl, id), { ...authHeaders(), method: "POST", body: JSON.stringify(b) })}
+          onRecorded={() => {
+            setDraftReview(null);
+            void reloadAlert().then((next) => {
+              // the officer may switch decision in the sheet: the reloaded alert says what was recorded
+              showToast("success", t(next && alertActionsAllowed(next) ? "ai_draft.signed_off" : "signoff.recorded"));
+            });
+          }}
+        />
+      ) : null}
+      {actionsAllowed && availableTransitions.length > 0 && (
         <div className="transition-bar">
           <h2 className="detail-section__title">{t("transition.title")}</h2>
           <Field label={t("transition.select_action")} htmlFor="transition-select">

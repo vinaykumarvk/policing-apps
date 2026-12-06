@@ -5,6 +5,7 @@ import { createRoleGuard } from "@puda/api-core";
 import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
 import { requestEscalationApproval, approveEscalation, rejectEscalation, escalationStateOf } from "../services/auto-escalation";
 import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { refuseIfAiDraft } from "../services/ai-draft-alert";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);
 const idParams = { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } as const;
@@ -42,6 +43,9 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
       const { id } = request.params as { id: string };
       const { reason } = request.body as { reason: string };
       const { userId } = request.authUser!;
+      // AM-PPB005: no escalation request on an AI draft alert
+      const draftRefusal = await refuseIfAiDraft(reply, id);
+      if (draftRefusal) return draftRefusal;
 
       const ok = await requestEscalationApproval(id, userId, reason);
       if (!ok) {
@@ -62,6 +66,8 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
     if (!requireSupervisor(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
+      const draftRefusal = await refuseIfAiDraft(reply, id); // AM-PPB005
+      if (draftRefusal) return draftRefusal;
       return sendOutcome(reply, await decideEscalation(request, id, request.body as SignoffBody));
     } catch (err: unknown) {
       return sendGateError(reply, err, request.log);
@@ -75,6 +81,8 @@ export async function registerEscalationRoutes(app: FastifyInstance): Promise<vo
     if (!requireSupervisor(request, reply)) return;
     try {
       const { id } = request.params as { id: string };
+      const draftRefusal = await refuseIfAiDraft(reply, id); // AM-PPB005
+      if (draftRefusal) return draftRefusal;
       return sendOutcome(reply, await decideEscalation(request, id, request.body as SignoffBody));
     } catch (err: unknown) {
       return sendGateError(reply, err, request.log);

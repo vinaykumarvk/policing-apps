@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
+import { refuseIfAiDraft } from "../services/ai-draft-alert";
 import { sendError, send404 } from "../errors";
 import { createRoleGuard } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
@@ -59,6 +60,9 @@ export async function registerPlatformCooperationRoutes(app: FastifyInstance): P
       const body = request.body as Record<string, unknown>;
       const { userId } = request.authUser!;
       const unitId = request.authUser?.unitId;
+      // AM-PPB005: no platform request for an AI draft alert before its classification is signed off
+      const draftRefusal = await refuseIfAiDraft(reply, typeof body.alertId === "string" ? body.alertId : null);
+      if (draftRefusal) return draftRefusal;
 
       const refResult = await query(
         `SELECT 'SM-PLT-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('sm_platform_req_ref_seq')::text, 6, '0') AS ref`,

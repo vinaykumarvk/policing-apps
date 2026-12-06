@@ -40,12 +40,22 @@ info:
     (400 VALIDATION_ERROR), 10/min per user (429 RATE_LIMITED), bilingual DRAFT notice + requester + timestamp on
     every page unless the markdown is a signed-off DRAFTED_DOCUMENT, REPORT_PDF_GENERATE audit row (hash, not text).
     No new error codes.
+    v11 (2026-12-06): AM-PPB005 (PPB-005, operator decision "Draft alert, needs sign-off") — a social-media sm_alert
+    auto-created from a classification_result that is not REVIEWED (ingestion AUTO_ACCEPTED / NEEDS_REVIEW, or
+    POST /api/v1/classify/content_item/{id}) is an AI DRAFT (`is_ai_draft`, `source_classification_id`,
+    `ai_draft_resolution`; migration 072_ai_draft_alert.sql). Every action on a draft — actions (ACKNOWLEDGE/assign,
+    ESCALATE, SHARE, DISMISS), workflow transitions, escalation request/approve/reject, convert-to-case, POST /cases with
+    alertId, export, false-positive, platform-cooperation requests — is refused with 409 AI_GATE_SIGNOFF_REQUIRED and an
+    `AiDraftRefusal` body (existing code; no taxonomy change), and the database refuses the same writes. The draft is
+    resolved only through signOffAndApply on `classification_result:<id>` (new wrapper smAiDraftAlertSignoff /
+    API-LEG-020, or the generic API-SIGN-003 / API-SIGN-006): CONCUR/MODIFY→REVIEWED promotes it to a normal alert,
+    REJECT dismisses it (state DISMISSED, the basis as the reason). Alerts from REVIEWED classifications are unchanged.
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 10
-    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004]
+    version: 11
+    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004, AM-PPB005]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
 servers:
@@ -2142,6 +2152,9 @@ paths:
         Not gated (pending_approval = TRUE is a request). sm_alert sets escalation_source = 'OFFICER' only for
         officer-initiated non-AI escalations; AI-sourced requests keep 'AI' (one-way, SM-LEGACY-GATE). DOPAMS needs the
         additive alert columns (LLD §8 decision 1).
+        AM-PPB005 (social-media-api): on an AI draft alert (`is_ai_draft`) this operation is refused first with 409
+        AI_GATE_SIGNOFF_REQUIRED (`AiDraftRefusal` body); nothing is written. Sign off the classification first
+        (smAiDraftAlertSignoff).
       tags: [signoff]
       security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
@@ -2150,7 +2163,7 @@ paths:
       x-legacy-paths: [D-1, S-1]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: ai_output.raise
-      x-contract: {id: API-LEG-001, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
+      x-contract: {id: API-LEG-001, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE], status: active}
       x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, INTERNAL_ERROR, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED]}
@@ -2176,7 +2189,7 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
-        "409": {$ref: "#/components/responses/E409"}
+        "409": {$ref: "#/components/responses/E409AiDraft"}
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
         "500": {$ref: "#/components/responses/E500"}
@@ -2189,6 +2202,9 @@ paths:
         Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
         applyLegacyState (CONCUR): pending_approval=false, approved_by/at, escalation_level+1, unit move to the
         parent (S-3), state_id='ESCALATED'. MODIFY not allowed for ESCALATION (AI_SIGNOFF_MODIFY_NOT_ALLOWED).
+        AM-PPB005 (social-media-api): on an AI draft alert (`is_ai_draft`) this operation is refused first with 409
+        AI_GATE_SIGNOFF_REQUIRED (`AiDraftRefusal` body); nothing is written. Sign off the classification first
+        (smAiDraftAlertSignoff).
       tags: [signoff]
       security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
@@ -2197,7 +2213,7 @@ paths:
       x-legacy-paths: [D-2, S-3]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-002, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-contract: {id: API-LEG-002, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
       x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, SIGNED_CONCUR, REJECTED], legacy_gate: [AI_LINKED, AI_APPROVED]}
@@ -2225,7 +2241,7 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
-        "409": {$ref: "#/components/responses/E409"}
+        "409": {$ref: "#/components/responses/E409AiDraft"}
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
         "503": {$ref: "#/components/responses/E503"}
@@ -2237,6 +2253,9 @@ paths:
       description: |
         Becomes a sign-off: builds the request and calls signOffAndApply() (Gate C F-002); the legacy row update below runs in the same transaction and fires trg_gate. Body never carries rank, node or time. Existing role guard unchanged; then SR-SIGNER.
         decision must be REJECT; applyLegacyState = the existing reject UPDATE (not gated, recorded).
+        AM-PPB005 (social-media-api): on an AI draft alert (`is_ai_draft`) this operation is refused first with 409
+        AI_GATE_SIGNOFF_REQUIRED (`AiDraftRefusal` body); nothing is written. Sign off the classification first
+        (smAiDraftAlertSignoff).
       tags: [signoff]
       security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
@@ -2245,7 +2264,7 @@ paths:
       x-legacy-paths: [D-3, S-4]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-003, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-contract: {id: API-LEG-003, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
       x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {ai_output: [PENDING_REVIEW, REJECTED]}
@@ -2273,7 +2292,7 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
-        "409": {$ref: "#/components/responses/E409"}
+        "409": {$ref: "#/components/responses/E409AiDraft"}
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
         "503": {$ref: "#/components/responses/E503"}
@@ -2286,6 +2305,9 @@ paths:
         For action = ESCALATE: refuse with 409 CONFLICT when the alert is already ESCALATED (D-4); otherwise raise an
         ESCALATION output (system requester) and run signOffAndApply() with the existing ESCALATE update, one transaction.
         decision/basis are required only for ESCALATE. Other actions keep their existing behaviour and schema fields.
+        AM-PPB005 (social-media-api): on an AI draft alert (`is_ai_draft`) this operation is refused first with 409
+        AI_GATE_SIGNOFF_REQUIRED (`AiDraftRefusal` body); nothing is written. Sign off the classification first
+        (smAiDraftAlertSignoff).
       tags: [signoff]
       security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
@@ -2294,7 +2316,7 @@ paths:
       x-legacy-paths: [D-4, S-5]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-004, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-contract: {id: API-LEG-004, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
       x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
@@ -2326,7 +2348,7 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
-        "409": {$ref: "#/components/responses/E409"}
+        "409": {$ref: "#/components/responses/E409AiDraft"}
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
         "503": {$ref: "#/components/responses/E503"}
@@ -2340,6 +2362,9 @@ paths:
         PoolClient. System AUTO_ESCALATE (sla-scheduler) cannot sign: it raises the output and leaves the alert pending
         (no state change). Unknown transition → 409 TRANSITION_NOT_FOUND; not allowed from the current state → 409
         INVALID_STATE (FR-001 D-4). sm_alert: only escalation_source = 'AI' escalations are gated (SM-LEGACY-GATE).
+        AM-PPB005 (social-media-api): on an AI draft alert (`is_ai_draft`) this operation is refused first with 409
+        AI_GATE_SIGNOFF_REQUIRED (`AiDraftRefusal` body); nothing is written. Sign off the classification first
+        (smAiDraftAlertSignoff).
       tags: [signoff]
       security: [{cookieAuth: []}]
       x-service: [dopams-api, social-media-api]
@@ -2348,7 +2373,7 @@ paths:
       x-legacy-paths: [D-5, S-6]
       x-legacy-table: [alert, sm_alert]
       x-audit-action: signoff.submit
-      x-contract: {id: API-LEG-005, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-contract: {id: API-LEG-005, version: 2, source_requirement: [AC-012-1, AC-012-3, AC-012-6, CAV-B08, "LLD FR-012-legacy-enforcement §5", "Gate C F-003", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
       x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, CONFLICT, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_PAYLOAD_REQUIRED, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, TRANSITION_NOT_FOUND, INVALID_STATE]
       x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
@@ -2379,9 +2404,63 @@ paths:
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
         "404": {$ref: "#/components/responses/E404"}
+        "409": {$ref: "#/components/responses/E409AiDraft"}
+        "422": {$ref: "#/components/responses/E422"}
+        "429": {$ref: "#/components/responses/E429"}
+        "503": {$ref: "#/components/responses/E503"}
+  /api/v1/alerts/{id}/ai-draft/signoff:
+    servers: [{url: http://social-media-api:3013}]
+    post:
+      operationId: smAiDraftAlertSignoff
+      summary: Sign off the AI classification of an AI draft alert (AM-PPB005) — CONCUR promotes the alert, REJECT dismisses it
+      description: |
+        Thin legacy wrapper over signOffAndApply() on subjectRef `classification_result:<source_classification_id>` of the
+        alert (lazy raise of the RISK_FLAG output when the classification is unlinked), one transaction with the registry
+        handler `classification_result`: CONCUR → review_status REVIEWED + the classification's open draft alerts become
+        normal alerts (`ai_draft_resolution` SIGNED_OFF); REJECT → the classification keeps its state and its open draft
+        alerts are DISMISSED with the basis as `ai_draft_resolution_reason`. MODIFY → 422 AI_SIGNOFF_MODIFY_NOT_ALLOWED
+        (RISK_FLAG). The alert is not a pending draft (normal, already signed off or rejected) → 409 AI_SIGNOFF_NOT_PENDING.
+        Rank and jurisdiction are judged by the gate (SR-SIGNER): ingestion classifications have no unit, so their output
+        sits at the state node and needs a state-level signer (FR-012-legacy §3.2 unit rule).
+      tags: [signoff]
+      security: [{cookieAuth: []}]
+      x-service: [social-media-api]
+      x-auth: protected
+      x-legacy-paths: [S-11, S-12]
+      x-legacy-table: [classification_result, sm_alert]
+      x-audit-action: signoff.submit
+      x-contract: {id: API-LEG-020, version: 1, source_requirement: [AC-012-1, AC-012-3, AC-012-6, "LLD FR-012-legacy-enforcement §12 AM-PPB005", AM-PPB003, AM-PPB005], depends_on: [SU-AI-SIGNOFF, SM-LEGACY-GATE, SM-AI-SIGNOFF], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, NOT_FOUND, SIGNER_POSTING_REQUIRED, AI_SIGNOFF_NOT_PENDING, AI_SIGNOFF_EXPIRED, AI_SIGNOFF_SELF, AI_SIGNOFF_OUT_OF_SCOPE, AI_SIGNOFF_RANK, AI_SIGNOFF_BASIS_INVALID, AI_SIGNOFF_MODIFY_NOT_ALLOWED, AI_SIGNOFF_WRITE_FAILED, AI_GATE_SIGNOFF_REQUIRED, AI_GATE_TYPE_MISMATCH, AI_GATE_SUBJECT_MISMATCH, AI_GATE_UNIT_MISMATCH, AI_GATE_OUTPUT_CONSUMED, AI_GATE_ORIGIN_ONE_WAY, AI_GATE_LINK_FROZEN, RATE_LIMITED, INTERNAL_ERROR]
+      x-states: {legacy_gate: [AI_LINKED, AI_APPROVED]}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              unevaluatedProperties: false
+              required: [decision, basis]
+              properties:
+                decision: {type: string, enum: [CONCUR, MODIFY, REJECT]}
+                basis: {type: string, minLength: 20, maxLength: 4000}
+                modifiedPayload: {type: object}
+      responses:
+        "200":
+          description: Signed and applied in one transaction (signOffAndApply); legacyState carries promotedAlertIds or dismissedAlertIds
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LegacySignoffResult"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
         "409": {$ref: "#/components/responses/E409"}
         "422": {$ref: "#/components/responses/E422"}
         "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
         "503": {$ref: "#/components/responses/E503"}
   /api/v1/legal/map:
     servers: [{url: http://dopams-api:3011}, {url: http://forensic-api:3012}, {url: http://social-media-api:3013}]
@@ -3715,6 +3794,9 @@ components:
     E403: {description: Forbidden / out of scope / sign-off rule, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
     E404: {description: Not found (or out of scope), content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
     E409: {description: State conflict, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
+    E409AiDraft:
+      description: State conflict; on social-media an AI draft alert is refused with AI_GATE_SIGNOFF_REQUIRED and an AiDraftRefusal body (AM-PPB005)
+      content: {application/json: {schema: {oneOf: [{$ref: "#/components/schemas/AiDraftRefusal"}, {$ref: "#/components/schemas/ApiError"}]}}}
     E422: {description: Semantically invalid, content: {application/json: {schema: {$ref: "#/components/schemas/ApiError"}}}}
     E429:
       description: RATE_LIMITED
@@ -4399,6 +4481,32 @@ components:
         signoff: {$ref: "#/components/schemas/Signoff"}
         outputStatus: {$ref: "#/components/schemas/AiOutputStatus"}
         legacyState: {type: object, description: "the legacy row after applyLegacyState (e.g. {state_id, confirmed, reviewer_status})"}
+    AiDraftRefusal:
+      description: "AM-PPB005: 409 for any action on a social-media AI draft alert (error = AI_GATE_SIGNOFF_REQUIRED)"
+      type: object
+      required: [error, message, statusCode, aiDraft]
+      properties:
+        error: {type: string, const: AI_GATE_SIGNOFF_REQUIRED}
+        message: {type: string}
+        statusCode: {type: integer, const: 409}
+        aiDraft:
+          type: object
+          required: [alertId, classificationId, resolution, subjectRef, signoffPath]
+          properties:
+            alertId: {type: string, format: uuid}
+            classificationId: {type: [string, "null"], format: uuid}
+            resolution: {type: [string, "null"], enum: [REJECTED, null], description: "null = pending sign-off; REJECTED = dismissed for good"}
+            subjectRef: {type: [string, "null"], description: "classification_result:<id> — the AI output subject to sign"}
+            signoffPath: {type: [string, "null"], description: "the sign-off wrapper (smAiDraftAlertSignoff) while pending; null once rejected"}
+    SmAlertAiDraftFields:
+      description: "AM-PPB005: fields added to social-media alert reads (GET /api/v1/alerts, /api/v1/alerts/{id}, /api/v1/alerts/queue/{queueName})"
+      type: object
+      properties:
+        is_ai_draft: {type: boolean, description: "true while the alert waits for its classification's sign-off (stays true once rejected)"}
+        source_classification_id: {type: [string, "null"], format: uuid}
+        ai_draft_resolution: {type: [string, "null"], enum: [SIGNED_OFF, REJECTED, null]}
+        ai_draft_resolved_at: {type: [string, "null"], format: date-time}
+        ai_draft_resolution_reason: {type: [string, "null"], description: "REJECT basis (the dismissal reason)"}
     LegacyRaiseResult:
       type: object
       properties:

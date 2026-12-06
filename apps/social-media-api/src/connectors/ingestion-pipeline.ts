@@ -8,6 +8,7 @@ import { autoRedactNonTargetPii, logRedactions } from "../services/pii-minimizer
 import { recordDetection } from "../services/trend-analyzer";
 import { autoMapEntityWithRules } from "../services/legal-rule-evaluator";
 import type { FetchedItem } from "./types";
+import { createAlertFromClassification } from "../services/ai-draft-alert";
 
 const ALERT_THREAT_THRESHOLD = Number(process.env.ALERT_THREAT_THRESHOLD) || 40;
 
@@ -111,6 +112,7 @@ export async function ingestItems(
       }
 
       // 4c. Insert classification result with review status + LLM metadata + pipeline metadata
+      let classificationId: string | null = null;
       try {
         const nr = classification.narcoticsResult;
         const pipelineMetadata = nr ? {
@@ -142,13 +144,17 @@ export async function ingestItems(
             },
           } : {}),
         } : {};
-        await query(
+        const cr = await query(
           `INSERT INTO classification_result (entity_type, entity_id, category, risk_score, risk_factors, review_status, classified_by_llm, llm_confidence, pipeline_metadata)
            VALUES ('content_item', $1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (entity_type, entity_id) DO UPDATE SET risk_score = EXCLUDED.risk_score, review_status = EXCLUDED.review_status, classified_by_llm = EXCLUDED.classified_by_llm, llm_confidence = EXCLUDED.llm_confidence, pipeline_metadata = EXCLUDED.pipeline_metadata, updated_at = NOW()
-           WHERE classification_result.review_status IS DISTINCT FROM 'REVIEWED'`, // P12-R6: a signed (REVIEWED) row keeps the content that was signed
+           WHERE classification_result.review_status IS DISTINCT FROM 'REVIEWED'
+           RETURNING classification_id`, // P12-R6: a signed (REVIEWED) row keeps the content that was signed
           [contentId, classification.category, classification.riskScore, JSON.stringify(classification.factors || []), reviewStatus, classification.llmUsed, classification.llmConfidence ?? null, JSON.stringify(pipelineMetadata)],
         );
+        classificationId = (cr.rows[0]?.classification_id as string | undefined)
+          ?? ((await query(`SELECT classification_id FROM classification_result WHERE entity_type = 'content_item' AND entity_id = $1`, [contentId])).rows[0]?.classification_id as string | undefined)
+          ?? null;
       } catch (err) {
         logError("Classification result insert failed", { contentId, error: String(err) });
       }
@@ -230,21 +236,17 @@ export async function ingestItems(
 
           const targetedPrefix = item.metadata?.source_tier === "TIER_1" ? "[TARGETED] " : "";
 
-          const alertInsertResult = await query(
-            `INSERT INTO sm_alert
-               (alert_type, priority, title, description, content_id, state_id,
-                alert_ref)
-             VALUES
-               ('AUTO_DETECTED', $1, $2, $3, $4, 'NEW',
-                'SM-ALERT-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('sm_alert_ref_seq')::text, 6, '0'))
-             RETURNING alert_id`,
-            [
-              priority,
-              `${targetedPrefix}${item.platform} — ${(item.contentText || "").slice(0, 100)}`,
-              `Auto-detected ${classification.category} content from ${item.platform}. Risk score: ${classification.riskScore}. Author: ${item.authorHandle || "unknown"}. URL: ${item.contentUrl}`,
-              contentId,
-            ],
-          );
+          // AM-PPB005 (PPB-005): the alert is linked to its classification; unless that classification is REVIEWED it is
+          // an AI DRAFT ("AI suggestion — pending review") that nobody can act on until the classification is signed off.
+          if (!classificationId) throw new Error("classification row missing; alert not created");
+          const created = await createAlertFromClassification({
+            classificationId,
+            contentId,
+            priority,
+            title: `${targetedPrefix}${item.platform} — ${(item.contentText || "").slice(0, 100)}`,
+            description: `Auto-detected ${classification.category} content from ${item.platform}. Risk score: ${classification.riskScore}. Author: ${item.authorHandle || "unknown"}. URL: ${item.contentUrl}`,
+            service: "ingestion",
+          });
           alertsCreated++;
 
           // Auto-screenshot capture for high-threat posts
@@ -254,7 +256,7 @@ export async function ingestItems(
 
           // Auto legal mapping using rule engine — non-blocking for both alert and content
           try {
-            const alertId = alertInsertResult.rows[0].alert_id as string;
+            const alertId = created.alertId;
             await autoMapEntityWithRules("sm_alert", alertId);
           } catch (legalErr) {
             logError("Legal auto-mapping failed for alert", { contentId, error: String(legalErr) });

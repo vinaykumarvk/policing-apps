@@ -30,6 +30,7 @@ export async function checkAndEscalate(): Promise<number> {
        FROM sm_alert a
        JOIN sla_rule sr ON sr.priority = a.priority AND sr.entity_type = 'sm_alert' AND sr.is_active = TRUE
        WHERE a.state_id NOT IN ('RESOLVED', 'CLOSED')
+         AND a.is_ai_draft IS NOT TRUE   -- AM-PPB005: an AI draft is not escalated before its classification sign-off
          AND a.created_at + (sr.sla_minutes || ' minutes')::interval < NOW()
          AND a.pending_approval = FALSE
          AND sr.escalate_to_parent = TRUE
@@ -100,7 +101,7 @@ export async function requestAiEscalation(alertId: string, reason: string, servi
     const r = await client.query(
       `UPDATE sm_alert SET pending_approval = TRUE, escalation_source = 'AI', approval_requested_by = NULL,
               approval_requested_at = NOW(), escalation_reason = $2, updated_at = NOW()
-        WHERE alert_id = $1 AND pending_approval = FALSE RETURNING alert_id`,
+        WHERE alert_id = $1 AND pending_approval = FALSE AND is_ai_draft IS NOT TRUE RETURNING alert_id`, // AM-PPB005
       [alertId, reason],
     );
     if (!r.rows[0]) {

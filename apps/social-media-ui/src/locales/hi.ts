@@ -1098,6 +1098,20 @@ const hi: Record<string, string> = {
   "errors.forbidden": "आपको इस मद पर निर्णय लेने की अनुमति नहीं है।",
   "errors.signoff_failed": "निर्णय दर्ज नहीं हो सका।",
   "errors.network": "सर्वर तक नहीं पहुँचा जा सका। कनेक्शन जाँचें और फिर से प्रयास करें।",
+  // PPB-005 / AM-PPB005: AI draft alerts
+  "ai_draft.badge": "AI सुझाव — समीक्षा लंबित",
+  "ai_draft.panel_title": "AI सुझाव — समीक्षा लंबित",
+  "ai_draft.explainer": "यह अलर्ट एक ऐसे AI वर्गीकरण से अपने-आप बना है जिस पर अभी किसी अधिकारी ने हस्ताक्षर नहीं किए हैं। वर्गीकरण की समीक्षा होने तक इसे सौंपा, एस्केलेट, केस में बदला, निर्यात, साझा या बंद नहीं किया जा सकता।",
+  "ai_draft.review_signoff": "समीक्षा करें और हस्ताक्षर करें",
+  "ai_draft.reject": "AI सुझाव अस्वीकार करें",
+  "ai_draft.signoff_title": "AI वर्गीकरण पर हस्ताक्षर करें",
+  "ai_draft.signoff_summary": "इसे सामान्य अलर्ट बनाने के लिए सहमति दें। अपने आधार को कारण के रूप में दर्ज करके इसे ख़ारिज करने के लिए अस्वीकार करें।",
+  "ai_draft.actions_blocked": "AI वर्गीकरण पर हस्ताक्षर होने तक कार्रवाइयाँ रोकी गई हैं।",
+  "ai_draft.rejected_badge": "AI सुझाव अस्वीकृत",
+  "ai_draft.rejected_title": "AI सुझाव अस्वीकृत",
+  "ai_draft.rejected_reason": "कारण",
+  "ai_draft.signed_off": "वर्गीकरण पर हस्ताक्षर हो गए — अब यह सामान्य अलर्ट है।",
+  "errors.ai_draft_pending": "यह अलर्ट समीक्षा-लंबित AI सुझाव है। पहले इसके वर्गीकरण पर हस्ताक्षर करें।",
 };
 
 export default hi;

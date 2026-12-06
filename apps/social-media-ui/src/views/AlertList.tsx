@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert as AlertUI, Select, Field, Pagination } from "@puda/shared";
 import { apiBaseUrl, SMAlert } from "../types";
+import { AiDraftBadge } from "../components/AiDraftNotice";
+import { alertActionsAllowed } from "../ai-draft";
 
 const LIMIT = 20;
 
@@ -165,7 +167,7 @@ export default function AlertList({ authHeaders, isOffline, onSelect }: Props) {
                   <tr key={a.alert_id} className="entity-table__clickable" onClick={() => onSelect(a.alert_id)}>
                     <td data-label={t("alerts.priority")}><span className={`badge badge--${a.priority?.toLowerCase() || "default"}`}>{a.priority}</span></td>
                     <td data-label={t("alerts.type")}>{a.alert_type}</td>
-                    <td data-label={t("common.title")}>{a.title}</td>
+                    <td data-label={t("common.title")}>{a.title} <AiDraftBadge alert={a} /></td>
                     <td data-label={t("alerts.status")}><span className="badge badge--default">{a.state_id}</span></td>
                     <td data-label={t("alerts.assigned")}>{a.assigned_to || "—"}</td>
                     <td data-label={t("alerts.created")}>{a.created_at ? new Date(a.created_at).toLocaleDateString() : "—"}</td>
@@ -188,7 +190,8 @@ export default function AlertList({ authHeaders, isOffline, onSelect }: Props) {
                     <td data-label={t("alerts.actions")}>
                       <button
                         className="btn btn--sm btn--primary"
-                        disabled={isOffline || convertingIds.has(a.alert_id) || TERMINAL_STATES.includes(a.state_id)}
+                        disabled={isOffline || convertingIds.has(a.alert_id) || TERMINAL_STATES.includes(a.state_id) || !alertActionsAllowed(a)}
+                        title={!alertActionsAllowed(a) ? t("ai_draft.actions_blocked") : undefined}
                         onClick={(e) => handleConvertToCase(a.alert_id, e)}
                       >
                         {convertingIds.has(a.alert_id)
