@@ -1220,7 +1220,7 @@ All 30 ambiguities flagged in v1.0 are resolved by requirements v1.8 §9 (normat
 - **Expected:**
   - trace is an ordered list of steps, each with a name and duration ≥ 0
   - Sources listed in the trace match the citations
-  - Sum of step durations ≤ total latency
+  - Step durations are real and may overlap (AM-NFR1-PAR, operator-approved 2026-12-06: RATIONALE and DOCS_ANSWER run concurrently on BOTH); every step lies inside the request window, steps keep logical order (VALIDATE after ROUTE and NL_TO_SQL; RATIONALE and DOCS_ANSWER start after EXECUTE), and the critical-path durations sum to ≤ total latency. Was: sum of step durations ≤ total latency
 
 #### AT-FR005-06 — 10 mixed questions are all answered with both a SQL fact and a document citation
 
