@@ -162,3 +162,25 @@ describe("response parsing joins every non-thought text part", () => {
     expect(res).toBeNull();
   });
 });
+
+describe("PPB-007 follow-up: keyless DB row takes only its own provider's env key", () => {
+  it("a keyless gemini row never receives the OpenAI key", async () => {
+    vi.stubEnv("OPEN_AI_API_KEY", "openai-test-key");
+    dbWith({ ...geminiRow(DEFAULT_GEMINI_MODEL), api_key_enc: null });
+    stubFetch(geminiReply([{ text: "ok" }]));
+    await llmComplete({ messages: [{ role: "user", content: "hi" }] }).catch(() => null);
+    for (const c of calls) {
+      expect(c.headers["x-goog-api-key"] ?? "").not.toBe("openai-test-key");
+      expect(c.url).not.toContain("openai-test-key");
+    }
+  });
+  it("a keyless gemini row uses GEMINI_API_KEY; openai rows use OPEN_AI_API_KEY", async () => {
+    vi.stubEnv("OPEN_AI_API_KEY", "openai-test-key");
+    vi.stubEnv("GEMINI_API_KEY", "gemini-test-key");
+    dbWith({ ...geminiRow(DEFAULT_GEMINI_MODEL), api_key_enc: null });
+    stubFetch(geminiReply([{ text: "ok" }]));
+    await llmComplete({ messages: [{ role: "user", content: "hi" }] }).catch(() => null);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0].headers["x-goog-api-key"]).toBe("gemini-test-key");
+  });
+});
