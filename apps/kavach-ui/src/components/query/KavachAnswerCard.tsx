@@ -6,8 +6,11 @@
 // FR-005 (LLD §8): NoticeBanner above the answer (RETRIEVAL_UNAVAILABLE), "[n]" markers as CitationButtons (only when n
 // resolves to a citation of this response), "View sources and steps" opens the trace drawer (also on a rejected card,
 // whose steps stop at VALIDATE).
+// AM-NFR1-ROWSFIRST (proposed): a provisional body (outcome EXPLAINING) renders as "Results — explanation in progress":
+// no answer, no rationale, the rows captioned as provisional, aria-busy; it is replaced by the final card when the
+// explanation arrives. If the explanation then fails, the error card replaces it and says the earlier rows are withdrawn.
 import { useTranslation } from "react-i18next";
-import type { AskResult, QueryResponse } from "../../api/query";
+import { isProvisional, type AskResult, type QueryResponse } from "../../api/query";
 import { errorMessage } from "../../i18n";
 import { AnswerWithCitations } from "./CitationButton";
 import { NoticeBanner } from "./NoticeBanner";
@@ -53,6 +56,39 @@ function RowsTable({ rows, caption }: { rows: Array<Record<string, unknown>>; ca
   );
 }
 
+/** Rows first, explanation pending (AT-FR004-20 amended): never shown as an answer. */
+function Provisional({ body, onOpenTrace }: { body: QueryResponse; onOpenTrace: OpenTrace }): JSX.Element {
+  const { t } = useTranslation();
+  const rows = body.rows ?? [];
+  return (
+    <>
+      <div className="kv-q-card__head">
+        <h3 className="kv-q-card__heading">{t("query.provisional_heading")}</h3>
+        <RouteBadge route={body.route} />
+      </div>
+      <div className="kv-q-alert kv-q-alert--info kv-q-pending" role="status">
+        <span className="kv-q-pending__dot" aria-hidden="true" />
+        <p>{t("query.explaining")}</p>
+      </div>
+      {body.sql ? <SqlDisclosure sql={body.sql} /> : null}
+      {body.rowCount === 0 || rows.length === 0 ? (
+        <p className="kv-q-card__note">{t("query.no_rows")}</p>
+      ) : (
+        <div className="kv-q-provisional-rows">
+          <RowsTable rows={rows} caption={t("query.provisional_rows_caption", { count: Math.min(rows.length, ROW_CAP) })} />
+          {body.truncated ? <p className="kv-q-card__note">{t("query.rows_truncated", { count: body.rowCount ?? rows.length })}</p> : null}
+        </div>
+      )}
+      <div className="kv-q-card__actions">
+        <button type="button" className="kv-btn kv-btn--secondary" onClick={(e) => onOpenTrace("button", null, e.currentTarget)}>
+          {t("query.view_trace")}
+        </button>
+      </div>
+      <p className="kv-q-card__meta">{t("query.rows_ready_meta", { seconds: ((body.rowsReadyMs ?? body.latencyMs) / 1000).toFixed(1) })}</p>
+    </>
+  );
+}
+
 /** Opens the trace drawer: from the "View sources and steps" button (n = null) or from citation [n]. */
 export type OpenTrace = (from: "button" | "citation", n: number | null, opener: HTMLElement) => void;
 
@@ -67,7 +103,7 @@ function Answered({ body, onOpenTrace }: { body: QueryResponse; onOpenTrace: Ope
         <RouteBadge route={body.route} />
       </div>
       <p className="kv-q-card__answer" lang={body.language}>
-        <AnswerWithCitations text={body.answer} citations={body.citations ?? []} onOpen={(n, el) => onOpenTrace("citation", n, el)} />
+        <AnswerWithCitations text={body.answer ?? ""} citations={body.citations ?? []} onOpen={(n, el) => onOpenTrace("citation", n, el)} />
       </p>
       {body.rationale ? (
         <>
@@ -106,12 +142,21 @@ export interface AnswerCardProps {
   disabled?: boolean;
   /** trace drawer opener (FR-005); without it the card shows no trace controls */
   onOpenTrace?: OpenTrace;
+  /** AM-NFR1-ROWSFIRST: provisional rows were shown for this question before it failed (the error says they are withdrawn) */
+  withdrawn?: boolean;
 }
 
 const noop: OpenTrace = () => undefined;
 
-export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabled, onOpenTrace }: AnswerCardProps): JSX.Element {
+export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabled, onOpenTrace, withdrawn }: AnswerCardProps): JSX.Element {
   const { t } = useTranslation();
+  if (result.ok && isProvisional(result.body)) {
+    return (
+      <article className="kv-q-card kv-q-card--provisional" aria-label={t("query.provisional_heading")} aria-busy="true">
+        <Provisional body={result.body} onOpenTrace={onOpenTrace ?? noop} />
+      </article>
+    );
+  }
   if (result.ok) {
     return (
       <article className="kv-q-card" aria-label={t("query.answer_heading")}>
@@ -125,6 +170,7 @@ export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabl
       <article className="kv-q-card kv-q-card--error">
         <div role="alert" className="kv-q-alert kv-q-alert--danger">
           <p>{t("errors.llm_unavailable")}</p>
+          {withdrawn ? <p className="kv-q-alert__reason">{t("query.rows_withdrawn")}</p> : null}
         </div>
         <button type="button" className="kv-btn kv-btn--primary" onClick={() => onRetry(question)} disabled={disabled}>
           {t("query.try_again")}
@@ -162,6 +208,7 @@ export function KavachAnswerCard({ question, result, onRetry, onRephrase, disabl
     <article className="kv-q-card kv-q-card--error">
       <div role="alert" className="kv-q-alert kv-q-alert--danger">
         <p>{text}</p>
+        {withdrawn ? <p className="kv-q-alert__reason">{t("query.rows_withdrawn")}</p> : null}
         {e.requestId && e.code !== "INTERNAL_ERROR" ? <p className="kv-q-alert__reason">{t("query.request_id", { id: e.requestId })}</p> : null}
       </div>
       {e.code === "NETWORK" ? (

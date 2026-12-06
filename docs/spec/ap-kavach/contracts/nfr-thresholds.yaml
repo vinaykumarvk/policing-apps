@@ -3,7 +3,7 @@
 # Every metric computed on synthetic data is reported with the label `synthetic` (BR-G1).
 contract:
   id: CONTRACT-NFR-THRESHOLDS
-  version: 6
+  version: 7
   source_requirement: ["requirements.md §4", AC-010-5, AC-013-3, "RFP 4.14"]
   depends_on: [CONTRACT-TESTING]
   status: active
@@ -21,6 +21,20 @@ nfrs:
     data: "synthetic 100k FIRs (generator --firs 100000 --seed 42)"
     suite: TS-NFR-PERF-01
     on_breach: "Gate fails; record per-step trace timings (TraceStep) to locate the slow step"
+    # v7 (2026-12-07): PROPOSED amendment recorded below — NOT in force. The thresholds above stay authoritative until the
+    # operator signs AM-NFR1-ROWSFIRST off (phased-plan.yaml amendments); then metric / thresholds / measured_by of
+    # NFR-1 v3 read as in `proposed_amendment.replaces`.
+    proposed_amendment:
+      id: AM-NFR1-ROWSFIRST
+      status: proposed
+      applies_when: "KAVACH_ROWS_FIRST on (env-contract ENV-KAVACH_ROWS_FIRST); with it off NFR-1 v2 above applies unchanged"
+      replaces:
+        version: 3
+        metric: "SQL route — rows-ready latency p95: server receive of POST /api/v1/query → the response carrying the executed SQL and rows is sent (the 202 provisional body; or the final 200 / error when the question finished before rows were ready). Hybrid (DOCS/BOTH) and image: end-to-end latency p95 as in v2 (unchanged). Full-answer latency of SQL questions (server receive → final outcome available from GET /api/v1/query/{queryId}/result) is recorded and reported with every run but carries no pass/fail threshold of its own."
+        thresholds: {sql_rows_ready_p95_s: 15, hybrid_questions_p95_s: 25, image_questions_p95_s: 25}
+        reported_not_gated: [sql_full_answer_p50_s, sql_full_answer_p90_s, sql_full_answer_p95_s, sql_rows_withdrawn_count]
+        measured_by: "rows-ready = query_log.trace step ROWS_READY detail.rowsReadyMs (route SQL; questions that never reached ROWS_READY count with query_log.latency_ms); full answer = query_log.latency_ms. Same LOAD-PROFILE, concurrency 10, mix and data as v2. TS-NFR-PERF-01 with KAVACH_ROWS_FIRST=true prints both p95s and asserts rows-ready."
+        guard: "AT-FR004-20 (amended): rows sent first are provisional (outcome EXPLAINING, no answer / rationale); a rationale failure ends LLM_UNAVAILABLE and the UI withdraws them — rows are never presented as the answer. Rationale still generated after EXECUTE from the executed SQL + masked rows (AC-004-1)."
   - id: NFR-2
     version: 1
     source_requirement: [NFR-2, AC-009-3]

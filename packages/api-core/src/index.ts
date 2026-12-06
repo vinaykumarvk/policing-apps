@@ -90,12 +90,12 @@ export type { OidcRouteDeps } from "./routes/oidc-routes";
 export { createConfigGovernanceRoutes } from "./routes/config-governance-routes";
 export type { ConfigGovernanceRouteDeps } from "./routes/config-governance-routes";
 export {
-  createNlQueryRoutes, runNlQuery, detectLanguage, isPipelineMode, isDbUnavailable, NlQueryRejectedError, QUERY_REJECTED_MESSAGES,
+  createNlQueryRoutes, runNlQuery, detectLanguage, isPipelineMode, isDbUnavailable, NlQueryRejectedError, QUERY_REJECTED_MESSAGES, RowsFirstRegistry,
 } from "./routes/nl-query-routes";
 export type {
   NlQueryRouteDeps, NlQueryPattern, NlPrincipal, NlQueryInput, NlQueryOutcome, NlQueryResponse, NlQueryLogEntry,
   NlDictionary, NlMaskingHooks, NlSqlValidation, NlScopedResult, NlAuditEntry, NlLanguage, NlRoute, NlRequestedRoute,
-  SqlRejectReasonAll, TraceStep, NlHybridHooks, NlRetrievedChunk, NlCall,
+  SqlRejectReasonAll, TraceStep, NlHybridHooks, NlRetrievedChunk, NlCall, NlProvisionalResponse,
 } from "./routes/nl-query-routes";
 export { createPageAgentRoutes } from "./routes/page-agent-routes";
 export type { PageAgentRouteDeps } from "./routes/page-agent-routes";

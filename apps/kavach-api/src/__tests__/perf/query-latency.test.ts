@@ -68,9 +68,16 @@ const p95 = (xs: number[]) => {
   return s[Math.max(0, Math.ceil(0.95 * s.length) - 1)];
 };
 
-async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], questions: string[]): Promise<{ elapsed: number[]; statuses: number[] }> {
+/**
+ * elapsed = full answer (POST → final outcome); rowsReady = POST → the 202 provisional rows (AM-NFR1-ROWSFIRST, proposed)
+ * or, when rows were not sent first, the same as elapsed. With rows-first, a 202 is followed by the long-poll
+ * GET /api/v1/query/{id}/result until the final status; `statuses` holds the FINAL status.
+ */
+async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], questions: string[]): Promise<{ elapsed: number[]; rowsReady: number[]; statuses: number[]; provisional: number }> {
   const elapsed: number[] = [];
+  const rowsReady: number[] = [];
   const statuses: number[] = [];
+  let provisional = 0;
   let next = 0;
   await Promise.all(
     cookies.map(async (cookie) => {
@@ -78,13 +85,20 @@ async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], question
         const i = next++;
         if (i >= questions.length) return;
         const t0 = performance.now();
-        const res = await qa.app.inject({ method: "POST", url: "/api/v1/query", headers: { cookie }, payload: { question: questions[i], route: "SQL" } });
+        let res = await qa.app.inject({ method: "POST", url: "/api/v1/query", headers: { cookie }, payload: { question: questions[i], route: "SQL" } });
+        const tRows = performance.now() - t0;
+        if (res.statusCode === 202) {
+          provisional++;
+          const queryId = (res.json() as { queryId: string }).queryId;
+          while (res.statusCode === 202) res = await qa.app.inject({ method: "GET", url: `/api/v1/query/${queryId}/result?waitMs=25000`, headers: { cookie } });
+        }
         elapsed.push(performance.now() - t0);
+        rowsReady.push(tRows);
         statuses.push(res.statusCode);
       }
     }),
   );
-  return { elapsed, statuses };
+  return { elapsed, rowsReady, statuses, provisional };
 }
 
 beforeAll(async () => {
@@ -126,7 +140,10 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     await ensurePromptsSynced();
     const kavach = new Pool({ connectionString: testDb().apiUrl, max: 6 });
     // real shared gateway: masking, prompt versions, prediction log; provider from the environment only
-    const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query }), {
+    // AM-NFR1-ROWSFIRST (proposed): KAVACH_ROWS_FIRST=true measures rows-ready p95 (the proposed NFR-1 SQL metric) and
+    // still prints the full-answer p95 (the current metric); off → the current metric only, asserted as today
+    const rowsFirst = /^(true|1|on|yes)$/i.test((process.env.KAVACH_ROWS_FIRST ?? "").trim());
+    const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query, rowsFirst }), {
       logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     });
     try {
@@ -134,14 +151,26 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
       const qa = { app } as QueryApp;
       const cookies: string[] = [];
       for (let i = 0; i < CONCURRENCY; i++) cookies.push((await login(qa, { u: `nfr1_${i}`, roles: ["ap_officer", "sp"], paths: ["ap.rng_guntur.dst_2814"] })).cookie);
-      const { elapsed, statuses } = await runLoad(qa, cookies, questions);
-      const sqlLog = await kavach.query("SELECT latency_ms FROM kavach.query_log WHERE user_id LIKE 'nfr1_%' AND route = 'SQL'");
+      const { elapsed, rowsReady, statuses, provisional } = await runLoad(qa, cookies, questions);
+      const sqlLog = await kavach.query(
+        `SELECT latency_ms, (SELECT (t->'detail'->>'rowsReadyMs')::int FROM jsonb_array_elements(trace) t WHERE t->>'step' = 'ROWS_READY' LIMIT 1) AS rows_ready_ms
+           FROM kavach.query_log WHERE user_id LIKE 'nfr1_%' AND route = 'SQL'`,
+      );
       const p = p95(elapsed);
       const pLog = p95(sqlLog.rows.map((r) => Number(r.latency_ms)));
+      const pRows = p95(rowsReady);
+      const pRowsLog = p95(sqlLog.rows.map((r) => (r.rows_ready_ms === null ? Number(r.latency_ms) : Number(r.rows_ready_ms))));
       console.log(`[NFR-1] ${statuses.length} SQL questions, ${CONCURRENCY} users: p95 ${Math.round(p)} ms (request), p95 ${pLog} ms (query_log.latency_ms); statuses ${JSON.stringify(statuses.reduce<Record<number, number>>((a, s) => ({ ...a, [s]: (a[s] ?? 0) + 1 }), {}))}`);
+      console.log(`[NFR-1] rows-first ${rowsFirst ? "ON" : "off"}: rows-ready p95 ${Math.round(pRows)} ms (request), ${pRowsLog} ms (query_log ROWS_READY); full-answer p95 ${Math.round(p)} ms (request), ${pLog} ms (query_log); provisional 202s ${provisional}/${statuses.length}`);
       expect(statuses.length).toBe(questions.length);
-      expect(p).toBeLessThanOrEqual(SQL_P95_MS);
-      expect(pLog).toBeLessThanOrEqual(SQL_P95_MS);
+      if (rowsFirst) {
+        // proposed AM-NFR1-ROWSFIRST metric (pending operator sign-off): rows-ready p95 <= 15 s; full answer reported
+        expect(pRows).toBeLessThanOrEqual(SQL_P95_MS);
+        expect(pRowsLog).toBeLessThanOrEqual(SQL_P95_MS);
+      } else {
+        expect(p).toBeLessThanOrEqual(SQL_P95_MS);
+        expect(pLog).toBeLessThanOrEqual(SQL_P95_MS);
+      }
     } finally {
       await app.close();
       await kavach.end();

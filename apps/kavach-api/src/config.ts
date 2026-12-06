@@ -42,6 +42,16 @@ export interface KavachConfig {
   dopamsApiUrl?: string;
   forensicApiUrl?: string;
   socialMediaApiUrl?: string;
+  /**
+   * KAVACH_ROWS_FIRST (AM-NFR1-ROWSFIRST, proposed; default off): SQL-route questions answer 202 with the executed SQL
+   * and rows first, the explanation is collected from GET /api/v1/query/{queryId}/result.
+   */
+  rowsFirst?: boolean;
+}
+
+/** true | 1 | on | yes (any case) → true; anything else, or unset → false */
+export function envFlagOn(raw: string | undefined): boolean {
+  return /^(true|1|on|yes)$/i.test((raw ?? "").trim());
 }
 
 function intInRange(env: NodeJS.ProcessEnv, name: string, def: number, min: number, max: number): number {
@@ -123,5 +133,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): KavachConfig {
     ...optUrl(env, "SOCIAL_MEDIA_API_URL", "socialMediaApiUrl"),
     ...(env.KAVACH_SERVICE_CLIENT_ID ? { kavachServiceClientId: env.KAVACH_SERVICE_CLIENT_ID } : {}),
     ...(env.KAVACH_SERVICE_CLIENT_SECRET ? { kavachServiceClientSecret: serviceSecret(env) } : {}),
+    rowsFirst: envFlagOn(env.KAVACH_ROWS_FIRST),
   };
 }

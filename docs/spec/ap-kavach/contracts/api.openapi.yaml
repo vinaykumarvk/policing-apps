@@ -50,12 +50,20 @@ info:
     resolved only through signOffAndApply on `classification_result:<id>` (new wrapper smAiDraftAlertSignoff /
     API-LEG-020, or the generic API-SIGN-003 / API-SIGN-006): CONCUR/MODIFY→REVIEWED promotes it to a normal alert,
     REJECT dismisses it (state DISMISSED, the basis as the reason). Alerts from REVIEWED classifications are unchanged.
+    v12 (2026-12-07): AM-NFR1-ROWSFIRST — PROPOSED, behind KAVACH_ROWS_FIRST (default off; with it off nothing below
+    applies and the API is exactly v11). Operator-approved to build and measure; adoption pending operator sign-off.
+    kavachAskQuestion may answer a SQL-route question with 202 and a PROVISIONAL QueryResponse (outcome EXPLAINING,
+    answer and rationale null, the executed SQL + rows, rowsReadyMs, resultPath) as soon as EXECUTE finishes; the
+    ANSWER_RATIONALE call still runs after EXECUTE from the executed SQL + masked rows. The final outcome is collected
+    with the new kavachGetQueryResult (GET /api/v1/query/{queryId}/result, long-poll): 200 ANSWERED, or the same error the
+    POST would have returned (503 LLM_UNAVAILABLE when the explanation fails — the provisional rows are then withdrawn,
+    never presented as the answer). TraceStep gains ROWS_READY. No new error codes.
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 11
-    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004, AM-PPB005]
+    version: 12
+    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004, AM-PPB005, "AM-NFR1-ROWSFIRST (proposed)"]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
 servers:
@@ -800,12 +808,18 @@ paths:
         Retrieval outage (AMB-06): a SQL-routable question is answered from SQL only and the response carries
         notices: [RETRIEVAL_UNAVAILABLE]; a DOCS-only question fails with 503 RETRIEVAL_UNAVAILABLE.
         Rate limit 20/min/user.
+        AM-NFR1-ROWSFIRST (proposed; only with KAVACH_ROWS_FIRST on; route SQL only — DOCS / BOTH unchanged): once EXECUTE
+        has finished the POST answers 202 with a provisional QueryResponse (outcome EXPLAINING, answer null, rationale
+        null, sql, rows, rowCount, truncated, rowsReadyMs, resultPath). It is NOT an answer. ANSWER_RATIONALE runs after
+        EXECUTE as before; the final outcome comes from kavachGetQueryResult. A question that fails before EXECUTE answers
+        the POST directly as above. The query.run audit entry is written once, for the 202 (detail.outcome EXPLAINING);
+        the final outcome is in query_log.
       tags: [query]
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
       x-audit-action: query.run
-      x-contract: {id: API-KAV-QUERY-001, version: 3, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
+      x-contract: {id: API-KAV-QUERY-001, version: 4, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2", "AM-NFR1-ROWSFIRST (proposed)"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, QUERY_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR, RETRIEVAL_UNAVAILABLE, CCTNS_DB_UNAVAILABLE]
       requestBody:
         required: true
@@ -815,6 +829,11 @@ paths:
       responses:
         "200":
           description: Answered (query_log.outcome = ANSWERED)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueryResponse"}
+        "202":
+          description: "AM-NFR1-ROWSFIRST (proposed, KAVACH_ROWS_FIRST on, route SQL): provisional — rows ready, explanation in progress (outcome EXPLAINING, answer / rationale null). Collect the outcome from resultPath."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/QueryResponse"}
@@ -858,6 +877,47 @@ paths:
         "400": {$ref: "#/components/responses/E400"}
         "401": {$ref: "#/components/responses/E401"}
         "403": {$ref: "#/components/responses/E403"}
+  /api/v1/query/{queryId}/result:
+    servers: [{url: http://kavach-api:8086}]
+    get:
+      operationId: kavachGetQueryResult
+      summary: Final outcome of a question answered rows-first (AM-NFR1-ROWSFIRST, proposed; long-poll)
+      description: |
+        Registered only when KAVACH_ROWS_FIRST is on. Same authentication and authorisation as kavachAskQuestion
+        (401; 403 FORBIDDEN / SCOPE_NOT_RESOLVED), then own-only: the question must have been asked by the caller under
+        the same scope paths; another user's question, another scope, an unknown or expired id (kept 10 min) → 404
+        NOT_FOUND. Waits up to waitMs (default 20000, max 25000) for the outcome. Still explaining → 202 with the
+        provisional body; answered → 200 QueryResponse (outcome ANSWERED, answer and rationale unmasked for the caller,
+        rowsReadyMs); failed → the error the POST would have returned (503 LLM_UNAVAILABLE with details.queryId when the
+        explanation failed — the provisional rows are withdrawn; 500 INTERNAL_ERROR). Results live in the api process:
+        a replica that did not run the question answers 404 and the client falls back to kavachGetQuery. No audit entry
+        of its own (the question's query.run entry and query_log row are written by the POST / pipeline).
+      tags: [query]
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      x-service: kavach-api
+      x-auth: protected
+      x-contract: {id: API-KAV-QUERY-004, version: 1, source_requirement: [NFR-1, AC-004-1, "§5 row 1", "AM-NFR1-ROWSFIRST (proposed)"], depends_on: [API-KAV-QUERY-001], status: proposed}
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, NOT_FOUND, LLM_UNAVAILABLE, INTERNAL_ERROR, CCTNS_DB_UNAVAILABLE]
+      parameters:
+        - {name: queryId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: waitMs, in: query, required: false, schema: {type: integer, minimum: 0, maximum: 25000, default: 20000}}
+      responses:
+        "200":
+          description: Answered (the final body the POST would have sent)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueryResponse"}
+        "202":
+          description: Still explaining (the provisional body, outcome EXPLAINING)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/QueryResponse"}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "404": {$ref: "#/components/responses/E404"}
+        "500": {$ref: "#/components/responses/E500"}
+        "503": {$ref: "#/components/responses/E503"}
   /api/v1/query/{queryId}:
     servers: [{url: http://kavach-api:8086}]
     get:
@@ -4018,7 +4078,7 @@ components:
       type: object
       required: [step, startedAt, durationMs]
       properties:
-        step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK]}
+        step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK, ROWS_READY], description: "ROWS_READY (AM-NFR1-ROWSFIRST, proposed): zero-duration marker between EXECUTE and RATIONALE when the rows were sent first; detail {rowsReadyMs}"}
         startedAt: {type: string, format: date-time}
         durationMs: {type: integer}
         detail: {type: object, description: "e.g. route decision + reason, sources retrieved with scores, row count. AM-NFR1-PAR: steps may overlap (startedAt / durationMs are actual values); ROUTE.detail.speculative {started: [step], discarded: [{step, state: completed|failed|aborted|running, durationMs}]} records work started ahead of need and thrown away (names, states, durations only). AM-NFR1-HEDGE: an LLM step whose gateway call was hedged carries hedge {hedged: true, winner: original|hedge|none, firedAfterMs}"}
@@ -4029,8 +4089,8 @@ components:
         queryId: {type: string, format: uuid}
         route: {type: string, enum: [SQL, DOCS, BOTH]}
         routeReason: {type: [string, "null"]}
-        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR]}
-        answer: {type: string}
+        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR, EXPLAINING], description: "EXPLAINING (AM-NFR1-ROWSFIRST, proposed): provisional 202 body only — rows ready, not an answer"}
+        answer: {type: [string, "null"], description: "null only in a provisional (EXPLAINING) body"}
         sql: {type: [string, "null"], description: "the SQL actually executed"}
         rows: {type: array, maxItems: 200, items: {type: object}}
         rowCount: {type: [integer, "null"]}
@@ -4044,6 +4104,8 @@ components:
         language: {type: string, enum: [en, te]}
         dataLabel: {type: string, const: synthetic}
         notices: {type: array, items: {type: string, enum: [RETRIEVAL_UNAVAILABLE]}, description: "non-fatal conditions shown with the answer (AMB-06)"}
+        rowsReadyMs: {type: integer, description: "AM-NFR1-ROWSFIRST (proposed): ms from the question to the rows; present when the rows were sent first (provisional and final bodies)"}
+        resultPath: {type: string, description: "AM-NFR1-ROWSFIRST (proposed): provisional body only — the kavachGetQueryResult path"}
     QueryHistoryItem:
       type: object
       required: [queryId, question, route, outcome, createdAt]

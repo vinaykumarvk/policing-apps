@@ -17,8 +17,9 @@ export interface QueryResponse {
   queryId: string;
   route: "SQL" | "DOCS" | "BOTH";
   routeReason: string | null;
-  outcome: "ANSWERED" | "QUERY_REJECTED" | "LLM_UNAVAILABLE" | "ERROR";
-  answer: string;
+  /** EXPLAINING (AM-NFR1-ROWSFIRST, proposed): provisional — SQL + rows only, answer / rationale null; never the answer */
+  outcome: "ANSWERED" | "EXPLAINING" | "QUERY_REJECTED" | "LLM_UNAVAILABLE" | "ERROR";
+  answer: string | null;
   sql: string | null;
   rows: Array<Record<string, unknown>>;
   rowCount: number | null;
@@ -32,7 +33,14 @@ export interface QueryResponse {
   language: "en" | "te";
   dataLabel?: "synthetic";
   notices?: string[];
+  /** ms from the question to the rows (present when the rows were sent first) */
+  rowsReadyMs?: number;
+  /** provisional only: where the final outcome is collected */
+  resultPath?: string;
 }
+
+/** A provisional rows-first body (HTTP 202): rows are pending an explanation and must not be presented as the answer. */
+export const isProvisional = (b: QueryResponse): boolean => b.outcome === "EXPLAINING";
 
 export interface QueryError { code: string; reason?: string; requestId?: string; retryAfterS?: number; status?: number; queryId?: string }
 
@@ -131,8 +139,44 @@ export async function askKavach(question: string, opts: { route: Route; language
   const body = await json(res);
   if (!res.ok) return { ok: false, error: errorOf(res, body) };
   const answer = body as unknown as QueryResponse;
-  writeCached(`answer.${answer.queryId}`, answer);
+  // a provisional body (202 EXPLAINING) is never cached: offline it would read as an answer
+  if (!isProvisional(answer)) writeCached(`answer.${answer.queryId}`, answer);
   return { ok: true, body: answer };
+}
+
+const RESULT_ROUNDS = 8; // 8 × 20 s long-polls; the pipeline itself ends well inside that
+const RESULT_NETWORK_RETRIES = 2;
+
+/**
+ * AM-NFR1-ROWSFIRST (proposed): the final outcome of a question answered rows-first — long-polls
+ * GET /api/v1/query/{id}/result (202 = still explaining). 404 (another replica / restart / expired) falls back to
+ * GET /api/v1/query/{id}: a logged ANSWERED record is shown; anything else becomes the matching error, so rows are never
+ * left standing as an answer. A failed explanation (503 LLM_UNAVAILABLE) is returned as the error it is.
+ */
+export async function awaitQueryResult(queryId: string): Promise<AskResult> {
+  let networkFailures = 0;
+  for (let round = 0; round < RESULT_ROUNDS; round++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/v1/query/${encodeURIComponent(queryId)}/result?waitMs=20000`, { credentials: "same-origin", headers: { accept: "application/json" } });
+    } catch {
+      if (++networkFailures > RESULT_NETWORK_RETRIES) return { ok: false, error: { code: "NETWORK", queryId } };
+      continue;
+    }
+    const body = await json(res);
+    if (res.status === 202) continue;
+    if (res.status === 404) {
+      const logged = await fetchQuery(queryId);
+      if (logged.ok && logged.body.outcome === "ANSWERED") return logged;
+      if (logged.ok) return { ok: false, error: { code: logged.body.outcome === "LLM_UNAVAILABLE" ? "LLM_UNAVAILABLE" : "INTERNAL_ERROR", queryId } };
+      return logged;
+    }
+    if (!res.ok) return { ok: false, error: { ...errorOf(res, body), queryId } };
+    const answer = body as unknown as QueryResponse;
+    writeCached(`answer.${answer.queryId}`, answer);
+    return { ok: true, body: answer };
+  }
+  return { ok: false, error: { code: "LLM_UNAVAILABLE", queryId } };
 }
 
 /** GET /api/v1/query/history (cached; offline → the cached copy with its timestamp). */

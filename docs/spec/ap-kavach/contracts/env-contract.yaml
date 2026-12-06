@@ -10,7 +10,7 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 11
+  version: 12
   source_requirement:
   - architecture.md §6
   - NFR-5
@@ -428,6 +428,27 @@ variables:
   origin: conductor amendment 2026-12-05 (Gemini 3.x thinking tokens count against maxOutputTokens; measured 400-1200 thought tokens per NL-to-SQL call)
   description: 'generationConfig.thinkingConfig.thinkingLevel sent to Gemini 3.x models only (low | medium | high); unset = low. Ignored for other models and providers.'
   example: low
+- id: ENV-KAVACH_ROWS_FIRST
+  version: 1
+  source_requirement:
+  - NFR-1
+  - AM-NFR1-ROWSFIRST (proposed)
+  depends_on:
+  - API-KAV-QUERY-001
+  - API-KAV-QUERY-004
+  status: proposed
+  name: KAVACH_ROWS_FIRST
+  services:
+  - kavach-api (KAVACH_MODE=api)
+  kind: config
+  required: optional
+  default: 'false'
+  origin: phased-plan.yaml AM-NFR1-ROWSFIRST (operator approval 2026-12-07 to build and measure; adoption pending operator sign-off)
+  description: 'true | 1 | on | yes turns "rows first" on: a SQL-route question answers POST /api/v1/query with 202 and a provisional body
+    (outcome EXPLAINING, executed SQL + rows, answer / rationale null) as soon as EXECUTE finishes, and the final outcome is collected from
+    GET /api/v1/query/{queryId}/result (registered only when on). Anything else or unset = off: today''s behaviour, no result route.
+    Also read by scripts/dev-hybrid.ts and the NFR-1 perf case (rows-ready vs full-answer p95).'
+  example: 'true'
 - id: ENV-LLM_HEDGE_ENABLED
   version: 1
   source_requirement:
