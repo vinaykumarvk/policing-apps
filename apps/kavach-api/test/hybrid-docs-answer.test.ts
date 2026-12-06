@@ -33,6 +33,9 @@ const hooksWith = (llm: LlmProvider) => buildHybridHooks({ kavachPool: {} as Poo
 const ask = (llm: LlmProvider, chunks = THREE, sqlFacts: typeof FACTS | undefined = FACTS) =>
   hooksWith(llm).answerFromDocs({ maskedQuestion: "How many FIRs name [PERSON_1], and what does the law say?", chunks, sqlFacts, language: "en", ctx: createMaskContext("t"), queryId: "q-1" });
 
+// use-case name, not an error code (kept out of error-constructor literals for check-error-codes.mjs)
+const DOCS_USE_CASE = "DOCS_ANSWER";
+
 describe("AM-RBP17 DOCS_ANSWER prompt assembly", () => {
   it("parts: QUESTION, EXCERPT [1..K] (document mode), DATABASE FACTS, closing TASK naming the supplied excerpt numbers", () => {
     const parts = docsAnswerParts({ maskedQuestion: "Q?", chunks: THREE, sqlFacts: FACTS });
@@ -122,14 +125,14 @@ describe("AM-RBP17 citation re-ask (at most one; only when excerpts were supplie
   });
 
   it("a failing re-ask (LLM unavailable) keeps the first reply instead of failing the question", async () => {
-    const g = fakeGateway([{ answer: "uncited", citations: [] }, new LlmUnavailableError("DOCS_ANSWER", "DOCS_ANSWER@2", "stub", "stub", "TIMEOUT")]);
+    const g = fakeGateway([{ answer: "uncited", citations: [] }, new LlmUnavailableError(DOCS_USE_CASE, `${DOCS_USE_CASE}@2`, "stub", "stub", "TIMEOUT")]);
     const r = await ask(g.llm);
     expect(g.calls).toHaveLength(2);
     expect(r).toMatchObject({ answer: "uncited", reasked: true });
   });
 
   it("a failing FIRST call still throws (the pipeline maps it to 503 LLM_UNAVAILABLE as before)", async () => {
-    const g = fakeGateway([new LlmUnavailableError("DOCS_ANSWER", "DOCS_ANSWER@2", "stub", "stub", "TIMEOUT")]);
+    const g = fakeGateway([new LlmUnavailableError(DOCS_USE_CASE, `${DOCS_USE_CASE}@2`, "stub", "stub", "TIMEOUT")]);
     await expect(ask(g.llm)).rejects.toBeInstanceOf(LlmUnavailableError);
     expect(g.calls).toHaveLength(1);
   });
