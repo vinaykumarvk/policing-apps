@@ -90,6 +90,12 @@ export async function registerKavachAuthRoutes(app: FastifyInstance, deps: Kavac
         else request.log.info(entry, "platform SSO refused");
         return sendError(reply, error.statusCode, error.code, error.message);
       }
+      // PPB-006: @fastify/rate-limit throws the errorResponseBuilder object (not an Error); rethrowing it reached the
+      // client as that body with HTTP 200. Answer 429 RATE_LIMITED, as the domain apps do.
+      if ((error as { statusCode?: number }).statusCode === 429) {
+        request.log.info({ event: "platform_sso", app: "kavach", outcome: "RATE_LIMITED" }, "platform SSO refused");
+        return sendError(reply, 429, "RATE_LIMITED", (error as { message?: string }).message || "Too many sign-in attempts");
+      }
       throw error;
     });
 
