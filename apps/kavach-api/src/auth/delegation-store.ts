@@ -2,7 +2,8 @@
 // The raw token is kept in this api-mode process only, keyed by the KAVACH session jti, and is NEVER returned to the
 // browser. An entry is removed at its expiry (≤ 900 s, the delegation token's own exp), on logout, or when the store is
 // full (at most 5 000 entries, oldest evicted). A process restart empties it: FR-012 then reports DelegationUnavailable
-// until the officer re-launches from the platform (with > 1 api replica the proxy needs sticky sessions, operator O-8).
+// until the officer re-launches from the platform (with > 1 api replica the proxy needs sticky sessions, operator O-8 —
+// the only remaining reason for them: the deny-list and rate limits are shared through the DB since AM-PPB002).
 
 export const DELEGATION_STORE_MAX_ENTRIES = 5000;
 export const DELEGATION_MAX_LIFETIME_MS = 900_000;

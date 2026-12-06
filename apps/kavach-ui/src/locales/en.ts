@@ -55,6 +55,7 @@ const en: Record<string, string> = {
   "errors.authentication_required": "Please sign in through the platform.",
   "errors.invalid_token": "Your sign-in is no longer valid. Open the app again from the platform.",
   "errors.token_revoked": "Your session was ended by an administrator.",
+  "errors.auth_state_unavailable": "The service is briefly unavailable. Wait a few seconds and try again.",
   "errors.session_inactive": "Your session timed out.",
   "errors.mfa_required": "Sign in with your authenticator code on the platform to continue.",
   "errors.scope_not_resolved": "Your posting could not be found, so no data can be shown.",

@@ -3,7 +3,7 @@
 # Missing code = contract defect (contracts-generator closure rule).
 contract:
   id: CONTRACT-ERROR-TAXONOMY
-  version: 9   # v9 (2026-12-06, AM-PPB003): SESSION_COOKIE_REQUIRED
+  version: 10  # v10 (2026-12-06, AM-PPB002): AUTH_STATE_UNAVAILABLE; v9 (2026-12-06, AM-PPB003): SESSION_COOKIE_REQUIRED
   source_requirement: ["requirements.md §5", "architecture.md §5", NFR-5]
   depends_on: [CONTRACT-API]
   status: active
@@ -242,6 +242,20 @@ errors:
     origin: api
     emitted_by: [dopams-api, forensic-api, social-media-api]
     meaning: "AM-PPB003 (packages/api-core auth-middleware cookieOnly): a request to a non-public domain route carries `Authorization: Bearer` that is not a platform delegation token accepted on /api/v1/ai-outputs* (SR-DELEGATED). Domain sessions are cookie-only; the header is refused even when the session cookie is also sent and is never used as a fallback. Browser UIs never send it (cookie only, AM-P05-M2), so it has no user message."
+  - id: ERR-AUTH_STATE_UNAVAILABLE
+    version: 1
+    source_requirement: ["PPB-002", "P11 security review S4", AM-PPB002]
+    depends_on: [ENV-API-CORE]
+    status: active
+    code: AUTH_STATE_UNAVAILABLE
+    http_status: 503
+    retryable: true
+    user_message_key: errors.auth_state_unavailable
+    user_visible: true
+    triggers_alert: true
+    origin: api
+    emitted_by: [kavach-api, dopams-api, forensic-api, social-media-api]
+    meaning: "AM-PPB002 fail closed: the shared auth state in the service's own database could not be read or written, so the request is refused (never allowed). kavach-api: the logout deny-list kavach.session_revocation on any authenticated route, a logout whose revocation cannot be recorded (the cookie is still cleared), or any rate-limited route when kavach.rate_limit_counter fails. dopams/forensic/social-media: the sign-off routes when ai_signoff_rate_limit fails. Sets Retry-After: 5. /health and /ready never emit it (in-process limiter)."
   - id: ERR-MFA_REQUIRED
     version: 2
     source_requirement: [AC-015-2]

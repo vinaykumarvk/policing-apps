@@ -59,7 +59,7 @@ describe("readiness (FR-004 §4.6)", () => {
     const kavach = new Pool({ connectionString: testDb().apiUrl, max: 2 });
     const gw = stubGateway((t, p) => kavach.query(t, p), () => ({ status: 500 }));
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: sim.query }), {
-      logger: false, jwks: null, llmProvider: gw.llm, session: createKavachSession({ secret: new Uint8Array(32) }),
+      logger: false, rateLimitNamespace: randomUUID(), jwks: null, llmProvider: gw.llm, session: createKavachSession({ secret: new Uint8Array(32) }),
       objectStore: createMemoryObjectStore(), // FR-005 §4.6: object_store is a critical check (P14)
     });
     const ok = await app.inject({ method: "GET", url: "/ready" });
@@ -70,7 +70,7 @@ describe("readiness (FR-004 §4.6)", () => {
     await kavach.end();
 
     const bad = testConfig({ queryDatabaseUrl: "postgres://nobody:wrong@127.0.0.1:1/none" });
-    const broken = await buildKavachApp(bad, { logger: false, jwks: null, session: createKavachSession({ secret: new Uint8Array(32) }) });
+    const broken = await buildKavachApp(bad, { logger: false, rateLimitNamespace: randomUUID(), jwks: null, session: createKavachSession({ secret: new Uint8Array(32) }) });
     const r = await broken.inject({ method: "GET", url: "/ready" });
     expect(r.statusCode).toBe(503);
     // no MINIO_ENDPOINT in the test environment: the object store is down too (fail closed, no network call)

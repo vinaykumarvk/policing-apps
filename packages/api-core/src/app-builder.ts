@@ -7,6 +7,7 @@ import swagger from "@fastify/swagger";
 import { setLogContext } from "./logging/log-context";
 import type { AuthMiddleware } from "./middleware/auth-middleware";
 import type { AuditLogger } from "./middleware/audit-logger";
+import { isAuthStateUnavailable, sendAuthStateUnavailable } from "./security/pg-rate-limit-store";
 
 export interface SwaggerTag {
   name: string;
@@ -38,6 +39,11 @@ export interface AppBuilderConfig {
   compression?: boolean;
   /** Swagger UI at /docs outside production via @fastify/swagger-ui (default true; loaded on demand, same reason). */
   swaggerUi?: boolean;
+  /**
+   * PPB-002 (AM-PPB002): @fastify/rate-limit `store` constructor (createPgRateLimitStore) so every limiter counts across
+   * replicas. Absent → the plugin's in-process store (one replica only).
+   */
+  rateLimitStore?: unknown;
 }
 
 export async function createApp(config: AppBuilderConfig, logger = true): Promise<FastifyInstance> {
@@ -55,6 +61,7 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     fastifyOptions,
     compression = true,
     swaggerUi = true,
+    rateLimitStore,
   } = config;
 
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
@@ -97,6 +104,7 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   await app.register(rateLimit, {
     max: Number.isFinite(globalRateLimitMax) ? globalRateLimitMax : 100,
     timeWindow: process.env.RATE_LIMIT_WINDOW || "1 minute",
+    ...(rateLimitStore ? { store: rateLimitStore as never } : {}),
   });
 
   // Stricter rate limits for mutation endpoints
@@ -151,6 +159,11 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   app.setErrorHandler((error, _request, reply) => {
     const err = error as Error & { statusCode?: number; code?: string };
     const statusCode = err.statusCode || 500;
+    // PPB-002: the shared auth state store failed — refuse with its own 503 (fail closed), not a generic 500
+    if (isAuthStateUnavailable(err)) {
+      app.log.error(err);
+      return sendAuthStateUnavailable(reply);
+    }
     if (statusCode >= 500) {
       app.log.error(err);
       return reply.code(500).send({ error: "INTERNAL_ERROR", message: "An unexpected error occurred", statusCode: 500 });
@@ -175,9 +188,11 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
+  // PPB-002: probes keep an in-process limiter (same limits) so they never depend on the shared rate-limit store
+  const probeLimit = { config: { rateLimit: { localStore: true } } };
+  app.get("/health", probeLimit, async () => ({ status: "ok" }));
 
-  app.get("/ready", async (_request, reply) => {
+  app.get("/ready", probeLimit, async (_request, reply) => {
     if (readiness) {
       try {
         const r = await readiness();

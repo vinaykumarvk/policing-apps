@@ -41,7 +41,7 @@ async function buildApp(over: { timeoutMs?: number } = {}): Promise<FastifyInsta
   const a = await buildKavachApp(
     testConfig({ platformApiUrl: sp.url, kavachServiceClientId: SERVICE_CLIENT_ID, kavachServiceClientSecret: SERVICE_CLIENT_SECRET }),
     {
-      logger: false,
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
       jwks: platform.jwks,
       session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
       signoff: {

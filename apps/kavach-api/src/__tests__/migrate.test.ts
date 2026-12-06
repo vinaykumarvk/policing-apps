@@ -66,6 +66,7 @@ describe("migrate order and allow-list (FR-004 §4.8, P09 'migrations')", () => 
       "012_runtime_roles_fr012.sql", // FR-012 §3.3 (P11): kavach runtime group roles + CAV-B09 grant split
       "013_evaluation_fr013.sql", // FR-013 §3.2 (P17): evaluation objects + complete_evaluation_run (idempotent over 001)
       "014_recommendations_fr014.sql", // FR-014 §3.2 (P18): issue guard with the shift-end check (CAV-B10) + indexes (idempotent over 002)
+      "015_shared_auth_state_ppb002.sql", // PPB-002 (AM-PPB002): logout deny-list + shared rate-limit counters
     ]);
   });
 
@@ -148,6 +149,6 @@ describe("CAV-B05 kavach logins (FR-015 WP-6)", () => {
   it("the shared test database (globalSetup) was built the same way: migrations recorded as the migrator", async () => {
     const shared = testDb();
     const r = await as(shared.migratorUrl, "SELECT count(*)::int AS n FROM _migrations");
-    expect(r.rows).toEqual([{ n: 16 }]); // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 007_rehearsal_fr007.sql (FR-007, P19), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17), 014_recommendations_fr014.sql (FR-014, P18)
+    expect(r.rows).toEqual([{ n: 17 }]); // + 015_shared_auth_state_ppb002.sql (PPB-002) // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 007_rehearsal_fr007.sql (FR-007, P19), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17), 014_recommendations_fr014.sql (FR-014, P18)
   });
 });

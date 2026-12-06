@@ -127,7 +127,7 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     const kavach = new Pool({ connectionString: testDb().apiUrl, max: 6 });
     // real shared gateway: masking, prompt versions, prediction log; provider from the environment only
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query }), {
-      logger: false, jwks: null, kavachPool: kavach, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     });
     try {
       await app.ready();
@@ -198,7 +198,7 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     const kavach = new Pool({ connectionString: kdb.apiUrl, max: 6 });
     const store = createObjectStore();
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query }), {
-      logger: false, jwks: null, kavachPool: kavach, objectStore: store, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, objectStore: store, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     });
     try {
       await app.ready();

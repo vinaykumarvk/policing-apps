@@ -34,7 +34,7 @@ describe("per-IP platform-sso limiter behind the proxy (AM-P12-TRUSTPROXY)", () 
   });
   const build = (trustProxy: false | string[]) =>
     buildKavachApp(testConfig({ trustProxy }), {
-      logger: false,
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
       jwks: null,
       session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     });
