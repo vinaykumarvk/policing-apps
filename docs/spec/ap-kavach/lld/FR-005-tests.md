@@ -24,7 +24,7 @@ npx playwright test --config=e2e/playwright.kavach.config.ts retrieval-trace    
 | TC-005-09 | Uncited DOCS answer replaced (D-5.6) | Integration | stub DOCS_ANSWER `{answer:"Section 303 says…", citations:[]}` | answer = `docs.not_found` (en); citations `[]` |
 | TC-005-10 | Zero chunks retrieved | Integration | question with no lexical/vector neighbours above (empty corpus model mismatch) | DOCS_ANSWER not called; `docs.not_found` |
 | TC-005-11 | BOTH composition (AT-FR005-06 shape) | Integration | stub router BOTH; NL_TO_SQL count SQL; DOCS_ANSWER `"There were 12 cases [1]. The SOP requires … [1]."` | 200: `sql`, `rows`, `rationale` (from RATIONALE), `answer` = DOCS_ANSWER text, citations ≥ 1; DOCS_ANSWER payload contains `DATABASE FACTS` with masked rows |
-| TC-005-12 | Trace order and timing (AT-FR005-05) | Integration | BOTH question | trace steps in order MASK, ROUTE, RETRIEVE, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, DOCS_ANSWER (DICTIONARY first); each `durationMs ≥ 0`; Σ durations ≤ `latencyMs`; `DOCS_ANSWER.detail.cited` = citation chunkIds |
+| TC-005-12 | Trace order and timing (AT-FR005-05) | Integration | BOTH question | trace steps in order MASK, ROUTE, RETRIEVE, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, DOCS_ANSWER (DICTIONARY first); each `durationMs ≥ 0`; ~~Σ durations ≤ `latencyMs`~~ (AM-NFR1-PAR: each step inside the request window; VALIDATE after ROUTE and NL_TO_SQL; RATIONALE and DOCS_ANSWER after EXECUTE; critical-path sum ≤ `latencyMs`); `DOCS_ANSWER.detail.cited` = citation chunkIds |
 | TC-005-13 | Pure data question cites nothing (AT-FR005-07) | Integration | route SQL | `citations: []`; answer has no `[n]` |
 | TC-005-14 | Retrieval down on BOTH (AMB-06) | Integration | stub EMBEDDING throws | 200, `route: BOTH`, `notices: ["RETRIEVAL_UNAVAILABLE"]`, citations `[]`, SQL answer present; RETRIEVE trace detail `error: RETRIEVAL_UNAVAILABLE`; `GET /api/v1/query/{id}` returns the same notice |
 | TC-005-15 | Retrieval down on DOCS (AMB-06) | Integration | stub EMBEDDING throws; DB search error (revoke SELECT on document_chunk in a scratch DB) | 503 `RETRIEVAL_UNAVAILABLE` with `Retry-After: 10`; query_log outcome `ERROR`, reject_reason `RETRIEVAL_UNAVAILABLE` |
@@ -79,3 +79,19 @@ SELECT count(*) FROM kavach.query_log WHERE route = 'SQL' AND jsonb_array_length
 - [x] Masking — 18
 - [x] Accuracy thresholds — 33
 - [x] Concurrency (duplicate ingest) — 25
+
+## Amendment AM-NFR1-PAR test cases (unit, `packages/api-core/src/__tests__/nl-query-parallel.test.ts`; fake provider = real gateway over a per-use-case delayed, abort-aware fetch stub)
+
+| ID | Title | Expected |
+|---|---|---|
+| TC-005-PAR-01 | AUTO → BOTH speculation | NL_TO_SQL and RETRIEVE start before HYBRID_ROUTER ends; both used; logical trace order; `speculative.discarded = []`; latency ≈ critical path |
+| TC-005-PAR-02 | AUTO → SQL | speculative NL_TO_SQL used; retrieval discarded (`running`/`completed`), no RETRIEVE step, no EMBEDDING in `promptVersion`; no wait for the retrieval |
+| TC-005-PAR-03 | AUTO → DOCS | in-flight NL_TO_SQL aborted (`aborted`), never validated / executed; `sql_text` null; prediction row `{aborted:true}`, `fallback_used` false |
+| TC-005-PAR-04/05 | Router failure (before / after the speculative SQL returned) | 503; query_log has no SQL, rows, answer, citations, NL_TO_SQL / RETRIEVE steps; `promptVersion = HYBRID_ROUTER@1`; discarded states recorded |
+| TC-005-PAR-06 | Invalid speculative SQL on route SQL | VALIDATE runs after ROUTE, 422, EXECUTE not called |
+| TC-005-PAR-07 | Speculative NL_TO_SQL failure | ignored on DOCS (`failed` discarded); 503 `NL_TO_SQL` on SQL |
+| TC-005-PAR-08..11 | Start only what is needed | forced DOCS: no NL_TO_SQL, no cue; forced SQL: no retrieval; forced BOTH: both start together, no speculation; NO_DOCUMENTS: no retrieval |
+| TC-005-PAR-12..15 | Concurrent finish | DOCS_ANSWER starts with RATIONALE (masked facts); RATIONALE failure aborts DOCS_ANSWER (discarded) → 503 ANSWER_RATIONALE; DOCS_ANSWER failure → 503 DOCS_ANSWER; retrieval down → notice, no DOCS_ANSWER |
+| TC-005-PAR-16 | Masking | on SQL / DOCS / BOTH every provider payload (the aborted speculative NL_TO_SQL included) has no question or excerpt canary; retrieval receives the masked question |
+| TC-005-PAR-17 | parallelHybrid false | strictly serial calls, no `speculative` field |
+| TC-005-PAR-18..20 | Gateway abort | `LlmCallAbortedError` (not LLM_UNAVAILABLE), no retry, masked request, prediction row `{aborted}`; pre-aborted → no call, no row; 8 aborts do not open the circuit |

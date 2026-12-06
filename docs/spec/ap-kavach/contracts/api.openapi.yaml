@@ -4021,7 +4021,7 @@ components:
         step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK]}
         startedAt: {type: string, format: date-time}
         durationMs: {type: integer}
-        detail: {type: object, description: "e.g. route decision + reason, sources retrieved with scores, row count"}
+        detail: {type: object, description: "e.g. route decision + reason, sources retrieved with scores, row count. AM-NFR1-PAR: steps may overlap (startedAt / durationMs are actual values); ROUTE.detail.speculative {started: [step], discarded: [{step, state: completed|failed|aborted|running, durationMs}]} records work started ahead of need and thrown away (names, states, durations only)"}
     QueryResponse:
       type: object
       required: [queryId, route, outcome, answer, citations, trace, promptVersion, model, latencyMs]

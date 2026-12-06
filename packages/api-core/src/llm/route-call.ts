@@ -11,7 +11,7 @@ import type {
   LlmUseCase, LlmMessage, LlmTextPart, LlmProviderConfig, LlmProviderAdapter,
 } from "./llm-provider";
 import type { QueryFn } from "../types";
-import { LlmUnavailableError, type LlmUnavailableCause } from "./errors";
+import { LlmCallAbortedError, LlmUnavailableError, type LlmUnavailableCause } from "./errors";
 import { maskWithContext, sha256Hex, type MaskContext } from "./pii-masker";
 import { logInfo, logWarn } from "../logging/logger";
 
@@ -47,6 +47,11 @@ export interface RouteCallRequest<T = unknown> {
   timeoutMs: number;
   entityType?: string;
   entityId?: string;
+  /**
+   * AM-NFR1-PAR: caller cancellation (speculative work discarded). Aborted → LlmCallAbortedError (not
+   * LlmUnavailableError): no retry, no repair round, circuit untouched; masking still happens before any send.
+   */
+  signal?: AbortSignal;
   /** phantom for T */
   readonly __t?: T;
 }
@@ -133,20 +138,31 @@ export class UpstreamFailure extends Error {
   constructor(readonly kind: "TIMEOUT" | "UPSTREAM_STATUS", message: string) { super(message); }
 }
 
+/** The caller's AbortSignal fired (AM-NFR1-PAR); `sent`: at least one attempt had left the process. */
+export class CallerAborted extends Error {
+  constructor(readonly sent: boolean) { super("aborted by caller"); }
+}
+
 /**
  * POST with timeout and retries; returns parsed JSON or throws UpstreamFailure.
  * abort / network error → TIMEOUT; non-2xx or non-JSON body → UPSTREAM_STATUS (the last attempt decides).
+ * The caller's `signal` (optional) cancels the in-flight attempt and stops retrying → CallerAborted.
  */
 export async function typedFetch(
   g: Pick<GatewayInternals, "fetchFn" | "sleep">,
-  url: string, headers: Record<string, string>, body: unknown, timeoutMs: number, maxRetries: number,
+  url: string, headers: Record<string, string>, body: unknown, timeoutMs: number, maxRetries: number, signal?: AbortSignal,
 ): Promise<unknown> {
   let last: UpstreamFailure = new UpstreamFailure("TIMEOUT", "no attempt");
   const retries = Math.max(0, Number(maxRetries) || 0);
+  let sent = false;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (signal?.aborted) throw new CallerAborted(sent);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
+    const onAbort = () => controller.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
+      sent = true;
       const res = await g.fetchFn(url, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
       if (!res.ok) {
         last = new UpstreamFailure("UPSTREAM_STATUS", `status ${res.status}`);
@@ -157,7 +173,9 @@ export async function typedFetch(
       last = new UpstreamFailure("TIMEOUT", err instanceof Error ? `${err.name}: ${err.message}` : String(err));
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
+    if (signal?.aborted) throw new CallerAborted(sent);
     if (attempt < retries) await g.sleep(Math.min(1000 * 2 ** attempt, 8000));
   }
   throw last;
@@ -267,18 +285,22 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
   let lastContent = "";
   let failCause: LlmUnavailableCause | null = null;
   let data: T | undefined;
+  let aborted: CallerAborted | null = req.signal?.aborted ? new CallerAborted(false) : null;
 
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < 2 && !aborted; round++) {
     const messages: LlmMessage[] = round === 0 ? baseMessages : [...baseMessages, { role: "user", content: REPAIR_PROMPT }];
     const { url, headers, body } = adapter.buildRequest(config, messages, req.maxTokens, req.temperature, { jsonMode: true });
     let json: unknown;
     try {
-      json = await typedFetch(g, url, headers, body, timeoutMs, maxRetries);
+      json = await typedFetch(g, url, headers, body, timeoutMs, maxRetries, req.signal);
     } catch (err) {
+      // AM-NFR1-PAR: a caller abort is not a provider failure — the circuit is not charged
+      if (err instanceof CallerAborted) { aborted = new CallerAborted(err.sent || round > 0); break; }
       g.circuit.failure(host);
       failCause = err instanceof UpstreamFailure ? err.kind : "TIMEOUT";
       break;
     }
+    if (req.signal?.aborted) { aborted = new CallerAborted(true); break; }
     g.circuit.success(host);
     const parsed = safeParse(adapter, json, { useCase, provider, model });
     if (!parsed) { failCause = "UPSTREAM_STATUS"; break; }
@@ -294,6 +316,19 @@ export async function llmRouteImpl<T>(g: GatewayInternals, req: RouteCallRequest
   }
 
   const latencyMs = Date.now() - start;
+  if (aborted) {
+    // AM-NFR1-PAR: cancelled by the caller. Nothing left the process → nothing to log. Otherwise one prediction row
+    // (the masked request did reach the provider and may be billed) with { aborted: true }, never as a failure.
+    if (aborted.sent) {
+      logRoutePrediction(g.queryFn, {
+        provider, model, promptTokens: promptTokens || undefined, outputTokens: outputTokens || undefined, useCase,
+        entityType: req.entityType, entityId: req.entityId, prediction: { aborted: true },
+        latencyMs, fallbackUsed: false, promptVersion, inputSha256,
+      });
+    }
+    logInfo("llm_call", { useCase, promptVersion, provider, model, latencyMs, aborted: true, sent: aborted.sent });
+    throw new LlmCallAbortedError(useCase, promptVersion, aborted.sent);
+  }
   // 7. prediction log — always, success or failure
   logRoutePrediction(g.queryFn, {
     provider, model, promptTokens: promptTokens || undefined, outputTokens: outputTokens || undefined, useCase,
