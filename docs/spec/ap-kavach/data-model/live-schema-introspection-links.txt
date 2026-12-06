@@ -140,6 +140,8 @@ Check constraints:
 Foreign-key constraints:
     "classification_result_taxonomy_version_id_fkey" FOREIGN KEY (taxonomy_version_id) REFERENCES taxonomy_version(version_id)
     "fk_classification_result_ai_output" FOREIGN KEY (ai_output_id) REFERENCES ai_output(output_id)
+Referenced by:
+    TABLE "sm_alert" CONSTRAINT "fk_sm_alert_source_classification" FOREIGN KEY (source_classification_id) REFERENCES classification_result(classification_id)
 Triggers:
     trg_gate BEFORE INSERT OR UPDATE ON classification_result FOR EACH ROW EXECUTE FUNCTION gate_sm_classification_fn()
 
