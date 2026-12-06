@@ -18,6 +18,10 @@
  *                                 [--concurrency N] [--sequential] [--out <json>]
  * --concurrency N runs N questions at a time (a closed-loop load of N users; NFR-1 uses 10). --sequential turns the
  * AM-NFR1-PAR parallel hybrid execution off (deps.parallelHybrid = false) for a before/after comparison.
+ * AM-NFR1-ROWSFIRST (proposed): KAVACH_ROWS_FIRST=true (or --rows-first) turns rows-first on (deps.rowsFirst); SQL-route
+ * questions then report rowsReadyMs (EXECUTE done → the 202 provisional body) besides the full-answer ms. With it off,
+ * rows reach the caller with the answer, so rows-ready = full answer. The summary prints sqlRowsReadyMs and
+ * sqlFullAnswerMs (p50 / p90 / p95) either way, plus the rationale failures observed after rows were sent.
  * Image items are skipped. Env as scripts/eval.ts (KAVACH_DATABASE_URL, CCTNS_QUERY_DATABASE_URL, the operator's LLM key
  * from the environment). It never reads the SEALED or MIXED sets: such a file name is refused before it is opened.
  */
@@ -43,6 +47,7 @@ const pct = (xs: number[], p: number) => {
   return s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)];
 };
 const p5095 = (xs: number[]) => ({ n: xs.length, p50: pct(xs, 50), p95: pct(xs, 95) });
+const p509095 = (xs: number[]) => ({ n: xs.length, p50: pct(xs, 50), p90: pct(xs, 90), p95: pct(xs, 95) });
 
 /** The oracle sets are never read by a developer tool (evaluation independence). */
 export function refusedSetFile(file: string): boolean {
@@ -67,6 +72,7 @@ async function main(): Promise<number> {
   const runs = Number(arg("--runs") ?? 1);
   const concurrency = Math.max(1, Number(arg("--concurrency") ?? 1));
   const sequential = process.argv.includes("--sequential");
+  const rowsFirst = process.argv.includes("--rows-first") || /^(true|1|on|yes)$/i.test((process.env.KAVACH_ROWS_FIRST ?? "").trim());
   const route = (arg("--route") ?? "AUTO").toUpperCase() as "AUTO" | "BOTH";
   const only = arg("--only")?.split(",");
   const items: Array<SetItem & { set: string }> = [];
@@ -133,6 +139,7 @@ async function main(): Promise<number> {
     const hybrid = buildHybridHooks({ kavachPool: kavach, llm, dictionary: () => dictionary.get() });
     const deps = buildKavachNlDeps({ kavachQueryFn, queryPool, llmProvider: llm, dictionary, statementTimeoutMs: () => 10000, hybrid });
     if (sequential) (deps as NlQueryRouteDeps & { parallelHybrid?: boolean }).parallelHybrid = false;
+    deps.rowsFirst = rowsFirst;
     const principal = { userId: "dev-hybrid", scopePaths: ["ap"], roles: ["analyst"] };
     const docSha = new Map<string, string>(
       (await kavach.query<{ id: string; sha: string }>("SELECT document_id::text AS id, sha256 AS sha FROM kavach.document")).rows.map((r) => [r.id, r.sha.trim()]),
@@ -162,12 +169,16 @@ async function main(): Promise<number> {
         const { run, it } = job;
         const counts: CallCount = { byUseCase: {}, aborted: {}, embeddings: 0, hedged: {}, hedgeWon: {}, sends: 0 };
         const t0 = Date.now();
+        let rowsReadyMs: number | null = null;
         const out = await als.run(counts, () => runNlQuery(deps, {
           requestId: `dev-hybrid-${run}-${it.id}`, principal, question: it.question, language: it.language, route,
+          onRowsReady: () => { rowsReadyMs = Date.now() - t0; },
         }));
         const ms = Date.now() - t0;
         const docsCalls = counts.byUseCase.DOCS_ANSWER ?? 0;
-        const r: Record<string, unknown> = { run, set: it.set, id: it.id, kind: it.kind, language: it.language, outcome: out.kind, ms, docsCalls, calls: counts };
+        const r: Record<string, unknown> = { run, set: it.set, id: it.id, kind: it.kind, language: it.language, outcome: out.kind, ms, docsCalls, calls: counts, rowsReadyMs };
+        // rows were sent first and the question then failed (the UI withdraws them): route SQL, outcome not answered
+        if (rowsReadyMs !== null && out.kind !== "answered") Object.assign(r, { route: "SQL", rowsWithdrawn: true });
         if (out.kind === "answered") {
           const b = out.body;
           const cites = b.citations as Array<{ documentId: string; chunkId: string }>;
@@ -189,7 +200,7 @@ async function main(): Promise<number> {
           r.reason = out.reason;
         }
         results.push(r);
-        console.log(`[DEV-HYBRID] run ${run} ${it.id} ${out.kind} route=${r.route ?? "-"} cited=${r.cited ?? "-"} docCited=${r.docCited ?? "-"} rowsOk=${r.rowsOk ?? "-"} calls=${JSON.stringify(counts.byUseCase)} ${ms} ms`);
+        console.log(`[DEV-HYBRID] run ${run} ${it.id} ${out.kind} route=${r.route ?? "-"} cited=${r.cited ?? "-"} docCited=${r.docCited ?? "-"} rowsOk=${r.rowsOk ?? "-"} calls=${JSON.stringify(counts.byUseCase)} ${rowsReadyMs !== null ? `rows ${rowsReadyMs} ms / ` : ""}${ms} ms`);
       }
     };
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
@@ -208,6 +219,10 @@ async function main(): Promise<number> {
       byRoute[rt] = { ...p5095(rr.map((r) => r.ms as number)), steps };
     }
     const hybridAnswered = answered.filter((r) => r.route === "DOCS" || r.route === "BOTH");
+    // AM-NFR1-ROWSFIRST: SQL-route questions — rows-ready (rows first: when the provisional body went out; otherwise the
+    // answer itself) and full answer, over answered SQL questions
+    const sqlAnswered = answered.filter((r) => r.route === "SQL");
+    const sqlRowsReady = sqlAnswered.map((r) => (typeof r.rowsReadyMs === "number" ? r.rowsReadyMs : (r.ms as number)));
     const withRowsExpected = results.filter((r) => r.kind !== "docs" && expectedOf.get(r.id as string));
     const totalCalls: Record<string, number> = {};
     const totalAborted: Record<string, number> = {};
@@ -239,6 +254,11 @@ async function main(): Promise<number> {
       reasks: results.filter((r) => (r.docsCalls as number) > 1).length,
       latencyMs: p5095(answered.map((r) => r.ms as number)),
       hybridLatencyMs: p5095(hybridAnswered.map((r) => r.ms as number)),
+      rowsFirst,
+      sqlRowsReadyMs: p509095(sqlRowsReady),
+      sqlFullAnswerMs: p509095(sqlAnswered.map((r) => r.ms as number)),
+      hybridLatencyP90Ms: p509095(hybridAnswered.map((r) => r.ms as number)),
+      rowsWithdrawn: results.filter((r) => r.rowsWithdrawn === true).map((r) => `${r.run}:${r.id}:${r.outcome}`),
       byRoute,
       gatewayCalls: { started: totalCalls, aborted: totalAborted, embeddings, perQuestion: logicalCalls / Math.max(1, n) },
       hedging: {

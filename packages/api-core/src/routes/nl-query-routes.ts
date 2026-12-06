@@ -101,6 +101,16 @@ export interface NlQueryRouteDeps {
    * pushed HYBRID_ROUTER into its 15 s timeout (SQL p95 12.8 → 21 s, MIXED llm_unavailable), so kavach-api turns it off.
    */
   speculativeStart?: boolean;
+  /**
+   * AM-NFR1-ROWSFIRST (proposed; KAVACH_ROWS_FIRST): for SQL-route questions the POST answers 202 with a PROVISIONAL
+   * body (outcome EXPLAINING, answer / rationale null, the executed SQL and rows) as soon as EXECUTE finishes; the
+   * pipeline continues with ANSWER_RATIONALE in the background and the caller collects the final outcome from
+   * GET /api/v1/query/{queryId}/result (long-poll; only the asking user with the same scope). DOCS / BOTH unchanged.
+   * Default false: today's behaviour byte-for-byte, and the result route is not registered.
+   */
+  rowsFirst?: boolean;
+  /** AM-NFR1-ROWSFIRST: how long a finished outcome stays collectable (ms; default 10 min) */
+  rowsFirstTtlMs?: number;
 }
 
 // ── Pipeline types (LLD FR-004 §7.2) ──────────────────────────────────────────────────────────────────
@@ -141,12 +151,27 @@ export interface TraceStep { step: string; startedAt: string; durationMs: number
 type Measured<T> = { ok: true; value: T; entry: TraceStep } | { ok: false; err: unknown; entry: TraceStep };
 /** Work started ahead of need or alongside other work; consumed (take) or discarded. */
 interface Task<T> { step: string; t0: number; done: Measured<T> | null; ctl?: AbortController; promise: Promise<Measured<T>> }
-export interface NlQueryInput { requestId: string; principal: NlPrincipal; question: string; language?: NlLanguage; route?: NlRequestedRoute }
+export interface NlQueryInput {
+  requestId: string; principal: NlPrincipal; question: string; language?: NlLanguage; route?: NlRequestedRoute;
+  /**
+   * AM-NFR1-ROWSFIRST: called once, synchronously, when a SQL-route question has executed and before ANSWER_RATIONALE
+   * starts — only when deps.rowsFirst is true. The body is provisional: it is never the answer (AT-FR004-20).
+   */
+  onRowsReady?: (provisional: NlProvisionalResponse) => void;
+}
 export interface NlQueryResponse {
   queryId: string; route: NlRoute; routeReason: string | null; outcome: "ANSWERED"; answer: string; sql: string | null;
   rows: Record<string, unknown>[]; rowCount: number | null; truncated: boolean; rationale: string | null;
   citations: unknown[]; trace: TraceStep[]; promptVersion: string; model: string; latencyMs: number;
   language: NlLanguage; dataLabel: "synthetic"; notices: string[];
+  /** AM-NFR1-ROWSFIRST: ms from the question to rows ready (present only when the rows were sent first) */
+  rowsReadyMs?: number;
+}
+/** AM-NFR1-ROWSFIRST provisional body: executed SQL + rows, explanation pending. Not an answer. */
+export interface NlProvisionalResponse extends Omit<NlQueryResponse, "outcome" | "answer" | "rationale" | "rowsReadyMs"> {
+  outcome: "EXPLAINING"; answer: null; rationale: null; rowsReadyMs: number;
+  /** where the final outcome is collected (GET, long-poll) */
+  resultPath: string;
 }
 export type NlQueryOutcome =
   | { kind: "answered"; status: 200; body: NlQueryResponse }
@@ -162,6 +187,8 @@ export interface NlQueryLogEntry {
   answer: string | null; rationale: string | null; citations: unknown[]; trace: TraceStep[];
   outcome: "ANSWERED" | "QUERY_REJECTED" | "LLM_UNAVAILABLE" | "ERROR"; rejectReason: string | null;
   promptVersion: string; model: string; latencyMs: number;
+  /** AM-NFR1-ROWSFIRST: rows-ready latency (also in the trace step ROWS_READY); absent when rows were not sent first */
+  rowsReadyMs?: number;
 }
 /** One gateway call of a pipeline step (prompt version + provider + model; logged in query_log). */
 /** hedge (AM-NFR1-HEDGE): present when the gateway sent a hedge request for this call — recorded on the step detail */
@@ -497,6 +524,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
   let rowsSample: Record<string, unknown>[] | null = null;
   let storedAnswer: string | null = null;
   let storedRationale: string | null = null;
+  let rowsReadyMs: number | undefined;
 
   /**
    * A step run and timed WITHOUT touching the trace: the entry is pushed only when the result is consumed (commit), so
@@ -569,7 +597,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const entry: NlQueryLogEntry = {
       queryId, userId: principal.userId, scopePaths: principal.scopePaths, question, language, route, routeReason,
       sqlText, rowCount, rowsSample, answer: storedAnswer, rationale: storedRationale, citations: out.kind === "answered" ? citations : [], trace,
-      outcome: logOutcome, rejectReason, promptVersion, model, latencyMs,
+      outcome: logOutcome, rejectReason, promptVersion, model, latencyMs, ...(rowsReadyMs !== undefined ? { rowsReadyMs } : {}),
     };
     if (deps.logQuery) {
       try { await deps.logQuery(entry); } catch (err) { logError("QUERY_LOG_WRITE_FAILED", { queryId, error: err instanceof Error ? err.name : "error" }); }
@@ -578,7 +606,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     for (const t of trace) steps[t.step] = (steps[t.step] ?? 0) + t.durationMs;
     // never question text, SQL rows or answer text
     logInfo("kavach_query", {
-      queryId, route, routeRule, outcome: logOutcome, rejectReason, rowCount, latencyMs, steps, promptVersion, model,
+      queryId, route, routeRule, outcome: logOutcome, rejectReason, rowCount, latencyMs, ...(rowsReadyMs !== undefined ? { rowsReadyMs } : {}), steps, promptVersion, model,
       retrievedChunks, citedChunks: out.kind === "answered" ? citations.length : 0, retrievalDown,
       speculativeDiscarded: specDiscarded.map((d) => d.step),
     });
@@ -822,6 +850,22 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
     const truncated = exec.truncated;
     const hints = dict?.columnHints?.(tables, Object.keys(rows[0] ?? {}), validSql) ?? {};
 
+    // AM-NFR1-ROWSFIRST: SQL route only — the executed SQL and rows go to the caller now, explicitly provisional
+    // (outcome EXPLAINING, no answer / rationale); RATIONALE still runs from the executed SQL + masked rows below.
+    if (deps.rowsFirst === true && input.onRowsReady && route === "SQL") {
+      rowsReadyMs = Date.now() - t0;
+      trace.push({ step: "ROWS_READY", startedAt: new Date().toISOString(), durationMs: 0, detail: { rowsReadyMs } });
+      const provisional: NlProvisionalResponse = {
+        queryId, route, routeReason, outcome: "EXPLAINING", answer: null, sql: validSql, rows, rowCount, truncated: exec.truncated,
+        rationale: null, citations: [], trace: trace.map((t) => ({ ...t })),
+        promptVersion: calls.map((c) => c.promptVersion).join(",") || "none",
+        model: [...new Set(calls.map((c) => `${c.provider}:${c.model}`))].join(",") || "none",
+        latencyMs: rowsReadyMs, language, dataLabel: "synthetic", notices: [...notices], rowsReadyMs,
+        resultPath: `/api/v1/query/${queryId}/result`,
+      };
+      try { input.onRowsReady(provisional); } catch (err) { logWarn("ROWS_READY_CALLBACK_FAILED", { queryId, error: err instanceof Error ? err.name : "error" }); }
+    }
+
     // 9. RATIONALE — strictly after execution resolved
     const fit = fitRowCount(rows);
     // arrays / objects (array_agg, json) become text first, so the masker sees their values (security review F2)
@@ -887,6 +931,7 @@ export async function runNlQuery(deps: NlQueryRouteDeps, input: NlQueryInput): P
       sql: validSql, rows, rowCount, truncated,
       rationale: unmaskForCaller(storedRationale, ctx, principal.scopePaths),
       citations, trace, promptVersion: "", model: "", latencyMs: 0, language, dataLabel: "synthetic", notices: [...notices],
+      ...(rowsReadyMs !== undefined ? { rowsReadyMs } : {}),
     };
     // 11. log (finish fills latency / promptVersion / model)
     return await finish({ kind: "answered", status: 200, body }, "ANSWERED", null);
@@ -907,6 +952,7 @@ function auditOutcome(statusCode: number): NlAuditEntry["outcome"] {
 /** POST /api/v1/query in pipeline mode (LLD FR-004 §10.1). */
 function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps, getUser: (r: any) => any): void {
   const kavachBody = deps.requestSchema === "kavach";
+  const rowsFirst = deps.rowsFirst === true ? new RowsFirstRegistry(deps.rowsFirstTtlMs) : null;
   const bodySchema = kavachBody
     ? {
       type: "object",
@@ -949,7 +995,9 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
 
   // Authentication and authorisation run BEFORE body validation (preValidation), so a denied caller always gets its
   // 401/403 and never learns anything from a 400 (auth-matrix: deny → 403 whatever the body).
-  const authorizeRequest = async (request: FastifyRequest, reply: FastifyReply) => {
+  // auditing = false: the rows-first result route (no audit action of its own) uses the same checks without the
+  // query.run audit entry.
+  const makeAuthorize = (auditing: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const requestId = String(request.id);
     let principal: NlPrincipal | null = null;
     const user = getUser(request);
@@ -958,7 +1006,7 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
         ? deps.getPrincipal(request)
         : { userId: String(user.userId ?? user.user_id ?? ""), scopePaths: Array.isArray(user.scopePaths) ? user.scopePaths : [], roles: Array.isArray(user.roles) ? user.roles : [] };
     }
-    const audit = auditFor(request, principal);
+    const audit = auditing ? auditFor(request, principal) : () => undefined;
     if (!user || !principal) {
       audit(401, { reason: "AUTHENTICATION_REQUIRED" });
       sendApiError(reply, 401, "AUTHENTICATION_REQUIRED", "Authentication required", { requestId });
@@ -979,6 +1027,7 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
     (request as any).nlPrincipal = principal;
     return undefined;
   };
+  const authorizeRequest = makeAuthorize(true);
 
   app.post("/api/v1/query", { schema: { body: bodySchema }, config: routeConfig, preValidation: authorizeRequest }, async (request: FastifyRequest, reply: FastifyReply) => {
     const requestId = String(request.id);
@@ -992,26 +1041,131 @@ function registerPipelineQueryRoute(app: FastifyInstance, deps: NlQueryRouteDeps
       return sendApiError(reply, 400, "VALIDATION_ERROR", `question must be ${QUESTION_MIN}..${QUESTION_MAX} characters after trimming`, { requestId });
     }
 
-    const out = await runNlQuery(deps, { requestId, principal, question, language: body.language, route: body.route });
-    switch (out.kind) {
-      case "answered":
-        audit(200, { queryId: out.body.queryId, route: out.body.route, outcome: "ANSWERED", rowCount: out.body.rowCount, rejectReason: null });
-        return reply.code(200).send(out.body);
-      case "rejected":
-        audit(422, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "QUERY_REJECTED", rowCount: null, rejectReason: out.reason });
-        return sendApiError(reply, 422, "QUERY_REJECTED", out.message, { reason: out.reason, details: { queryId: out.queryId }, requestId });
-      case "llm_unavailable":
-        audit(503, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "LLM_UNAVAILABLE", rowCount: null, rejectReason: null });
-        return sendApiError(reply, 503, "LLM_UNAVAILABLE", "The AI service did not respond.", { details: { queryId: out.queryId }, retryAfterS: 5, requestId });
-      case "db_unavailable":
-        audit(503, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "ERROR", rowCount: null, rejectReason: "CCTNS_DB_UNAVAILABLE" });
-        return sendApiError(reply, 503, "CCTNS_DB_UNAVAILABLE", "The CCTNS database is not reachable right now.", { details: { queryId: out.queryId }, retryAfterS: 30, requestId });
-      case "retrieval_unavailable":
-        audit(503, { queryId: out.queryId, route: out.route ?? "DOCS", outcome: "ERROR", rowCount: null, rejectReason: "RETRIEVAL_UNAVAILABLE" });
-        return sendApiError(reply, 503, "RETRIEVAL_UNAVAILABLE", "Document search is unavailable.", { details: { queryId: out.queryId }, retryAfterS: 10, requestId });
-      default:
-        audit(500, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "ERROR", rowCount: null, rejectReason: null });
-        return sendApiError(reply, 500, "INTERNAL_ERROR", "An unexpected error occurred", { requestId });
+    if (!rowsFirst) {
+      const out = await runNlQuery(deps, { requestId, principal, question, language: body.language, route: body.route });
+      return sendOutcome(reply, out, requestId, audit);
     }
+
+    // AM-NFR1-ROWSFIRST: whichever comes first — rows ready (SQL route) → 202 provisional; else the final outcome as today
+    let rowsReady!: (p: NlProvisionalResponse) => void;
+    const provisionalP = new Promise<NlProvisionalResponse>((res) => { rowsReady = res; });
+    const run = runNlQuery(deps, { requestId, principal, question, language: body.language, route: body.route, onRowsReady: (p) => rowsReady(p) });
+    const first = await Promise.race([
+      provisionalP.then((p) => ({ kind: "rows" as const, p })),
+      run.then((o) => ({ kind: "final" as const, o })),
+    ]);
+    if (first.kind === "final") return sendOutcome(reply, first.o, requestId, audit);
+    rowsFirst.put(first.p, principal, run);
+    audit(202, { queryId: first.p.queryId, route: first.p.route, outcome: "EXPLAINING", rowCount: first.p.rowCount, rejectReason: null });
+    return reply.code(202).send(first.p);
   });
+
+  if (!rowsFirst) return;
+
+  // AM-NFR1-ROWSFIRST: GET /api/v1/query/{queryId}/result — the final outcome of a question answered rows-first.
+  // Same authentication / authorisation as the POST (401 / 403 / SCOPE_NOT_RESOLVED), then own-only: a question of
+  // another user, or asked under another scope, is indistinguishable from a missing one (404 NOT_FOUND). Long-poll:
+  // waits up to waitMs (default 20 s, max 25 s) for the outcome; still explaining → 202 with the provisional body.
+  const registry = rowsFirst;
+  app.get("/api/v1/query/:queryId/result", {
+    schema: {
+      params: { type: "object", required: ["queryId"], additionalProperties: false, properties: { queryId: { type: "string", maxLength: 64 } } },
+      querystring: { type: "object", additionalProperties: false, properties: { waitMs: { type: "string", pattern: "^[0-9]{1,5}$" } } },
+    },
+    preValidation: makeAuthorize(false),
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const requestId = String(request.id);
+    const principal = (request as any).nlPrincipal as NlPrincipal;
+    const { queryId } = request.params as { queryId: string };
+    const q = request.query as { waitMs?: string };
+    const waitMs = Math.min(RESULT_WAIT_MAX_MS, q.waitMs === undefined ? RESULT_WAIT_DEFAULT_MS : Number(q.waitMs));
+    const entry = registry.get(queryId.toLowerCase(), principal);
+    if (!entry) return sendApiError(reply, 404, "NOT_FOUND", "Query result not found", { requestId });
+    const out = entry.final ?? await registry.wait(entry, waitMs);
+    if (!out) return reply.code(202).send(entry.provisional);
+    return sendOutcome(reply, out, requestId);
+  });
+}
+
+const RESULT_WAIT_DEFAULT_MS = 20_000;
+const RESULT_WAIT_MAX_MS = 25_000;
+const RESULTS_MAX = 1_000; // bounds memory (≤ 200 rows each); far above 10–100 concurrent officers × a few minutes
+
+interface PendingResult {
+  userId: string; scopeKey: string; provisional: NlProvisionalResponse; final: NlQueryOutcome | null;
+  done: Promise<NlQueryOutcome>; expiresAt: number;
+}
+const scopeKeyOf = (p: NlPrincipal) => [...p.scopePaths].sort().join("|");
+
+/**
+ * AM-NFR1-ROWSFIRST in-process store of questions answered rows-first: the provisional body and, once the pipeline
+ * finishes, its final outcome (answer / rationale unmasked for the caller, as the POST would have sent them). Kept
+ * for ttlMs after the rows were sent; bounded (oldest dropped first). Single-process: a replica that did not run the
+ * question answers 404 and the client falls back to GET /api/v1/query/{queryId} (the logged, masked record).
+ */
+export class RowsFirstRegistry {
+  private readonly items = new Map<string, PendingResult>();
+  constructor(private readonly ttlMs = 10 * 60_000, private readonly now: () => number = Date.now) {}
+
+  put(provisional: NlProvisionalResponse, principal: NlPrincipal, done: Promise<NlQueryOutcome>): PendingResult {
+    this.sweep();
+    const e: PendingResult = { userId: principal.userId, scopeKey: scopeKeyOf(principal), provisional, final: null, done, expiresAt: this.now() + this.ttlMs };
+    void done.then((o) => { e.final = o; }, () => { e.final = { kind: "error", status: 500, queryId: provisional.queryId }; });
+    this.items.set(provisional.queryId.toLowerCase(), e);
+    while (this.items.size > RESULTS_MAX) this.items.delete(this.items.keys().next().value as string);
+    return e;
+  }
+
+  /** null when absent, expired, another user's or asked under another scope (all → 404). */
+  get(queryId: string, principal: NlPrincipal): PendingResult | null {
+    const e = this.items.get(queryId);
+    if (!e) return null;
+    if (e.expiresAt <= this.now()) { this.items.delete(queryId); return null; }
+    if (e.userId !== principal.userId || e.scopeKey !== scopeKeyOf(principal)) return null;
+    return e;
+  }
+
+  /** the final outcome, or null when it is not there within waitMs */
+  async wait(e: PendingResult, waitMs: number): Promise<NlQueryOutcome | null> {
+    if (e.final || waitMs <= 0) return e.final;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<null>((res) => { timer = setTimeout(() => res(null), waitMs); });
+    try {
+      return await Promise.race([e.done.catch((): NlQueryOutcome => ({ kind: "error", status: 500, queryId: e.provisional.queryId })), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  get size(): number { return this.items.size; }
+
+  private sweep(): void {
+    const t = this.now();
+    for (const [k, v] of this.items) if (v.expiresAt <= t && v.final) this.items.delete(k);
+  }
+}
+
+/** §10.1 outcome → HTTP (shared by the POST and the rows-first result route; audit only for the POST). */
+function sendOutcome(reply: FastifyReply, out: NlQueryOutcome, requestId: string, audit?: (statusCode: number, detail: Record<string, unknown>) => void) {
+  const a = audit ?? (() => undefined);
+  switch (out.kind) {
+    case "answered":
+      a(200, { queryId: out.body.queryId, route: out.body.route, outcome: "ANSWERED", rowCount: out.body.rowCount, rejectReason: null });
+      return reply.code(200).send(out.body);
+    case "rejected":
+      a(422, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "QUERY_REJECTED", rowCount: null, rejectReason: out.reason });
+      return sendApiError(reply, 422, "QUERY_REJECTED", out.message, { reason: out.reason, details: { queryId: out.queryId }, requestId });
+    case "llm_unavailable":
+      a(503, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "LLM_UNAVAILABLE", rowCount: null, rejectReason: null });
+      return sendApiError(reply, 503, "LLM_UNAVAILABLE", "The AI service did not respond.", { details: { queryId: out.queryId }, retryAfterS: 5, requestId });
+    case "db_unavailable":
+      a(503, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "ERROR", rowCount: null, rejectReason: "CCTNS_DB_UNAVAILABLE" });
+      return sendApiError(reply, 503, "CCTNS_DB_UNAVAILABLE", "The CCTNS database is not reachable right now.", { details: { queryId: out.queryId }, retryAfterS: 30, requestId });
+    case "retrieval_unavailable":
+      a(503, { queryId: out.queryId, route: out.route ?? "DOCS", outcome: "ERROR", rowCount: null, rejectReason: "RETRIEVAL_UNAVAILABLE" });
+      return sendApiError(reply, 503, "RETRIEVAL_UNAVAILABLE", "Document search is unavailable.", { details: { queryId: out.queryId }, retryAfterS: 10, requestId });
+    default:
+      a(500, { queryId: out.queryId, route: out.route ?? "SQL", outcome: "ERROR", rowCount: null, rejectReason: null });
+      return sendApiError(reply, 500, "INTERNAL_ERROR", "An unexpected error occurred", { requestId });
+  }
 }

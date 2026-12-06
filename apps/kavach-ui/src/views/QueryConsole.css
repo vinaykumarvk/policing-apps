@@ -171,6 +171,42 @@
   border-color: var(--color-danger);
 }
 
+/* AM-NFR1-ROWSFIRST (proposed): rows shown before the explanation — visibly provisional, never styled as an answer */
+.kv-q-card--provisional {
+  border-style: dashed;
+  border-color: var(--color-info);
+}
+
+.kv-q-pending {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.kv-q-pending p {
+  min-width: 0;
+  max-width: 65ch;
+  overflow-wrap: break-word;
+}
+
+.kv-q-pending__dot {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: 0.375rem;
+  border-radius: 50%;
+  background: var(--color-info);
+  animation: kv-q-pulse 1.2s ease-in-out infinite;
+}
+
+.kv-q-provisional-rows {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
 .kv-q-card__head {
   display: flex;
   flex-wrap: wrap;
@@ -555,13 +591,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .kv-q-card,
-  .kv-q-skeleton {
+  .kv-q-skeleton,
+  .kv-q-pending__dot {
     animation: none;
   }
 }
 
 [data-reduce-motion="true"] .kv-q-card,
-[data-reduce-motion="true"] .kv-q-skeleton {
+[data-reduce-motion="true"] .kv-q-skeleton,
+[data-reduce-motion="true"] .kv-q-pending__dot {
   animation: none;
 }
 

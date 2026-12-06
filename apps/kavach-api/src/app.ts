@@ -160,6 +160,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
     ...(overrides.fewShot ? { fewShot: overrides.fewShot } : {}),
     // FR-005: routing rule, hybrid retrieval and docs answers in the one pipeline
     hybrid: buildHybridHooks({ kavachPool, llm, dictionary: () => dictionary.get() }),
+    // AM-NFR1-ROWSFIRST (proposed): SQL rows first, explanation after (KAVACH_ROWS_FIRST, default off)
+    rowsFirst: config.rowsFirst === true,
   });
   let federation: Federation | null = null;
   let delegationClient: DelegationClient | null = null;

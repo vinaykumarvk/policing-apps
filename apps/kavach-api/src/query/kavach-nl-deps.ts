@@ -54,6 +54,8 @@ export interface KavachNlAppDeps {
   fewShot?: FewShotItem[];
   /** FR-005 hybrid hook bundle (query/hybrid.ts buildHybridHooks); absent → route fixed to SQL */
   hybrid?: NlHybridHooks;
+  /** AM-NFR1-ROWSFIRST (KAVACH_ROWS_FIRST, proposed; default off): SQL-route rows first, explanation after */
+  rowsFirst?: boolean;
 }
 
 export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
@@ -101,5 +103,7 @@ export function buildKavachNlDeps(d: KavachNlAppDeps): NlQueryRouteDeps {
     parallelHybrid: true,
     // Speculative start off (conductor 2026-12-06): it pushed HYBRID_ROUTER past its 15 s timeout under load.
     speculativeStart: false,
+    // AM-NFR1-ROWSFIRST (proposed, KAVACH_ROWS_FIRST): off unless the operator turns it on
+    rowsFirst: d.rowsFirst === true,
   };
 }

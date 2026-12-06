@@ -7,7 +7,7 @@
 // (a rejected question's steps are read from GET /query/{id}).
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { askKavach, fetchHistory, fetchQuery, setCacheOwner, type AskResult, type HistoryItem, type QueryResponse, type Route } from "../api/query";
+import { askKavach, awaitQueryResult, fetchHistory, fetchQuery, isProvisional, setCacheOwner, type AskResult, type HistoryItem, type QueryResponse, type Route } from "../api/query";
 import { track } from "../analytics";
 import { RetrievalTrace, type TraceData } from "../components/RetrievalTrace";
 import { KavachAnswerCard } from "../components/query/KavachAnswerCard";
@@ -28,7 +28,8 @@ const ROUTES: ReadonlyArray<{ id: Route; key: string }> = [
   { id: "BOTH", key: "query.route_both" },
 ];
 
-interface Turn { id: number; question: string; result: AskResult | null }
+/** withdrawn: provisional rows (AM-NFR1-ROWSFIRST) were shown and the question then failed */
+interface Turn { id: number; question: string; result: AskResult | null; withdrawn?: boolean }
 
 let turnSeq = 0;
 
@@ -160,20 +161,30 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
     setTurns((prev) => [...prev, { id, question, result: null }]);
     setDraft("");
     setPending(true);
-    const result = await askKavach(question, { route });
+    let result = await askKavach(question, { route });
+    let withdrawn = false;
+    if (result.ok && isProvisional(result.body)) {
+      // AM-NFR1-ROWSFIRST (proposed): rows now, labelled as pending; the answer (or the failure) replaces them
+      const provisional = result;
+      setTurns((prev) => prev.map((x) => (x.id === id ? { ...x, result: provisional } : x)));
+      setAnnounce(t("query.rows_ready_announce"));
+      result = await awaitQueryResult(result.body.queryId);
+      withdrawn = !result.ok;
+    }
     setPending(false);
     if (!result.ok && result.error.status === 401) {
       onSessionEnded();
       return;
     }
     if (!result.ok && result.error.code === "RATE_LIMITED") setRateLimitedUntil(Date.now() + (result.error.retryAfterS ?? 60) * 1000);
-    setTurns((prev) => prev.map((x) => (x.id === id ? { ...x, result } : x)));
+    const final = result;
+    setTurns((prev) => prev.map((x) => (x.id === id ? { ...x, result: final, withdrawn } : x)));
     if (result.ok) {
-      const first = result.body.answer.split(/(?<=[.!?।])\s/)[0] ?? "";
+      const first = (result.body.answer ?? "").split(/(?<=[.!?।])\s/)[0] ?? "";
       setAnnounce(`${t("query.answer_ready")}. ${first}`);
       void loadHistory();
     } else {
-      setAnnounce("");
+      setAnnounce(withdrawn ? t("query.rows_withdrawn") : "");
     }
     textareaRef.current?.focus();
   }, [loadHistory, onSessionEnded, online, pending, rateLimitedUntil, route, t]);
@@ -350,6 +361,7 @@ export default function QueryConsole({ userId, online, onSessionEnded }: QueryCo
                     onRephrase={rephrase}
                     disabled={askDisabled}
                     onOpenTrace={(from, n, el) => void openTrace(turn, from, n, el)}
+                    withdrawn={turn.withdrawn}
                   />
                 ) : (
                   <div className="kv-q-card kv-q-card--loading" aria-hidden="true">
