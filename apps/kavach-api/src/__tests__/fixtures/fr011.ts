@@ -156,7 +156,7 @@ export const crimeHeadSource = async (): Promise<CrimeHead[]> => {
 export async function buildFr011App(over: KavachAppOverrides["fr011"] = {}, extra: Partial<KavachAppOverrides> = {}): Promise<FastifyInstance> {
   vi.stubEnv("RATE_LIMIT_MAX", "1000000");
   const app = await buildKavachApp(testConfig(), {
-    logger: false,
+    logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
     jwks: null,
     session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     ...extra,

@@ -173,3 +173,14 @@ export {
 export type { BackfillApp, HierarchyBackfillOptions, HierarchyBackfillResult, OrgUnitMapRow } from "./migrations/hierarchy-backfill";
 // Reverse-proxy trust (AM-P12-TRUSTPROXY): Fastify trustProxy from TRUST_PROXY
 export { parseTrustProxy } from "./security/trust-proxy";
+// PPB-002 (AM-PPB002): shared rate-limit store in the service's own database; fail-closed auth-state error
+export {
+  createPgRateLimitStore,
+  AuthStateUnavailableError,
+  isAuthStateUnavailable,
+  sendAuthStateUnavailable,
+  AUTH_STATE_UNAVAILABLE,
+  AUTH_STATE_RETRY_AFTER_S,
+  RATE_LIMIT_MAX_KEY_LENGTH,
+} from "./security/pg-rate-limit-store";
+export type { PgRateLimitStoreOptions } from "./security/pg-rate-limit-store";

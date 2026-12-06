@@ -14,6 +14,9 @@
 # sslmode=verify-full&sslrootcert in their URLs.
 # AM-P12-TRUSTPROXY: kavach-proxy has the fixed address 172.30.19.10 on `kavach`; kavach-api trusts exactly that address
 # (TRUST_PROXY), and the proxy overwrites X-Forwarded-For with $remote_addr (nginx/kavach.conf).
+# AM-PPB002: kavach-api keeps its logout deny-list and rate-limit counters in kavach-db (migration 015), so replicas
+# share them; no Redis or other store is added. One api replica is still the bundle default (operator O-8: sticky
+# sessions are needed only for the in-process delegation store, i.e. cross-app sign-off, not configured here).
 name: kavach-demo
 
 x-db-tls: &db-tls

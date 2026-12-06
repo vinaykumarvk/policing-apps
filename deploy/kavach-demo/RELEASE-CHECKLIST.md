@@ -47,7 +47,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 | ID | Blocker | Effect on this release |
 |---|---|---|
 | PPB-001 | Telugu-name masking gap (FR-004/005): no real data to a cloud LLM until closed | bundle runs **synthetic data only**; record the PPB-001 decision before any real data |
-| PPB-002 | kavach-api deny-list + sign-in limiter in process memory; one replica only; shared store needed before scaling (O-8, P11 S4) | the bundle runs one replica; do not scale `kavach-api` |
+| PPB-002 | **Fixed (AM-PPB002)**: the logout deny-list (`kavach.session_revocation`) and every kavach-api rate limiter (`kavach.rate_limit_counter`) live in the kavach DB (migration 015), shared by all replicas, fail closed (503 `AUTH_STATE_UNAVAILABLE`); the domain sign-off limiters use `ai_signoff_rate_limit` (ai-signoff 004, P11 S4). `TRUST_PROXY` = kavach-proxy (172.30.19.10) verified | the bundle still runs one replica. O-8 sticky sessions are **no longer needed for the deny-list or rate limits**; they are needed only for the in-process delegation store (cross-app sign-off, not configured in this bundle; without them a second replica loses only the `/auth/me` display name) |
 | PPB-003 | Domain apps still accept `Authorization: Bearer` session tokens; browser sessions must become cookie-only (P12 E-3) | domain apps are not in the bundle; blocker before their production use |
 | PPB-004 | `POST /api/v1/reports/generate/pdf` (social-media, dopams) renders arbitrary markdown without sign-off, role guard, watermark or audit | not in the bundle; blocker before production |
 | PPB-005 | Social-media `AUTO_ACCEPTED` classification drives alert auto-creation without sign-off (P12 E-4) | not in the bundle; decide gating before production |

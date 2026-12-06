@@ -5,15 +5,17 @@
 //   - Delivered ONLY as the httpOnly cookie `kavach_session` (Secure in production, SameSite=Strict, Max-Age = the
 //     same seconds). kavach-ui never stores a token (same-origin /kavach/api proxy, AM-P05-M2); API clients may send
 //     the session token as a Bearer header.
-//   - The kavach DB has no session tables, so revocation (logout) is an in-process jti deny-list held until the
-//     token's own exp (≤ 15 min) — the same lifetime and replica caveat as the delegation store (operator O-8).
+//   - Revocation (logout) is the jti deny-list kavach.session_revocation (PPB-002, auth/revocation-store.ts), shared by
+//     every api replica and checked on every authenticated request; a deny-list read error refuses the request with
+//     503 AUTH_STATE_UNAVAILABLE (fail closed).
 // The clock is injectable so the posting-change latency (THR-FR008-SCOPE-LATENCY) is testable with a fake clock.
 import { randomBytes, randomUUID } from "node:crypto";
 import "@fastify/cookie"; // request.cookies / reply.setCookie typings (the plugin is registered by api-core createApp)
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { SignJWT, decodeProtectedHeader, jwtVerify } from "jose";
-import { sendError, sessionLifetimeSeconds, type AuthPayload } from "@puda/api-core";
+import { sendAuthStateUnavailable, sendError, sessionLifetimeSeconds, type AuthPayload } from "@puda/api-core";
 import { ciPrincipalOf } from "../evaluation/ci-principal";
+import type { RevocationStore } from "./revocation-store";
 
 export const KAVACH_APP_ID = "kavach";
 export const SESSION_COOKIE = "kavach_session";
@@ -42,8 +44,6 @@ export interface KavachSession {
   verify(token: string): Promise<VerifiedSession | null>;
   setAuthCookie(reply: FastifyReply, token: string): void;
   clearAuthCookie(reply: FastifyReply): void;
-  revoke(jti: string, expMs: number): void;
-  isRevoked(jti: string): boolean;
   lifetimeSeconds(): number;
 }
 
@@ -83,12 +83,6 @@ export function createKavachSession(
   const key = opts.secret ?? sessionSecretFrom();
   const now = opts.now ?? (() => new Date());
   const secure = opts.secureCookies ?? !isDevOrTest();
-  const revoked = new Map<string, number>(); // jti → expMs
-
-  const pruneRevoked = () => {
-    const t = now().getTime();
-    for (const [jti, exp] of revoked) if (exp <= t) revoked.delete(jti);
-  };
 
   return {
     lifetimeSeconds: () => sessionLifetimeSeconds(),
@@ -151,19 +145,6 @@ export function createKavachSession(
     clearAuthCookie(reply) {
       reply.clearCookie(SESSION_COOKIE, { path: SESSION_COOKIE_PATH, httpOnly: true, secure, sameSite: "strict" });
     },
-    revoke(jti, expMs) {
-      pruneRevoked();
-      if (jti) revoked.set(jti, expMs);
-    },
-    isRevoked(jti) {
-      const exp = revoked.get(jti);
-      if (exp === undefined) return false;
-      if (exp <= now().getTime()) {
-        revoked.delete(jti);
-        return false;
-      }
-      return true;
-    },
   };
 }
 
@@ -187,11 +168,11 @@ export function isDelegationToken(token: string): boolean {
 /**
  * onRequest hook: every route except PUBLIC_ROUTES needs a valid, unrevoked kavach session.
  *   no token → 401 AUTHENTICATION_REQUIRED; invalid/expired/wrong iss-aud → 401 INVALID_TOKEN; logged out → 401
- *   TOKEN_REVOKED. A platform delegation token presented to kavach-api (the delegated_officer principal; aud=kavach or
+ *   TOKEN_REVOKED (deny-list unreadable → 503 AUTH_STATE_UNAVAILABLE, PPB-002 fail closed). A platform delegation token presented to kavach-api (the delegated_officer principal; aud=kavach or
  *   any other) → 403 DELEGATION_TOKEN_AUDIENCE on every protected route, /api/v1/ai-outputs* included: kavach accepts
  *   only its own session (FR-012 §4 / TS-FR012-INT-02; auth-matrix delegated_officer = deny on kavach-api rows).
  */
-export function registerKavachAuth(app: FastifyInstance, session: KavachSession): void {
+export function registerKavachAuth(app: FastifyInstance, session: KavachSession, revocations: RevocationStore): void {
   app.addHook("onRequest", async (request: FastifyRequest, reply: FastifyReply) => {
     const path = request.url.split("?")[0];
     if (PUBLIC_ROUTES.includes(path)) return;
@@ -210,7 +191,14 @@ export function registerKavachAuth(app: FastifyInstance, session: KavachSession)
       }
       return sendError(reply, 401, "INVALID_TOKEN", "Token is invalid or expired");
     }
-    if (session.isRevoked(verified.payload.jti)) return sendError(reply, 401, "TOKEN_REVOKED", "Token has been revoked");
+    let revoked: boolean;
+    try {
+      revoked = await revocations.isRevoked(verified.payload.jti);
+    } catch (err) {
+      request.log.error({ err, event: "auth_state_unavailable" }, "session deny-list lookup failed; request refused");
+      return sendAuthStateUnavailable(reply);
+    }
+    if (revoked) return sendError(reply, 401, "TOKEN_REVOKED", "Token has been revoked");
     request.authUser = verified.payload;
     request.authToken = token;
   });

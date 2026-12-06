@@ -103,10 +103,13 @@ export async function launchPair(platform: Platform, i: LaunchInput = {}): Promi
   return { token, delegationToken: dlg.token, claims };
 }
 
-export async function buildTestApp(platform: Platform | null, opts: { now?: () => Date; secret?: Uint8Array } = {}): Promise<FastifyInstance> {
+export async function buildTestApp(
+  platform: Platform | null,
+  opts: { now?: () => Date; secret?: Uint8Array; rateLimitNamespace?: string } = {},
+): Promise<FastifyInstance> {
   const now = opts.now ?? (() => new Date());
   return buildKavachApp(testConfig(), {
-    logger: false,
+    logger: false, rateLimitNamespace: opts.rateLimitNamespace ?? randomBytes(8).toString("hex"),
     now,
     jwks: platform ? platform.jwks : null,
     session: createKavachSession({ now, secret: opts.secret ?? randomBytes(32), secureCookies: false }),

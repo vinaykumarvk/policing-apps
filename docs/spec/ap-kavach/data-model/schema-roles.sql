@@ -170,6 +170,16 @@ GRANT SELECT, INSERT, UPDATE ON kavach.station_strength TO kavach_worker_runtime
 GRANT INSERT ON kavach.recommendation, kavach.recommendation_area, kavach.recommendation_issue TO kavach_api_runtime;
 GRANT SELECT, INSERT ON kavach.recommendation, kavach.recommendation_area TO kavach_worker_runtime;   -- patrol-plan-schedule (FR-014 §5.1a); never issues
 GRANT SELECT ON kavach.hierarchy_node_ref TO kavach_analytics_runtime;
+-- PPB-002 (AM-PPB002): shared auth state, api login only (kavach-api migration 015; guarded so this file still loads on
+-- a database built from the data-model artefacts alone, which do not carry the two tables)
+DO $$ BEGIN
+  IF to_regclass('kavach.session_revocation') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON kavach.session_revocation TO kavach_api_runtime;
+  END IF;
+  IF to_regclass('kavach.rate_limit_counter') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON kavach.rate_limit_counter TO kavach_api_runtime;
+  END IF;
+END $$;
 -- never for runtime groups
 REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public, kavach, analytics
   FROM kavach_api_runtime, kavach_worker_runtime, kavach_analytics_runtime;

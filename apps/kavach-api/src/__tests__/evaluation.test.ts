@@ -150,7 +150,7 @@ beforeAll(async () => {
   worker = new pg.Pool({ connectionString: testDb().workerUrl, max: 2 });
   await startStub();
   app = await buildKavachApp(testConfig(), {
-    logger: false,
+    logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
     jwks: null,
     session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
     analytics: () => createAnalyticsClient({ baseUrl: stubUrl, serviceToken: SERVICE_TOKEN }),

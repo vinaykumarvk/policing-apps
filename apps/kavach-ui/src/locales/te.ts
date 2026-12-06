@@ -55,6 +55,7 @@ const te: Record<string, string> = {
   "errors.authentication_required": "దయచేసి ప్లాట్‌ఫామ్ ద్వారా సైన్ ఇన్ చేయండి.",
   "errors.invalid_token": "మీ సైన్-ఇన్ ఇక చెల్లదు. ప్లాట్‌ఫామ్ నుండి యాప్‌ను మళ్లీ తెరవండి.",
   "errors.token_revoked": "మీ సెషన్‌ను నిర్వాహకుడు ముగించారు.",
+  "errors.auth_state_unavailable": "సేవ కొద్దిసేపు అందుబాటులో లేదు. కొన్ని సెకన్లు ఆగి మళ్లీ ప్రయత్నించండి.",
   "errors.session_inactive": "మీ సెషన్ గడువు ముగిసింది.",
   "errors.mfa_required": "కొనసాగించడానికి ప్లాట్‌ఫామ్‌లో మీ ఆథెంటికేటర్ కోడ్‌తో సైన్ ఇన్ చేయండి.",
   "errors.scope_not_resolved": "మీ పోస్టింగ్ కనుగొనబడలేదు, కాబట్టి డేటా చూపలేము.",

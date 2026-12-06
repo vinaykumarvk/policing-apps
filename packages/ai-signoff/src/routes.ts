@@ -245,10 +245,23 @@ export async function runSignoff(
   return outcome;
 }
 
-/** Fastify route config for every sign-off POST (D-17): 60 / min / user → 429 RATE_LIMITED. */
+/** Marker on the sign-off limiter config: the app's shared (database) rate-limit store counts it across replicas. */
+export const SIGNOFF_SHARED_STORE_FLAG = "sharedStore" as const;
+
+/** true for limiter params that carry the sign-off marker (createPgRateLimitStore `shared` selector, AM-PPB002). */
+export function isSignoffLimiter(params: Record<string, unknown>): boolean {
+  return params[SIGNOFF_SHARED_STORE_FLAG] === true;
+}
+
+/**
+ * Fastify route config for every sign-off POST (D-17): 60 / min / user → 429 RATE_LIMITED. PPB-002 / P11 S4: marked
+ * `sharedStore`, so an app whose rate-limit store is createPgRateLimitStore({ shared: isSignoffLimiter }) counts it in
+ * its own database across replicas (ai-signoff migration 004).
+ */
 export function signoffRateLimit(principalOf: (req: FastifyRequest) => { username: string } | null) {
   return {
     ...SIGNOFF_RATE_LIMIT,
+    [SIGNOFF_SHARED_STORE_FLAG]: true,
     keyGenerator: (req: FastifyRequest) => `signoff:${principalOf(req)?.username ?? `ip:${req.ip}`}`,
     errorResponseBuilder: () => {
       const e = new Error("Too many sign-off requests; try again in a minute") as Error & { statusCode: number; code: string };

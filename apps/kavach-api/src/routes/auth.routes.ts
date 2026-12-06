@@ -9,7 +9,8 @@
 //           the raw delegation token stays in this process (delegation-store), keyed by the session jti — it is never
 //           returned to the browser and never logged.
 //   GET  /api/v1/auth/me      — protected (SR-OWN): SessionUser of the caller
-//   POST /api/v1/auth/logout  — public, idempotent: revokes the session jti, drops the stored delegation token, clears
+//   POST /api/v1/auth/logout  — public, idempotent: revokes the session jti (shared deny-list, PPB-002; write failure →
+//        503 AUTH_STATE_UNAVAILABLE), drops the stored delegation token, clears
 //        the cookie.
 import type { FastifyError, FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -20,8 +21,9 @@ import {
   type LaunchClaims,
   type VerifiedPrincipal,
 } from "@policing-platform/authz";
-import { registerPlatformSsoRoute, sendError, type PlatformSsoUser } from "@puda/api-core";
+import { registerPlatformSsoRoute, sendAuthStateUnavailable, sendError, type PlatformSsoUser } from "@puda/api-core";
 import type { DelegationStore } from "../auth/delegation-store";
+import type { RevocationStore } from "../auth/revocation-store";
 import { KavachHttpError, principalFromSession } from "../auth/principal";
 import { sessionTokenOf, type KavachSession } from "../auth/session";
 import { consumeLaunchNonce } from "../auth/sso-nonce";
@@ -32,6 +34,8 @@ const KAVACH_USER_TYPE = "PLATFORM_USER";
 
 export interface KavachAuthRouteDeps {
   session: KavachSession;
+  /** PPB-002 shared logout deny-list (kavach.session_revocation) */
+  revocations: RevocationStore;
   delegationStore: DelegationStore;
   jwks: JwksResolver | null;
   pool: Pool;
@@ -170,10 +174,18 @@ export async function registerKavachAuthRoutes(app: FastifyInstance, deps: Kavac
       if (token) {
         const verified = await deps.session.verify(token);
         if (verified) {
-          deps.session.revoke(verified.payload.jti, verified.expMs);
           deps.delegationStore.delete(verified.payload.jti);
           // FR-012 §5.1: drop the cached per-app tokens of this officer (INT-PLATFORM-DELEGATION logout)
           deps.onLogout?.(verified.payload.userId);
+          // PPB-002: the deny-list row is shared by every replica; if it cannot be written the logout is NOT
+          // acknowledged (503 AUTH_STATE_UNAVAILABLE) — the cookie is still cleared on this browser
+          try {
+            await deps.revocations.revoke(verified.payload.jti, verified.expMs);
+          } catch (err) {
+            request.log.error({ err, event: "auth_state_unavailable" }, "logout could not record the revocation");
+            deps.session.clearAuthCookie(reply);
+            return sendAuthStateUnavailable(reply);
+          }
         }
       }
       deps.session.clearAuthCookie(reply);

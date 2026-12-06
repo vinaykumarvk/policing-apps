@@ -11,7 +11,7 @@ describe("aiSignoffMigrations", () => {
     const expected =
       app === "kavach"
         ? ["001_ai_signoff.sql", "003_runtime_grants.sql"]
-        : ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql"];
+        : ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql", "004_signoff_rate_limit.sql"];
     it(`${app}: absolute paths of ${expected.map((f) => f.slice(0, 3)).join(", ")}, in order, all present (TC-054)`, () => {
       const files = aiSignoffMigrations(app);
       expect(files.map((f) => path.basename(f))).toEqual(expected);

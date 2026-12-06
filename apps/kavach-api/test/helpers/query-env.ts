@@ -245,7 +245,7 @@ export async function startQueryApp(
   const gw = stubGateway((t, p) => kavach.query(t, p), opts.script ?? sqlScript(["SELECT 1 AS one"]));
   const store = opts.objectStore ?? createMemoryObjectStore();
   const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query, ...opts.config }), {
-    logger: false,
+    logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
     jwks: platform.jwks,
     llmProvider: gw.llm,
     kavachPool: kavach,

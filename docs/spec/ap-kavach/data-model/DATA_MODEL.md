@@ -257,3 +257,22 @@ The bug the role probes surfaced: before this change, `ai_gate_enforce` was revo
 
 Evidence: `verify.sh` — 47 new probes, the role/grant ones run as the canonical logins. They cover: DISABLE TRIGGER and TRUNCATE denied (dopams, forensic, social_media, kavach, cctns_sim); risk_score base table unreadable by `kavach_api`; plan issue after shift end refused; a gate end-to-end as runtime logins; the `report_instance` link swap outside an approval refused; the in-scope view reads. **233 passed, 0 failed** on two consecutive clean runs.
 
+
+## 14. PPB-002 shared auth state (AM-PPB002, 2026-12-06)
+
+Before this change kavach-api held its logout deny-list and its rate-limit counters in process memory, so it could run only one api replica. They now live in each service's own database. No Redis or other new infrastructure is added.
+
+| Object | Database | DDL | Purpose |
+|---|---|---|---|
+| `kavach.session_revocation` (`jti` PK, `expires_at`, `revoked_at`; index on `expires_at`) | kavach | `apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql` | Logout deny-list. One row per revoked session, kept until the session's own expiry (≤ 15 min). One primary-key lookup per authenticated request, with no in-process cache. Expired rows are purged opportunistically. |
+| `kavach.rate_limit_counter` (`key` PK, `hits`, `reset_at`; index on `reset_at`), UNLOGGED | kavach | same migration 015 | Counters for every kavach-api `@fastify/rate-limit` limiter (api-core `createPgRateLimitStore`). |
+| `ai_signoff_rate_limit` (same shape), UNLOGGED | dopams, forensic, social_media | `packages/ai-signoff/migrations/004_signoff_rate_limit.sql` | Sign-off route limiter counters (P11 security review S4). |
+
+**Grants.**
+- The two kavach tables: `kavach_api_runtime` only, with SELECT, INSERT, UPDATE and DELETE. This is in the `schema-roles.sql` "kavach runtime" section, which equals `migrations-grants/grants.sql`. It is guarded with `to_regclass`, so the file still loads on a database built from the artefacts alone.
+- `ai_signoff_rate_limit`: `ai_signoff_signer` only, which means the API logins only. The grant is in migration 004.
+- The worker and analytics logins get nothing.
+
+**Why UNLOGGED.** The counters need no crash durability: a crash resets them, as restarting the in-process limiter did. UNLOGGED also keeps the write on every request off the WAL. The deny-list stays logged.
+
+**Migrations.** Both are forward-only and idempotent. `schema-kavach.sql` is unchanged, so `001_kavach_schema.sql` stays a byte copy of it.

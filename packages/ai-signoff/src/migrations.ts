@@ -5,8 +5,10 @@
  *   002_ai_signoff_links.sql  byte copy of docs/spec/ap-kavach/data-model/schema-ai-signoff-links.sql (legacy gate,
  *                             domain apps only; FR-012-legacy §6 step 5 — shipped in P12 together with every §5 wrapper)
  *   003_runtime_grants.sql    group role ai_signoff_runtime + column-limited grants (CAV-B05)
+ *   004_signoff_rate_limit.sql shared sign-off rate-limit counters (PPB-002 / AM-PPB002, domain apps only; kavach keeps
+ *                             its counters in kavach.rate_limit_counter)
  *
- * kavach: [001, 003]. dopams / forensic / social-media: [001, 002, 003]. 002 holds a common section plus one section
+ * kavach: [001, 003]. dopams / forensic / social-media: [001, 002, 003, 004]. 002 holds a common section plus one section
  * per database; aiSignoffMigrationSql(app) keeps the common section and the app's own section (the same split
  * data-model/verify.sh applies), so the shipped file stays a byte copy of the data-model artefact.
  *
@@ -27,9 +29,9 @@ export const AI_SIGNOFF_MIGRATION_PREFIX = "ai-signoff/" as const;
 
 const FILES_BY_APP: Record<AppId, readonly string[]> = {
   kavach: ["001_ai_signoff.sql", "003_runtime_grants.sql"],
-  dopams: ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql"],
-  forensic: ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql"],
-  "social-media": ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql"],
+  dopams: ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql", "004_signoff_rate_limit.sql"],
+  forensic: ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql", "004_signoff_rate_limit.sql"],
+  "social-media": ["001_ai_signoff.sql", "002_ai_signoff_links.sql", "003_runtime_grants.sql", "004_signoff_rate_limit.sql"],
 };
 
 /** Section markers of 002_ai_signoff_links.sql (one per database after the common section). */

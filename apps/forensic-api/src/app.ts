@@ -40,7 +40,8 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate, parseTrustProxy } from "@puda/api-core";
+import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable } from "@puda/api-core";
+import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
 export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
@@ -84,6 +85,13 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   await app.register(rateLimit, {
     max: Number.isFinite(globalRateLimitMax) ? globalRateLimitMax : 100,
     timeWindow: process.env.RATE_LIMIT_WINDOW || "1 minute",
+    // PPB-002 / P11 S4 (AM-PPB002): the sign-off limiters count in this app's DB (ai_signoff_rate_limit, ai-signoff
+    // migration 004) across every api replica; every other limiter stays in process. A DB error → 503 (fail closed).
+    store: createPgRateLimitStore({
+      query: (text, params) => query(text, params as unknown[]),
+      table: "ai_signoff_rate_limit",
+      shared: isSignoffLimiter,
+    }) as never,
   });
 
   // Apply stricter rate limits to mutation endpoints (POST/PUT/PATCH/DELETE).
@@ -161,6 +169,11 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   app.setErrorHandler((error, _request, reply) => {
     const err = error as Error & { statusCode?: number; code?: string };
     const statusCode = err.statusCode || 500;
+    // PPB-002: the shared rate-limit store failed — refuse with its own 503 (fail closed), not a generic 500
+    if (isAuthStateUnavailable(err)) {
+      app.log.error(err);
+      return sendAuthStateUnavailable(reply);
+    }
     if (statusCode >= 500) {
       app.log.error(err);
       return reply.code(500).send({ error: "INTERNAL_ERROR", message: "An unexpected error occurred", statusCode: 500 });
