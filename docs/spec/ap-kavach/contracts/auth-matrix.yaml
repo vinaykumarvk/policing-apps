@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 10
+  version: 11
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -10,6 +10,7 @@ contract:
   - AC-011-2
   - AC-012-5
   - NFR-5
+  - AM-PPB004 (row AUTH-LEG-019, 2026-12-06)
   depends_on:
   - CONTRACT-API
   status: active
@@ -1341,6 +1342,51 @@ rows:
     svc_analytics: deny
     svc_ci: deny
   notes: Existing guard; raise-only.
+- id: AUTH-LEG-019
+  version: 1
+  source_requirement:
+  - PPB-004
+  - AM-PPB004
+  - P12 security review
+  depends_on:
+  - API-LEG-019
+  - SR-LEGACY-GUARD
+  status: active
+  operationId: legacyGenerateReportPdf
+  method: POST
+  path: /api/v1/reports/generate/pdf
+  service:
+  - dopams-api
+  - social-media-api
+  auth: protected
+  scope_rule: SR-LEGACY-GUARD
+  audit_action: report.pdf.generate
+  roles:
+    dgp: conditional
+    addl_dgp: conditional
+    range_ig: conditional
+    range_dig: conditional
+    cp: conditional
+    sp: conditional
+    sdpo: conditional
+    acp: conditional
+    ci: conditional
+    sho: conditional
+    analyst: conditional
+    platform_administrator: deny
+    delegated_officer: deny
+    svc_cctns_connector: deny
+    svc_kavach_api: deny
+    svc_analytics: deny
+    svc_ci: deny
+  notes: >-
+    AM-PPB004 (operator decision 2026-12-04). Allowed only when the local account holds a report role — dopams
+    INTELLIGENCE_ANALYST, SUPERVISORY_OFFICER or ADMINISTRATOR (the POST /reports/generate guard); social-media
+    INTELLIGENCE_ANALYST, INVESTIGATOR, LEGAL_REVIEWER or SUPERVISOR (sm_report SUBMIT / APPROVE roles; not
+    PLATFORM_ADMINISTRATOR, CONTROL_ROOM_OPERATOR or EVIDENCE_CUSTODIAN). Otherwise 403 FORBIDDEN, before body
+    validation. Per-user limit 10/min → 429 RATE_LIMITED. Every allowed call writes REPORT_PDF_GENERATE (outcome
+    ALLOWED; content hash and watermarked flag, never the text); denied calls are recorded by the generic request
+    audit row with the body omitted.
 - id: AUTH-LEG-014
   version: 1
   source_requirement:

@@ -1,6 +1,6 @@
 // Reports (Phase 4)
-export { createPdfGenerator } from "./reports/pdf-generator";
-export type { PdfGeneratorConfig, ReportTemplate, ReportSection } from "./reports/pdf-generator";
+export { createPdfGenerator, DRAFT_NOTICE, DRAFT_NOTICE_EN, DRAFT_NOTICE_TE, teluguFontPath } from "./reports/pdf-generator";
+export type { PdfGeneratorConfig, ReportTemplate, ReportSection, PageStamp } from "./reports/pdf-generator";
 export { createDocxGenerator } from "./reports/docx-generator";
 
 // Connectors (Phase 6)

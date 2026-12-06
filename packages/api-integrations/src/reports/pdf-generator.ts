@@ -1,5 +1,30 @@
 import PDFDocument from "pdfkit";
 
+/**
+ * PPB-004 (AM-PPB004): bilingual draft notice stamped on every page of a PDF rendered from caller-supplied content that
+ * is not signed off. English and punctuation are drawn in Helvetica, the Telugu words in Noto Sans Telugu
+ * (DEP-FONT-NOTO-SANS-TELUGU, @fontsource/noto-sans-telugu, SIL OFL 1.1; its Telugu subset has no em dash or slash).
+ */
+export const DRAFT_NOTICE_EN = "DRAFT — NOT AN OFFICIAL DOCUMENT";
+export const DRAFT_NOTICE_TE = "ముసాయిదా — అధికారిక పత్రం కాదు";
+export const DRAFT_NOTICE = `${DRAFT_NOTICE_EN} / ${DRAFT_NOTICE_TE}`;
+
+/** Path of the Telugu font file; throws when @fontsource/noto-sans-telugu is not installed. */
+export function teluguFontPath(): string {
+  return require.resolve("@fontsource/noto-sans-telugu/files/noto-sans-telugu-telugu-400-normal.woff");
+}
+
+/**
+ * Per-page stamp (PPB-004). `draftNotice` true draws the bilingual DRAFT notice band at the top of every page and a
+ * light diagonal DRAFT mark; the requester line (who + when) is printed at the bottom of every page either way.
+ */
+export interface PageStamp {
+  draftNotice: boolean;
+  requestedBy: string;
+  requestedAt: string;
+  reference?: string;
+}
+
 export interface ReportSection {
   type: "text" | "table" | "keyValue";
   title?: string;
@@ -26,6 +51,7 @@ export interface ReportTemplate {
     pageNumbers?: boolean;
   };
   watermark?: string;
+  pageStamp?: PageStamp;
 }
 
 export interface PdfGeneratorConfig {
@@ -165,6 +191,9 @@ export function createPdfGenerator(config: PdfGeneratorConfig = {}) {
         const pages = doc.bufferedPageRange();
         for (let i = pages.start; i < pages.start + pages.count; i++) {
           doc.switchToPage(i);
+          // margins zeroed while drawing in the bottom margin, otherwise pdfkit starts a new (blank) page per footer
+          const savedMargins = doc.page.margins;
+          doc.page.margins = { top: 0, bottom: 0, left: 0, right: 0 };
           const footerY = doc.page.height - pageMargins.bottom + 10;
 
           if (template.footer.confidentiality) {
@@ -181,6 +210,16 @@ export function createPdfGenerator(config: PdfGeneratorConfig = {}) {
             doc.fontSize(7).fillColor("#999999")
               .text(template.footer.text, pageMargins.left, footerY + 12, { align: "left", width: doc.page.width - pageMargins.left - pageMargins.right });
           }
+          doc.page.margins = savedMargins;
+        }
+      }
+
+      if (template.pageStamp) {
+        try {
+          drawPageStamp(doc, template.pageStamp, pageMargins);
+        } catch (err) {
+          reject(err);
+          return;
         }
       }
 
@@ -189,4 +228,59 @@ export function createPdfGenerator(config: PdfGeneratorConfig = {}) {
   }
 
   return { generate };
+}
+
+/**
+ * Draws the PPB-004 stamp on every buffered page. Margins are zeroed while drawing so text in the margin area never
+ * starts a new page. Fails (throws) when the Telugu font is missing rather than produce a draft without its notice.
+ */
+function drawPageStamp(
+  doc: PDFKit.PDFDocument,
+  stamp: PageStamp,
+  pageMargins: { top: number; bottom: number; left: number; right: number },
+): void {
+  const te = stamp.draftNotice ? teluguFontPath() : "";
+  // the notice as runs: Latin text and punctuation in Helvetica-Bold, Telugu words in the Telugu font
+  const runs: Array<{ text: string; font: string }> = [{ text: `${DRAFT_NOTICE_EN} / `, font: "Helvetica-Bold" }];
+  DRAFT_NOTICE_TE.split(" — ").forEach((part, i) => {
+    if (i > 0) runs.push({ text: " — ", font: "Helvetica-Bold" });
+    runs.push({ text: part, font: te });
+  });
+  const pages = doc.bufferedPageRange();
+  const requester = `Requested by: ${stamp.requestedBy}  |  ${stamp.requestedAt}${stamp.reference ? `  |  Ref: ${stamp.reference}` : ""}`;
+  for (let i = pages.start; i < pages.start + pages.count; i++) {
+    doc.switchToPage(i);
+    const saved = doc.page.margins;
+    doc.page.margins = { top: 0, bottom: 0, left: 0, right: 0 };
+    const width = doc.page.width;
+    const height = doc.page.height;
+    const textWidth = width - pageMargins.left - pageMargins.right;
+
+    if (stamp.draftNotice) {
+      // light diagonal mark (visual only)
+      doc.save();
+      doc.font("Helvetica-Bold").fontSize(96).fillColor("#b00020").opacity(0.07);
+      doc.rotate(-45, { origin: [width / 2, height / 2] });
+      doc.text("DRAFT", width / 2 - 170, height / 2 - 48, { width: 340, align: "center", lineBreak: false });
+      doc.restore();
+
+      // notice band at the top of the page
+      doc.save();
+      doc.rect(0, 0, width, 30).fillOpacity(1).fill("#fdecea");
+      doc.restore();
+      doc.opacity(1).fillColor("#b00020").fontSize(9);
+      const widths = runs.map((r) => doc.font(r.font).widthOfString(r.text));
+      let x = Math.max(pageMargins.left, (width - widths.reduce((a, b) => a + b, 0)) / 2);
+      runs.forEach((r, k) => {
+        doc.font(r.font).text(r.text, x, r.font === te ? 8 : 10, { lineBreak: false });
+        x += widths[k];
+      });
+    }
+
+    doc.font("Helvetica").fontSize(7).fillColor(stamp.draftNotice ? "#b00020" : "#666666").opacity(1)
+      .text(requester, pageMargins.left, height - 22, { width: textWidth, align: "center", lineBreak: false });
+
+    doc.page.margins = saved;
+  }
+  doc.font("Helvetica");
 }

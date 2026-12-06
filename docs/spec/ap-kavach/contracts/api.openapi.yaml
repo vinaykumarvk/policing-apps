@@ -35,12 +35,17 @@ info:
     v9 (2026-12-06): AM-PPB003 (PPB-003) — dopams/forensic/social-media sessions are cookie-only: bearerAuth removed
     from their domain-only operations, kept on shared operations for kavach-api only; a bearer session there is
     401 SESSION_COOKIE_REQUIRED. delegationToken on /api/v1/ai-outputs* unchanged.
+    v10 (2026-12-06): AM-PPB004 (PPB-004) — POST /api/v1/reports/generate/pdf (dopams, social-media) is now a
+    contract operation (API-LEG-019): report roles only (403 FORBIDDEN before validation), markdown <= 100000 chars
+    (400 VALIDATION_ERROR), 10/min per user (429 RATE_LIMITED), bilingual DRAFT notice + requester + timestamp on
+    every page unless the markdown is a signed-off DRAFTED_DOCUMENT, REPORT_PDF_GENERATE audit row (hash, not text).
+    No new error codes.
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 9
-    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5]
+    version: 10
+    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
 servers:
@@ -2767,6 +2772,68 @@ paths:
         "429": {$ref: "#/components/responses/E429"}
         "500": {$ref: "#/components/responses/E500"}
         "503": {$ref: "#/components/responses/E503"}
+  /api/v1/reports/generate/pdf:
+    servers: [{url: http://dopams-api:3011}, {url: http://social-media-api:3013}]
+    post:
+      operationId: legacyGenerateReportPdf
+      summary: "Render report markdown to PDF — gated (AM-PPB004, PPB-004): role guard, DRAFT watermark, audit, limits"
+      description: |
+        AM-PPB004 (operator decision 2026-12-04). Renders caller-supplied markdown to a formatted PDF.
+        - Roles: the app's report roles only (auth-matrix AUTH-LEG-019; dopams INTELLIGENCE_ANALYST, SUPERVISORY_OFFICER,
+          ADMINISTRATOR = the POST /reports/generate guard; social-media INTELLIGENCE_ANALYST, INVESTIGATOR,
+          LEGAL_REVIEWER, SUPERVISOR = the sm_report SUBMIT/APPROVE roles). Any other role → 403 FORBIDDEN, checked
+          before body validation (a denied caller never gets 400).
+        - Limits: markdown 1..100000 characters (400 VALIDATION_ERROR; undeclared body fields are 400 as well, so a
+          caller cannot switch the watermark off); 10 requests per user per minute (429 RATE_LIMITED, Retry-After).
+        - Watermark: every page carries the notice "DRAFT — NOT AN OFFICIAL DOCUMENT / ముసాయిదా — అధికారిక పత్రం కాదు"
+          (top band + diagonal DRAFT mark) and a footer line with the requesting user, the ISO-8601 UTC timestamp and
+          the generation id. Only exception: `outputId` names a usable (signed-off) DRAFTED_DOCUMENT ai_output whose
+          payload.contentHash equals sha256(markdown) (usablePayload, FR-012); then the notice is omitted and the
+          requester line stays. Any other outputId (unknown, pending, rejected, expired, other type, edited text) is
+          ignored and the PDF is watermarked. Approved report records keep their existing export routes.
+        - Audit: one row per generated PDF in the app audit table (dopams audit_event, social-media audit_log):
+          entity_type report_pdf, entity_id = generation id, event_type REPORT_PDF_GENERATE, actor = the user, payload
+          {action: report.pdf.generate, requestedBy, requestedAt, contentHash (sha256 hex), markdownChars, watermarked,
+          signedOffOutputId, reportType, caseRef} — never the markdown. Written before the PDF is sent; a failed write
+          is 500 and no PDF. The generic request audit row records {bodyOmitted: true} instead of the body.
+      tags: [signoff]
+      security: [{cookieAuth: []}]
+      x-service: [dopams-api, social-media-api]
+      x-auth: protected
+      x-breaking-change: true
+      x-legacy-paths: [D-14, S-14]
+      x-audit-action: report.pdf.generate
+      x-contract: {id: API-LEG-019, version: 1, source_requirement: [PPB-004, AM-PPB004, "P12 security review", AC-012-6, AM-PPB003], depends_on: [SU-AI-SIGNOFF, SR-LEGACY-GUARD], status: active}
+      x-session-transport: "AM-PPB003: dopams/forensic/social-media take the session from the cookie only (Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED)"
+      x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, SESSION_COOKIE_REQUIRED, FORBIDDEN, RATE_LIMITED, INTERNAL_ERROR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [markdown]
+              properties:
+                markdown: {type: string, minLength: 1, maxLength: 100000}
+                reportType: {type: string, maxLength: 100}
+                caseRef: {type: string, maxLength: 200}
+                title: {type: string, maxLength: 500}
+                outputId: {type: string, format: uuid, description: "DRAFTED_DOCUMENT output of POST /api/v1/reports/generate; only a signed-off output whose contentHash equals sha256(markdown) removes the DRAFT notice"}
+      responses:
+        "200":
+          description: The PDF (attachment; file name ends in _DRAFT.pdf when watermarked)
+          headers:
+            X-Report-Watermarked: {schema: {type: string, enum: ["true", "false"]}, description: "false only for signed-off content"}
+            X-Report-Generation-Id: {schema: {type: string, format: uuid}, description: "entity_id of the REPORT_PDF_GENERATE audit row; printed on every page"}
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/E400"}
+        "401": {$ref: "#/components/responses/E401"}
+        "403": {$ref: "#/components/responses/E403"}
+        "429": {$ref: "#/components/responses/E429"}
+        "500": {$ref: "#/components/responses/E500"}
   /api/v1/unocross/drafts:
     servers: [{url: http://dopams-api:3011}]
     post:
