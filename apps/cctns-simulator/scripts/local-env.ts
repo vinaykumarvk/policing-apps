@@ -1,5 +1,5 @@
 /**
- * Throwaway LOCAL PostgreSQL for the simulator's tests and local runs (TH-DB-READY: "fresh kavach-db:dev container",
+ * Throwaway LOCAL PostgreSQL for the simulator's tests and local runs (TH-DB-READY: "fresh kavach-db:pg15 container",
  * FR-002-tests Setup). Used only when the job/runtime URLs are not set and NODE_ENV is not production.
  *
  * Safety: talks only to the local Docker engine and binds 127.0.0.1; containers are named p03-cctns-sim-* and use
@@ -14,7 +14,7 @@ import path from "node:path";
 import pg from "pg";
 import { runMigrations } from "./migrate";
 
-export const IMAGE = "kavach-db:dev";
+export const IMAGE = "kavach-db:pg15";
 export const LOCAL = {
   test: { name: "p03-cctns-sim-test", port: 56341 },
   dev: { name: "p03-cctns-sim-dev", port: 56342 },

@@ -121,7 +121,7 @@ export function createEventProcessor(deps: Omit<FirConsumerDeps, "kafka" | "grou
          VALUES ($1, $2, $3, $4, $5, $6::ltree, $7,
                  CASE WHEN $8::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint($8::float8, $9::float8), 4326) END,
                  $10, $11, $12, $13::timestamptz[], $14, $15)
-         ON CONFLICT (fir_id, record_version, registered_at_utc) DO NOTHING
+         ON CONFLICT (fir_id, record_version) DO NOTHING
          RETURNING fir_id`,
         // LLD FR-011 §3.2 / A-10: the five D-1 columns (F-014 facts, H3 cells) appended
         [row.fir_id, row.record_version, row.registered_at_utc, row.occurred_at_utc, row.ps_cd, row.node_path, row.crime_head_cd, row.lon, row.lat, row.geo_precision,

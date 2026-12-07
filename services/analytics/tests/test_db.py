@@ -468,7 +468,7 @@ def test_tc038_mv_refresh_job(stack):
         assert job_refresh_weekly_mv(c, settings(stack), datetime.now(IST)) == {"mode": "CONCURRENTLY"}
     with admin(stack) as c:
         mv_n, mv_sum = c.execute("SELECT count(*), sum(fir_count) FROM analytics.mv_weekly_counts").fetchone()
-        agg_n, agg_sum = c.execute("""SELECT count(*), sum(n) FROM (SELECT time_bucket('7 days', registered_at_utc), subpath(node_path, 0, LEAST(3, nlevel(node_path))),
+        agg_n, agg_sum = c.execute("""SELECT count(*), sum(n) FROM (SELECT date_bin('7 days', registered_at_utc, TIMESTAMPTZ '2000-01-03 00:00:00+00'), subpath(node_path, 0, LEAST(3, nlevel(node_path))),
                                              crime_head_cd, count(*) AS n FROM analytics.fir_current GROUP BY 1, 2, 3) x""").fetchone()
     assert (mv_n, mv_sum) == (agg_n, agg_sum) and mv_n > 0
 

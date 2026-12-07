@@ -1,5 +1,5 @@
 // Throwaway kavach test database (TH-DB-READY; CAV-B05). Shared by src/test-global-setup.ts and the migrate test.
-// A local kavach-db:dev container `kv-kavach-api-test-<worktree hash>` on a per-worktree 127.0.0.1 port (test-slot.ts); every password is generated per run and
+// A local kavach-db:pg15 container `kv-kavach-api-test-<worktree hash>` on a per-worktree 127.0.0.1 port (test-slot.ts); every password is generated per run and
 // lives only in the container and this process (nothing written to disk or logged). Safety: only the local docker
 // engine and 127.0.0.1 are used; the container is removed (with its volume) at teardown.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { Client, Pool } from "pg";
 import { TEST_DB_CONTAINER, TEST_DB_PORT } from "./test-slot";
 
-export const IMAGE = "kavach-db:dev";
+export const IMAGE = "kavach-db:pg15";
 // AM-004-4: per-worktree name and port (test-slot.ts), no environment variable.
 export const CONTAINER = TEST_DB_CONTAINER;
 export const PORT = TEST_DB_PORT;
@@ -97,7 +97,7 @@ export async function provisionEmptyKavachDb(adminBase: string, db: string, pw: 
   const c = new Client({ connectionString: `${adminBase}/${db}` });
   await c.connect();
   try {
-    for (const ext of ["ltree", "postgis", "vector", "timescaledb"]) await c.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
+    for (const ext of ["ltree", "postgis", "vector"]) await c.query(`CREATE EXTENSION IF NOT EXISTS ${ext}`);
     await c.query("CREATE SCHEMA IF NOT EXISTS kavach");
     await c.query("CREATE SCHEMA IF NOT EXISTS analytics");
   } finally {

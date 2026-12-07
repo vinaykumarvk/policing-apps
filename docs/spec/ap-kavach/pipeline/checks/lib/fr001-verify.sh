@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FR-001 verification: fresh PG16 (kavach-db:dev) → migrate ×2 → seed ×2 → SQL invariants → 3 suites, 0 failed / 0 skipped.
+# FR-001 verification: fresh PG15 (kavach-db:pg15) → migrate ×2 → seed ×2 → SQL invariants → 3 suites, 0 failed / 0 skipped.
 # Usage (repo root):  ROOT=$PWD bash fr001-verify.sh      Needs: docker, psql, node/npx, built packages.
 set -uo pipefail
 ROOT="${ROOT:-$(pwd)}"; PORT="${FR001_PORT:-55480}"; NAME=fr001-verify; export PGPASSWORD=t
@@ -11,8 +11,8 @@ cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
 
 # 0. database server (same image as data-model/verify.sh)
-(cd "$ROOT/deploy/kavach-db" && docker build -q -t kavach-db:dev . >/dev/null) || { echo "image build failed"; exit 2; }
-docker run -d --name "$NAME" -e POSTGRES_PASSWORD=t -p "$PORT:5432" kavach-db:dev >/dev/null
+(cd "$ROOT/deploy/kavach-db" && docker build -q -t kavach-db:pg15 . >/dev/null) || { echo "image build failed"; exit 2; }
+docker run -d --name "$NAME" -e POSTGRES_PASSWORD=t -p "$PORT:5432" kavach-db:pg15 >/dev/null
 for i in $(seq 1 60); do pg_isready -h localhost -p "$PORT" >/dev/null 2>&1 && break; sleep 1; done; sleep 3
 for db in dopams forensic social_media; do q postgres "create database $db" >/dev/null; done
 

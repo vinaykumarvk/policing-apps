@@ -14,7 +14,7 @@ Conventions: FR = functional requirement, AC = acceptance criterion (each testab
 | KAVACH UI | `apps/kavach-ui` (new) | React/Vite SPA, launched from platform-web via platform SSO; uses `@puda/nl-assistant` components |
 | Analytics + evaluation | `services/analytics` (new) | Python FastAPI, scikit-learn/statsmodels |
 | Event stream | Apache Kafka (KRaft) container | infra |
-| Analytics store | PostgreSQL + TimescaleDB (Apache-2 OSS image) + PostGIS | infra |
+| Analytics store | PostgreSQL 15 + PostGIS (Cloud SQL; TimescaleDB removed by AM-CLOUDSQL-NOTSDB, 2026-12-08) | infra |
 | AI sign-off gate (shared) | `packages/ai-signoff` (new) | TypeScript package + per-app migration, used by kavach-api, dopams-api, forensic-api, social-media-api |
 | Hierarchy masters, role templates | `apps/platform-api`, `packages/authz` (amend) | existing |
 
@@ -276,6 +276,7 @@ The DOPAMS, Forensic and Social Media API test suites pass against a database bu
 - AC-015-1: All external endpoints and the local compose proxy accept TLS 1.3 only.
 - AC-015-2: MFA (TOTP) is enforced at sign-in for every user of the platform and of every policing app, with no password-only mode. Users enrol through the existing admin TOTP reveal (`UsersPanel.tsx:258-259`) and sign in with the existing TOTP field (`LoginScreen.tsx:106`). The current `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` and `PLATFORM_DEMO_TOTP_CODE` settings are removed (a TOTP code shared by every user is an MFA bypass; amendment v1.7, contracts OI-17).
 - AC-015-3: Time-series analytics data lives in TimescaleDB, Apache-2 edition only (hypertables, `time_bucket`); dashboard aggregates use PostgreSQL materialized views refreshed on a schedule, not TSL continuous aggregates.
+  - *Amended 2026-12-08 (AM-CLOUDSQL-NOTSDB; operator chose Cloud Run + Cloud SQL, which has no TimescaleDB):* time-series analytics data lives in plain PostgreSQL 15 tables with btree time indexes; weekly buckets use `date_bin` (same boundaries as the former `time_bucket`); no TimescaleDB of any edition. The materialized-view rule is unchanged.
 - AC-015-4: Data at rest uses AES-256 disk encryption in deployment; Aadhaar, PAN and bank account numbers use AES-256-GCM field encryption (`apps/dopams-api/src/services/pii-field.ts`, existing).
 - AC-015-5: The direct password-login endpoints and screens of dopams-api/ui, forensic-api/ui and social-media-api/ui are disabled outside local development (`AUTH_DIRECT_LOGIN=false` by default); the only way in is platform SSO, so every session has passed platform MFA. A test confirms `POST /api/v1/auth/login` returns 403 in each app when disabled.
 - Components and Screen Behavior: existing platform surfaces in §0.5; `apps/{dopams,forensic,social-media}-ui/src/Login.tsx` become a redirect to the platform sign-in when direct login is disabled.

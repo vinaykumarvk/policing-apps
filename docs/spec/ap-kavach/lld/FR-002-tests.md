@@ -2,7 +2,7 @@
 *Tier: 3 | Source LLD: `docs/spec/ap-kavach/lld/FR-002.md` | Suites: TS-FR002-UNIT-01, TS-FR002-UNIT-02, TS-FR002-PERF-01, TS-FR002-DB-01*
 
 ## Setup
-- DB tests use the TH-DB-READY harness (`apps/cctns-simulator/vitest.config.ts` globalSetup `src/test-global-setup.ts`): fresh `kavach-db:dev` container (`deploy/kavach-db`), database `cctns_sim`, `scripts/bootstrap-roles.sql` then `npm --workspace apps/cctns-simulator run migrate`. In CI `DB_READY=false` fails the job.
+- DB tests use the TH-DB-READY harness (`apps/cctns-simulator/vitest.config.ts` globalSetup `src/test-global-setup.ts`): fresh `kavach-db:pg15` container (`deploy/kavach-db`), database `cctns_sim`, `scripts/bootstrap-roles.sql` then `npm --workspace apps/cctns-simulator run migrate`. In CI `DB_READY=false` fails the job.
 - Env for DB tests: `CCTNS_SIM_MIGRATOR_DATABASE_URL`, `CCTNS_SIM_DATABASE_URL` (login `cctns_sim_api`), `CCTNS_QUERY_DATABASE_URL` (login `kavach_api`), `CCTNS_TRUTH_DATABASE_URL` (login `kavach_analytics`), `DATABASE_SSL=false`.
 - Small dataset for unit/DB tests: `--seed 42 --firs 1000 --profile train` (dry run or loaded into a per-file database created from a template).
 

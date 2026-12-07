@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// TH-DB-READY (commit e410f62 pattern): globalSetup provisions a fresh local kavach-db:dev container once and
+// TH-DB-READY (commit e410f62 pattern): globalSetup provisions a fresh local kavach-db:pg15 container once and
 // provides DB_READY + the throwaway credentials; DB tests FAIL (never skip) when the database is not ready.
 export default defineConfig({
   test: {

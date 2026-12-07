@@ -13,9 +13,9 @@ psqlq(){ psql -h localhost -p "$1" -U postgres -d "$2" -v ON_ERROR_STOP=1 -q -t 
 
 cleanup() { docker rm -f -v kv-verify-apps kv-verify-kavach >/dev/null 2>&1; }
 trap cleanup EXIT; cleanup
-(cd "$ROOT/deploy/kavach-db" && docker build -q -t kavach-db:dev . >/dev/null) || { echo "image build failed"; exit 2; }
-docker run -d --name kv-verify-apps   -e POSTGRES_PASSWORD=t -p $PORT_APPS:5432   kavach-db:dev >/dev/null
-docker run -d --name kv-verify-kavach -e POSTGRES_PASSWORD=t -p $PORT_KAVACH:5432 kavach-db:dev >/dev/null
+(cd "$ROOT/deploy/kavach-db" && docker build -q -t kavach-db:pg15 . >/dev/null) || { echo "image build failed"; exit 2; }
+docker run -d --name kv-verify-apps   -e POSTGRES_PASSWORD=t -p $PORT_APPS:5432   kavach-db:pg15 >/dev/null
+docker run -d --name kv-verify-kavach -e POSTGRES_PASSWORD=t -p $PORT_KAVACH:5432 kavach-db:pg15 >/dev/null
 for p in $PORT_APPS $PORT_KAVACH; do for i in $(seq 1 60); do pg_isready -h localhost -p $p >/dev/null 2>&1 && break; sleep 1; done; done; sleep 3
 for db in dopams forensic social_media policing_platform cctns_sim; do psqlq $PORT_APPS postgres -c "create database $db" >/dev/null; done
 psqlq $PORT_KAVACH postgres -c "create database kavach" >/dev/null

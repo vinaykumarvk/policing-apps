@@ -16,7 +16,7 @@ flowchart LR
   subgraph Kavach[new]
     KUI[kavach-ui] --> KAPI[kavach-api]
     KAPI --> GW[(LLM gateway\napi-core llm-provider)]
-    KAPI --> KDB[(kavach DB\nkavach + analytics\nTimescale/PostGIS/pgvector)]
+    KAPI --> KDB[(kavach DB\nkavach + analytics\nPostGIS/pgvector/ltree)]
     AN[services/analytics\nPython] --> KDB
     KAPI <--> AN
     KAPI --> OBJ[(MinIO\nimages, documents)]
@@ -43,7 +43,7 @@ flowchart LR
 | New Node services | `apps/cctns-simulator`, `apps/kavach-api`: Node 22, TypeScript strict, Fastify via `createApp` (`packages/api-core/src/app-builder.ts:30`), `pg` | same as dopams/forensic/social-media |
 | New UI | `apps/kavach-ui`: React 18 + Vite, TypeScript, `@puda/shared` design tokens, `@puda/nl-assistant` components | i18n en + te (BR-G5) |
 | Analytics | `services/analytics`: Python 3.12, FastAPI, scikit-learn, statsmodels, Fairlearn, psycopg 3, pydantic | OSI licences (MIT/BSD/Apache; psycopg 3 is LGPL-3.0, used as a library — allowed by BR-G3) |
-| Databases | PostgreSQL 16 image `deploy/kavach-db` (PostGIS, pgvector, TimescaleDB Apache-2, ltree) for `kavach` and `cctns_sim`; existing Cloud SQL/compose Postgres for platform and apps | AIC-001 |
+| Databases | Stock PostgreSQL 15 + PostGIS + pgvector + ltree — Google Cloud SQL for PostgreSQL 15 when deployed; image `deploy/kavach-db` (`postgres:15-bookworm` + PGDG packages) for local/test/demo — for `kavach` and `cctns_sim`; no TimescaleDB (AM-CLOUDSQL-NOTSDB, §11); existing Cloud SQL/compose Postgres for platform and apps | AIC-001 |
 | Event stream | Apache Kafka 3.x in KRaft mode (single broker in compose); Node client `kafkajs` (MIT) | Redpanda excluded (BSL, AIC-006) |
 | Object storage | MinIO (AGPL-3.0, separate container — allowed by BR-G3 as a separate process); S3 API via `@aws-sdk/client-s3` | images, documents |
 | Maps | MapLibre GL JS (BSD-3); basemap: Protomaps PMTiles file for AP served as a static file (`pmtiles` JS, BSD-3); vector layers from PostGIS via Martin tile server (Apache-2/MIT) | AC-011-5 |
@@ -126,7 +126,7 @@ Authoritative list: `docs/spec/ap-kavach/contracts/env-contract.yaml` (78 variab
 ## 9. Deployment
 
 - **Phase 0 demo bundle** (`deploy/kavach-demo`): single-host Docker Compose — cctns-sim DB + simulator, kavach DB, kafka, minio, martin, kavach-api, kavach-ui, analytics; one command up; runbook targets a fresh VM (AC-007-1). Disk encryption verified by runbook check (CAV-009).
-- **Platform environment**: `deploy/docker-compose/policing-platform.yml` gains the same services. Cloud Run remains the target for stateless services (kavach-api, kavach-ui, cctns-simulator, analytics); Kafka, MinIO and the Timescale/PostGIS database need a VM or managed equivalents — decided before the first cloud deploy (outside Phase 0/1 acceptance).
+- **Platform environment**: `deploy/docker-compose/policing-platform.yml` gains the same services. Cloud Run remains the target for stateless services (kavach-api, kavach-ui, cctns-simulator, analytics); Kafka and MinIO need a VM or managed equivalents; the PostGIS/pgvector database is Cloud SQL for PostgreSQL 15 (operator decision 2026-12-08, AM-CLOUDSQL-NOTSDB).
 - Migrations run in each container's start command (existing convention for policing APIs).
 
 ## 10. Decisions (ADR summary)
@@ -145,3 +145,15 @@ Authoritative list: `docs/spec/ap-kavach/contracts/env-contract.yaml` (78 variab
 | ADR-K8a | At launch the platform also delivers a 900-second `aud=kavach` delegation token in the `#sso=` fragment; kavach-api exchanges it at `POST /api/v1/platform/delegation-tokens` (RFC 8693-style) for 300-second tokens per app, with identical claims (no widening) | kavach-api holding a platform session |
 | ADR-K10 | CCTNS connector runs inside the kavach-api image in worker mode (`KAVACH_MODE=worker`) | a separate connector service |
 | ADR-K11 | All crime layers (points, heat, grid counts) are served by kavach-api, scoped per user; Martin serves only boundaries and basemap overlays | Martin for any crime layer (it cannot apply per-user scope, NFR-5) |
+
+## 11. Amendments
+
+### AM-CLOUDSQL-NOTSDB — remove TimescaleDB (2026-12-08)
+
+- **Reason.** The operator chose Cloud Run + Cloud SQL for deployment. Cloud SQL for PostgreSQL 15 supports `postgis`, `vector` (pgvector) and `ltree` but not `timescaledb`, and gives no true superuser (the `postgres` admin is a `cloudsqlsuperuser` member: CREATEROLE, CREATEDB). Only the Apache-2 TimescaleDB features were ever used (`create_hypertable` on two tables, `time_bucket('7 days', …)` in one materialized view); no TSL feature (continuous aggregates, compression, retention/reorder policies, jobs). No KAVACH database had been deployed anywhere persistent, so the migrations were edited in place (the runner records filenames only — no checksums — so an existing local database built before this change must be rebuilt, not re-migrated).
+- **Schema.** `analytics.fir_event` and `analytics.fir_accused_event` are plain tables. Their primary keys had carried `registered_at_utc` only because a hypertable's unique indexes must include the partition column; they are now the natural keys `(fir_id, record_version)` and `(fir_id, record_version, person_ref)` (the FR-009 consumer's `ON CONFLICT` target follows). The time index a hypertable created implicitly is explicit: `ix_fir_event_time`, `ix_fir_accused_time` on `(registered_at_utc DESC)`; `ix_fir_event_head_time (crime_head_cd, registered_at_utc DESC)` is unchanged.
+- **Week buckets.** `time_bucket('7 days', ts)` → `date_bin('7 days', ts, TIMESTAMPTZ '2000-01-03 00:00:00+00')` (TimescaleDB's default origin for timestamptz is Monday 2000-01-03 00:00 UTC). Equivalence evidence (2026-12-08, TimescaleDB 2.29.2 in a throwaway container): 647 080 instants (every hour 1990–2040 + 200 000 random instants 1970–2050 + boundary cases) compared in `UTC`, `Asia/Kolkata` and `America/New_York` sessions — 0 differences. `apps/kavach-api/src/__tests__/migrate.test.ts` pins the boundaries on known dates.
+- **Images and tooling.** `deploy/kavach-db` = `postgres:15-bookworm` + `postgresql-15-postgis-3` + `postgresql-15-pgvector`, no preload library; the local/test tag is `kavach-db:pg15` (a stale `kavach-db:dev` TimescaleDB image is never reused). `scripts/check-no-timescale.mjs` replaces `check-timescale-apache.mjs` (CI `kavach-static-checks`, compose-lint, P19-X2). `DEP-SVC-TIMESCALEDB-APACHE` is removed from the dependency register.
+- **Cloud SQL privilege model.** `deploy/db-roles/bootstrap.sql` runs as the Cloud SQL admin: a non-superuser admin first joins the migrator role, because on PostgreSQL 15 `ALTER … OWNER TO` requires membership of the new owner (covered by `migrate.test.ts`, which emulates the admin as NOSUPERUSER CREATEROLE CREATEDB). The admin must create `ltree`, `postgis`, `vector` in the `kavach` database before the bootstrap; the migrator cannot.
+- **Requirements touched.** AC-015-3 / AT-FR015-16 now mean "no TimescaleDB; time-series data in plain PostgreSQL tables with btree time indexes; dashboard aggregates are materialized views refreshed on a schedule". BR-G3 is unaffected (fewer components).
+

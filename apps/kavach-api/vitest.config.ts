@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
-// TH-DB-READY (testing-contract): globalSetup starts a FRESH throwaway kavach-db:dev container and builds the kavach
+// TH-DB-READY (testing-contract): globalSetup starts a FRESH throwaway kavach-db:pg15 container and builds the kavach
 // database the CAV-B05 way (bootstrap.sql as superuser, migrate as kavach_migrator). DB tests FAIL, never skip, when
 // DB_READY is false. FR-009: the setup also provides Kafka (KAFKA_BROKERS or a throwaway p10-kafka-test broker);
 // @puda/api-integrations is resolved to its source so the suites always test the current connector code.

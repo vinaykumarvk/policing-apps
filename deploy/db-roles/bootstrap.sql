@@ -1,6 +1,8 @@
 -- DBA bootstrap of the per-database logins and ownership (LLD FR-015 WP-6; CAV-B05; DATA_MODEL §13).
 --
--- OPERATOR ACTION. Run as a superuser, once per database, then re-run after any manual DDL (idempotent, all \gexec).
+-- OPERATOR ACTION. Run as a superuser — or, on Google Cloud SQL, as the built-in `postgres` admin (cloudsqlsuperuser,
+-- not a true superuser; the database's extensions ltree/postgis/vector created by that admin first) — once per
+-- database, then re-run after any manual DDL (idempotent, all \gexec).
 -- Against any shared or deployed database this transfers ownership: it is an operator/DBA step in the R2 window
 -- (FR-015 O-4), never something CI or an agent runs. Passwords come from the secret store at run time as psql
 -- variables; nothing in this file (or in a committed command line) holds a password.
@@ -20,13 +22,19 @@
 -- (NOLOGIN, idempotent) and granted to the migrator WITH ADMIN OPTION, so the migrator (NOCREATEROLE) can run
 -- FR-012 migration 003 and migrations-grants/grants.sql (amendment AM-P02-A, lld/FR-015.md WP-6). The migrations
 -- keep their CREATE ROLE … IF NOT EXISTS guards. Group set derived from the migrator name (<prefix>_migrator).
--- Extension-owned objects are skipped (deptype 'e'); TimescaleDB chunks stay with the extension.
+-- Extension-owned objects are skipped (deptype 'e').
 -- Afterwards: migrate jobs use <PREFIX>_MIGRATOR_DATABASE_URL (= migrator), services use the runtime logins.
 
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT', :'migrator', :'migrator_password')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator') \gexec
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT', l, :'login_password')
  FROM unnest(string_to_array(:'logins', ',')) l WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = l) \gexec
+-- Cloud SQL (AM-CLOUDSQL-NOTSDB): the admin user there is NOT a superuser (cloudsqlsuperuser: CREATEROLE CREATEDB), and on
+-- PostgreSQL 15 ALTER … OWNER TO needs membership of the new owner — so a non-superuser admin first joins the migrator
+-- role (the documented Cloud SQL ownership-transfer pattern). A real superuser skips this (behaviour unchanged).
+SELECT format('GRANT %I TO %I', :'migrator', current_user)
+ WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+   AND NOT pg_has_role(current_user, :'migrator', 'MEMBER') \gexec
 SELECT format('ALTER DATABASE %I OWNER TO %I', :'db', :'migrator') \gexec
 SELECT format('ALTER SCHEMA %I OWNER TO %I', s, :'migrator') FROM unnest(string_to_array(:'schemas', ',')) s \gexec
 SELECT format('ALTER TABLE %I.%I OWNER TO %I', schemaname, tablename, :'migrator') FROM pg_tables WHERE schemaname = ANY(string_to_array(:'schemas', ',')) \gexec

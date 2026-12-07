@@ -1649,7 +1649,7 @@ All 30 ambiguities flagged in v1.0 are resolved by requirements v1.8 §9 (normat
   2. docker compose ps
 - **Expected:**
   - Elapsed < 2 h
-  - Every service the rehearsal needs is healthy: cctns-simulator, kavach-api, kavach-ui, analytics, Kafka, analytics store (TimescaleDB+PostGIS), the retrieval store chosen under CAV-004 (separate container or embedded in a bundled database — either satisfies the AC), tile server
+  - Every service the rehearsal needs is healthy: cctns-simulator, kavach-api, kavach-ui, analytics, Kafka, analytics store (PostgreSQL+PostGIS), the retrieval store chosen under CAV-004 (separate container or embedded in a bundled database — either satisfies the AC), tile server
   - No undocumented manual step was needed (deviations recorded)
 
 #### AT-FR007-02 — Bundle is self-sufficient — the rehearsal runs with only bundle services
@@ -1751,11 +1751,11 @@ All 30 ambiguities flagged in v1.0 are resolved by requirements v1.8 §9 (normat
 - **Steps:**
   1. Run the CI licence check on main
   2. Run it on the negative branch
-  3. Inspect compose images: TimescaleDB edition, tile server, Kafka
+  3. Inspect compose images: database image (stock PostgreSQL 15 + PostGIS + pgvector, no TimescaleDB — AM-CLOUDSQL-NOTSDB), tile server, Kafka
 - **Expected:**
   - Main passes; negative branch fails naming the package and licence
   - Any GPL component runs in its own container/process
-  - TimescaleDB image is the Apache-2 edition
+  - Database image carries no TimescaleDB (AM-CLOUDSQL-NOTSDB)
 
 ### FR-008 AP police hierarchy and jurisdiction scoping
 
@@ -3926,21 +3926,19 @@ All 30 ambiguities flagged in v1.0 are resolved by requirements v1.8 §9 (normat
 - **Expected:**
   - Startup fails with an error naming AUTH_DIRECT_LOGIN; no port listening; no session can be obtained
 
-#### AT-FR015-16 — TimescaleDB is the Apache-2 edition with hypertables; aggregates are PostgreSQL materialized views
+#### AT-FR015-16 — No TimescaleDB (AM-CLOUDSQL-NOTSDB, 2026-12-08): event tables are plain PostgreSQL tables with btree time indexes; aggregates are PostgreSQL materialized views
 
 **Trace:** AC-015-3, BR-G3 · **Level:** db · **Priority:** P1 · **Synthetic CCTNS:** yes
 
 - **Preconditions:** Analytics store running
 - **Fixtures:** —
 - **Steps:**
-  1. SHOW timescaledb.license
-  2. List hypertables
-  3. SELECT count(*) FROM timescaledb_information.continuous_aggregates
-  4. List materialized views used by dashboard endpoints
+  1. SELECT extname FROM pg_extension (kavach database)
+  2. Inspect analytics.fir_event and analytics.fir_accused_event (relkind, inheritance children, indexes)
+  3. List materialized views used by dashboard endpoints
 - **Expected:**
-  - License = apache
-  - Event table(s) are hypertables and time_bucket is usable
-  - 0 continuous aggregates
+  - Extensions are exactly ltree, plpgsql, postgis, vector (all on Cloud SQL for PostgreSQL 15's supported list); no timescaledb
+  - Event tables are plain tables (no partition children) with a btree index on registered_at_utc; weekly buckets use date_bin with the Monday 2000-01-03 UTC origin
   - Dashboard aggregates come from pg materialized views
 
 #### AT-FR015-17 — Materialized views refresh on a schedule

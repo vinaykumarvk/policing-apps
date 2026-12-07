@@ -21,7 +21,7 @@ DDL (source of truth for table/column names):
 
 - **`cctns_sim`** stands in for the external CCTNS. It is a separate database so kavach never joins to it directly except through (a) the connector (events) and (b) the read-only query role `kavach_query` for FR-004. In real mode (b) points at a CCTNS read replica.
 - **`kavach`** holds everything KAVACH owns; schema `kavach` for application tables, schema `analytics` for the time-series/GIS store.
-- Images: PostgreSQL 16 + PostGIS + pgvector + TimescaleDB Apache-2 build (`deploy/kavach-db/Dockerfile`, `timescaledb.license=apache`). Existing app databases are unchanged except for §5 amendments.
+- Images: stock PostgreSQL 15 + PostGIS + pgvector (+ ltree) — `deploy/kavach-db/Dockerfile` locally, Google Cloud SQL for PostgreSQL 15 when deployed; no TimescaleDB (§15, AM-CLOUDSQL-NOTSDB). Existing app databases are unchanged except for §5 amendments.
 
 ## 2. Entities by requirement
 
@@ -30,7 +30,7 @@ DDL (source of truth for table/column names):
 | FR-002/003 | `cctns.m_state, m_district, m_police_station, m_act, m_section, m_crime_head, m_court`; `t_person, t_fir_registration, t_fir_act_section, t_crime_details, t_fir_person, t_arrest, t_property_seizure, t_final_report, t_court_disposal, t_appeal`; `cctns_truth.generator_run, hotspot, anomaly_station_week, repeat_offender` |
 | FR-004/005/006/007 | `kavach.query_log, image_upload, document, document_chunk, eval_question, rehearsal_result` |
 | FR-008 | `platform.hierarchy_node, platform.user_posting`; `organization_unit.hierarchy_path` (3 apps); `cctns_scope.station_scope` |
-| FR-009 | `cctns_outbox.fir_change` (+ trigger), `kavach.connector_cursor, consumed_event`, `analytics.fir_event` (hypertable), `analytics.fir_current` |
+| FR-009 | `cctns_outbox.fir_change` (+ trigger), `kavach.connector_cursor, consumed_event`, `analytics.fir_event` (plain table since §15), `analytics.fir_current` |
 | FR-010/013 | `analytics.hotspot_result, forecast_result, anomaly_result, risk_score`; `kavach.model_version, evaluation_set, evaluation_run, evaluation_metric` |
 | FR-011 | `analytics.area_boundary, mv_weekly_counts`; `kavach.alert_rule, alert` |
 | FR-012 | `ai_output_type, ai_output_type_audit, ai_output, ai_signoff` (per app DB); link columns `ai_output_id` on `escalation_request`, `legal_mapping`, `classification_result` |
@@ -215,7 +215,7 @@ Evidence: `verify.sh` 2026-12-02, 61 CAV-B08 probes (every attempt-3 vector + ha
 | FR-003 D-5 / F-010 | `fir_change.txid xid8` + index; `record_fir_change()` takes `pg_advisory_xact_lock(7300201)` | `schema-cctns-sim.sql` |
 | FR-003 D-3 / CAV-B10 | `cctns_api.oauth_client` (scrypt hash, scope allow-list); `kavach_query`/`kavach_eval` have no access | `schema-cctns-sim.sql` |
 | FR-009 D-9.2 | `kavach.station_scope (ps_cd, node_path, district_path, source, loaded_at)`, CHECK node within district | `schema-kavach.sql` |
-| FR-010 D-5, D-11, A-6 | `analytics.fir_accused_event` (hypertable) + view `fir_accused_current`; `hotspot_result.params jsonb NOT NULL DEFAULT '{}'` + lookup index; `analytics.trend_component` | `schema-kavach.sql` |
+| FR-010 D-5, D-11, A-6 | `analytics.fir_accused_event` (plain table since §15) + view `fir_accused_current`; `hotspot_result.params jsonb NOT NULL DEFAULT '{}'` + lookup index; `analytics.trend_component` | `schema-kavach.sql` |
 | FR-010 §3.2 / CAV-B09 | view `analytics.v_risk_score_usable` (needs `ai_output_is_usable`, hence post-signoff) + `ix_risk_score_output` | `schema-kavach-post-signoff.sql` |
 | FR-013 D-2/D-3/D-4 | `evaluation_run.uat_report jsonb`; `ux_eval_run_running` (one RUNNING run per model × set); `kavach.complete_evaluation_run()` (T-ER-01, T-MV-01…05) | `schema-kavach.sql` |
 
@@ -276,3 +276,17 @@ Before this change kavach-api held its logout deny-list and its rate-limit count
 **Why UNLOGGED.** The counters need no crash durability: a crash resets them, as restarting the in-process limiter did. UNLOGGED also keeps the write on every request off the WAL. The deny-list stays logged.
 
 **Migrations.** Both are forward-only and idempotent. `schema-kavach.sql` is unchanged, so `001_kavach_schema.sql` stays a byte copy of it.
+
+## 15. AM-CLOUDSQL-NOTSDB — stock PostgreSQL 15, no TimescaleDB (2026-12-08)
+
+Operator decision (2026-12-08): deploy on Cloud Run + Cloud SQL for PostgreSQL 15, which offers `postgis`, `vector`, `ltree` but no `timescaledb` and no true superuser. Only Apache-2 TimescaleDB features had been used; none of TSL. Changes, made in place in `schema-kavach.sql` (= `apps/kavach-api/migrations/001_kavach_schema.sql`) and `010_analytics_fr010.sql` because no KAVACH database had been deployed persistently (the runner tracks filenames only — rebuild any local database built earlier):
+
+| Object | Before | After |
+|---|---|---|
+| extensions (`kavach`) | ltree, postgis, vector, timescaledb | ltree, postgis, vector |
+| `analytics.fir_event` | hypertable on `registered_at_utc`; PK `(fir_id, record_version, registered_at_utc)` | plain table; PK `(fir_id, record_version)`; `ix_fir_event_time (registered_at_utc DESC)` |
+| `analytics.fir_accused_event` | hypertable; PK `(fir_id, record_version, person_ref, registered_at_utc)` | plain table; PK `(fir_id, record_version, person_ref)`; `ix_fir_accused_time (registered_at_utc DESC)` |
+| `analytics.mv_weekly_counts.week_start` | `time_bucket('7 days', registered_at_utc)` | `date_bin('7 days', registered_at_utc, TIMESTAMPTZ '2000-01-03 00:00:00+00')` — identical (647 080 instants, 3 session zones, 0 differences vs TimescaleDB 2.29.2) |
+
+The registered-at column was in both keys only because a hypertable's unique indexes must contain the partition column; the natural keys are stricter (the same FIR version can no longer be stored twice under two timestamps). The FR-009 consumer's `ON CONFLICT (fir_id, record_version)` follows. Rationale and the Cloud SQL bootstrap note: `architecture.md` §11.
+

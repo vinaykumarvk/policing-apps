@@ -20,7 +20,7 @@ need_glob 'docs/reviews/fr-001-test-corrections-*.md'
 preflight_gate P01
 
 # P01-X1  fr001-verify.sh, extracted VERBATIM from lld/FR-001-tests.md §5.2 (expect "RESULT: N passed, 0 failed")
-run_ok P01-X1 "fr001-verify.sh (fresh PG16, migrate x2, seed x2, invariants, suites 0 failed/0 skipped)" \
+run_ok P01-X1 "fr001-verify.sh (fresh PG15, migrate x2, seed x2, invariants, suites 0 failed/0 skipped)" \
   "ROOT=\$PWD bash docs/spec/ap-kavach/pipeline/checks/lib/fr001-verify.sh"
 grep -qE '^RESULT: [0-9]+ passed, 0 failed' "$CHECK_LOG_DIR/P01-X1.log" 2>/dev/null \
   && grn "P01-X1 last line reports 0 failed" || red "P01-X1 RESULT line missing or failures > 0"

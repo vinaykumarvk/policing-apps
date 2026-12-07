@@ -1,12 +1,14 @@
 // kavach DB build (LLD FR-004 §4.8, D-4.17 skeleton; TH-DB-READY kavach rule; CAV-B05 kavach; FR-015-tests TC-079,
 // TC-073 kavach part and the "no runtime login owns anything" invariant). A second, empty database in the throwaway
 // container is migrated twice by the real runner as kavach_migrator.
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { KAVACH_SHARED_ALLOW_LIST, runKavachMigrations } from "../migrate-runner";
-import { poolFor, provisionEmptyKavachDb, REPO, type KavachTestDb } from "./db-env";
+import { CONTAINER, PORT, poolFor, provisionEmptyKavachDb, REPO, type KavachTestDb } from "./db-env";
 import { testDb } from "./helpers";
 
 let fresh: KavachTestDb;
@@ -151,4 +153,152 @@ describe("CAV-B05 kavach logins (FR-015 WP-6)", () => {
     const r = await as(shared.migratorUrl, "SELECT count(*)::int AS n FROM _migrations");
     expect(r.rows).toEqual([{ n: 17 }]); // + 015_shared_auth_state_ppb002.sql (PPB-002) // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 007_rehearsal_fr007.sql (FR-007, P19), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17), 014_recommendations_fr014.sql (FR-014, P18)
   });
+});
+
+// AM-CLOUDSQL-NOTSDB (2026-12-08): the kavach DB is stock PostgreSQL 15 (Cloud SQL) — no TimescaleDB. Plain tables with
+// btree time indexes replace the hypertables; date_bin('7 days', ts, Monday 2000-01-03 UTC) replaces time_bucket('7 days',
+// ts). Expected week starts below are the time_bucket('7 days', …) results from TimescaleDB 2.29.2 (run 2026-12-08:
+// 647 080 instants 1970–2050 in UTC, Asia/Kolkata and America/New_York sessions, 0 differences from date_bin).
+describe("AM-CLOUDSQL-NOTSDB stock PostgreSQL 15 (Cloud SQL)", () => {
+  async function inTx<T>(url: string, fn: (c: Client) => Promise<T>): Promise<T> {
+    const c = new Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query("BEGIN");
+      return await fn(c);
+    } finally {
+      await c.query("ROLLBACK").catch(() => undefined);
+      await c.end();
+    }
+  }
+
+  it("server is PostgreSQL 15 with only Cloud SQL-supported extensions (ltree, postgis, vector); timescaledb not even available", async () => { // check-no-timescale: allow
+    await inTx(fresh.migratorUrl, async (c) => {
+      expect((await c.query("SELECT current_setting('server_version_num')::int / 10000 AS major")).rows).toEqual([{ major: 15 }]);
+      expect((await c.query("SELECT extname FROM pg_extension ORDER BY 1")).rows.map((r) => r.extname)).toEqual(["ltree", "plpgsql", "postgis", "vector"]);
+      expect((await c.query("SELECT name FROM pg_available_extensions WHERE name = 'timescaledb'")).rows).toEqual([]); // check-no-timescale: allow
+      expect((await c.query("SELECT to_regnamespace('_timescaledb_catalog') IS NULL AS absent")).rows).toEqual([{ absent: true }]); // check-no-timescale: allow
+    });
+  });
+
+  it("fir_event / fir_accused_event are plain tables: natural primary keys, no inheritance children, btree index on registered_at_utc", async () => {
+    await inTx(fresh.migratorUrl, async (c) => {
+      const r = await c.query(
+        `SELECT c.relname, c.relkind,
+                (SELECT count(*)::int FROM pg_inherits i WHERE i.inhparent = c.oid) AS children,
+                (SELECT array_agg(a.attname::text ORDER BY k.ord) FROM pg_index x
+                   CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY k(attnum, ord)
+                   JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+                  WHERE x.indrelid = c.oid AND x.indisprimary) AS pk,
+                EXISTS (SELECT 1 FROM pg_index x JOIN pg_class ic ON ic.oid = x.indexrelid JOIN pg_am am ON am.oid = ic.relam
+                         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = x.indkey[0]
+                        WHERE x.indrelid = c.oid AND am.amname = 'btree' AND a.attname = 'registered_at_utc') AS time_index
+           FROM pg_class c WHERE c.oid IN ('analytics.fir_event'::regclass, 'analytics.fir_accused_event'::regclass) ORDER BY c.relname`,
+      );
+      expect(r.rows).toEqual([
+        { relname: "fir_accused_event", relkind: "r", children: 0, pk: ["fir_id", "record_version", "person_ref"], time_index: true },
+        { relname: "fir_event", relkind: "r", children: 0, pk: ["fir_id", "record_version"], time_index: true },
+      ]);
+    });
+  });
+
+  it("mv_weekly_counts week_start = the former 7-day time buckets (Monday 00:00 UTC weeks, origin 2000-01-03) on known dates", async () => {
+    const cases: Array<[string, string]> = [
+      ["2000-01-03T00:00:00Z", "2000-01-03T00:00:00.000Z"], // the origin itself
+      ["2000-01-09T23:59:59Z", "2000-01-03T00:00:00.000Z"],
+      ["1999-12-31T12:00:00Z", "1999-12-27T00:00:00.000Z"], // before the origin
+      ["2024-02-29T10:00:00Z", "2024-02-26T00:00:00.000Z"],
+      ["2026-12-07T18:29:59Z", "2026-12-07T00:00:00.000Z"],
+      ["2026-12-08T00:00:00+05:30", "2026-12-07T00:00:00.000Z"], // offset input, UTC bucket
+      ["2026-12-06T23:59:59Z", "2026-11-30T00:00:00.000Z"],
+    ];
+    await inTx(fresh.migratorUrl, async (c) => {
+      await c.query("SET LOCAL TIME ZONE 'Asia/Kolkata'"); // session zone must not move the bucket
+      for (const [i, [at]] of cases.entries()) {
+        await c.query(
+          `INSERT INTO analytics.fir_event (fir_id, record_version, registered_at_utc, ps_cd, node_path, crime_head_cd, geo_precision)
+           VALUES ($1, 1, $2, 'PS1', $3::ltree, $4, 'NONE')`,
+          [9_000_000 + i, at, `ap.d${i}.s1`, `H${i}`],
+        );
+      }
+      await c.query("REFRESH MATERIALIZED VIEW analytics.mv_weekly_counts");
+      const got = await c.query<{ crime_head_cd: string; week_start: Date; fir_count: string }>(
+        "SELECT crime_head_cd, week_start, fir_count FROM analytics.mv_weekly_counts ORDER BY crime_head_cd",
+      );
+      expect(got.rows.map((r) => [r.crime_head_cd, r.week_start.toISOString(), Number(r.fir_count)])).toEqual(
+        cases.map(([, want], i) => [`H${i}`, want, 1]),
+      );
+      // the natural key is (fir_id, record_version): the same version cannot be stored twice under another timestamp
+      const dup = await c
+        .query("SAVEPOINT s; INSERT INTO analytics.fir_event (fir_id, record_version, registered_at_utc, ps_cd, node_path, crime_head_cd, geo_precision) VALUES (9000000, 1, now(), 'PS1', 'ap.d0.s1', 'H0', 'NONE')")
+        .then(() => "inserted", (e: { code?: string }) => e.code);
+      expect(dup).toBe("23505");
+    });
+  });
+});
+
+// AM-CLOUDSQL-NOTSDB: Cloud SQL gives no true superuser — its admin (`postgres`, cloudsqlsuperuser) is CREATEROLE CREATEDB
+// only. Emulated here: a NOSUPERUSER CREATEROLE CREATEDB admin creates the database and schemas and runs the DBA bootstrap
+// (deploy/db-roles/bootstrap.sql); the extensions are created by the local superuser and their public objects handed to
+// the admin, as Cloud SQL's admin would own them. Then the real runner migrates twice as kavach_migrator.
+describe("AM-CLOUDSQL-NOTSDB: DBA bootstrap + migrations under the Cloud SQL privilege model (no superuser)", () => {
+  it("bootstrap.sql as a NOSUPERUSER CREATEROLE CREATEDB admin, then migrate x2 as kavach_migrator: all objects owned by the migrator", async () => {
+    const shared = testDb();
+    const tag = randomBytes(4).toString("hex");
+    const admin = `kv_csql_${tag}`;
+    const db = `kv_csql_db_${tag}`;
+    const adminPw = randomBytes(18).toString("hex");
+    const su = async (database: string, sql: string) => {
+      const c = new Client({ connectionString: `${shared.adminBase}/${database}` });
+      await c.connect();
+      try {
+        return await c.query(sql);
+      } finally {
+        await c.end();
+      }
+    };
+    const asAdmin = async (database: string, sql: string) => {
+      const c = new Client({ connectionString: `postgres://${admin}:${adminPw}@127.0.0.1:${PORT}/${database}` });
+      await c.connect();
+      try {
+        return await c.query(sql);
+      } finally {
+        await c.end();
+      }
+    };
+    try {
+      await su("postgres", `CREATE ROLE ${admin} LOGIN NOSUPERUSER CREATEROLE CREATEDB PASSWORD '${adminPw}'`);
+      await asAdmin("postgres", `CREATE DATABASE ${db}`);
+      await su(db, "CREATE EXTENSION ltree; CREATE EXTENSION postgis; CREATE EXTENSION vector");
+      await su(db, `ALTER TABLE public.spatial_ref_sys OWNER TO ${admin}; ALTER VIEW public.geography_columns OWNER TO ${admin};
+                    ALTER VIEW public.geometry_columns OWNER TO ${admin}`);
+      await asAdmin(db, "CREATE SCHEMA kavach; CREATE SCHEMA analytics");
+      const bootstrap = readFileSync(resolve(REPO, "deploy/db-roles/bootstrap.sql"), "utf8");
+      for (let run = 0; run < 2; run++) {
+        execFileSync("docker", ["exec", "-i", CONTAINER, "psql", "-U", admin, "-d", db, "-X", "-q", "-v", "ON_ERROR_STOP=1",
+          "-v", `db=${db}`, "-v", "migrator=kavach_migrator", "-v", "logins=kavach_api,kavach_worker,kavach_analytics",
+          "-v", "schemas=public,kavach,analytics", "-v", `migrator_password=${shared.passwords.migrator}`,
+          "-v", `login_password=${shared.passwords.login}`, "-f", "-"], { input: bootstrap, stdio: ["pipe", "pipe", "pipe"] });
+      }
+      expect((await asAdmin(db, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).rows).toEqual([{ rolsuper: false }]);
+      await asAdmin("postgres", `GRANT CONNECT ON DATABASE ${db} TO kavach_api, kavach_worker, kavach_analytics`);
+      const url = `postgres://kavach_migrator:${shared.passwords.migrator}@127.0.0.1:${PORT}/${db}`;
+      const pool = poolFor(url, 2);
+      try {
+        const a = await runKavachMigrations(pool, () => undefined);
+        expect(a.applied).toEqual(first.applied);
+        expect((await runKavachMigrations(pool, () => undefined)).applied).toEqual([]);
+      } finally {
+        await pool.end();
+      }
+      const owners = await su(db, `SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                                     WHERE n.nspname IN ('kavach','analytics') AND pg_get_userbyid(c.relowner) <> 'kavach_migrator'`);
+      expect(owners.rows).toEqual([{ n: 0 }]);
+      expect((await su("postgres", `SELECT pg_get_userbyid(datdba) AS owner FROM pg_database WHERE datname = '${db}'`)).rows).toEqual([{ owner: "kavach_migrator" }]);
+    } finally {
+      await su("postgres", `DROP DATABASE IF EXISTS ${db} WITH (FORCE)`).catch(() => undefined);
+      await su("postgres", `REVOKE kavach_migrator FROM ${admin}`).catch(() => undefined);
+      await su("postgres", `DROP OWNED BY ${admin}; DROP ROLE IF EXISTS ${admin}`).catch(() => undefined);
+    }
+  }, 120_000);
 });

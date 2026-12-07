@@ -1,5 +1,5 @@
 /**
- * vitest globalSetup (TH-DB-READY, FR-002-tests "Setup"): a FRESH local kavach-db:dev container per test run
+ * vitest globalSetup (TH-DB-READY, FR-002-tests "Setup"): a FRESH local kavach-db:pg15 container per test run
  * (p03-cctns-sim-test, 127.0.0.1:56341, removed at teardown). Each DB test file builds its own database in it
  * (scripts/bootstrap-roles.sql, then migrate as cctns_sim_migrator) through src/__tests__/helpers.ts.
  * Provides DB_READY and the derived throwaway credentials; nothing is written to disk.

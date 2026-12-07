@@ -5,7 +5,7 @@
     "kafka": {"tag": "apache/kafka:3.8.1", "digest": "sha256:22c4bea38875408e8f9fe52aca8e3a6ee67f9aa0090db59af99a2f6647558db5", "licence": "Apache-2.0"},
     "martin": {"tag": "ghcr.io/maplibre/martin:v0.15.0", "digest": "sha256:9bf94e0c214563bf34ffc35e7e3cdb1520b090f9516d86fcf01eff4ffe369c45", "licence": "MIT OR Apache-2.0"},
     "kavach-proxy": {"tag": "nginx:1.27-alpine", "digest": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10", "licence": "BSD-2-Clause"},
-    "kavach-db (base)": {"tag": "postgres:16-bookworm", "digest": "sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37", "licence": "PostgreSQL; PostGIS GPL-2.0 (separate process, BR-G3 note); TimescaleDB -oss Apache-2.0; pgvector PostgreSQL"},
+    "kavach-db (base)": {"tag": "postgres:15-bookworm", "digest": "sha256:0cb925629e7eb35c77276f3165440d1670c35c2ddbe92b346c579299b75a520f", "licence": "PostgreSQL; PostGIS GPL-2.0 (separate process, BR-G3 note); pgvector PostgreSQL", "note": "resolved 2026-12-08 (AM-CLOUDSQL-NOTSDB: PG15 to match Cloud SQL, TimescaleDB removed)"},
     "minio": {"tag": "minio/minio:RELEASE.2025-04-22T22-12-26Z", "digest": null, "licence": "AGPL-3.0 (separate container)", "note": "upstream image not pullable (2026-12-04); built from source at this tag by deploy/kavach-demo/minio/Dockerfile (default since operator decision E-2, 2026-12-05)"},
     "minio-init": {"tag": "minio/mc:RELEASE.2025-04-16T18-13-26Z", "digest": null, "licence": "AGPL-3.0 (separate container)", "note": "as minio (E-2)"}
   }

@@ -1,7 +1,7 @@
 """Throwaway LOCAL databases for the offline CLIs and the DB test suite (TH-DB-READY; the P03 local-fallback pattern).
 
 Used only when ANALYTICS_DATABASE_URL / CCTNS_TRUTH_DATABASE_URL are not set and NODE_ENV is not "production".
-Two fresh kavach-db:dev containers on 127.0.0.1 (names `p15-analytics-<tag>-kavach|cctns`, ports 575xx):
+Two fresh kavach-db:pg15 containers on 127.0.0.1 (names `p15-analytics-<tag>-kavach|cctns`, ports 575xx):
   kavach    database `kavach`, built the deployed way — superuser extensions + schemas, DBA bootstrap
             (deploy/db-roles/bootstrap.sql: kavach_migrator owns; logins kavach_api / kavach_worker / kavach_analytics),
             then the real migrate runner (apps/kavach-api/scripts/migrate.ts) as kavach_migrator and, optionally, the
@@ -29,7 +29,7 @@ from pathlib import Path
 import psycopg
 
 REPO = Path(__file__).resolve().parents[3]
-IMAGE = "kavach-db:dev"
+IMAGE = "kavach-db:pg15"
 PORTS = {"dev": (57510, 57511), "test": (57520, 57521), "train": (57530, 57531),
          # FR-013 (P17): the evaluation CLI's local fallback and the evaluation DB suite
          "eval": (57710, 57711), "evaltest": (57720, 57721), "eval45": (57712, 57713), "design": (57740, 57741),
@@ -163,7 +163,7 @@ def provision(tag: str = "dev", firs: int = 20000, seed: int = 42, station_scope
     with psycopg.connect(kbase + "/postgres", autocommit=True) as c:
         c.execute("CREATE DATABASE kavach")
     with psycopg.connect(kbase + "/kavach", autocommit=True) as c:
-        for ext in ("ltree", "postgis", "vector", "timescaledb"):
+        for ext in ("ltree", "postgis", "vector"):
             c.execute(f"CREATE EXTENSION IF NOT EXISTS {ext}")
         c.execute("CREATE SCHEMA IF NOT EXISTS kavach")
         c.execute("CREATE SCHEMA IF NOT EXISTS analytics")

@@ -1,5 +1,6 @@
-// FR-015 WP-7 / WP-8 checker tests (lld/FR-015-tests.md TC-081 port-checker negatives, TC-086 Timescale checker
-// negative; plus the positive cases on the committed bundle / local proxy configs).
+// FR-015 WP-7 / WP-8 checker tests (lld/FR-015-tests.md TC-081 port-checker negatives, TC-086 TimescaleDB checker
+// negative — since AM-CLOUDSQL-NOTSDB (2026-12-08) scripts/check-no-timescale.mjs forbids ANY TimescaleDB use; plus the
+// positive cases on the committed bundle / local proxy configs).
 // Run: node --test scripts/__tests__/check-published-ports.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -72,19 +73,42 @@ test("non-JSON stdin → exit 2", () => {
   assert.equal(run(["--no-proxy-conf"], "not json").status, 2);
 });
 
-test("TC-086: check-timescale-apache flags add_compression_policy with file:line (exit 1); clean SQL passes", () => {
+test("TC-086 (AM-CLOUDSQL-NOTSDB): check-no-timescale flags any TimescaleDB use with file:line (exit 1); stock SQL, comments and allow-marked lines pass", () => {
+  const checker = join(REPO, "scripts/check-no-timescale.mjs");
+  const run1 = (f) => spawnSync(process.execPath, [checker, f], { encoding: "utf8" });
   const bad = join(T, "bad.sql");
   writeFileSync(bad, "SELECT 1;\nSELECT add_compression_policy('analytics.fir_event', INTERVAL '7 days');\n");
-  const r = spawnSync(process.execPath, [join(REPO, "scripts/check-timescale-apache.mjs"), bad], { encoding: "utf8" });
+  const r = run1(bad);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /bad\.sql:2: TSL feature/);
+  assert.match(r.stderr, /bad\.sql:2: TimescaleDB feature/);
   const good = join(T, "good.sql");
-  writeFileSync(good, "SELECT create_hypertable('analytics.fir_event', 'event_time');\n");
-  assert.equal(spawnSync(process.execPath, [join(REPO, "scripts/check-timescale-apache.mjs"), good], { encoding: "utf8" }).status, 0);
-  for (const s of ["CREATE MATERIALIZED VIEW x WITH (timescaledb.continuous) AS SELECT 1;", "SELECT add_retention_policy('t', INTERVAL '1 day');",
-    "SELECT add_job('f', '1h');", "ALTER SYSTEM SET timescaledb.license = 'timescale';", "SELECT compress_chunk(c) FROM show_chunks('t') c;"]) {
+  writeFileSync(good, [
+    "-- weekly buckets formerly from TimescaleDB time_bucket('7 days', ts) — prose in a comment is not scanned",
+    "SELECT date_bin('7 days', registered_at_utc, TIMESTAMPTZ '2000-01-03 00:00:00+00') FROM analytics.fir_event;",
+    "CREATE INDEX ix_t ON analytics.fir_event (registered_at_utc DESC);",
+    "SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'; -- check-no-timescale: allow",
+  ].join("\n"));
+  assert.equal(run1(good).status, 0);
+  for (const s of [
+    "CREATE EXTENSION IF NOT EXISTS timescaledb;",
+    "SELECT create_hypertable('analytics.fir_event', 'registered_at_utc', if_not_exists => TRUE);",
+    "SELECT time_bucket('7 days', registered_at_utc) FROM analytics.fir_event;",
+    "SELECT time_bucket_gapfill('1 day', t) FROM x;",
+    "CREATE MATERIALIZED VIEW x WITH (timescaledb.continuous) AS SELECT 1;",
+    "SELECT add_retention_policy('t', INTERVAL '1 day');",
+    "SELECT add_job('f', '1h');",
+    "ALTER SYSTEM SET timescaledb.license = 'apache';",
+    "SELECT compress_chunk(c) FROM show_chunks('t') c;",
+    "SELECT * FROM timescaledb_information.hypertables;",
+    "CMD [\"postgres\", \"-c\", \"shared_preload_libraries=timescaledb\"]",
+  ]) {
     const f = join(T, "x.sql");
     writeFileSync(f, s);
-    assert.equal(spawnSync(process.execPath, [join(REPO, "scripts/check-timescale-apache.mjs"), f], { encoding: "utf8" }).status, 1, s);
+    assert.equal(run1(f).status, 1, s);
   }
+});
+
+test("check-no-timescale: the repository default scan set is clean (exit 0)", () => {
+  const r = spawnSync(process.execPath, [join(REPO, "scripts/check-no-timescale.mjs")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
 });

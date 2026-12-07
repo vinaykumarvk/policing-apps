@@ -1,7 +1,7 @@
 /**
  * Throwaway kavach-shaped gate database for the P11 cases (LLD FR-012-tests "DB fixtures": a fresh DB built from 001 + 003;
  * login dopams_api — member of ai_signoff_runtime, NOT the owner — for the client functions and every denial probe).
- * TH-DB-READY: a local kavach-db:dev container `p11-ai-signoff-test` on 127.0.0.1:57110; every password is generated per run
+ * TH-DB-READY: a local kavach-db:pg15 container `p11-ai-signoff-test` on 127.0.0.1:57110; every password is generated per run
  * and exists only in the container and this process (nothing written to disk or logged). Removed with its volume at
  * teardown. Only the local docker engine and 127.0.0.1 are used.
  */
@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
 
-export const GATE_IMAGE = "kavach-db:dev";
+export const GATE_IMAGE = "kavach-db:pg15";
 export const GATE_CONTAINER = "p11-ai-signoff-test";
 export const GATE_PORT = 57110;
 export const GATE_DB = "gate_kavach";

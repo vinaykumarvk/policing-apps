@@ -3,8 +3,8 @@
 # or if any service other than kavach-proxy publishes a host port.
 # Prints per service: docker state/health, /ready or /health JSON + HTTP status (probed INSIDE the network — nothing is
 # published), the published-port check (scripts/check-published-ports.mjs, LLD FR-015 WP-7), listening host ports owned
-# by Docker (ss -ltnp: only 80 and 443), Kafka topics, MinIO buckets, kavach-db extensions + TimescaleDB licence
-# (AT-FR015-16), and the latest 5 query outcomes.
+# by Docker (ss -ltnp: only 80 and 443), Kafka topics, MinIO buckets, kavach-db extensions (stock PostgreSQL 15 set
+# ltree/plpgsql/postgis/vector only, AM-CLOUDSQL-NOTSDB), and the latest 5 query outcomes.
 set -uo pipefail
 cd "$(dirname "$0")"
 QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
@@ -52,12 +52,12 @@ say "== data services =="
 if [ "$QUIET" = 0 ]; then
   docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list 2>/dev/null | sed 's/^/kafka topic  /'
   docker compose exec -T kavach-db psql -U postgres -d kavach -XAtc "SELECT 'extension    '||extname||' '||extversion FROM pg_extension ORDER BY 1" 2>/dev/null
-  docker compose exec -T kavach-db psql -U postgres -d kavach -XAtc "SELECT 'timescaledb.license = '||current_setting('timescaledb.license')||'; continuous aggregates = '||(SELECT count(*) FROM timescaledb_information.continuous_aggregates)" 2>/dev/null
   docker compose exec -T kavach-db psql -U postgres -d kavach -XAtc "SELECT 'query        '||created_at||' '||outcome FROM kavach.query_log ORDER BY created_at DESC LIMIT 5" 2>/dev/null
   docker compose run --rm -T --entrypoint sh minio-init -c 'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc ls local' 2>/dev/null | sed 's/^/minio bucket /'
 fi
-lic=$(docker compose exec -T kavach-db psql -U postgres -d kavach -XAtc "SELECT current_setting('timescaledb.license')" 2>/dev/null)
-[ "$lic" = apache ] && say "ok        timescaledb.license = apache (AC-015-3)" || bad "timescaledb.license = '${lic}'"
+exts=$(docker compose exec -T kavach-db psql -U postgres -d kavach -XAtc "SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension" 2>/dev/null)
+[ "$exts" = ltree,plpgsql,postgis,vector ] && say "ok        kavach extensions = ltree,plpgsql,postgis,vector (Cloud SQL set, AM-CLOUDSQL-NOTSDB)" \
+  || bad "kavach extensions = '${exts}' (expected ltree,plpgsql,postgis,vector)"
 
 [ "$fail" = 0 ] && say "== HEALTHY ==" || echo "== NOT HEALTHY =="
 exit $fail

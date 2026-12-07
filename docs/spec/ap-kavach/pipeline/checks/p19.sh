@@ -17,13 +17,13 @@ echo "== P19 exit-criteria =="
 for f in deploy/kavach-demo/docker-compose.yml deploy/kavach-demo/install.sh deploy/kavach-demo/nginx/kavach.conf \
          deploy/kavach-demo/tests/compose-lint.sh deploy/kavach-demo/scripts/check-disk-encryption.sh Dockerfile.kavach-ui \
          apps/kavach-api/migrations/007_rehearsal_fr007.sql apps/kavach-api/eval/sets/rehearsal.v1.json \
-         apps/kavach-api/eval/sets/alt-schema.v1.json scripts/check-published-ports.mjs scripts/check-timescale-apache.mjs; do need_file "$f"; done
+         apps/kavach-api/eval/sets/alt-schema.v1.json scripts/check-published-ports.mjs scripts/check-no-timescale.mjs; do need_file "$f"; done
 preflight_gate P19
 
 # P19-X1  AMB-19: only 443/80 published
 run_ok P19-X1 "published ports" "docker compose -f deploy/kavach-demo/docker-compose.yml config --format json | node scripts/check-published-ports.mjs"
 # P19-X2
-run_ok P19-X2 "timescale apache-only + compose-lint" "node scripts/check-timescale-apache.mjs && bash deploy/kavach-demo/tests/compose-lint.sh"
+run_ok P19-X2 "no timescaledb (AM-CLOUDSQL-NOTSDB) + compose-lint" "node scripts/check-no-timescale.mjs && bash deploy/kavach-demo/tests/compose-lint.sh"
 
 # P19-X3  PARTIAL oracle: the rehearsal runs need the VM, the LLM key and an operator. Tightened 2026-12-05 (operator
 #   decision on E-5): only reports written by `rehearsal report` count — docs/reviews/kavach-rehearsal-*.md whose

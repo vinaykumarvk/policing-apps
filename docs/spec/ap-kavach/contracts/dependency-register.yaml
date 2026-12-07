@@ -489,9 +489,9 @@ dependencies:
     source_requirement: [FR-002, FR-004, AC-015-3]
     depends_on: []
     status: active
-    name: PostgreSQL 16 (deploy/kavach-db image)
+    name: PostgreSQL 15 (deploy/kavach-db image; Google Cloud SQL for PostgreSQL 15 when deployed — AM-CLOUDSQL-NOTSDB)
     ecosystem: container
-    version_range: "16.x"
+    version_range: "15.x"
     licence: PostgreSQL
     osi_approved: true
     linkage: separate-process
@@ -512,20 +512,8 @@ dependencies:
     used_by: [kavach DB]
     purpose: "geometry columns, spatial indexes, ST_* functions"
     br_g3: pass-separate-process
-  - id: DEP-SVC-TIMESCALEDB-APACHE
-    version: 1
-    source_requirement: [AC-015-3, AIC-001]
-    depends_on: [DEP-SVC-POSTGRES]
-    status: active
-    name: TimescaleDB — Apache-2 edition only
-    ecosystem: PostgreSQL extension
-    version_range: "2.x with timescaledb.license = apache (2.32.2 verified)"
-    licence: Apache-2.0
-    osi_approved: true
-    linkage: separate-process
-    used_by: [kavach DB (analytics.fir_event hypertable, time_bucket)]
-    purpose: "Hypertables + time_bucket; TSL features (continuous aggregates, compression policies) forbidden — dashboards use plain materialized views"
-    br_g3: "pass (TSL edition denied; CI asserts SHOW timescaledb.license = 'apache')"
+  # DEP-SVC-TIMESCALEDB-APACHE removed 2026-12-08 (AM-CLOUDSQL-NOTSDB): Cloud SQL has no TimescaleDB; the kavach DB is
+  # stock PostgreSQL 15 (plain tables + btree time indexes, date_bin instead of time_bucket). scripts/check-no-timescale.mjs.
   - id: DEP-SVC-PGVECTOR
     version: 1
     source_requirement: [AC-005-2, "DATA_MODEL §4 CAV-004"]

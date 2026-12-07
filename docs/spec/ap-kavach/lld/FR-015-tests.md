@@ -107,8 +107,8 @@
 | TC-082 | TLS 1.3 only (TS-FR015-OPS-01) | Ops | `testssl.sh --protocols host:443` and `host:8443` (local) | TLS 1.3 offered; 1.2, 1.1, 1.0, SSLv3 not offered |
 | TC-083 | Plain HTTP serves no content | Ops | `curl -si http://host/api/v1/auth/config` | 308 with `Location: https://…`; no application content (nginx's standard redirect page is allowed; amended 2026-12-05, P19 E-3) |
 | TC-084 | Local compose has no direct app ports | Static | `docker compose -f deploy/docker-compose/policing-platform.yml config --format json \| node scripts/check-published-ports.mjs --local --proxy-conf deploy/nginx/policing-platform.local.conf` | exit 0 |
-| TC-085 | No TSL features (AT-FR015-16) | Static + DB | `node scripts/check-timescale-apache.mjs`; `SHOW timescaledb.license`; continuous aggregates count | exit 0; `apache`; 0 |
-| TC-086 | Checker negative | Unit (script) | fixture SQL with `add_compression_policy` | exit 1 with file:line |
+| TC-085 | No TimescaleDB (AT-FR015-16 as amended by AM-CLOUDSQL-NOTSDB) | Static + DB | `node scripts/check-no-timescale.mjs`; `SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension` on `kavach` | exit 0; `ltree,plpgsql,postgis,vector` |
+| TC-086 | Checker negative | Unit (script) | fixture SQL with `add_compression_policy`; since AM-CLOUDSQL-NOTSDB also `CREATE EXTENSION timescaledb`, `create_hypertable`, `time_bucket` | exit 1 with file:line |
 | TC-087 | Image key encrypted (AMB-20) | Integration (kavach-api, FR-006 route) | upload an image; `SELECT storage_key FROM kavach.image_upload` | value ≠ object key, decrypts to it; GCM tamper (flip a byte) → decrypt throws |
 | TC-088 | DOPAMS PII unchanged (AT-FR015-18) | Integration | existing `pii-field.test.ts` + canary subject | ciphertext stored; API returns plaintext to authorised user |
 | TC-089 | Disk encryption (AT-FR015-19, CAV-009) | Manual/ops | `sudo deploy/kavach-demo/scripts/check-disk-encryption.sh` on the release host | exit 0; each path shows LUKS2, aes-xts-plain64, 512-bit key; review file written |
@@ -129,8 +129,8 @@ WHERE grantee = :'app' AND table_name IN ('audit_event','audit_log') AND privile
 SELECT count(*) FROM sso_launch_nonce WHERE used_at > expires_at + interval '5 seconds';
 -- no step-up row outlives 15 minutes
 SELECT count(*) FROM stepup_session WHERE expires_at > verified_at + interval '15 minutes';
--- no continuous aggregates (kavach DB)
-SELECT count(*) FROM timescaledb_information.continuous_aggregates;
+-- no TimescaleDB at all (kavach DB; AM-CLOUDSQL-NOTSDB): expect 0
+SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb';
 ```
 
 ## UI test scenarios (Playwright; 360×640 and 1280×800; en and te)

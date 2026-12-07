@@ -225,7 +225,7 @@ jobs:
         run: node --test scripts/__tests__/check-locales.test.mjs
 
   kavach-static-checks:
-    # AP KAVACH R3 (LLD FR-015 WP-7/WP-8, LLD FR-007 TC-007-01..05): published ports, TLS 1.3, Timescale Apache-only,
+    # AP KAVACH R3 (LLD FR-015 WP-7/WP-8, LLD FR-007 TC-007-01..05): published ports, TLS 1.3, no TimescaleDB (AM-CLOUDSQL-NOTSDB),
     # bundle compose lint, disk-encryption script logic. Static: nothing is started, no secrets needed.
     runs-on: ubuntu-latest
     steps:
@@ -233,9 +233,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Timescale Apache-only (AC-015-3)
-        run: node scripts/check-timescale-apache.mjs
-      - name: Port / TLS / Timescale checker tests (TC-081, TC-084, TC-086)
+      - name: No TimescaleDB — stock PostgreSQL 15 / Cloud SQL (AM-CLOUDSQL-NOTSDB)
+        run: node scripts/check-no-timescale.mjs
+      - name: Port / TLS / no-TimescaleDB checker tests (TC-081, TC-084, TC-086)
         run: node --test scripts/__tests__/check-published-ports.test.mjs
       - name: Demo bundle compose lint (TC-007-01..05)
         run: bash deploy/kavach-demo/tests/compose-lint.sh
@@ -621,7 +621,7 @@ jobs:
   # --- New API test suites ---
 
   # FR-001 (AP KAVACH P01, operator decision): the three policing API suites run against a fresh
-  # database built from deploy/kavach-db (PG16 + PostGIS + pgvector + TimescaleDB-apache + ltree, the
+  # database built from deploy/kavach-db (PG15 + PostGIS + pgvector + ltree, no TimescaleDB — AM-CLOUDSQL-NOTSDB; the
   # same build as docs/spec/ap-kavach/data-model/verify.sh). Migrations run twice (the second must be a
   # no-op), seed runs twice, and DB_READY=false is a failure, not a skip (testing-contract TH-DB-READY).
   policing-api-tests:

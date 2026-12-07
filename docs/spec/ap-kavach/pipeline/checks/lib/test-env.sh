@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Throwaway test environment for the AP KAVACH phase checks (P02 and later): two local kavach-db:dev containers.
+# Throwaway test environment for the AP KAVACH phase checks (P02 and later): two local kavach-db:pg15 containers.
 #
 #   eval "$(bash docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh up)"    # build, migrate, seed; print exports
 #   bash docs/spec/ap-kavach/pipeline/checks/lib/test-env.sh down            # remove the containers
@@ -21,7 +21,7 @@
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/../../../../../.." && pwd))"
-IMAGE="${KV_ENV_IMAGE:-kavach-db:dev}"
+IMAGE="${KV_ENV_IMAGE:-kavach-db:pg15}"
 APP_PORT="${KV_ENV_APP_PORT:-56501}"
 PROBE_PORT="${KV_ENV_PROBE_PORT:-56502}"
 HOST="${KV_ENV_HOST:-localhost}"

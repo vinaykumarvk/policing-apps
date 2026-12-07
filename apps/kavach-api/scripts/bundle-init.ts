@@ -9,7 +9,8 @@
  * server (quote_ident / quote_literal); an existing login gets ALTER ROLE … PASSWORD (rotation, TC-007-08). Idempotent.
  *
  *   databases  cctns_sim (owner = CCTNS_SIM_MIGRATOR login, ltree), kavach (owner = KAVACH_MIGRATOR login, ltree postgis
- *              vector timescaledb, schemas kavach + analytics), policing_platform (owner = platform DATABASE_URL login,
+ *              vector — stock PostgreSQL / Cloud SQL extensions only, AM-CLOUDSQL-NOTSDB; schemas kavach + analytics),
+ *              policing_platform (owner = platform DATABASE_URL login,
  *              vector). Migrator logins are NOSUPERUSER NOCREATEDB NOCREATEROLE; the NOLOGIN group roles the
  *              migrations expect are pre-created and granted to the migrator WITH ADMIN OPTION (AM-P02-A).
  *   logins     after the simulator + kavach migrations: runtime logins from CCTNS_SIM_DATABASE_URL (cctns_writer),
@@ -156,6 +157,9 @@ async function ensureDatabase(su: SuperuserConnect, db: string, owner: string): 
   });
 }
 
+/** kavach DB extensions (schema-kavach.sql): all on Cloud SQL for PostgreSQL 15's supported list (AM-CLOUDSQL-NOTSDB). */
+export const KAVACH_EXTENSIONS: readonly string[] = ["ltree", "postgis", "vector"];
+
 const SIM_GROUPS = ["cctns_writer", "kavach_query", "kavach_scope_binder", "kavach_eval"];
 const KAVACH_GROUPS = ["ai_signoff_runtime", "ai_signoff_signer", "kavach_api_runtime", "kavach_worker_runtime", "kavach_analytics_runtime", "martin_rt"];
 
@@ -193,11 +197,12 @@ export async function phaseDatabases(su: SuperuserConnect, urls: BundleUrls, log
     await simCatalogHatches(c, sim.user);
   });
   await withClient(su(kav.database), async (c) => {
-    for (const e of ["ltree", "postgis", "vector", "timescaledb"]) await c.query(`CREATE EXTENSION IF NOT EXISTS ${e}`);
+    for (const e of KAVACH_EXTENSIONS) await c.query(`CREATE EXTENSION IF NOT EXISTS ${e}`);
     for (const s of ["kavach", "analytics"]) await c.query(`CREATE SCHEMA IF NOT EXISTS ${s} AUTHORIZATION ${ident(kav.user)}`);
     for (const s of ["public", "kavach", "analytics"]) await c.query(`ALTER SCHEMA ${s} OWNER TO ${ident(kav.user)}`);
-    const tl = await c.query("SELECT current_setting('timescaledb.license') AS licence");
-    if (tl.rows[0]?.licence !== "apache") throw new Error("timescaledb.license is not 'apache' (AC-015-3)");
+    // AM-CLOUDSQL-NOTSDB: the kavach DB must stay deployable on Cloud SQL for PostgreSQL 15 — no other extension
+    const extra = await c.query("SELECT extname FROM pg_extension WHERE NOT (extname = ANY($1::text[])) ORDER BY 1", [["plpgsql", ...KAVACH_EXTENSIONS]]);
+    if (extra.rowCount) throw new Error(`kavach database carries extension(s) outside ${KAVACH_EXTENSIONS.join("/")}: ${extra.rows.map((r) => r.extname).join(", ")} (AM-CLOUDSQL-NOTSDB)`);
   });
   await withClient(su(plat.database), async (c) => {
     await c.query("CREATE EXTENSION IF NOT EXISTS vector");

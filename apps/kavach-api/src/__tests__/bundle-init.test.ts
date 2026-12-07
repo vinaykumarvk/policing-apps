@@ -1,7 +1,7 @@
 // LLD FR-007 §5 bundle-init — TC-007-06 (databases + extensions, idempotent), TC-007-07 (least-privilege logins),
 // TC-007-08 (password rotation), TC-007-09 (alt phase: cctns_alt discovery sees only fixture_cctns_alt), plus the
 // AC-007-2 oracle check that the committed ALT_SCHEMA expected rows equal the fixture's results.
-// Real throwaway kavach-db:dev container (TH-DB-READY, test-global-setup): this file creates its OWN databases and
+// Real throwaway kavach-db:pg15 container (TH-DB-READY, test-global-setup): this file creates its OWN databases and
 // logins with a random prefix, so the shared test database is untouched. The kavach migrator is the canonical
 // kavach_migrator (migrations-grants/grants.sql hands ownership to that name); every runtime login is unique.
 import { randomBytes } from "node:crypto";
@@ -108,8 +108,9 @@ describe("bundle-init phases on a real server (TC-007-06..09)", () => {
       { datname: db.plat, owner: `${P}_platform_app` },
     ].sort((a, b) => a.datname.localeCompare(b.datname)));
     const kExt = (await suQuery<{ extname: string }>(db.kav, "SELECT extname FROM pg_extension ORDER BY 1")).map((r) => r.extname);
-    expect(kExt).toEqual(expect.arrayContaining(["ltree", "postgis", "vector", "timescaledb"]));
-    expect((await suQuery<{ l: string }>(db.kav, "SELECT current_setting('timescaledb.license') AS l"))[0].l).toBe("apache");
+    // AM-CLOUDSQL-NOTSDB: stock PostgreSQL extensions only (Cloud SQL for PostgreSQL 15) — no timescaledb
+    expect(kExt).toEqual(["ltree", "plpgsql", "postgis", "vector"]);
+    expect(await suQuery(db.kav, "SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'")).toEqual([]); // check-no-timescale: allow
     expect((await suQuery<{ extname: string }>(db.sim, "SELECT extname FROM pg_extension")).map((r) => r.extname)).toContain("ltree");
     expect((await suQuery<{ extname: string }>(db.plat, "SELECT extname FROM pg_extension")).map((r) => r.extname)).toContain("vector");
     const roles = await suQuery<{ rolname: string; rolsuper: boolean; rolcreaterole: boolean; rolcreatedb: boolean }>("postgres",

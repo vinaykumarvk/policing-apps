@@ -5,13 +5,13 @@ VM to rehearsal-ready (AC-007-1, NFR-4). **Synthetic data only** (BR-G1): PPB-00
 data: cloud LLM use is limited to synthetic/public data (UD-001). Telugu UI copy and Telugu rehearsal questions are **draft** until
 the Telugu native review is signed.
 
-Release sign-off steps (TLS, LUKS2, ports, Timescale, audit, blockers) are in [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md).
+Release sign-off steps (TLS, LUKS2, ports, DB extensions, audit, blockers) are in [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md).
 
 ## 1. Scope and budget
 
 | | |
 |---|---|
-| Services | `kavach-proxy` (nginx, the only published service: 443 TLS 1.3 + 80 → 308), `kavach-api`, `kavach-worker`, `kavach-ui`, `analytics`, `cctns-simulator`, `platform-api`, `platform-web`, `kavach-db` (PostgreSQL 16 + PostGIS + pgvector + TimescaleDB Apache-2 `-oss`), `kafka` (KRaft), `minio`, `martin`; profile `alt`: `kavach-api-alt`; profile `tools`: `bundle-init`, `rehearsal`, `minio-init` |
+| Services | `kavach-proxy` (nginx, the only published service: 443 TLS 1.3 + 80 → 308), `kavach-api`, `kavach-worker`, `kavach-ui`, `analytics`, `cctns-simulator`, `platform-api`, `platform-web`, `kavach-db` (stock PostgreSQL 15 + PostGIS + pgvector — Cloud SQL parity, no TimescaleDB: AM-CLOUDSQL-NOTSDB), `kafka` (KRaft), `minio`, `martin`; profile `alt`: `kavach-api-alt`; profile `tools`: `bundle-init`, `rehearsal`, `minio-init` |
 | Not included | DOPAMS / Forensic / Social-media apps (their URLs are `.invalid`, D-7.13), Prometheus (NFR-4) |
 | Host | AMB-10: 8 vCPU, 32 GB RAM, 200 GB SSD, Ubuntu 24.04 ([`host-profile.json`](host-profile.json)) |
 | Budget | build ≈ 30 min, D-SIM-100K generation ≤ 30 min, rest ≈ 25 min — total ≈ 85 min |
@@ -115,7 +115,7 @@ sudo /usr/local/sbin/kavach-check-disk-encryption   # root-owned copy of scripts
 ```
 
 `health-report.sh` must end `HEALTHY` (every `/ready`/`/health`, published ports = 443/80 only, `ss -ltnp` shows Docker on
-80/443 only, `timescaledb.license = apache`). Browser: `https://<host>/` → sign in (password + TOTP) → launch KAVACH → ask
+80/443 only, kavach extensions = `ltree,plpgsql,postgis,vector`). Browser: `https://<host>/` → sign in (password + TOTP) → launch KAVACH → ask
 a question.
 
 ## 9. Rehearsal analyst (operator)

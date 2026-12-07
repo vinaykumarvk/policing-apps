@@ -2,7 +2,7 @@
 *Tier: 3 | Source LLD: `docs/spec/ap-kavach/lld/FR-013.md` | Suites: TS-FR010-EVAL-01 (gate), TS-FR013-INT-01, TS-FR013-E2E-01 (+ white-box unit/integration below)*
 
 ## Setup
-- **kavach DB** (TH-DB-READY): fresh `kavach-db:dev`; migrations shared → 001 → ai-signoff → post-signoff → 009 → 010 → 013; bootstrap grants. **cctns_sim DB**: FR-002 migrations, `generate -- --seed 42 --firs 30000 --profile train` and `--seed 43 --firs 10000 --profile holdout` (small fixture; the full gate uses 450k/150k).
+- **kavach DB** (TH-DB-READY): fresh `kavach-db:pg15`; migrations shared → 001 → ai-signoff → post-signoff → 009 → 010 → 013; bootstrap grants. **cctns_sim DB**: FR-002 migrations, `generate -- --seed 42 --firs 30000 --profile train` and `--seed 43 --firs 10000 --profile holdout` (small fixture; the full gate uses 450k/150k).
 - Python: `services/analytics/tests/conftest.py` fixtures `kavach_conn`, `truth_conn`, `model_version(name, status)`, `eval_set(family)`, and a **stub protocol** (`monkeypatch` of `protocols.<family>.run`) returning a fixed `ProtocolResult` so harness logic is tested without heavy models.
 - Node: `apps/kavach-api` vitest with `createApp` in-process, sessions minted by the test SSO helper (FR-001 D-2 pattern) for roles `platform_administrator`, `sp`, `analyst`, `sho`; analytics replaced by an `undici` MockAgent (or a local fastify stub) unless the test says "real analytics".
 

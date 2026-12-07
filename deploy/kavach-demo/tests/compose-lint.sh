@@ -100,10 +100,13 @@ git ls-files | grep -E '\.(key|pem)$' | grep -E '^deploy/' && bad "a private key
 for s in $B/install.sh $B/uninstall.sh $B/gen-env.sh $B/health-report.sh $B/scripts/check-disk-encryption.sh $B/minio/init.sh deploy/tls/make-dev-cert.sh; do
   bash -n "$s" 2>/dev/null && ok "bash -n $s" || bad "bash -n $s"
 done
-# WP-8: no Timescale-licence feature anywhere (also P19-X2's first half)
-node scripts/check-timescale-apache.mjs >/dev/null && ok "WP-8 check-timescale-apache" || bad "WP-8 check-timescale-apache"
-grep -q 'timescaledb-2-oss-postgresql-16' deploy/kavach-db/Dockerfile && grep -q "timescaledb.license=apache" deploy/kavach-db/Dockerfile \
-  && grep -q 'timescaledb.license=apache' $B/docker-compose.yml && ok "kavach-db: TimescaleDB -oss build, license=apache (image + bundle command)" || bad "kavach-db TimescaleDB edition"
+# AM-CLOUDSQL-NOTSDB (supersedes WP-8 "Apache-only"): no TimescaleDB feature anywhere (also P19-X2's first half)
+node scripts/check-no-timescale.mjs >/dev/null && ok "AM-CLOUDSQL-NOTSDB check-no-timescale" || bad "AM-CLOUDSQL-NOTSDB check-no-timescale"
+grep -qx 'FROM postgres:15-bookworm' deploy/kavach-db/Dockerfile && grep -q 'postgresql-15-postgis-3 postgresql-15-pgvector' deploy/kavach-db/Dockerfile \
+  && ! grep -v '^#' deploy/kavach-db/Dockerfile | grep -qiE 'timescale|shared_preload_libraries' \
+  && ! grep -qiE 'timescale|shared_preload_libraries' $B/docker-compose.yml $B/docker-compose.test.yml \
+  && ok "kavach-db: stock PostgreSQL 15 + PostGIS + pgvector (Cloud SQL parity; no preload library in image or bundle command)" || bad "kavach-db image is not stock PostgreSQL 15 + PostGIS + pgvector"
+grep -q '"tag": "postgres:15-bookworm"' $B/image-digests.json && ok "image-digests: kavach-db base postgres:15-bookworm" || bad "image-digests kavach-db base tag"
 
 echo "== compose-lint: $([ $fail = 0 ] && echo PASS || echo FAIL) =="
 exit $fail

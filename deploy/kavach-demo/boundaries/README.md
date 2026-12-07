@@ -19,7 +19,7 @@ clips hotspots to these polygons and checks that alert-rule polygons lie inside 
 
 ```bash
 bash deploy/kavach-demo/boundaries/fetch-osm-boundaries.sh   # Overpass, pinned date -> .work/raw.json (gitignored, ~6 MB)
-bash deploy/kavach-demo/boundaries/transform.sh              # throwaway kavach-db:dev container -> ap-districts.osm.geojson
+bash deploy/kavach-demo/boundaries/transform.sh              # throwaway kavach-db:pg15 container -> ap-districts.osm.geojson
 ```
 
 - `transform.sh` uses only node and PostGIS in a throwaway local container. The container has no published port and a random password, and it is removed with `docker rm -f -v`.

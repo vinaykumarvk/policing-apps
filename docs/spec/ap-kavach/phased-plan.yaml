@@ -816,7 +816,7 @@ phases:
     verification_commands:
       - "bash deploy/kavach-demo/tests/compose-lint.sh"
       - "docker compose -f deploy/kavach-demo/docker-compose.yml config --format json | node scripts/check-published-ports.mjs"
-      - "node scripts/check-timescale-apache.mjs"
+      - "node scripts/check-no-timescale.mjs"   # AM-CLOUDSQL-NOTSDB (was check-timescale-apache.mjs)
       - "deploy/kavach-demo/README.md runbook on a fresh VM; docker compose -f deploy/kavach-demo/docker-compose.yml up -d && curl -fsS kavach-api/ready"
       - "docker compose -f deploy/kavach-demo/docker-compose.yml --profile tools run --rm rehearsal --set REHEARSAL"
       - "docker compose -f deploy/kavach-demo/docker-compose.yml --profile tools run --rm rehearsal --set ALT_SCHEMA --schema fixture_cctns_alt"
@@ -828,7 +828,7 @@ phases:
     review_criteria: ["security-review (release): only 443/80 published, TLS 1.3 only, no Timescale-licence features, AES-256 LUKS2 data disk, audit append-only, every new endpoint authenticated + audited (AT-FR015-20)", "release-readiness: PPB-001 still open -> bundle may run synthetic data only", "Telugu copy marked draft until native review signed"]
     exit_criteria:
       - {id: P19-X1, command: "docker compose -f deploy/kavach-demo/docker-compose.yml config --format json | node scripts/check-published-ports.mjs", expect: "exit 0"}
-      - {id: P19-X2, command: "node scripts/check-timescale-apache.mjs && bash deploy/kavach-demo/tests/compose-lint.sh", expect: "exit 0"}
+      - {id: P19-X2, command: "node scripts/check-no-timescale.mjs && bash deploy/kavach-demo/tests/compose-lint.sh", expect: "exit 0"}   # AM-CLOUDSQL-NOTSDB (2026-12-08): was check-timescale-apache.mjs
       - {id: P19-X3, command: "rehearsal --set REHEARSAL (x2 within 48 h) and --set ALT_SCHEMA", expect: ">= 50 scored questions per run recorded in docs/reviews/; 10 alt-schema questions answered with no code change (THR-FR007-REHEARSAL)"}
       - {id: P19-X4, command: "testssl.sh --protocols <host>:443", expect: "TLS 1.3 offered; TLS 1.2 and lower not offered"}
       - {id: P19-X5, command: "sudo deploy/kavach-demo/scripts/check-disk-encryption.sh", expect: "exit 0 (LUKS2, aes-xts-plain64, 512-bit)"}

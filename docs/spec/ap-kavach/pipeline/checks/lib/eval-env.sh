@@ -7,7 +7,7 @@
 #   bash docs/spec/ap-kavach/pipeline/checks/lib/eval-env.sh down            # remove the containers (docker rm -f -v)
 #
 # up (idempotent: an existing kv-eval-* environment is removed and rebuilt from scratch):
-#   kv-eval-db    (kavach-db:dev, 127.0.0.1:KV_EVAL_DB_PORT, default 56511)
+#   kv-eval-db    (kavach-db:pg15, 127.0.0.1:KV_EVAL_DB_PORT, default 56511)
 #     kavach      built the CAV-B05 / demo-bundle way: extensions + schemas as superuser, deploy/db-roles/bootstrap.sql
 #                 (migrator kavach_migrator; logins kavach_api, kavach_worker, kavach_analytics), scripts/migrate.ts as
 #                 kavach_migrator, then scripts/bootstrap-roles.sql as the migrator (bundle-init --phase logins group
@@ -37,7 +37,7 @@
 set -euo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/../../../../../.." && pwd))"
-DB_IMAGE="${KV_EVAL_DB_IMAGE:-kavach-db:dev}"
+DB_IMAGE="${KV_EVAL_DB_IMAGE:-kavach-db:pg15}"
 MINIO_IMAGE="${KV_EVAL_MINIO_IMAGE:-kavach-demo/minio-source:RELEASE.2025-04-22T22-12-26Z}"
 DB_PORT="${KV_EVAL_DB_PORT:-56511}"
 MINIO_PORT="${KV_EVAL_MINIO_PORT:-56512}"
@@ -173,7 +173,7 @@ up(){
   # ── kavach: superuser part (db-env.ts provisionEmptyKavachDb / bundle-init --phase databases) ──
   log "kavach database"
   psql_su postgres "CREATE DATABASE kavach"
-  psql_su kavach "CREATE EXTENSION IF NOT EXISTS ltree; CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS timescaledb; CREATE SCHEMA IF NOT EXISTS kavach; CREATE SCHEMA IF NOT EXISTS analytics"
+  psql_su kavach "CREATE EXTENSION IF NOT EXISTS ltree; CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS vector; CREATE SCHEMA IF NOT EXISTS kavach; CREATE SCHEMA IF NOT EXISTS analytics"
   { printf '\\set db kavach\n\\set migrator kavach_migrator\n\\set logins kavach_api,kavach_worker,kavach_analytics\n\\set schemas public,kavach,analytics\n'
     printf "\\\\set migrator_password '%s'\n\\\\set login_password '%s'\n" "$kmig_pw" "$login_pw"
     cat "$ROOT/deploy/db-roles/bootstrap.sql"; } | psql_su_file kavach || die "deploy/db-roles/bootstrap.sql on kavach failed"

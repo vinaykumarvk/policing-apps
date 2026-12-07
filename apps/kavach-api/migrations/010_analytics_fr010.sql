@@ -18,9 +18,9 @@ CREATE TABLE IF NOT EXISTS analytics.fir_accused_event (
   crime_head_cd     varchar(8)   NOT NULL,
   ps_cd             varchar(12)  NOT NULL,
   node_path         ltree        NOT NULL,
-  PRIMARY KEY (fir_id, record_version, person_ref, registered_at_utc)
+  PRIMARY KEY (fir_id, record_version, person_ref)         -- AM-CLOUDSQL-NOTSDB: natural key (no hypertable)
 );
-SELECT create_hypertable('analytics.fir_accused_event', 'registered_at_utc', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS ix_fir_accused_time ON analytics.fir_accused_event (registered_at_utc DESC);
 CREATE INDEX IF NOT EXISTS ix_fir_accused_person ON analytics.fir_accused_event (person_ref, registered_at_utc);
 CREATE INDEX IF NOT EXISTS ix_fir_accused_path   ON analytics.fir_accused_event USING gist (node_path);
 CREATE OR REPLACE VIEW analytics.fir_accused_current AS

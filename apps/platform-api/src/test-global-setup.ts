@@ -1,5 +1,5 @@
 /**
- * vitest globalSetup (TH-DB-READY pattern, LLD FR-008-tests "Setup"): a FRESH local kavach-db:dev container per test
+ * vitest globalSetup (TH-DB-READY pattern, LLD FR-008-tests "Setup"): a FRESH local kavach-db:pg15 container per test
  * run, database `policing_platform` built by runPlatformMigrations (001-006, seedHierarchy, syncAppRegistry) and used
  * as a TEMPLATE — every DB test file clones its own database from it (CREATE DATABASE … TEMPLATE), so files never
  * share rows. The container is removed at teardown.
@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import type { GlobalSetupContext } from "vitest/node";
 
-const IMAGE = "kavach-db:dev";
+const IMAGE = "kavach-db:pg15";
 const NAME = "p07-platform-api-test";
 const PORT = 56750;
 export const TEMPLATE_DB = "policing_platform";

@@ -20,7 +20,7 @@ su_psql --dbname cctns_sim -v db=cctns_sim -v migrator_pw=test -v app_pw=test -v
 
 su_psql --dbname kavach \
   -c "CREATE EXTENSION IF NOT EXISTS ltree" -c "CREATE EXTENSION IF NOT EXISTS postgis" \
-  -c "CREATE EXTENSION IF NOT EXISTS vector" -c "CREATE EXTENSION IF NOT EXISTS timescaledb" \
+  -c "CREATE EXTENSION IF NOT EXISTS vector" \
   -c "CREATE SCHEMA IF NOT EXISTS kavach" -c "CREATE SCHEMA IF NOT EXISTS analytics"
 su_psql --dbname kavach -v db=kavach -v migrator=kavach_migrator -v logins=kavach_api,kavach_worker,kavach_analytics \
   -v schemas=public,kavach,analytics -v migrator_password=test -v login_password=test \

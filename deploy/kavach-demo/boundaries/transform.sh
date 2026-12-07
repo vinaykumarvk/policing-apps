@@ -15,7 +15,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 WORK="$HERE/.work"
-IMAGE="${KV_BOUNDARY_IMAGE:-kavach-db:dev}"
+IMAGE="${KV_BOUNDARY_IMAGE:-kavach-db:pg15}"
 TOL="${SIMPLIFY_DEG:-0.001}"
 case "$TOL" in *[!0-9.]*|"") echo "SIMPLIFY_DEG must be a number" >&2; exit 2;; esac
 [ -s "$WORK/raw.json" ] || { echo "run fetch-osm-boundaries.sh first ($WORK/raw.json missing)" >&2; exit 1; }

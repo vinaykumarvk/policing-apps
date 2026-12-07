@@ -1,6 +1,6 @@
 /**
  * vitest globalSetup (TH-DB-READY, testing-contract "New Node services (kavach-api …) copy the pattern"): a FRESH local
- * kavach-db:dev container per test run (`kv-kavach-api-test-<worktree hash>`, per-worktree 127.0.0.1 port, AM-004-4), database `kavach` built the CAV-B05
+ * kavach-db:pg15 container per test run (`kv-kavach-api-test-<worktree hash>`, per-worktree 127.0.0.1 port, AM-004-4), database `kavach` built the CAV-B05
  * way — DBA bootstrap as superuser, then the real migrate runner (src/migrate-runner.ts) as kavach_migrator — and the
  * runtime logins kavach_api / kavach_worker for the tests. No database variable is read; passwords are generated per
  * run. DB tests FAIL (never skip) when DB_READY is false. The container is removed (with its volume) at teardown.

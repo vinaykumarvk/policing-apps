@@ -1,11 +1,11 @@
 -- AP KAVACH data model — database `kavach` (kavach-api + services/analytics)
--- Extensions: timescaledb (Apache-2 edition only — no TSL features, AIC-001), postgis (GPL, runs as
--- part of the DB server process), vector (pgvector, PostgreSQL licence), ltree (contrib).
+-- Extensions: postgis (GPL, runs as part of the DB server process), vector (pgvector, PostgreSQL licence),
+-- ltree (contrib). Stock PostgreSQL 15 only — all three are on Cloud SQL's supported list; no TimescaleDB
+-- (AM-CLOUDSQL-NOTSDB, 2026-12-08: plain tables + btree time indexes, date_bin instead of time_bucket).
 
 CREATE EXTENSION IF NOT EXISTS ltree;
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS timescaledb;
 CREATE SCHEMA IF NOT EXISTS kavach;
 CREATE SCHEMA IF NOT EXISTS analytics;
 
@@ -124,9 +124,9 @@ CREATE TABLE IF NOT EXISTS analytics.fir_event (
   geom              geometry(Point, 4326),
   geo_precision     varchar(10)  NOT NULL CHECK (geo_precision IN ('OCCURRENCE','STATION','NONE')),
   enriched_at       timestamptz  NOT NULL DEFAULT now(),
-  PRIMARY KEY (fir_id, record_version, registered_at_utc)
+  PRIMARY KEY (fir_id, record_version)                          -- AM-CLOUDSQL-NOTSDB: natural key (no hypertable)
 );
-SELECT create_hypertable('analytics.fir_event', 'registered_at_utc', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS ix_fir_event_time ON analytics.fir_event (registered_at_utc DESC);
 CREATE INDEX IF NOT EXISTS ix_fir_event_geom ON analytics.fir_event USING gist (geom);
 CREATE INDEX IF NOT EXISTS ix_fir_event_path ON analytics.fir_event USING gist (node_path);
 CREATE INDEX IF NOT EXISTS ix_fir_event_head_time ON analytics.fir_event (crime_head_cd, registered_at_utc DESC);
@@ -135,9 +135,10 @@ CREATE INDEX IF NOT EXISTS ix_fir_event_head_time ON analytics.fir_event (crime_
 CREATE OR REPLACE VIEW analytics.fir_current AS
 SELECT DISTINCT ON (fir_id) * FROM analytics.fir_event ORDER BY fir_id, record_version DESC;
 
--- Dashboard aggregate: plain materialized view refreshed on a schedule (no TSL continuous aggregates)
+-- Dashboard aggregate: plain materialized view refreshed on a schedule. Week buckets: 7-day bins from the Monday
+-- 2000-01-03 00:00 UTC origin (identical to the former time_bucket('7 days', …) default, AM-CLOUDSQL-NOTSDB)
 CREATE MATERIALIZED VIEW IF NOT EXISTS analytics.mv_weekly_counts AS
-SELECT time_bucket('7 days', registered_at_utc) AS week_start,
+SELECT date_bin('7 days', registered_at_utc, TIMESTAMPTZ '2000-01-03 00:00:00+00') AS week_start,
        subpath(node_path, 0, LEAST(3, nlevel(node_path))) AS district_path,
        crime_head_cd,
        count(*) AS fir_count
@@ -401,9 +402,9 @@ CREATE TABLE IF NOT EXISTS analytics.fir_accused_event (
   crime_head_cd     varchar(8)   NOT NULL,
   ps_cd             varchar(12)  NOT NULL,
   node_path         ltree        NOT NULL,
-  PRIMARY KEY (fir_id, record_version, person_ref, registered_at_utc)
+  PRIMARY KEY (fir_id, record_version, person_ref)              -- AM-CLOUDSQL-NOTSDB: natural key (no hypertable)
 );
-SELECT create_hypertable('analytics.fir_accused_event', 'registered_at_utc', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS ix_fir_accused_time ON analytics.fir_accused_event (registered_at_utc DESC);
 CREATE INDEX IF NOT EXISTS ix_fir_accused_person ON analytics.fir_accused_event (person_ref, registered_at_utc);
 CREATE INDEX IF NOT EXISTS ix_fir_accused_path   ON analytics.fir_accused_event USING gist (node_path);
 CREATE OR REPLACE VIEW analytics.fir_accused_current AS
