@@ -1,0 +1,254 @@
+# ADR-006 Phase 0: Agree and freeze the platform catalogues
+# Source: docs/adr/006-unified-police-platform-microservices.md  (Migration table, phase 0)
+# Exit (from the ADR): ADR status Accepted; service and event catalogue checked into packages/api-integrations.
+#
+# Ordering rule (phased-planner): CONFLICT/migration -> PARTIAL -> MISSING data -> service -> API -> UI -> integration.
+# Phase 0 touches no runtime code, no database and no UI. It produces data (catalogues, schemas),
+# static checkers and the decision record. The service/API/UI buckets are therefore empty by design.
+#
+# Gate policy (operator instruction 2026-12-07): every gate is automatic, with no manual approval.
+# That is consistent with the plan-to-pipeline hard rule only because every phase below has a REAL
+# executable oracle (tests, schema compile, reproducible generator output, fixture negatives).
+# Phase 0 contains no DB change and no destructive or irreversible operation, so no phase needs gate:human.
+# The ADR status flip in P0-06 records the operator's standing instruction as the decision; the gate
+# verifies the mechanics (files, links, catalogue hash, aggregate re-run), not the merit of the decision.
+
+version: "1.0"
+generated_at: "2026-12-07T22:35:00+05:30"
+adr: "docs/adr/006-unified-police-platform-microservices.md"
+adr_phase: 0
+selected_path: "standard"
+gate_policy: "auto-all"
+gate_policy_source: "Operator instruction in session, 2026-12-07: keep all gates automatic without manual approval"
+pipeline: "docs/spec/pipeline-adr006-p0/"
+
+baseline:
+  recorded_at: "2026-12-07"
+  facts:
+    - "packages/api-integrations: typecheck OK, vitest 40/40 green"
+    - "ajv 8 + ajv-formats already dependencies of @puda/api-integrations (Ajv2020 used in connectors/cctns-event.ts)"
+    - "cctns.fir.v1 schema lives in packages/api-integrations/src/connectors/schemas/cctns.fir.v1.json; topic constants FIR_TOPIC/FIR_DLQ_TOPIC in connectors/cctns-event.ts"
+    - "Service-to-service URL env vars in code: DOPAMS_API_URL (forensic-api/src/services/dopams-sync.ts); external: NIDAAN_API_URL, OPENAI_BASE_URL"
+    - "logger.ts, redact.ts, auth.ts byte-identical across dopams-api, social-media-api, forensic-api; migrate-runner.ts and ai-signoff-registry.ts diverged copies"
+    - "Script checkers are node ESM (scripts/check-*.mjs) with node:test suites in scripts/__tests__, wired into .github/workflows/ci.yml"
+
+global_rules:
+  - id: "G-P0-001"
+    rule: "No runtime behaviour change: no edits under apps/*/src or domains/*/src; no migrations; no Dockerfile or compose edits. Only change to existing package code is one additive export in packages/api-integrations/src/index.ts."
+  - id: "G-P0-002"
+    rule: "Catalogue data is JSON validated by JSON Schema 2020-12 (Ajv2020 strict). TypeScript loaders are thin and typed."
+  - id: "G-P0-003"
+    rule: "Generators are deterministic: running twice yields byte-identical output (no timestamps, sorted keys and arrays)."
+  - id: "G-P0-004"
+    rule: "Existing api-integrations tests stay green; existing CI checks stay green."
+  - id: "G-P0-005"
+    rule: "Facts in catalogues cite a repo path or are marked external/new. Nothing is asserted that the inventory cannot show."
+
+parallelizable_groups:
+  - id: "PG-P0-A"
+    name: "Event catalogue and conformance contract"
+    phases: ["P0-03", "P0-04"]
+    note: "Both depend only on P0-02. The driver runs sequentially; these may be run in either order or in separate sandboxes."
+
+dependency_order: ["P0-01", "P0-02", "P0-03", "P0-04", "P0-05", "P0-06"]
+
+phases:
+  # ---------------------------------------------------------------- CONFLICT / current state
+  - id: "P0-01"
+    name: "Current-state inventory (reproducible)"
+    bucket: "conflict"
+    depends_on: []
+    objective: >
+      Produce a machine-generated inventory of today's estate so every later catalogue entry can be
+      checked against facts, not memory.
+    requirements:
+      - "ADR-006 Context items 1-7 each map to an inventory field"
+      - "Inventory covers: services (apps/*-api, apps/platform-api, domains/*/*, external repos IQW and Knowledge), auth surfaces (login/logout/session/refresh/otp/mfa routes and session tables per service), databases (docker-compose + deploy/), service-to-service URL env vars, Kafka topic constants, duplicated plumbing files (hash groups), shared domain libraries (packages/case-core, packages/evidence-core) and their importers"
+      - "External repos are recorded as kind=external with repo name only (no network access)"
+      - "CLI contract: `node scripts/adr006-inventory.mjs` prints the inventory JSON to stdout (2-space indent, trailing newline); inventory.json is that output committed"
+      - "Shape: {services:[{id,path,kind}], auth_surfaces:[{service,file,kind,detail}], databases:[{service,name,source}], http_calls:[{env,file,kind}], topics:[{topic,file}], duplicates:[{file_name,services[],identical}], shared_libs:[{package,importers[]}]}; service = directory name, e.g. kavach-api"
+    files_expected:
+      - "scripts/adr006-inventory.mjs"
+      - "docs/spec/adr006-p0/inventory.schema.json"
+      - "docs/spec/adr006-p0/inventory.json"
+      - "scripts/__tests__/adr006-inventory.test.mjs"
+    generated_tests:
+      - "node --test scripts/__tests__/adr006-inventory.test.mjs"
+      - "Known-fact assertions: DOPAMS_API_URL found in apps/forensic-api/src/services/dopams-sync.ts; topic cctns.fir.v1 found; logger.ts hash group size 3 identical; migrate-runner.ts group marked diverged; kavach-api has session auth surface; platform-api present"
+      - "Determinism: generator --check mode exits 0 when committed inventory.json equals fresh output"
+    review_criteria:
+      - "inventory.json validates against inventory.schema.json"
+      - "No timestamps or absolute paths in output"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-01.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev> (logged by driver); phase only adds files"
+    retry_policy: "Driver hard-stops on RED. Fix, then ./run.sh --reset P0-01 && ./run.sh --execute. Agent work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- MISSING data
+  - id: "P0-02"
+    name: "Service catalogue"
+    bucket: "missing-data"
+    depends_on: ["P0-01"]
+    objective: >
+      Check in the ADR-006 D4 service catalogue as validated data in packages/api-integrations,
+      including the grouping of services into deployable units.
+    requirements:
+      - "Exactly these 16 ids (15 services + read tier): identity-postings, audit-ledger, ai-gateway, notifications, documents-ocr, case-fir, entity-registry, evidence, search, dopams, social-media, forensic, kavach, iqw, knowledge, read-models"
+      - "Each entry has: id (kebab), name, tier (platform|core|domain|read), owns[] (data entities), origin {kind: repo-path|external-repo|new, ref}, language (ts|python), deployable_unit, introduced_in_phase"
+      - "deployable_unit grouping yields between 8 and 12 units (ADR D4 rule of thumb), resolving the '15 services vs 8-12 units' tension explicitly"
+      - "Single-owner invariant: each data entity (person, fir, evidence, custody_event, audit_event, user, posting, ...) is owned by exactly one service"
+      - "Every service-like entry in inventory.json (apps/*-api, platform-api, domains/*/*, external repos) maps to a catalogue origin"
+      - "Typed loader exported from @puda/api-integrations (platform-catalogue/index.ts) without changing existing exports"
+    files_expected:
+      - "packages/api-integrations/src/platform-catalogue/services.json"
+      - "packages/api-integrations/src/platform-catalogue/schemas/services.schema.json"
+      - "packages/api-integrations/src/platform-catalogue/index.ts"
+      - "packages/api-integrations/src/__tests__/platform-catalogue.services.test.ts"
+    generated_tests:
+      - "Schema compiles (Ajv2020 strict) and services.json validates"
+      - "Unique ids; tier enum; repo-path origins exist on disk"
+      - "8 <= distinct deployable_unit <= 12"
+      - "Single-owner invariant over owns[]"
+      - "Coverage against docs/spec/adr006-p0/inventory.json"
+    review_criteria:
+      - "npm --workspace packages/api-integrations run typecheck green"
+      - "Full api-integrations vitest suite green (no regression of the 40 baseline tests)"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-02.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive files plus one export line in src/index.ts"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  - id: "P0-03"
+    name: "Event catalogue, envelope and topic schemas"
+    bucket: "missing-data"
+    depends_on: ["P0-02"]
+    parallel_group: "PG-P0-A"
+    objective: >
+      Check in the ADR-006 D5 event catalogue: the platform event envelope, one payload schema per topic,
+      and producer/consumer bindings that reference service catalogue ids.
+    requirements:
+      - "Envelope schema platform.event-envelope.v1: event_id (uuid), event_key, schema, occurred_at (date-time), producer (service id), correlation_id, actor {sub, kind: user|service}, scope {tenant, nodes[]}, data"
+      - "Topics: cctns.fir.v1, entity.resolved.v1, entity.linked.v1, evidence.registered.v1, evidence.custody.v1, forensic.finding.v1, social.post.flagged.v1, alert.raised.v1, audit.event.v1; each with producer, consumers[], key field, retention class, dlq topic name (<topic>.dlq)"
+      - "cctns.fir.v1 references the EXISTING schema connectors/schemas/cctns.fir.v1.json (no copy) and is marked envelope: legacy with migrate_in_phase: 4"
+      - "Topic names match ^[a-z]+(\\.[a-z_]+)+\\.v[0-9]+$"
+      - "One valid and one invalid example per new topic under platform-catalogue/examples/"
+    files_expected:
+      - "packages/api-integrations/src/platform-catalogue/events.json"
+      - "packages/api-integrations/src/platform-catalogue/schemas/events.schema.json"
+      - "packages/api-integrations/src/platform-catalogue/schemas/platform.event-envelope.v1.json"
+      - "packages/api-integrations/src/platform-catalogue/schemas/topics/*.json"
+      - "packages/api-integrations/src/platform-catalogue/examples/*.valid.json and *.invalid.json"
+      - "packages/api-integrations/src/__tests__/platform-catalogue.events.test.ts"
+    generated_tests:
+      - "All topic schemas compile under Ajv2020 strict + ajv-formats"
+      - "Every producer and consumer is a services.json id"
+      - "Each valid example passes envelope + topic schema; each invalid example fails"
+      - "Existing cctns fixtures/events still validate against the referenced legacy schema (no change to cctns-event.ts behaviour)"
+    review_criteria:
+      - "typecheck and full api-integrations suite green"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-03.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive only"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  - id: "P0-04"
+    name: "Service conformance contract and baseline report"
+    bucket: "missing-data"
+    depends_on: ["P0-02"]
+    parallel_group: "PG-P0-A"
+    objective: >
+      Define what 'belongs to the platform' means (ADR D3, D7, D8) as machine-readable requirements, and
+      record a reproducible baseline of where each in-repo service stands. Later phases turn the baseline into gates.
+    requirements:
+      - "conformance.json lists requirement ids with tier applicability: CF-TOKEN (platform JWKS, EdDSA, typ check), CF-NO-LOCAL-LOGIN, CF-SCOPE (scope enforced from token), CF-HEALTH (liveness/readiness endpoints), CF-TRACE (traceparent + correlation id propagation), CF-EVENT-ENVELOPE, CF-AUDIT (audit.event.v1 emission), CF-NO-CROSS-DB"
+      - "Each requirement has a static detection rule usable by a script (import of @puda/authz verifier, route patterns, header names), and the phase of ADR-006 that makes it a hard gate"
+      - "Baseline generator scripts/check-platform-conformance.mjs --baseline writes docs/spec/adr006-p0/conformance-baseline.json deterministically; default mode is REPORT (exit 0) so Phase 0 does not fail on today's known gaps"
+      - "Python services (IQW, Knowledge) listed as external with contract obligations only"
+      - "CLI contract: `--baseline` prints {services:[{service_id, path, results:{<CF-id>: pass|fail|n/a|unknown}}]} to stdout; default mode prints a human report and exits 0"
+    files_expected:
+      - "packages/api-integrations/src/platform-catalogue/conformance.json"
+      - "packages/api-integrations/src/platform-catalogue/schemas/conformance.schema.json"
+      - "scripts/check-platform-conformance.mjs"
+      - "docs/spec/adr006-p0/conformance-baseline.json"
+      - "scripts/__tests__/check-platform-conformance.test.mjs"
+    generated_tests:
+      - "conformance.json validates; requirement ids unique; every service id in baseline exists in services.json"
+      - "Baseline covers every in-repo backend service in services.json"
+      - "Known-fact: kavach-api fails CF-NO-LOCAL-LOGIN in the baseline (own sessions); platform-api passes CF-TOKEN as issuer"
+      - "Determinism: --baseline --check exits 0 against committed file"
+    review_criteria:
+      - "Report mode never exits non-zero on conformance gaps; exits non-zero only on its own input errors"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-04.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive only"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- INTEGRATION
+  - id: "P0-05"
+    name: "Freeze guardrail in CI"
+    bucket: "integration"
+    depends_on: ["P0-03", "P0-04"]
+    objective: >
+      Make the catalogues binding: CI fails when code drifts from them, so 'frozen' is enforced rather than stated.
+    requirements:
+      - "scripts/check-platform-catalogue.mjs fails when: a backend dir (apps/*-api, apps/platform-api, domains/*/api|domains/*-api) is not in services.json; a *_TOPIC constant or kafka topic literal in apps/**/src or packages/**/src is not in events.json (DLQ topics derived); a process.env.*_API_URL/_BASE_URL is not in the allowlist"
+      - "Allowlist file platform-catalogue/http-allowlist.json: DOPAMS_API_URL kind=service-to-service expires_in_phase=4; NIDAAN_API_URL and OPENAI_BASE_URL kind=external"
+      - "CLI contract: `node scripts/check-platform-catalogue.mjs [--root <dir>]` scans <dir> (default repo root) and exits non-zero with reason codes on drift"
+      - "Catalogue lock: platform-catalogue/catalogue.lock.json = {catalogue_version, files:{<name>: <sha256 hex>}} holding sha256 of services.json, events.json, conformance.json, http-allowlist.json and a catalogue_version; checker fails when hashes differ without a version bump"
+      - "npm script check:platform-catalogue in root package.json; CI steps in .github/workflows/ci.yml for the checker and both node:test suites (inventory, conformance, catalogue)"
+    files_expected:
+      - "scripts/check-platform-catalogue.mjs"
+      - "scripts/__tests__/check-platform-catalogue.test.mjs"
+      - "scripts/__fixtures__/platform-catalogue/** (negative trees: unregistered app, unknown topic, unlisted URL, stale lock)"
+      - "packages/api-integrations/src/platform-catalogue/http-allowlist.json"
+      - "packages/api-integrations/src/platform-catalogue/catalogue.lock.json"
+      - "package.json (one script line)"
+      - ".github/workflows/ci.yml (added steps only)"
+    generated_tests:
+      - "Positive: checker exits 0 on the repo"
+      - "Negatives: each fixture tree makes the checker exit non-zero with the right reason code"
+    review_criteria:
+      - "ci.yml still parses as YAML; existing steps unchanged"
+      - "check:repo-layout still green"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-05.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  - id: "P0-06"
+    name: "ADR acceptance and decision record"
+    bucket: "integration"
+    depends_on: ["P0-05"]
+    objective: >
+      Record the decision: ADR-006 moves to Accepted, links the checked-in catalogues, and states how the
+      catalogue resolved open points (deployable units, legacy FIR envelope, allowlisted HTTP push).
+    requirements:
+      - "ADR-006: Status Accepted; Deciders line names the operator's standing instruction of 2026-12-07; new section 'Catalogues (Phase 0 output)' linking every catalogue file; D4 text states the chosen deployable_unit count"
+      - "docs/adr/README.md index row 006 shows Accepted"
+      - "docs/spec/adr006-p0/decision-record.md: decisions taken in P0-02..P0-05 with file references, and the list of known gaps carried into Phase 1 (from conformance-baseline.json)"
+      - "docs/spec/adr006-p0/manifest.json records each phase verdict and the catalogue_version"
+    files_expected:
+      - "docs/adr/006-unified-police-platform-microservices.md"
+      - "docs/adr/README.md"
+      - "docs/spec/adr006-p0/decision-record.md"
+      - "docs/spec/adr006-p0/manifest.json"
+    generated_tests:
+      - "Aggregate: checks p0-01..p0-05 re-run green"
+      - "Every relative link in ADR-006 resolves to an existing file"
+      - "catalogue.lock.json hashes match the files; catalogue_version in manifest equals lock"
+    review_criteria:
+      - "Decision record lists every CF-* gap from the baseline with its target phase"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p0/checks/p0-06.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; doc-only"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 3 iterations."
+
+exit_for_adr_phase_0:
+  - "P0-06 GREEN (implies P0-01..P0-05 GREEN)"
+  - "ADR-006 Status: Accepted"
+  - "Service and event catalogues in packages/api-integrations/src/platform-catalogue, enforced by npm run check:platform-catalogue in CI"
+
+out_of_scope:
+  - "Any runtime change to services (Phase 1+)"
+  - "Publishing to Kafka, creating topics, or schema-registry deployment (Phase 4)"
+  - "Republishing the architecture page (manual, via the artifacts tool)"
