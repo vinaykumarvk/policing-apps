@@ -1,0 +1,5 @@
+# Cloud Build upload filter: everything git ignores, except the pinned offline basemap (verified by sha256 in
+# Dockerfile.kavach-ui; fetched by deploy/kavach-demo/scripts/fetch-basemap.sh before the build).
+.git
+#!include:.gitignore
+!apps/kavach-ui/public/tiles/ap.pmtiles
