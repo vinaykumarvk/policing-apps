@@ -30,6 +30,18 @@ export function bucketNames(env: NodeJS.ProcessEnv = process.env): Record<Bucket
 const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms).unref())]);
 
+/**
+ * Server-side encryption header (AM-CLOUDRUN-GCS). Default "AES256" (MinIO SSE-S3, as before). "provider" omits the
+ * header for stores that always encrypt at rest themselves (Google Cloud Storage: Google-managed AES-256 on every
+ * object; its S3 interop endpoint does not accept x-amz-server-side-encryption). Any other value fails closed.
+ */
+export function objectStoreSse(env: NodeJS.ProcessEnv = process.env): "AES256" | undefined {
+  const v = (env.OBJECT_STORE_SSE ?? "AES256").trim();
+  if (v === "AES256") return "AES256";
+  if (v === "provider") return undefined;
+  throw new Error("FATAL: OBJECT_STORE_SSE must be AES256 or provider");
+}
+
 /** S3 / MinIO adapter. `client` is a test seam (the S3 command objects are asserted without a network). */
 export function createObjectStore(env: NodeJS.ProcessEnv = process.env, client?: S3Client): ObjectStore {
   // no MINIO_ENDPOINT → fail closed without any network call (never fall back to a public S3 endpoint)
@@ -38,13 +50,18 @@ export function createObjectStore(env: NodeJS.ProcessEnv = process.env, client?:
     endpoint: env.MINIO_ENDPOINT || undefined,
     region: env.MINIO_REGION || "us-east-1",
     forcePathStyle: true,
+    // AM-CLOUDRUN-GCS: send/validate checksums only when an operation requires them. The SDK's default CRC32 trailers
+    // are rejected by the Google Cloud Storage S3-interoperability endpoint; MinIO accepts either.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: { accessKeyId: env.MINIO_ACCESS_KEY ?? "", secretAccessKey: env.MINIO_SECRET_KEY ?? "" },
   });
   const buckets = bucketNames(env);
+  const sse = objectStoreSse(env);
   return {
     async put(bucket, key, body, contentType) {
       assertObjectKey(bucket, key);
-      await s3.send(new PutObjectCommand({ Bucket: buckets[bucket], Key: key, Body: body, ContentType: contentType, ServerSideEncryption: "AES256" }));
+      await s3.send(new PutObjectCommand({ Bucket: buckets[bucket], Key: key, Body: body, ContentType: contentType, ...(sse ? { ServerSideEncryption: sse } : {}) }));
     },
     async exists(bucket, key) {
       assertObjectKey(bucket, key);

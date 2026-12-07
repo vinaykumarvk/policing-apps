@@ -37,7 +37,9 @@ COPY apps/kavach-ui/nginx.conf /etc/nginx/templates/default.conf.template
 ENV PORT=8080
 # Martin (boundary tiles) behind /tiles/martin/area_boundary/{z}/{x}/{y} only (P16 review S2); set per deployment
 ENV TILE_SERVER_URL=http://martin:3000
+# DNS for the tile upstream: Docker embedded DNS by default; Cloud Run sets 169.254.169.254 (AM-CLOUDRUN-ROUTES)
+ENV NGINX_RESOLVER=127.0.0.11
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-8080}/kavach/ || exit 1
-CMD ["sh", "-c", "envsubst '$PORT $TILE_SERVER_URL' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+CMD ["sh", "-c", "envsubst '$PORT $TILE_SERVER_URL $NGINX_RESOLVER' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]

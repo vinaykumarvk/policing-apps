@@ -8,7 +8,7 @@ import { decryptField, encryptField, fieldAad, FIELD_HKDF_SALT } from "@puda/api
 import { checkImage, MAX_IMAGE_BYTES } from "../src/images/sniff";
 import { parseImagePolicy } from "../src/images/policy";
 import { imageObjectKey, newStorageKey, protectStorageKey, revealStorageKey } from "../src/images/storage-key";
-import { assertObjectKey, createObjectStore } from "../src/storage/object-store";
+import { assertObjectKey, createObjectStore, objectStoreSse } from "../src/storage/object-store";
 import { makeGif, makeJpeg, makePdf, makePng, makeWebp } from "./helpers/fixtures";
 
 const JPG = makeJpeg(1024, 1);
@@ -111,6 +111,21 @@ describe("INT-MINIO object-store adapter (FR-005 §4.6)", () => {
     await store.put("images", KEY, Buffer.from("x"), "image/png");
     expect(sent[0]).toMatchObject({ name: "PutObjectCommand", input: { Bucket: "kavach-images", Key: KEY, ContentType: "image/png", ServerSideEncryption: "AES256" } });
     expect(await store.exists("images", KEY)).toBe(false);
+  });
+
+  it("AM-CLOUDRUN-GCS: OBJECT_STORE_SSE=provider omits the SSE header (GCS encrypts at rest); unknown values fail closed", async () => {
+    const sent: Array<{ name: string; input: Record<string, unknown> }> = [];
+    const client = { send: vi.fn(async (cmd: { constructor: { name: string }; input: Record<string, unknown> }) => {
+      sent.push({ name: cmd.constructor.name, input: cmd.input });
+      return {};
+    }) } as unknown as S3Client;
+    await createObjectStore({ ...ENV, OBJECT_STORE_SSE: "provider" }, client).put("images", KEY, Buffer.from("x"), "image/png");
+    expect(sent[0].name).toBe("PutObjectCommand");
+    expect(sent[0].input).not.toHaveProperty("ServerSideEncryption");
+    expect(objectStoreSse({})).toBe("AES256");
+    expect(objectStoreSse({ OBJECT_STORE_SSE: "AES256" })).toBe("AES256");
+    expect(() => objectStoreSse({ OBJECT_STORE_SSE: "none" })).toThrow(/OBJECT_STORE_SSE/);
+    expect(() => createObjectStore({ ...ENV, OBJECT_STORE_SSE: "aws:kms" }, client)).toThrow(/OBJECT_STORE_SSE/);
   });
 
   it("presigned GET is capped at 300 s even when asked for longer; no credentials in the URL beyond the signature", async () => {
