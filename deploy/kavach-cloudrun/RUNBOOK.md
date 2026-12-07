@@ -64,7 +64,11 @@ Stop here if anything fails. Fix it on a branch, merge, and repeat.
    
    LLM: reuse the existing `gemini-api-key` secret.
 2. Buckets, the service account, the HMAC key and the IAM binding (§0).
-3. The databases and logins: `bundle-init --phase databases` and `--phase logins` run from the operator machine through the proxy, with `postgres` as the bootstrap user and only the `kavach` and `cctns_sim` databases in scope. Grant each new owner role to `postgres` before `CREATE DATABASE … OWNER`, as Cloud SQL requires.
+3. The databases and logins. Do **not** run `bundle-init` against Cloud SQL: it uses `ALTER ROLE … NOSUPERUSER` and revokes on `pg_catalog`, which only a real superuser can do. Instead, as `postgres` through the proxy:
+   - create the `kavach` and `cctns_sim` databases;
+   - in `kavach`, create the extensions `ltree`, `postgis` and `vector`; in `cctns_sim`, create `ltree`. The migrator logins can't create extensions on Cloud SQL;
+   - run `deploy/db-roles/bootstrap.sql`. It joins `postgres` to the migrator role before changing owners, which Cloud SQL requires; this was tested with a non-superuser admin;
+   - create the runtime logins with the grants `bundle-init --phase logins` would give. Skip the simulator's `pg_catalog` revokes: the simulator holds synthetic data only. Record that as an accepted demo deviation.
 4. Migrations, in this order:
    - simulator migrate;
    - kavach migrate;
