@@ -2,7 +2,9 @@
 
 ## P0-06: oracle could not be executed from the agent session
 
-**Status:** escalated. The P0-06 work is committed in `634b2b7`. The phase gate has not been observed GREEN.
+**Status:** resolved 2026-12-08. The driver ran `checks/p0-06.sh` outside the agent session and it returned GREEN, including the aggregate re-runs of p0-01..p0-05 (log: `logs/P0-06-20261208-033912.log`). `manifest.json` now records P0-06 as `GREEN`.
+
+**Original status:** escalated. The P0-06 work is committed in `634b2b7`. The phase gate had not been observed GREEN.
 
 **Blocker:** `bash docs/spec/pipeline-adr006-p0/checks/p0-06.sh` returned `This command requires approval` on all 4 attempts. The oracle never ran, so no exit code was observed.
 

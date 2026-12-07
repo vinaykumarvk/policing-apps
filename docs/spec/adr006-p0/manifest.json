@@ -51,7 +51,7 @@
     "P0-06": {
       "name": "ADR acceptance and decision record",
       "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-06.sh",
-      "verdict": "pending-driver-oracle"
+      "verdict": "GREEN"
     }
   },
   "plan": "docs/spec/adr006-p0/phased-plan.yaml",
