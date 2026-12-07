@@ -43,7 +43,7 @@ export interface KavachConfig {
   forensicApiUrl?: string;
   socialMediaApiUrl?: string;
   /**
-   * KAVACH_ROWS_FIRST (AM-NFR1-ROWSFIRST, proposed; default off): SQL-route questions answer 202 with the executed SQL
+   * KAVACH_ROWS_FIRST (AM-NFR1-ROWSFIRST, adopted 2026-12-07; code default off, the kavach-demo bundle sets it on): SQL-route questions answer 202 with the executed SQL
    * and rows first, the explanation is collected from GET /api/v1/query/{queryId}/result.
    */
   rowsFirst?: boolean;

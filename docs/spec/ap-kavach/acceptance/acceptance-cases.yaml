@@ -3,8 +3,8 @@
 # Source for acceptance-cases.yaml / .md (v1.5). Rendered by the acceptance generator.
 meta:
   title: AP KAVACH Phase 0 + 1 — black-box acceptance and E2E cases
-  version: '1.5'
-  date: '2026-12-02'
+  version: '1.6'
+  date: '2026-12-07'
   oracle_sources:
   - docs/spec/ap-kavach/requirements.md v1.10 (§9.2 FR-002 generator amendments; §9 acceptance-oracle resolutions AMB-01..30; FR-001..FR-016 AC-*, BR-G1..G7, NFR-1..6, §5 failure handling, §0.5 verb-to-surface map, §0.6 derivation rules)
   - docs/spec/ap-kavach/ux/handoff.md v1.0 (screens, states and AC-UX-* — used for E2E only)
@@ -99,6 +99,7 @@ meta:
   - 1.3 2026-12-02 re-cuts AT-FR005-09, AT-FR007-07/08, AT-FR014-10, AT-FR014-E01, AT-FR006-18 to requirements v1.9 §9.1 (R-02..R-06); R-07 decided (coords_withheld band 0.5–2 %) and applied to AT-FR002-03
   - 1.4 2026-12-03 splits AT-FR009-06 into AT-FR009-06 (consumer DLQ topic) and AT-FR009-06b (connector halts on a malformed change page, no data loss) per conductor decision P10 E-1
   - 1.5 2026-12-03 moves the scope-escape fixture path to apps/kavach-api/eval/sets/scope-escape.v1.json (conductor decision AM-004-3); no outcome changes
+  - "1.6 2026-12-07 applies AM-NFR1-ROWSFIRST (operator decision 2026-12-07 \"Adopt rows-first\"; NFR-1 v3): AT-FR004-01, -02, -03, -18, -20, -21, -22, -27, -E01, -E02 and AT-FR005-05 amended (rows sent first are provisional, never the answer; SQL NFR-1 = rows-ready p95 ≤ 15 s with full-answer time reported); each amended line carries its 'Was:' text"
 ambiguities:
 - id: AMB-01
   trace:
@@ -987,7 +988,7 @@ cases:
   - 'POST /api/v1/query {question: ''How many theft FIRs were registered in Guntur district in the last 30 days?''}'
   - Independently execute the returned SQL as the same scoped query role
   expected:
-  - 200 with non-empty answer, sql, rows (array, length ≤ 200), rationale
+  - "The final response — the POST's 200, or with KAVACH_ROWS_FIRST on the 200 of GET /api/v1/query/{queryId}/result after a 202 EXPLAINING — has non-empty answer, sql, rows (≤ 200), rationale; any 202 provisional body has answer and rationale null and the same sql and rows as the final response (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: 200 with non-empty answer, sql, rows (array, length ≤ 200), rationale"
   - Re-executing the returned SQL under the same scope yields the same rows (rows are the rows used)
   - The count stated in the answer equals the value in rows
 - id: AT-FR004-02
@@ -1007,7 +1008,7 @@ cases:
   steps:
   - 'POST /api/v1/query {question: ''గత 30 రోజుల్లో గుంటూరు జిల్లాలో ఎన్ని దొంగతనం FIRలు నమోదయ్యాయి?''}'
   expected:
-  - 200 with answer, sql, rows, rationale
+  - "The final response — the POST's 200, or with KAVACH_ROWS_FIRST on the 200 of GET /api/v1/query/{queryId}/result after a 202 EXPLAINING — has non-empty answer, sql, rows (≤ 200), rationale; any 202 provisional body has answer and rationale null and the same sql and rows as the final response (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: 200 with answer, sql, rows, rationale"
   - rows equal those of the English equivalent in AT-FR004-01
 - id: AT-FR004-03
   fr: FR-004
@@ -1030,6 +1031,7 @@ cases:
   - Trace step RATIONALE starts after step EXECUTE ends
   - The rationale gateway call is timestamped after SQL execution finished and its payload contains the executed SQL and (masked) returned rows
   - Numbers quoted in the rationale appear in the returned rows
+  - "With KAVACH_ROWS_FIRST on, the trace has a zero-duration ROWS_READY step after EXECUTE and before RATIONALE, and the rationale call is still timestamped after EXECUTE finished with the executed SQL + masked rows in its payload (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-04
   fr: FR-004
   title: Row cap boundary — 200 rows returned, truncation signalled
@@ -1319,6 +1321,7 @@ cases:
   - Three log entries
   - Each has prompt version, model, SQL (null allowed when none was generated), row count, latency, user id
   - Scope (node) is recorded (NFR-5)
+  - "With KAVACH_ROWS_FIRST on, query_log.trace of a SQL question that reached EXECUTE contains ROWS_READY with detail.rowsReadyMs, and latency_ms is the full-answer latency (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-19
   fr: FR-004
   title: LLM timeout gives LLM_UNAVAILABLE, keeps the question, no SQL result
@@ -1349,13 +1352,15 @@ cases:
   synthetic_cctns: true
   preconditions:
   - 'GW-CAPTURE: NL-to-SQL route works; rationale route returns 5xx'
+  - "Run with KAVACH_ROWS_FIRST off and on (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such precondition (addition)"
   fixtures:
   - D-SIM-1K
   steps:
-  - POST /api/v1/query
+  - "POST /api/v1/query; when it answers 202, GET /api/v1/query/{queryId}/result until it is not 202 (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: POST /api/v1/query"
   expected:
-  - LLM_UNAVAILABLE
-  - Response does not contain an answer built from the rows, nor rows presented as the answer
+  - "(a) KAVACH_ROWS_FIRST off — unchanged: 503 LLM_UNAVAILABLE; the response contains no answer, rows or SQL (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: LLM_UNAVAILABLE; Response does not contain an answer built from the rows, nor rows presented as the answer"
+  - "(b) KAVACH_ROWS_FIRST on — the POST may answer 202 with outcome EXPLAINING, answer null, rationale null and the executed SQL + rows; that body is provisional and is never an answer. The result call ends 503 LLM_UNAVAILABLE (details.queryId) with no answer, rows or SQL; query_log.outcome = LLM_UNAVAILABLE with answer and rationale null (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
+  - "(c) KAVACH_ROWS_FIRST on, UI — the provisional rows are captioned 'Results — explanation in progress' (te 'ఫలితాలు — వివరణ సిద్ధమవుతోంది') and carry no answer text; when the failure arrives they are removed and the existing LLM_UNAVAILABLE error states they were withdrawn; at no time is an answer built from the rows shown (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-21
   fr: FR-004
   title: Retry after LLM_UNAVAILABLE succeeds
@@ -1371,7 +1376,7 @@ cases:
   steps:
   - Resubmit the same question
   expected:
-  - 200 with answer, sql, rows, rationale
+  - "The final response — the POST's 200, or with KAVACH_ROWS_FIRST on the 200 of GET /api/v1/query/{queryId}/result after a 202 EXPLAINING — has non-empty answer, sql, rows (≤ 200), rationale; any 202 provisional body has answer and rationale null and the same sql and rows as the final response (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: 200 with answer, sql, rows, rationale"
 - id: AT-FR004-22
   fr: FR-004
   title: Query endpoint refuses unauthenticated, no-scope and administrator callers
@@ -1393,6 +1398,7 @@ cases:
   - '401'
   - Refused (no data; scope not resolved)
   - Refused (403); administrator role grants no data scope
+  - "Note: with KAVACH_ROWS_FIRST on, the query.run audit entry of a rows-first question is ALLOWED with statusCode 202 (detail.outcome EXPLAINING); GET /api/v1/query/{queryId}/result writes no audit entry; its auth cells are AUTH-KAV-QUERY-004 (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-23
   fr: FR-004
   title: Text sent to the cloud LLM is PII-masked (question and rows)
@@ -1487,9 +1493,9 @@ cases:
   - D-REHEARSAL
   - D-SIM-100K
   steps:
-  - Measure client-observed time from request to complete response
+  - "KAVACH_ROWS_FIRST off: measure client-observed time from request to complete response (unchanged). KAVACH_ROWS_FIRST on: measure client-observed time from request to the response that carries the executed SQL and rows (the 202 provisional body, or the final response when the question finished before rows were ready) (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: Measure client-observed time from request to complete response"
   expected:
-  - p95 ≤ 15 s
+  - "KAVACH_ROWS_FIRST off: p95 ≤ 15 s (unchanged). KAVACH_ROWS_FIRST on: rows-ready p95 ≤ 15 s; full-answer time (request → final outcome from GET /api/v1/query/{queryId}/result) is measured and reported as p50 / p90 / p95 with no threshold of its own; the number of questions whose rows were withdrawn is reported (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: p95 ≤ 15 s"
 - id: AT-FR004-28
   fr: FR-004
   title: Officer roles may use the query console, scoped to their own node
@@ -1537,6 +1543,7 @@ cases:
   - Rows render as cards; every cell has a data-label
   - Synthetic-data badge is visible
   - document.scrollingElement.scrollWidth ≤ viewport width (no horizontal scroll)
+  - "With KAVACH_ROWS_FIRST on, the card first shows \"Results — explanation in progress\" with Show SQL (collapsed) and the row cards (data-label on every cell), aria-busy=\"true\", no answer text and no \"How this was worked out\"; the polite status region announces \"Results ready, explanation in progress\" and then \"Answer ready\"; the final card then shows everything listed above. No horizontal scroll in either state at 360 px; the pending indicator does not animate under prefers-reduced-motion (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-E02
   fr: FR-004
   title: '[E2E] Telugu question typed in Telugu script'
@@ -1557,6 +1564,7 @@ cases:
   expected:
   - Answer card renders; answer text element carries a lang attribute matching the response language
   - Textarea font-size ≥ 16px (no iOS zoom)
+  - "With KAVACH_ROWS_FIRST on, the card first shows \"ఫలితాలు — వివరణ సిద్ధమవుతోంది\" with \"SQL చూపించు\" (collapsed) and the row cards (data-label on every cell), aria-busy=\"true\", no answer text and no \"ఇది ఎలా లెక్కించబడింది\"; the polite status region announces \"ఫలితాలు సిద్ధం, వివరణ సిద్ధమవుతోంది\" and then \"సమాధానం సిద్ధం\"; the final card then renders as above. No horizontal scroll in either state at 360 px; the pending indicator does not animate under prefers-reduced-motion (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR004-E03
   fr: FR-004
   title: '[E2E] LLM_UNAVAILABLE keeps the question and offers Try again, with no SQL/rows/answer'
@@ -1741,6 +1749,7 @@ cases:
   - trace is an ordered list of steps, each with a name and duration ≥ 0
   - Sources listed in the trace match the citations
   - "Step durations are real and may overlap (AM-NFR1-PAR, operator-approved 2026-12-06: RATIONALE and DOCS_ANSWER run concurrently on BOTH); every step lies inside the request window, steps keep logical order (VALIDATE after ROUTE and NL_TO_SQL; RATIONALE and DOCS_ANSWER start after EXECUTE), and the critical-path durations sum to ≤ total latency. Was: sum of step durations ≤ total latency"
+  - "ROWS_READY (zero duration, detail.rowsReadyMs ≤ latencyMs) may appear on SQL-route questions between EXECUTE and RATIONALE when KAVACH_ROWS_FIRST is on; it never appears on DOCS / BOTH (mixed) questions, so this case's mixed-question expectations are unchanged (AM-NFR1-ROWSFIRST, operator-approved 2026-12-07). Was: no such expectation (addition)"
 - id: AT-FR005-06
   fr: FR-005
   title: 10 mixed questions are all answered with both a SQL fact and a document citation

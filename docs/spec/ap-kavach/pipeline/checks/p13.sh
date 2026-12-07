@@ -29,8 +29,9 @@ EVAL_ENV=$(bash "$EE" up 2>"$CHECK_LOG_DIR/eval-env.log") || { EVAL_ENV=""; red 
 run_ok P13-X2 "eval SEALED (>= 45/50, real gateway, synthetic data)" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run eval -- --set SEALED"
 # P13-X3
 run_ok P13-X3 "playwright query-console" "npx playwright test --config=e2e/playwright.kavach.config.ts query-console"
-# P13-X4  NFR-1 p95 — thresholds asserted inside the perf suite (exit code)
-run_ok P13-X4 "perf query-latency (NFR-1)" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run test:perf -- query-latency"
+# P13-X4  NFR-1 p95 — thresholds asserted inside the perf suite (exit code); KAVACH_ROWS_FIRST=true measures the adopted
+#         NFR-1 v3 SQL metric (rows-ready p95, AM-NFR1-ROWSFIRST adopted 2026-12-07; full answer reported, not gated)
+run_ok P13-X4 "perf query-latency (NFR-1)" "eval \"\$EVAL_ENV\" && KAVACH_ROWS_FIRST=true npm --workspace apps/kavach-api run test:perf -- query-latency"
 bash "$EE" down >/dev/null 2>&1   # nothing after this point needs the evaluation environment
 # P13-X5
 puda_no_new_failures P13-X5   # amended 2026-12-03: same known-failure baseline as P08-X2

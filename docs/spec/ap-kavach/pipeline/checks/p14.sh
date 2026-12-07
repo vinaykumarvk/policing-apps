@@ -47,7 +47,8 @@ fi
 run_ok P14-X4 "playwright retrieval-trace + image-analysis" "npx playwright test --config=e2e/playwright.kavach.config.ts retrieval-trace image-analysis"
 
 # Plan verification_commands + defaults.ui_review_criteria (machine part)
-run_ok P14-V-perf "perf query-latency" "eval \"\$EVAL_ENV\" && npm --workspace apps/kavach-api run test:perf -- query-latency"
+# P14-V-perf: KAVACH_ROWS_FIRST=true — NFR-1 v3 rows-ready SQL metric (AM-NFR1-ROWSFIRST adopted 2026-12-07)
+run_ok P14-V-perf "perf query-latency" "eval \"\$EVAL_ENV\" && KAVACH_ROWS_FIRST=true npm --workspace apps/kavach-api run test:perf -- query-latency"
 bash "$EE" down >/dev/null 2>&1   # nothing after this point needs the evaluation environment
 run_ok P14-V "contracts + error codes + licences + locales" \
   "python3 docs/spec/ap-kavach/contracts/validate.py && node scripts/check-error-codes.mjs apps/kavach-api && npm run check:licences && node scripts/check-locales.mjs && node scripts/check-i18n-usage.mjs"

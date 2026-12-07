@@ -28,7 +28,7 @@ import { randomBytes } from "node:crypto";
 
 const FIRS = 100_000; // nfr-thresholds NFR-1 data: synthetic 100k FIRs (generator --firs 100000 --seed 42)
 const CONCURRENCY = 10;
-const SQL_P95_MS = 15_000; // NFR-1 sql_questions_p95_s
+const SQL_P95_MS = 15_000; // NFR-1 v3 sql_rows_ready_p95_s (rows-first on) / v2 sql_questions_p95_s (off)
 const HYBRID_P95_MS = 25_000; // NFR-1 hybrid_questions_p95_s
 const IMAGE_P95_MS = 25_000; // NFR-1 image_questions_p95_s
 const DDOCS_DIR = path.resolve(__dirname, "../../../../../docs/tests/fixtures/kavach-docs");
@@ -67,17 +67,22 @@ const p95 = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.max(0, Math.ceil(0.95 * s.length) - 1)];
 };
+const pct = (xs: number[], q: number) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.max(0, Math.ceil(q * s.length) - 1)];
+};
 
 /**
- * elapsed = full answer (POST → final outcome); rowsReady = POST → the 202 provisional rows (AM-NFR1-ROWSFIRST, proposed)
+ * elapsed = full answer (POST → final outcome); rowsReady = POST → the 202 provisional rows (AM-NFR1-ROWSFIRST, adopted)
  * or, when rows were not sent first, the same as elapsed. With rows-first, a 202 is followed by the long-poll
  * GET /api/v1/query/{id}/result until the final status; `statuses` holds the FINAL status.
  */
-async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], questions: string[]): Promise<{ elapsed: number[]; rowsReady: number[]; statuses: number[]; provisional: number }> {
+async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], questions: string[]): Promise<{ elapsed: number[]; rowsReady: number[]; statuses: number[]; provisional: number; withdrawn: number }> {
   const elapsed: number[] = [];
   const rowsReady: number[] = [];
   const statuses: number[] = [];
   let provisional = 0;
+  let withdrawn = 0; // NFR-1 v3 reported: rows sent first, then the question failed (rows withdrawn)
   let next = 0;
   await Promise.all(
     cookies.map(async (cookie) => {
@@ -91,6 +96,7 @@ async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], question
           provisional++;
           const queryId = (res.json() as { queryId: string }).queryId;
           while (res.statusCode === 202) res = await qa.app.inject({ method: "GET", url: `/api/v1/query/${queryId}/result?waitMs=25000`, headers: { cookie } });
+          if (res.statusCode !== 200) withdrawn++;
         }
         elapsed.push(performance.now() - t0);
         rowsReady.push(tRows);
@@ -98,7 +104,7 @@ async function runLoad(qa: { app: QueryApp["app"] }, cookies: string[], question
       }
     }),
   );
-  return { elapsed, rowsReady, statuses, provisional };
+  return { elapsed, rowsReady, statuses, provisional, withdrawn };
 }
 
 beforeAll(async () => {
@@ -140,8 +146,8 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     await ensurePromptsSynced();
     const kavach = new Pool({ connectionString: testDb().apiUrl, max: 6 });
     // real shared gateway: masking, prompt versions, prediction log; provider from the environment only
-    // AM-NFR1-ROWSFIRST (proposed): KAVACH_ROWS_FIRST=true measures rows-ready p95 (the proposed NFR-1 SQL metric) and
-    // still prints the full-answer p95 (the current metric); off → the current metric only, asserted as today
+    // AM-NFR1-ROWSFIRST (adopted 2026-12-07): KAVACH_ROWS_FIRST=true measures rows-ready p95 (the NFR-1 v3 SQL metric; the gate runs with it on) and
+    // still prints the full-answer p95 (reported, not gated); off → the NFR-1 v2 end-to-end metric, asserted as before
     const rowsFirst = /^(true|1|on|yes)$/i.test((process.env.KAVACH_ROWS_FIRST ?? "").trim());
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query, rowsFirst }), {
       logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
@@ -151,7 +157,7 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
       const qa = { app } as QueryApp;
       const cookies: string[] = [];
       for (let i = 0; i < CONCURRENCY; i++) cookies.push((await login(qa, { u: `nfr1_${i}`, roles: ["ap_officer", "sp"], paths: ["ap.rng_guntur.dst_2814"] })).cookie);
-      const { elapsed, rowsReady, statuses, provisional } = await runLoad(qa, cookies, questions);
+      const { elapsed, rowsReady, statuses, provisional, withdrawn } = await runLoad(qa, cookies, questions);
       const sqlLog = await kavach.query(
         `SELECT latency_ms, (SELECT (t->'detail'->>'rowsReadyMs')::int FROM jsonb_array_elements(trace) t WHERE t->>'step' = 'ROWS_READY' LIMIT 1) AS rows_ready_ms
            FROM kavach.query_log WHERE user_id LIKE 'nfr1_%' AND route = 'SQL'`,
@@ -162,9 +168,10 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
       const pRowsLog = p95(sqlLog.rows.map((r) => (r.rows_ready_ms === null ? Number(r.latency_ms) : Number(r.rows_ready_ms))));
       console.log(`[NFR-1] ${statuses.length} SQL questions, ${CONCURRENCY} users: p95 ${Math.round(p)} ms (request), p95 ${pLog} ms (query_log.latency_ms); statuses ${JSON.stringify(statuses.reduce<Record<number, number>>((a, s) => ({ ...a, [s]: (a[s] ?? 0) + 1 }), {}))}`);
       console.log(`[NFR-1] rows-first ${rowsFirst ? "ON" : "off"}: rows-ready p95 ${Math.round(pRows)} ms (request), ${pRowsLog} ms (query_log ROWS_READY); full-answer p95 ${Math.round(p)} ms (request), ${pLog} ms (query_log); provisional 202s ${provisional}/${statuses.length}`);
+      console.log(`[NFR-1] full answer (reported, not gated): p50 ${Math.round(pct(elapsed, 0.5))} ms, p90 ${Math.round(pct(elapsed, 0.9))} ms, p95 ${Math.round(p)} ms; rows withdrawn ${withdrawn}`);
       expect(statuses.length).toBe(questions.length);
       if (rowsFirst) {
-        // proposed AM-NFR1-ROWSFIRST metric (pending operator sign-off): rows-ready p95 <= 15 s; full answer reported
+        // NFR-1 v3 (AM-NFR1-ROWSFIRST adopted 2026-12-07): rows-ready p95 <= 15 s; full answer reported, not gated
         expect(pRows).toBeLessThanOrEqual(SQL_P95_MS);
         expect(pRowsLog).toBeLessThanOrEqual(SQL_P95_MS);
       } else {

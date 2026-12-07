@@ -172,6 +172,10 @@ services:
       # review S5), and they only serve the cross-app sign-off delegation, which then reports the apps unavailable.
       # (LLD FR-007 §3.2 lists http:// values — docs/reviews/P19-escalation.md E-7.8)
       TRUST_PROXY: 172.30.19.10                               # AM-P12-TRUSTPROXY: kavach-proxy only
+      # AM-NFR1-ROWSFIRST (adopted 2026-12-07; NFR-1 v3): SQL questions answer 202 with the rows, the explanation follows
+      # from GET /api/v1/query/{id}/result. In-process outcome store: >1 api replica needs sticky routing for that route
+      # (a miss → 404 → the UI shows the stored record). Code default is false; the bundle turns it on.
+      KAVACH_ROWS_FIRST: ${KAVACH_ROWS_FIRST:-true}
       NODE_ENV: production
       PORT: "8086"
     volumes: [*db-ca-mount]

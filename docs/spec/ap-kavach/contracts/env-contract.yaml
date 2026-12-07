@@ -10,10 +10,11 @@ authority:
     §6 points to it. A variable read by code, deploy files or tests that is not listed here is a contract defect (closure rule).
 contract:
   id: CONTRACT-ENV
-  version: 12
+  version: 13
   source_requirement:
   - architecture.md §6
   - NFR-5
+  - AM-NFR1-ROWSFIRST adopted (v13, 2026-12-07 — operator decision; ENV-KAVACH_ROWS_FIRST active, set true by the kavach-demo deployment, code default false)
   depends_on: []
   status: active
   generated: '2026-12-02'
@@ -432,23 +433,29 @@ variables:
   version: 1
   source_requirement:
   - NFR-1
-  - AM-NFR1-ROWSFIRST (proposed)
+  - AM-NFR1-ROWSFIRST (adopted 2026-12-07)
   depends_on:
   - API-KAV-QUERY-001
   - API-KAV-QUERY-004
-  status: proposed
+  status: active
   name: KAVACH_ROWS_FIRST
   services:
   - kavach-api (KAVACH_MODE=api)
   kind: config
   required: optional
   default: 'false'
-  origin: phased-plan.yaml AM-NFR1-ROWSFIRST (operator approval 2026-12-07 to build and measure; adoption pending operator sign-off)
+  origin: phased-plan.yaml AM-NFR1-ROWSFIRST (operator approval 2026-12-07 to build and measure; ADOPTED 2026-12-07 by operator decision)
   description: 'true | 1 | on | yes turns "rows first" on: a SQL-route question answers POST /api/v1/query with 202 and a provisional body
     (outcome EXPLAINING, executed SQL + rows, answer / rationale null) as soon as EXECUTE finishes, and the final outcome is collected from
     GET /api/v1/query/{queryId}/result (registered only when on). Anything else or unset = off: today''s behaviour, no result route.
     Also read by scripts/dev-hybrid.ts and the NFR-1 perf case (rows-ready vs full-answer p95).'
   example: 'true'
+  deployment: 'Adopted 2026-12-07 (contract v13). The code default stays false so other callers and tests are unchanged; the KAVACH demo
+    deployment (deploy/kavach-demo/docker-compose.yml, kavach-api service, KAVACH_MODE=api) sets KAVACH_ROWS_FIRST=${KAVACH_ROWS_FIRST:-true},
+    and NFR-1 v3 (nfr-thresholds v8) is measured with it on (pipeline checks P13-X4 / P14-V-perf). The outcome store behind
+    GET /api/v1/query/{queryId}/result is in process (10 min TTL, <= 1000 entries): running more than one kavach-api replica requires sticky
+    routing (same replica as the POST) for that route; on a miss (other replica, restart, expiry) it returns 404 and kavach-ui falls back to the
+    stored record (GET /api/v1/query/{queryId}).'
 - id: ENV-LLM_HEDGE_ENABLED
   version: 1
   source_requirement:

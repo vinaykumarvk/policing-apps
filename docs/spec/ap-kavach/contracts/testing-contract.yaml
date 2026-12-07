@@ -4,11 +4,12 @@
 # services/analytics/tests/, e2e/tests/.
 contract:
   id: CONTRACT-TESTING
-  version: 9
+  version: 10
   source_requirement: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, "architecture.md §8"]
   depends_on: [CONTRACT-API, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES, CONTRACT-ERROR-TAXONOMY, CONTRACT-NFR-THRESHOLDS]
   status: active
   generated: 2026-12-02
+  # v10 (2026-12-07): TS-NFR-PERF-01 v2 runs with KAVACH_ROWS_FIRST=true (AM-NFR1-ROWSFIRST adopted; NFR-1 v3).
 
 harness:
   id: TH-DB-READY
@@ -136,7 +137,7 @@ suites:
   - {id: TS-AUDIT-01, version: 1, source_requirement: [NFR-5], depends_on: [SU-AUDIT-WRITER], status: active, fr: [FR-004, FR-006, FR-011, FR-012, FR-014], kind: integration, command: "npm --workspace apps/kavach-api run test -- audit", pass: "every operation with x-audit-action writes one audit_event with actor, action, resource, scope, outcome (ALLOWED/DENIED/ERROR) incl. denials; UPDATE/DELETE → AUDIT_APPEND_ONLY"}
   - {id: TS-GW-UNIT-01, version: 1, source_requirement: [BR-G2], depends_on: [SU-PII-MASKER, SU-GATEWAY-ROUTES], status: active, fr: [FR-004, FR-005, FR-006], kind: unit, command: "npm --workspace packages/api-core run test -- llm pii-masker", pass: "masker covers every PiiKind in en and te fixtures; gateway masks before provider call (spy); prompt version + input hash logged; existing PUDA NL query contract unchanged (regression test)"}
   - {id: TS-UI-A11Y-01, version: 1, source_requirement: [NFR-6, AC-011-4], depends_on: [], status: active, fr: [FR-004, FR-006, FR-008, FR-011, FR-012, FR-013, FR-014], kind: e2e, command: "npm run test:e2e:a11y (existing config extended with kavach-ui routes)", pass: "0 serious/critical axe violations; touch targets ≥ 2.75rem; no 320px horizontal overflow"}
-  - {id: TS-NFR-PERF-01, version: 1, source_requirement: [NFR-1], depends_on: [], status: active, fr: [FR-004, FR-005, FR-006], kind: performance, command: "npm --workspace apps/kavach-api run test:perf -- query-latency", pass: "NFR-1 p95 thresholds"}
+  - {id: TS-NFR-PERF-01, version: 2, source_requirement: [NFR-1, AM-NFR1-ROWSFIRST], depends_on: [], status: active, fr: [FR-004, FR-005, FR-006], kind: performance, command: "KAVACH_ROWS_FIRST=true npm --workspace apps/kavach-api run test:perf -- query-latency", pass: "NFR-1 v3 p95 thresholds (SQL rows-ready p95; full-answer p50/p90/p95 printed, not gated)"}
   - {id: TS-NFR-PERF-02, version: 1, source_requirement: [NFR-3], depends_on: [], status: active, fr: FR-011, kind: performance, command: "npm --workspace apps/kavach-api run test:load -- dashboards (autocannon, 100 connections)", pass: "NFR-3 p95 ≤ 2 s, error rate ≤ 1%"}
 
 e2e_config:

@@ -58,12 +58,17 @@ info:
     with the new kavachGetQueryResult (GET /api/v1/query/{queryId}/result, long-poll): 200 ANSWERED, or the same error the
     POST would have returned (503 LLM_UNAVAILABLE when the explanation fails — the provisional rows are then withdrawn,
     never presented as the answer). TraceStep gains ROWS_READY. No new error codes.
+    v13 (2026-12-07): AM-NFR1-ROWSFIRST ADOPTED by operator decision (2026-12-07). The v12 rows-first behaviour,
+    kavachGetQueryResult (API-KAV-QUERY-004, status active) and the EXPLAINING / ROWS_READY / rowsReadyMs / resultPath
+    additions are in force whenever KAVACH_ROWS_FIRST is on (env-contract ENV-KAVACH_ROWS_FIRST; code default false, the
+    kavach-demo deployment sets it true). NFR-1 v3 (nfr-thresholds v8) gates SQL questions on rows-ready p95. Schemas,
+    status codes and error codes unchanged from v12. The "PROPOSED" wording of v12 above is historical.
     - All timestamps are RFC 3339 UTC. Node paths are ltree strings (`ap.rng_guntur.dst_guntur…`).
     - Paths shared by several services declare path-level `servers`.
   x-contract:
     id: CONTRACT-API
-    version: 12
-    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004, AM-PPB005, "AM-NFR1-ROWSFIRST (proposed)"]
+    version: 13
+    source_requirement: [FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, NFR-5, AM-PPB004, AM-PPB005, "AM-NFR1-ROWSFIRST (adopted 2026-12-07)"]
     depends_on: [CONTRACT-ERROR-TAXONOMY, CONTRACT-AUTH-MATRIX, CONTRACT-STATE-MACHINES]
     status: active
 servers:
@@ -808,7 +813,7 @@ paths:
         Retrieval outage (AMB-06): a SQL-routable question is answered from SQL only and the response carries
         notices: [RETRIEVAL_UNAVAILABLE]; a DOCS-only question fails with 503 RETRIEVAL_UNAVAILABLE.
         Rate limit 20/min/user.
-        AM-NFR1-ROWSFIRST (proposed; only with KAVACH_ROWS_FIRST on; route SQL only — DOCS / BOTH unchanged): once EXECUTE
+        AM-NFR1-ROWSFIRST (adopted 2026-12-07; only with KAVACH_ROWS_FIRST on; route SQL only — DOCS / BOTH unchanged): once EXECUTE
         has finished the POST answers 202 with a provisional QueryResponse (outcome EXPLAINING, answer null, rationale
         null, sql, rows, rowCount, truncated, rowsReadyMs, resultPath). It is NOT an answer. ANSWER_RATIONALE runs after
         EXECUTE as before; the final outcome comes from kavachGetQueryResult. A question that fails before EXECUTE answers
@@ -819,7 +824,7 @@ paths:
       x-service: kavach-api
       x-auth: protected
       x-audit-action: query.run
-      x-contract: {id: API-KAV-QUERY-001, version: 4, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2", "AM-NFR1-ROWSFIRST (proposed)"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
+      x-contract: {id: API-KAV-QUERY-001, version: 4, source_requirement: [AC-004-1, AC-004-2, AC-004-3, AC-004-5, AC-004-6, AC-004-7, AC-005-1, AC-005-2, AC-005-3, NFR-1, "§5 row 1", "§5 row 2", "AM-NFR1-ROWSFIRST (adopted 2026-12-07)"], depends_on: [SU-SQL-VALIDATOR, SU-SCOPE-BINDER, SU-PII-MASKER, SU-GATEWAY-ROUTES, SU-NL-QUERY-HOOKS, INT-LLM-GATEWAY, INT-CCTNS-QUERY-DB], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, QUERY_REJECTED, LLM_UNAVAILABLE, RATE_LIMITED, INTERNAL_ERROR, RETRIEVAL_UNAVAILABLE, CCTNS_DB_UNAVAILABLE]
       requestBody:
         required: true
@@ -833,7 +838,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/QueryResponse"}
         "202":
-          description: "AM-NFR1-ROWSFIRST (proposed, KAVACH_ROWS_FIRST on, route SQL): provisional — rows ready, explanation in progress (outcome EXPLAINING, answer / rationale null). Collect the outcome from resultPath."
+          description: "AM-NFR1-ROWSFIRST (adopted 2026-12-07, KAVACH_ROWS_FIRST on, route SQL): provisional — rows ready, explanation in progress (outcome EXPLAINING, answer / rationale null). Collect the outcome from resultPath."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/QueryResponse"}
@@ -881,7 +886,7 @@ paths:
     servers: [{url: http://kavach-api:8086}]
     get:
       operationId: kavachGetQueryResult
-      summary: Final outcome of a question answered rows-first (AM-NFR1-ROWSFIRST, proposed; long-poll)
+      summary: Final outcome of a question answered rows-first (AM-NFR1-ROWSFIRST, adopted 2026-12-07; long-poll)
       description: |
         Registered only when KAVACH_ROWS_FIRST is on. Same authentication and authorisation as kavachAskQuestion
         (401; 403 FORBIDDEN / SCOPE_NOT_RESOLVED), then own-only: the question must have been asked by the caller under
@@ -896,7 +901,7 @@ paths:
       security: [{bearerAuth: []}, {cookieAuth: []}]
       x-service: kavach-api
       x-auth: protected
-      x-contract: {id: API-KAV-QUERY-004, version: 1, source_requirement: [NFR-1, AC-004-1, "§5 row 1", "AM-NFR1-ROWSFIRST (proposed)"], depends_on: [API-KAV-QUERY-001], status: proposed}
+      x-contract: {id: API-KAV-QUERY-004, version: 1, source_requirement: [NFR-1, AC-004-1, "§5 row 1", "AM-NFR1-ROWSFIRST (adopted 2026-12-07)"], depends_on: [API-KAV-QUERY-001], status: active}
       x-error-codes: [VALIDATION_ERROR, AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE, FORBIDDEN, SCOPE_NOT_RESOLVED, NOT_FOUND, LLM_UNAVAILABLE, INTERNAL_ERROR, CCTNS_DB_UNAVAILABLE]
       parameters:
         - {name: queryId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -4078,7 +4083,7 @@ components:
       type: object
       required: [step, startedAt, durationMs]
       properties:
-        step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK, ROWS_READY], description: "ROWS_READY (AM-NFR1-ROWSFIRST, proposed): zero-duration marker between EXECUTE and RATIONALE when the rows were sent first; detail {rowsReadyMs}"}
+        step: {type: string, enum: [ROUTE, DICTIONARY, NL_TO_SQL, VALIDATE, EXECUTE, RATIONALE, RETRIEVE, DOCS_ANSWER, MASK, ROWS_READY], description: "ROWS_READY (AM-NFR1-ROWSFIRST, adopted 2026-12-07): zero-duration marker between EXECUTE and RATIONALE when the rows were sent first; detail {rowsReadyMs}"}
         startedAt: {type: string, format: date-time}
         durationMs: {type: integer}
         detail: {type: object, description: "e.g. route decision + reason, sources retrieved with scores, row count. AM-NFR1-PAR: steps may overlap (startedAt / durationMs are actual values); ROUTE.detail.speculative {started: [step], discarded: [{step, state: completed|failed|aborted|running, durationMs}]} records work started ahead of need and thrown away (names, states, durations only). AM-NFR1-HEDGE: an LLM step whose gateway call was hedged carries hedge {hedged: true, winner: original|hedge|none, firedAfterMs}"}
@@ -4089,7 +4094,7 @@ components:
         queryId: {type: string, format: uuid}
         route: {type: string, enum: [SQL, DOCS, BOTH]}
         routeReason: {type: [string, "null"]}
-        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR, EXPLAINING], description: "EXPLAINING (AM-NFR1-ROWSFIRST, proposed): provisional 202 body only — rows ready, not an answer"}
+        outcome: {type: string, enum: [ANSWERED, QUERY_REJECTED, LLM_UNAVAILABLE, ERROR, EXPLAINING], description: "EXPLAINING (AM-NFR1-ROWSFIRST, adopted 2026-12-07): provisional 202 body only — rows ready, not an answer"}
         answer: {type: [string, "null"], description: "null only in a provisional (EXPLAINING) body"}
         sql: {type: [string, "null"], description: "the SQL actually executed"}
         rows: {type: array, maxItems: 200, items: {type: object}}
@@ -4104,8 +4109,8 @@ components:
         language: {type: string, enum: [en, te]}
         dataLabel: {type: string, const: synthetic}
         notices: {type: array, items: {type: string, enum: [RETRIEVAL_UNAVAILABLE]}, description: "non-fatal conditions shown with the answer (AMB-06)"}
-        rowsReadyMs: {type: integer, description: "AM-NFR1-ROWSFIRST (proposed): ms from the question to the rows; present when the rows were sent first (provisional and final bodies)"}
-        resultPath: {type: string, description: "AM-NFR1-ROWSFIRST (proposed): provisional body only — the kavachGetQueryResult path"}
+        rowsReadyMs: {type: integer, description: "AM-NFR1-ROWSFIRST (adopted 2026-12-07): ms from the question to the rows; present when the rows were sent first (provisional and final bodies)"}
+        resultPath: {type: string, description: "AM-NFR1-ROWSFIRST (adopted 2026-12-07): provisional body only — the kavachGetQueryResult path"}
     QueryHistoryItem:
       type: object
       required: [queryId, question, route, outcome, createdAt]
