@@ -1,0 +1,295 @@
+{
+  "catalogue": "adr006.conformance",
+  "notes": [
+    "Source: docs/adr/006-unified-police-platform-microservices.md D3 (identity), D5 (events), D6 (data), D7 (chassis), D8 (contracts) and the Migration table (hard_gate_phase). Service ids come from services.json, topics from events.json.",
+    "Evaluated by scripts/check-platform-conformance.mjs. Per service: not_applicable_when -> n/a; else the first rule whose condition holds; else otherwise. A rule may only return pass on positive evidence found in the repo; missing evidence is fail or unknown, never pass.",
+    "Phase 0 is REPORT mode: the baseline (docs/spec/adr006-p0/conformance-baseline.json) records today's gaps and nothing fails on them. From hard_gate_phase onward a later phase turns the requirement into a CI gate.",
+    "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners."
+  ],
+  "results": {
+    "pass": "The rule found positive evidence that the service meets the requirement.",
+    "fail": "The rule found evidence of a violation, or the required evidence is absent where the rule can decide.",
+    "n/a": "The requirement does not apply to this service (tier, language, role or producer set).",
+    "unknown": "A static rule cannot decide; needs a runtime or contract test (always the case for external repositories)."
+  },
+  "roles": {
+    "token-issuer": ["identity-postings"]
+  },
+  "scan": {
+    "backend_dir_pattern": "^(apps/[a-z0-9-]+-api|apps/platform-api)$",
+    "include_dirs": ["src", "migrations"],
+    "extensions": [".ts", ".mts", ".js", ".mjs", ".sql"],
+    "exclude_pattern": "(^|/)(__tests__|__fixtures__|node_modules|dist|testing)(/|$)|\\.(test|spec)\\.[a-z]+$|(^|/)test-[^/]*$"
+  },
+  "database_env_owners": {
+    "ANALYTICS_": "kavach",
+    "CCTNS_": "case-fir",
+    "DOPAMS_": "dopams",
+    "FORENSIC_": "forensic",
+    "KAVACH_": "kavach",
+    "MARTIN_": "kavach",
+    "SM_": "social-media"
+  },
+  "named_conditions": {
+    "authz-verifier-import": {
+      "source_matches": {
+        "pattern": "import\\s*\\{[^}]*\\b(?:verifyPlatformToken|verifyDelegationForExchange|createDelegationAuth)\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
+      }
+    },
+    "authz-signer-import": {
+      "source_matches": {
+        "pattern": "import\\s*\\{[^}]*\\b(?:mintLaunchToken|mintDelegationToken|mintExchangedDelegationToken)\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
+      }
+    },
+    "authz-jwks-publish": {
+      "source_matches": {
+        "pattern": "import\\s*\\{[^}]*\\bbuildJwks\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
+      }
+    },
+    "authz-verifier-pinned": {
+      "all_of": [
+        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "algorithms:\\s*\\[\\s*\"EdDSA\"\\s*\\]" } },
+        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\btyp:\\s*expectedTyp\\b" } },
+        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\bcreateRemoteJWKSet\\b" } }
+      ]
+    },
+    "local-token-handling": {
+      "any_of": [
+        { "source_matches": { "pattern": "new\\s+SignJWT\\s*\\(" } },
+        { "source_matches": { "pattern": "\\bjwt\\.(?:sign|verify)\\s*\\(" } },
+        { "source_matches": { "pattern": "\\bJWT_SECRET\\b" } },
+        { "source_matches": { "pattern": "import\\s*\\{[^}]*\\b(?:createAuthMiddleware|createAuthRoutes|authenticate)\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']" } }
+      ]
+    },
+    "local-login-route": {
+      "any_of": [
+        { "source_matches": { "pattern": "\\.(?:post|get|put|route)\\s*\\(\\s*[\"'`][^\"'`]*/(?:login|ldap|otp|mfa|password|refresh)(?:[/\"'`])" } },
+        { "source_matches": { "pattern": "import\\s*\\{[^}]*\\b(?:createAuthRoutes|authenticate)\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']" } }
+      ]
+    },
+    "local-session-state": {
+      "any_of": [
+        { "source_matches": { "pattern": "new\\s+SignJWT\\s*\\(" } },
+        {
+          "source_matches": {
+            "pattern": "create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?[\\w.\"]*(?:session|token_denylist|token_revocation)",
+            "flags": "i",
+            "files": "^(src/)?migrations/"
+          }
+        }
+      ]
+    },
+    "chassis-create-app": {
+      "source_matches": { "pattern": "import\\s*\\{[^}]*\\bcreateApp\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']" }
+    },
+    "health-routes": {
+      "any_of": [
+        {
+          "all_of": [
+            { "source_matches": { "pattern": "\\.get\\s*\\(\\s*[\"']/(?:health|healthz|livez)[\"']" } },
+            { "source_matches": { "pattern": "\\.get\\s*\\(\\s*[\"']/(?:ready|readyz)[\"']" } }
+          ]
+        },
+        {
+          "all_of": [
+            { "source_matches": { "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:health|healthz|livez)[\"']" } },
+            { "source_matches": { "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:ready|readyz)[\"']" } }
+          ]
+        },
+        {
+          "all_of": [
+            { "ref": "chassis-create-app" },
+            { "repo_file_matches": { "file": "packages/api-core/src/app-builder.ts", "pattern": "\\.get\\s*\\(\\s*\"/health\"" } },
+            { "repo_file_matches": { "file": "packages/api-core/src/app-builder.ts", "pattern": "\\.get\\s*\\(\\s*\"/ready\"" } }
+          ]
+        }
+      ]
+    },
+    "w3c-trace": {
+      "any_of": [
+        { "source_matches": { "pattern": "\\btraceparent\\b|[\"']@opentelemetry/" } },
+        {
+          "all_of": [
+            { "ref": "chassis-create-app" },
+            { "repo_file_matches": { "file": "packages/api-core/src/app-builder.ts", "pattern": "\\btraceparent\\b|[\"']@opentelemetry/" } }
+          ]
+        }
+      ]
+    },
+    "correlation-id": {
+      "source_matches": { "pattern": "x-correlation-id|\\bcorrelation_?id\\b", "flags": "i" }
+    }
+  },
+  "requirements": [
+    {
+      "id": "CF-TOKEN",
+      "title": "Platform token verification (JWKS, EdDSA, typ)",
+      "adr": ["D3", "D8"],
+      "statement": "The service verifies platform-api tokens only, through the @policing-platform/authz verifier (EdDSA pinned, explicit typ launch+jwt / dlg+jwt, keys from the platform JWKS) and accepts no locally minted token. The issuer (identity-postings) passes by minting with the authz EdDSA signer, publishing the JWKS and verifying with the same verifier.",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 1,
+      "gate_rationale": "Migration phase 1 (Single sign-on): every domain accepts only platform tokens.",
+      "detection": {
+        "rules": [
+          {
+            "when": {
+              "all_of": [
+                { "has_role": "token-issuer" },
+                { "ref": "authz-signer-import" },
+                { "ref": "authz-jwks-publish" },
+                { "ref": "authz-verifier-import" },
+                { "ref": "authz-verifier-pinned" }
+              ]
+            },
+            "result": "pass",
+            "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
+          },
+          { "when": { "has_role": "token-issuer" }, "result": "fail", "reason": "Issuer does not use all of the authz signer, buildJwks and the pinned authz verifier." },
+          { "when": { "ref": "local-token-handling" }, "result": "fail", "reason": "Service mints or verifies its own tokens (local JWT secret, SignJWT or the api-core local auth factory) alongside platform tokens." },
+          {
+            "when": { "all_of": [{ "ref": "authz-verifier-import" }, { "ref": "authz-verifier-pinned" }] },
+            "result": "pass",
+            "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+          }
+        ],
+        "otherwise": { "result": "fail", "reason": "No import of the @policing-platform/authz platform-token verifier." }
+      },
+      "external_obligation": "Verify platform tokens against the published JWKS with alg pinned to EdDSA, issuer platform-api, own audience and explicit typ; reject every other token (domains/iqw-api/src/middleware/platform_auth.py is the reference adapter)."
+    },
+    {
+      "id": "CF-NO-LOCAL-LOGIN",
+      "title": "No local login, session or credential state",
+      "adr": ["D3"],
+      "statement": "Only identity-postings authenticates users. Other services expose no login, LDAP, OTP, MFA, password or refresh routes, mint no session tokens and keep no session or token-revocation tables.",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 1,
+      "gate_rationale": "Migration phase 1 exit criterion: no /login route outside platform-api; per-app session tables dropped.",
+      "detection": {
+        "not_applicable_when": { "has_role": "token-issuer" },
+        "rules": [
+          { "when": { "ref": "local-login-route" }, "result": "fail", "reason": "Registers a local credential route (login/ldap/otp/mfa/password/refresh) or the api-core local login factory." },
+          { "when": { "ref": "local-session-state" }, "result": "fail", "reason": "Mints its own session tokens or migrates a session / token-revocation table." },
+          {
+            "when": { "all_of": [{ "ref": "authz-verifier-import" }, { "not": { "ref": "local-token-handling" } }] },
+            "result": "pass",
+            "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
+          }
+        ],
+        "otherwise": { "result": "unknown", "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated." }
+      },
+      "external_obligation": "Expose no login, session or user-credential endpoints and keep no user/session tables; every request is authenticated by a platform token."
+    },
+    {
+      "id": "CF-SCOPE",
+      "title": "Jurisdiction scope enforced from the token",
+      "adr": ["D3", "D6"],
+      "statement": "Jurisdiction scope (posting, hierarchy node) carried in the platform token is enforced on every query with the @policing-platform/authz scope helpers (isWithinScope, assertWithinScope, requireScope, evaluateAbac).",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 1,
+      "gate_rationale": "Migration phase 1: with one sign-on, scope must come from the platform token in every domain (ADR Context item 1: scope is enforced differently in each app).",
+      "detection": {
+        "rules": [
+          {
+            "when": {
+              "source_matches": {
+                "pattern": "import\\s*\\{[^}]*\\b(?:isWithinScope|assertWithinScope|requireScope|evaluateAbac)\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
+              }
+            },
+            "result": "pass",
+            "reason": "Imports an @policing-platform/authz scope-enforcement helper."
+          }
+        ],
+        "otherwise": { "result": "fail", "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code." }
+      },
+      "external_obligation": "Enforce the token's scope.nodes on every query with a middleware equivalent to the authz scope helpers."
+    },
+    {
+      "id": "CF-HEALTH",
+      "title": "Liveness and readiness endpoints",
+      "adr": ["D7", "D8"],
+      "statement": "The service answers GET /health (liveness) and GET /ready (readiness), directly or through the api-core chassis createApp.",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 3,
+      "gate_rationale": "Migration phase 3 (Chassis): health and readiness endpoints come from packages/api-core.",
+      "detection": {
+        "rules": [{ "when": { "ref": "health-routes" }, "result": "pass", "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)." }],
+        "otherwise": { "result": "fail", "reason": "No liveness and readiness route pair found." }
+      },
+      "external_obligation": "Serve GET /health and GET /ready with the platform health contract."
+    },
+    {
+      "id": "CF-TRACE",
+      "title": "W3C trace context and correlation id propagation",
+      "adr": ["D6", "D7", "D8"],
+      "statement": "The service accepts and propagates the W3C traceparent header (OpenTelemetry) and a correlation id on inbound requests, outbound calls and events.",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 7,
+      "gate_rationale": "Migration phase 7 (Operations) exit criterion: one trace follows a request from the shell to a Kafka consumer.",
+      "detection": {
+        "rules": [
+          { "when": { "all_of": [{ "ref": "w3c-trace" }, { "ref": "correlation-id" }] }, "result": "pass", "reason": "Handles traceparent / OpenTelemetry and a correlation id." },
+          { "when": { "not": { "ref": "w3c-trace" } }, "result": "fail", "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis." }
+        ],
+        "otherwise": { "result": "fail", "reason": "Trace context handled but no correlation id propagated." }
+      },
+      "external_obligation": "Accept and forward W3C traceparent / tracestate and the correlation id; export spans with OpenTelemetry."
+    },
+    {
+      "id": "CF-EVENT-ENVELOPE",
+      "title": "Platform event envelope on produced events",
+      "adr": ["D5", "D6", "D8"],
+      "statement": "Every event the service produces is wrapped in platform.event-envelope.v1 (event_id, event_key, schema, occurred_at, producer, correlation_id, actor, scope, data).",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 4,
+      "gate_rationale": "Migration phase 4 (Event backbone): outbox in every producer; legacy cctns.fir.v1 moves onto the envelope in phase 4 (events.json migrate_in_phase).",
+      "detection": {
+        "not_applicable_when": { "not": { "event_producer_of": "*" } },
+        "rules": [
+          { "when": { "source_matches": { "pattern": "platform\\.event-envelope\\.v1" } }, "result": "pass", "reason": "References the platform.event-envelope.v1 contract." }
+        ],
+        "otherwise": { "result": "fail", "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1." }
+      },
+      "external_obligation": "Publish only enveloped events that validate against schemas/platform.event-envelope.v1.json and the topic payload schema."
+    },
+    {
+      "id": "CF-AUDIT",
+      "title": "Audit events emitted as audit.event.v1",
+      "adr": ["D6", "D7"],
+      "statement": "The service emits its audit trail as audit.event.v1 events consumed by the Audit Ledger, instead of only writing a local audit table.",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 4,
+      "gate_rationale": "Migration phase 4: the Audit Ledger becomes a service fed by audit.event.v1 (services.json audit-ledger introduced_in_phase 4).",
+      "detection": {
+        "not_applicable_when": { "not": { "event_producer_of": "audit.event.v1" } },
+        "rules": [
+          { "when": { "source_matches": { "pattern": "[\"'`]audit\\.event\\.v1[\"'`]" } }, "result": "pass", "reason": "Produces to the audit.event.v1 topic." }
+        ],
+        "otherwise": { "result": "fail", "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic." }
+      },
+      "external_obligation": "Emit audit.event.v1 for every security-relevant action, with actor, scope and correlation id."
+    },
+    {
+      "id": "CF-NO-CROSS-DB",
+      "title": "No access to another service's database",
+      "adr": ["D6"],
+      "statement": "The service connects only to its own database or schema; it never reads another service's tables (enforced by DB roles in deploy/db-roles).",
+      "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
+      "hard_gate_phase": 4,
+      "gate_rationale": "Migration phase 4: Case/FIR owns CCTNS ingestion, so direct reads of CCTNS data from domain services end; D6 single-owner data.",
+      "detection": {
+        "rules": [
+          { "when": { "database_env": "foreign" }, "result": "fail", "reason": "References a database URL env var owned by another catalogue service (database_env_owners)." },
+          { "when": { "database_env": "own_only" }, "result": "pass", "reason": "Every owned database URL env var it references belongs to this service." }
+        ],
+        "otherwise": { "result": "unknown", "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is." }
+      },
+      "external_obligation": "Use only the service's own database credentials; obtain other services' data through APIs or events."
+    }
+  ],
+  "external_contract": {
+    "applies_to": "origin.kind == external-repo",
+    "verified_by": "Contract tests in the external repository's CI (ADR-006 D8; Migration phase 6: contract tests green in both external repos).",
+    "baseline_result": "unknown",
+    "reason": "External repositories are not in this checkout and there is no network access; each requirement's external_obligation is the contract they must meet."
+  }
+}
