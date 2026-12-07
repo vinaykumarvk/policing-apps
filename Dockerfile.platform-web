@@ -32,6 +32,8 @@ COPY --from=build /app/apps/platform-web/dist/ /usr/share/nginx/html/
 
 # Custom nginx config: SPA routing + platform-api reverse proxy + Cloud Run PORT
 COPY nginx.platform.conf /etc/nginx/templates/default.conf.template
+# AP KAVACH routes (optional): rendered only when KAVACH_UI_HOST and KAVACH_API_HOST are set (AM-CLOUDRUN-ROUTES)
+COPY nginx.platform-kavach.conf /etc/nginx/templates/kavach-routes.inc.template
 
 # PLATFORM_API_HOST must be set at deploy time to the platform-api Cloud Run hostname
 ENV PORT=8080
@@ -41,4 +43,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-8080}/ || exit 1
 
-CMD ["sh", "-c", "envsubst '$PORT $PLATFORM_API_HOST' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+CMD ["sh", "-c", "envsubst '$PORT $PLATFORM_API_HOST' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && if [ -n \"$KAVACH_UI_HOST\" ] && [ -n \"$KAVACH_API_HOST\" ]; then envsubst '$KAVACH_UI_HOST $KAVACH_API_HOST' < /etc/nginx/templates/kavach-routes.inc.template > /etc/nginx/conf.d/kavach-routes.inc; else : > /etc/nginx/conf.d/kavach-routes.inc; fi && exec nginx -g 'daemon off;'"]
