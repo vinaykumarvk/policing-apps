@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://policing-platform.local/schemas/adr006-p0/inventory.schema.json",
+  "title": "ADR-006 Phase 0 current-state inventory (P0-01)",
+  "description": "Output of `node scripts/adr006-inventory.mjs`. Required shape from docs/spec/adr006-p0/phased-plan.yaml P0-01; extra fields are allowed only where declared here. All paths are repo-relative; no timestamps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generator", "adr", "context_map", "scope", "services", "auth_surfaces", "databases", "database_servers",
+    "scope_enforcement", "shared_identifiers", "http_calls", "topics",
+    "messaging", "duplicates", "core_entities", "fixture_reads", "app_registry", "shared_libs", "adr_fact_checks"
+  ],
+  "properties": {
+    "generator": { "const": "scripts/adr006-inventory.mjs" },
+    "adr": { "$ref": "#/$defs/relPath" },
+    "context_map": {
+      "description": "ADR-006 Context item (1-7) -> inventory fields that record it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "1-one-login-per-app", "2-one-ui-per-app", "3-point-to-point-coupling", "4-duplicated-core-data",
+        "5-copied-service-plumbing", "6-no-live-cross-app-view", "7-shared-domain-libraries"
+      ],
+      "properties": {
+        "1-one-login-per-app": { "$ref": "#/$defs/fieldList" },
+        "2-one-ui-per-app": { "$ref": "#/$defs/fieldList" },
+        "3-point-to-point-coupling": { "$ref": "#/$defs/fieldList" },
+        "4-duplicated-core-data": { "$ref": "#/$defs/fieldList" },
+        "5-copied-service-plumbing": { "$ref": "#/$defs/fieldList" },
+        "6-no-live-cross-app-view": { "$ref": "#/$defs/fieldList" },
+        "7-shared-domain-libraries": { "$ref": "#/$defs/fieldList" }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["included", "excluded", "test_paths_ignored"],
+      "properties": {
+        "included": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "reason"],
+            "properties": { "path": { "$ref": "#/$defs/relPath" }, "reason": { "type": "string", "minLength": 10 } }
+          }
+        },
+        "test_paths_ignored": { "type": "string", "minLength": 1 }
+      }
+    },
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path", "kind", "languages"],
+        "properties": {
+          "id": { "description": "Directory name (e.g. kavach-api) or, for kind=external, the repo name.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+          "path": { "$ref": "#/$defs/relPath" },
+          "kind": { "enum": ["api", "platform", "ui", "simulator", "domain-adapter", "sidecar", "external"] },
+          "languages": { "type": "array", "uniqueItems": true, "items": { "enum": ["ts", "python"] } },
+          "dockerfile": { "anyOf": [{ "$ref": "#/$defs/relPath" }, { "type": "null" }] },
+          "workspaces": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "stub": { "type": "boolean" },
+          "repo": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+          "application": { "type": "string", "minLength": 1 },
+          "deployed_as": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+          "in_repo_adapters": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "source": { "$ref": "#/$defs/sourceRef" },
+          "corroborated_by": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "frameworks": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^(@[a-z0-9-]+/)?[a-z0-9-]+$" } }
+        },
+        "if": { "type": "object", "properties": { "kind": { "const": "external" } }, "required": ["kind"] },
+        "then": { "type": "object", "properties": { "repo": true, "source": true }, "required": ["repo", "source"] },
+        "else": { "type": "object", "properties": { "dockerfile": true, "workspaces": true, "frameworks": true }, "required": ["dockerfile", "workspaces", "frameworks"] }
+      }
+    },
+    "auth_surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "file", "kind", "detail"],
+        "properties": {
+          "service": { "$ref": "#/$defs/serviceId" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "kind": { "enum": ["auth-module", "route", "session-table", "shared-auth-factory"] },
+          "detail": { "type": "string", "minLength": 1 },
+          "line": { "$ref": "#/$defs/line" }
+        }
+      }
+    },
+    "databases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "name", "source"],
+        "properties": {
+          "service": { "$ref": "#/$defs/serviceId" },
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "source": { "$ref": "#/$defs/sourceRef" },
+          "compose_service": { "$ref": "#/$defs/serviceId" },
+          "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "role": { "enum": ["client", "migrator", "database-container"] },
+          "resolved_from": { "$ref": "#/$defs/sourceRef" }
+        }
+      }
+    },
+    "database_servers": {
+      "description": "Postgres servers declared in compose files (image or *-db build context such as deploy/kavach-db).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["compose_service", "image", "build", "dockerfile", "source"],
+        "properties": {
+          "compose_service": { "$ref": "#/$defs/serviceId" },
+          "image": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+          "build": { "anyOf": [{ "$ref": "#/$defs/relPath" }, { "type": "null" }] },
+          "dockerfile": { "anyOf": [{ "$ref": "#/$defs/relPath" }, { "type": "null" }] },
+          "source": { "$ref": "#/$defs/sourceRef" }
+        }
+      }
+    },
+    "scope_enforcement": {
+      "description": "Backend modules dedicated to jurisdiction / scope filtering; equal sha256 prefixes = identical copies.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "file", "mechanism", "sha256"],
+        "properties": {
+          "service": { "$ref": "#/$defs/serviceId" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "mechanism": { "type": "string", "pattern": "^(other|(token-scope|sql-filter)(,(token-scope|sql-filter))*)$" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+        }
+      }
+    },
+    "shared_identifiers": {
+      "description": "Migration columns that would carry a cross-app person/entity id; empty = none found.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "column", "file", "line"],
+        "properties": {
+          "service": { "$ref": "#/$defs/serviceId" },
+          "column": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "line": { "$ref": "#/$defs/line" }
+        }
+      }
+    },
+    "http_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["env", "file", "kind"],
+        "properties": {
+          "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "kind": { "enum": ["service", "identity", "infrastructure", "external"] },
+          "service": { "$ref": "#/$defs/serviceId" },
+          "target": { "anyOf": [{ "$ref": "#/$defs/serviceId" }, { "type": "null" }] },
+          "line": { "$ref": "#/$defs/line" }
+        }
+      }
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic", "file"],
+        "properties": {
+          "topic": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]*$" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "constant": { "anyOf": [{ "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }, { "type": "null" }] },
+          "line": { "$ref": "#/$defs/line" },
+          "dlq": { "type": "boolean" },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file", "owner", "role"],
+              "properties": {
+                "file": { "$ref": "#/$defs/relPath" },
+                "owner": { "$ref": "#/$defs/serviceId" },
+                "role": { "type": "string", "pattern": "^(consumer|producer|admin|reference)(,(consumer|producer|admin))*$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "messaging": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner", "file", "library"],
+        "properties": {
+          "owner": { "$ref": "#/$defs/serviceId" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "library": { "enum": ["kafkajs", "bullmq", "amqplib", "nats"] },
+          "used_by": { "description": "For library-owned code: backends that import its exports.", "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/serviceId" } }
+        }
+      }
+    },
+    "duplicates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file_name", "services", "identical"],
+        "properties": {
+          "file_name": { "type": "string", "pattern": "^[^/]+$" },
+          "path": { "description": "Path relative to each service root.", "$ref": "#/$defs/relPath" },
+          "services": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/serviceId" } },
+          "identical": { "type": "boolean" },
+          "variants": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "core_entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entity", "service", "table", "file"],
+        "properties": {
+          "entity": { "enum": ["person", "phone", "fir", "evidence", "case", "extracted_entity", "user", "posting"] },
+          "service": { "$ref": "#/$defs/serviceId" },
+          "table": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)?$" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "line": { "$ref": "#/$defs/line" }
+        }
+      }
+    },
+    "fixture_reads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service", "file", "fixture"],
+        "properties": {
+          "service": { "$ref": "#/$defs/serviceId" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "fixture": { "$ref": "#/$defs/relPath" },
+          "line": { "$ref": "#/$defs/line" }
+        }
+      }
+    },
+    "app_registry": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["app_id", "launch_url", "file"],
+        "properties": {
+          "app_id": { "$ref": "#/$defs/serviceId" },
+          "launch_url": { "type": "string", "pattern": "^/" },
+          "file": { "$ref": "#/$defs/relPath" },
+          "line": { "$ref": "#/$defs/line" },
+          "hosted_in_platform_web": { "type": "boolean" }
+        }
+      }
+    },
+    "shared_libs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["package", "importers"],
+        "properties": {
+          "package": { "type": "string", "pattern": "^(@[a-z0-9-]+/)?[a-z0-9-]+$" },
+          "path": { "$ref": "#/$defs/relPath" },
+          "importers": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "import_sites": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "declared_in": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } },
+          "copied_by_dockerfiles": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/relPath" } }
+        }
+      }
+    },
+    "adr_fact_checks": {
+      "description": "ADR-006 Context items 1-7 re-stated as predicates over this inventory; holds=false marks ADR text that the repo does not support.",
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item", "claim", "holds", "evidence"],
+        "properties": {
+          "item": { "type": "integer", "minimum": 1, "maximum": 7 },
+          "claim": { "type": "string", "minLength": 10 },
+          "holds": { "type": "boolean" },
+          "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "relPath": {
+      "description": "Repo-relative POSIX path: no leading slash, no drive letter, no '..' segments.",
+      "type": "string",
+      "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!.*(^|/)\\.\\.(/|$))[^\\s\\\\]+$"
+    },
+    "sourceRef": { "type": "string", "pattern": "^(?![/\\\\])(?!.*(^|/)\\.\\.(/|$))[^\\s\\\\]+:[0-9]+$" },
+    "serviceId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$" },
+    "line": { "type": "integer", "minimum": 1 },
+    "fieldList": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+  }
+}
