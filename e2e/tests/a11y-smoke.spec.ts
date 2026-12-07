@@ -24,6 +24,8 @@ test.describe("Accessibility smoke", () => {
 
   test("entry screen supports keyboard focus progression", async ({ page }) => {
     await page.goto("/");
+    // wait until the app has rendered (as the axe test does); pressing Tab on the empty shell left focus on BODY (flaky)
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await page.keyboard.press("Tab");
 
     const activeElement = await page.evaluate(() => {
