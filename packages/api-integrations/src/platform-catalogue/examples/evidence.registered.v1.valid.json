@@ -1,0 +1,27 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000005",
+  "event_key": "9d3c1c52-1111-4222-8333-000000000010:1",
+  "schema": "evidence.registered.v1",
+  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "producer": "evidence",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "officer:1042",
+    "kind": "user"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "district:guntur",
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "evidence_id": "9d3c1c52-1111-4222-8333-000000000010",
+    "evidence_kind": "digital",
+    "fir_id": 104231,
+    "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seized_at": "2026-11-30T09:00:00.000Z"
+  }
+}

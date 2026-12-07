@@ -1,0 +1,133 @@
+{
+  "catalogue": "adr006.events",
+  "envelope_ref": "schemas/platform.event-envelope.v1.json",
+  "notes": [
+    "ADR-006 D5 initial event catalogue. Producers and consumers are services.json ids; schema_ref is relative to platform-catalogue/.",
+    "envelope platform: the event is a platform.event-envelope.v1 whose data validates against schema_ref and whose schema equals the topic. envelope legacy: the event is validated by schema_ref as a whole (no envelope) until migrate_in_phase.",
+    "key: dotted path of the field used as the Kafka message key (partition and per-key ordering). Every topic has a DLQ named <topic>.dlq (D5).",
+    "Payloads are minimal and id-based: they carry ids, classification and enum fields only; consumers fetch detail from the owning service (D6)."
+  ],
+  "retention_classes": [
+    { "id": "audit", "kafka_retention_days": 90, "rationale": "Transport to the Audit Ledger, which is the durable system of record; covers a ledger outage and reprocessing window." },
+    { "id": "replay", "kafka_retention_days": 365, "rationale": "Facts that read models and search indexes are rebuilt from (D6 CQRS), so a full rebuild is possible without the producer." },
+    { "id": "standard", "kafka_retention_days": 30, "rationale": "Operational signals whose consumers act on them promptly; replay beyond a month has no use." }
+  ],
+  "topics": [
+    {
+      "topic": "cctns.fir.v1",
+      "description": "Thin change notification for one committed FIR version (existing KAVACH connector event).",
+      "producers": ["case-fir"],
+      "consumers": ["dopams", "entity-registry", "kavach", "read-models", "search"],
+      "schema_ref": "../connectors/schemas/cctns.fir.v1.json",
+      "envelope": "legacy",
+      "migrate_in_phase": 4,
+      "key": "event_key",
+      "retention": "replay",
+      "dlq": "cctns.fir.v1.dlq"
+    },
+    {
+      "topic": "entity.resolved.v1",
+      "description": "A canonical entity was created, updated or merged by the Entity Registry.",
+      "producers": ["entity-registry"],
+      "consumers": ["dopams", "forensic", "iqw", "kavach", "knowledge", "read-models", "search", "social-media"],
+      "schema_ref": "schemas/topics/entity.resolved.v1.json",
+      "envelope": "platform",
+      "key": "data.entity_id",
+      "retention": "replay",
+      "dlq": "entity.resolved.v1.dlq"
+    },
+    {
+      "topic": "entity.linked.v1",
+      "description": "A link between two canonical entities was asserted or retracted by the Entity Registry.",
+      "producers": ["entity-registry"],
+      "consumers": ["dopams", "forensic", "iqw", "kavach", "knowledge", "read-models", "search", "social-media"],
+      "schema_ref": "schemas/topics/entity.linked.v1.json",
+      "envelope": "platform",
+      "key": "data.link_id",
+      "retention": "replay",
+      "dlq": "entity.linked.v1.dlq"
+    },
+    {
+      "topic": "evidence.registered.v1",
+      "description": "A new evidence item was registered.",
+      "producers": ["evidence"],
+      "consumers": ["audit-ledger", "dopams", "forensic"],
+      "schema_ref": "schemas/topics/evidence.registered.v1.json",
+      "envelope": "platform",
+      "key": "data.evidence_id",
+      "retention": "replay",
+      "dlq": "evidence.registered.v1.dlq"
+    },
+    {
+      "topic": "evidence.custody.v1",
+      "description": "A chain-of-custody event was appended for an evidence item (ordered per evidence_id).",
+      "producers": ["evidence"],
+      "consumers": ["audit-ledger", "dopams", "forensic"],
+      "schema_ref": "schemas/topics/evidence.custody.v1.json",
+      "envelope": "platform",
+      "key": "data.evidence_id",
+      "retention": "replay",
+      "dlq": "evidence.custody.v1.dlq"
+    },
+    {
+      "topic": "forensic.finding.v1",
+      "description": "A forensic analysis finding; replaces the dopams-sync.ts HTTP push from forensic-api to dopams-api.",
+      "producers": ["forensic"],
+      "consumers": ["dopams", "entity-registry"],
+      "schema_ref": "schemas/topics/forensic.finding.v1.json",
+      "envelope": "platform",
+      "key": "data.finding_id",
+      "retention": "replay",
+      "dlq": "forensic.finding.v1.dlq"
+    },
+    {
+      "topic": "social.post.flagged.v1",
+      "description": "A collected social media post was flagged for review.",
+      "producers": ["social-media"],
+      "consumers": ["dopams", "entity-registry", "kavach"],
+      "schema_ref": "schemas/topics/social.post.flagged.v1.json",
+      "envelope": "platform",
+      "key": "data.post_id",
+      "retention": "replay",
+      "dlq": "social.post.flagged.v1.dlq"
+    },
+    {
+      "topic": "alert.raised.v1",
+      "description": "A domain service raised an alert.",
+      "producers": ["dopams", "forensic", "iqw", "kavach", "knowledge", "social-media"],
+      "consumers": ["notifications", "read-models"],
+      "schema_ref": "schemas/topics/alert.raised.v1.json",
+      "envelope": "platform",
+      "key": "data.alert_id",
+      "retention": "standard",
+      "dlq": "alert.raised.v1.dlq"
+    },
+    {
+      "topic": "audit.event.v1",
+      "description": "An auditable action by any service. Audit Ledger consumes it and is not itself a producer (it is the sink).",
+      "producers": [
+        "ai-gateway",
+        "case-fir",
+        "documents-ocr",
+        "dopams",
+        "entity-registry",
+        "evidence",
+        "forensic",
+        "identity-postings",
+        "iqw",
+        "kavach",
+        "knowledge",
+        "notifications",
+        "read-models",
+        "search",
+        "social-media"
+      ],
+      "consumers": ["audit-ledger"],
+      "schema_ref": "schemas/topics/audit.event.v1.json",
+      "envelope": "platform",
+      "key": "data.audit_id",
+      "retention": "audit",
+      "dlq": "audit.event.v1.dlq"
+    }
+  ]
+}
