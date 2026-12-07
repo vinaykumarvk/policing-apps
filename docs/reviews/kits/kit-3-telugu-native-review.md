@@ -52,6 +52,14 @@ way.
 **Never use the SEALED or MIXED sets** (`sealed.v1.json`, `mixed.v1.json`) for this review. They are held-back test
 sets and must not be shown to anyone who might later tune the system. Their own Telugu review, which the done report
 §8 item 3 mentions, is a separate operator task under the held-back-set custody rules and is not covered here.
+Rules for that separate review (added 2026-12-07):
+- A different native reader from the one who does this kit, who signs that they will not work on prompts, dictionaries
+  or question sets for KAVACH afterwards.
+- The operator prints or shows only the Telugu question text of `sealed.v1.json` / `mixed.v1.json` on a machine they
+  control. No copy leaves it, and nothing goes into the repository, a shared drive or a chat tool.
+- The reader marks each question "natural / awkward / wrong", with a corrected wording for the last two.
+- The result file `docs/reviews/kavach-telugu-heldback-review-<YYYY-MM-DD>.md` holds only counts and question ids,
+  never question text. Corrections are applied by the operator, who then re-records the set's sha256 in the manifest.
 
 ## 5. Step-by-step
 
@@ -136,8 +144,8 @@ English twin question shows the intent. The questions contain synthetic names an
   bash docs/spec/ap-kavach/pipeline/checks/lib/eval-env.sh down
   ```
 
-  `dev-hybrid.ts` refuses the SEALED and MIXED files. It writes each answer (`results[].answer`) into the JSON, cut at
-  400 characters. For a full answer, use source 1 or 3.
+  `dev-hybrid.ts` refuses the SEALED and MIXED files. It writes each answer (`results[].answer`) into the JSON in full
+  (the 400-character cut was removed on 2026-12-07).
   (`eval-env.sh up` loads the held-back sets into its throwaway database for other checks; this kit never reads them.)
 - **Source 3 — the KAVACH screen.** On the demo VM or a test instance, sign in, switch the language to Telugu, ask the
   Telugu questions above, and take screenshots of the answers.

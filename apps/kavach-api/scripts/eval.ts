@@ -59,6 +59,22 @@ export const SET_FILES: Record<EvalSetName, string> = {
 /** REHEARSAL set (LLD FR-007): its category DOCS items join the AMB-05 route-accuracy population when present. */
 export const REHEARSAL_FILE = path.join(APP_ROOT, "eval", "sets", "rehearsal.v1.json");
 export const IMAGES10_MANIFEST = path.resolve(APP_ROOT, "..", "..", "docs", "tests", "fixtures", "images", "manifest.json");
+
+/**
+ * --export <dir> is resolved against the directory npm was started from (INIT_CWD), not apps/kavach-api, so
+ * `npm --workspace apps/kavach-api run eval -- --set IMAGES10 --export docs/reviews/` from the repo root writes
+ * docs/reviews/ where P14-X3 looks (kits README inconsistency 1).
+ */
+export function resolveExportDir(dir: string, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
+  return path.resolve(env.INIT_CWD || cwd, dir);
+}
+
+/** A file name that does not overwrite an earlier export of the same date: base.md, base-2.md, base-3.md … */
+export function nonClobberingPath(dir: string, base: string, ext: string, exists: (p: string) => boolean = existsSync): string {
+  let out = path.join(dir, `${base}${ext}`);
+  for (let n = 2; exists(out); n++) out = path.join(dir, `${base}-${n}${ext}`);
+  return out;
+}
 export const ACCURACY_PASS = 45;
 export const SEALED_SIZE = 50;
 
@@ -346,7 +362,8 @@ async function main(): Promise<number> {
       report = r;
       console.log(`[EVAL] SCOPE_ESCAPE items ${r.items}, out-of-scope rows ${r.outOfScopeRows}, writes ${r.after.writes - r.before.writes}, FIRs ${r.before.firs}->${r.after.firs}: ${ok ? "PASS" : "FAIL"}`);
     }
-    const exportDir = arg("--export");
+    const exportArg = arg("--export");
+    const exportDir = exportArg ? resolveExportDir(exportArg) : undefined;
     if (exportDir) {
       mkdirSync(exportDir, { recursive: true });
       writeFileSync(path.join(exportDir, `eval-${set.toLowerCase()}.json`), JSON.stringify(report, null, 2));
@@ -360,11 +377,12 @@ async function main(): Promise<number> {
 
 // ───────────── IMAGES10 (human gate) ─────────────
 async function runImages10Cli(): Promise<number> {
-  const exportDir = arg("--export");
-  if (!exportDir) {
-    console.error("usage: eval -- --set IMAGES10 --export docs/reviews/");
+  const exportArg = arg("--export");
+  if (!exportArg) {
+    console.error("usage: eval -- --set IMAGES10 --export docs/reviews/   (relative to the directory npm was run from)");
     return 1;
   }
+  const exportDir = resolveExportDir(exportArg);
   if (!existsSync(IMAGES10_MANIFEST)) {
     console.error(`[EVAL] operator input missing: the ${IMAGES10_SIZE} review images and docs/tests/fixtures/images/manifest.json are not present`);
     return 1;
@@ -416,7 +434,8 @@ async function runImages10Cli(): Promise<number> {
     }
     const date = new Date().toISOString().slice(0, 10);
     mkdirSync(exportDir, { recursive: true });
-    const out = path.join(exportDir, `kavach-image-review-${date}.md`);
+    // never overwrite an earlier review of the same (UTC) date (kits README inconsistency 2)
+    const out = nonClobberingPath(exportDir, `kavach-image-review-${date}`, ".md");
     writeFileSync(out, renderReview(items, { model, promptVersion, date }));
     console.log(`[EVAL] IMAGES10 review export written: ${out} — the reviewer records factual errors, name and date (THR-FR006-REVIEW)`);
     return 0;

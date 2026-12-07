@@ -17,7 +17,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 | A2 | TLS 1.3 only, 80 → 308 (AC-015-1, TC-082/083) | on the VM: `testssl.sh --protocols <host>:443`; `curl -si http://<host>/api/v1/auth/config` | config: verified (`nginx -t`, local handshake probe: 1.3 negotiated, 1.2/1.1/1.0 refused); **VM run: operator (P19-X4)** |
 | A3 | Demo TLS certificate | operator-provided `tls/tls.crt` + `tls.key` (never committed) | **operator** |
 | A4 | No Timescale-licence feature (AC-015-3, AT-FR015-16) | `node scripts/check-timescale-apache.mjs` (P19-X2); on the VM `SHOW timescaledb.license` = `apache`, continuous aggregates = 0 (`health-report.sh`) | static: verified; runtime: bundle-init refuses a non-apache licence; VM: **operator** |
-| A5 | AES-256 LUKS2 data disk (AMB-20, CAV-009, AT-FR015-19) | `sudo deploy/kavach-demo/scripts/check-disk-encryption.sh` → exit 0; attach output to `docs/reviews/<date>-disk-encryption.md` with host, reviewer, date | script logic tested with stubs (`tests/check-disk-encryption.test.sh`); **VM run: operator (P19-X5)** |
+| A5 | AES-256 LUKS2 data disk (AMB-20, CAV-009, AT-FR015-19) | `sudo /usr/local/sbin/kavach-check-disk-encryption` (root-owned copy of `scripts/check-disk-encryption.sh`, kit 5 §5.6) → exit 0; attach output to `docs/reviews/kavach-disk-encryption-<YYYY-MM-DD>.md` with host, reviewer, date | script logic tested with stubs (`tests/check-disk-encryption.test.sh`); **VM run: operator (P19-X5)** |
 | A6 | Field encryption of image storage keys (AT-FR015-18, WP-9) | P14 (TC-087) + `PII_ENCRYPTION_KEY` set by gen-env.sh | verified in P14; bundle wires the key |
 | A7 | Audit append-only (NFR-5, WP-10) | runtime logins DML-only (bundle-init TC-007-07: no runtime login owns a table); `kavach.audit_event` trigger | verified (P02/P11/P12 + P19 TC-007-07) |
 | A8 | Every new endpoint authenticated + audited (AT-FR015-20) | P19 adds **no** HTTP endpoint (CLI + bundle only) | n/a — verified by diff |
@@ -85,10 +85,14 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 2. Provision the AMB-10 VM; LUKS2 data disk (README §3); Docker (§4); firewall 443/80 only.
 3. Demo host DNS name + TLS certificate into `deploy/kavach-demo/tls/`.
 4. `./gen-env.sh <host>`; LLM key(s) in `.env` (shell/`.env` only, never committed); enrol the admin TOTP.
-5. `./install.sh --with-alt --dry-run-no 1`; `./health-report.sh` → HEALTHY; `sudo scripts/check-disk-encryption.sh` → exit 0
-   and file `docs/reviews/<date>-disk-encryption.md`.
+5. `./install.sh --with-alt --dry-run-no 1`; `./health-report.sh` → HEALTHY; `sudo install -o root -g root -m 0755 scripts/check-disk-encryption.sh /usr/local/sbin/kavach-check-disk-encryption`;
+   `sudo /usr/local/sbin/kavach-check-disk-encryption` → exit 0 and file `docs/reviews/kavach-disk-encryption-<YYYY-MM-DD>.md`.
 6. `testssl.sh --protocols <host>:443` and `curl -si http://<host>/` → record; then run the P19 check on the VM with
-   `P19_DEMO_HOST=<host> P19_ON_DEMO_VM=1` (passwordless sudo for `check-disk-encryption.sh` only).
+   `P19_DEMO_HOST=<host> P19_ON_DEMO_VM=1` (passwordless sudo for `/usr/local/sbin/kavach-check-disk-encryption` only).
+   **The P19 check is not Docker-only:** the same run re-executes every phase check (P19-X6), so the VM needs the
+   developer toolchain too: git, Node 22 + npm (`npm ci`), Python 3 + `pip-licenses`, Playwright browsers, Docker for
+   the throwaway test databases, `testssl.sh`, and the LLM key in the shell for P13/P14/P17. Port 8090 may collide
+   with the CCTNS simulator test (set `CCTNS_SIM_PORT`). See kit 5 for the checklist.
 7. Create `rehearsal.analyst` + TOTP; write `run/rehearsal-credentials.json` (README §9).
 8. Freeze the question sets (README §10): REHEARSAL expected rows on D-SIM-100K, corpus sha256s, six images, Telugu review.
 9. Dry run 1: rehearsal REHEARSAL + alternate schema; presentation scoring by the reviewers.

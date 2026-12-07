@@ -87,7 +87,7 @@ Verify, after the bundle is installed (the check looks at the bundle's named vol
 sudo cryptsetup luksDump /dev/<disk> | grep -E '^Version|cipher:|Key:'     # Version: 2, cipher aes-xts-plain64, Key: 512 bits
 lsblk -o NAME,TYPE,FSTYPE,MOUNTPOINT /dev/<disk>                            # crypt device mounted on /srv/kavach
 docker info -f '{{.DockerRootDir}}'                                         # /srv/kavach/docker
-sudo bash deploy/kavach-demo/scripts/check-disk-encryption.sh; echo "exit $?"   # must print "ok" for every path and exit 0
+sudo /usr/local/sbin/kavach-check-disk-encryption; echo "exit $?"   # must print "ok" for every path and exit 0
 ```
 
 `check-disk-encryption.sh` checks the Docker root and the volumes `kavach-demo_kavach_pgdata`,
@@ -136,22 +136,24 @@ P19-X4 passes when its log has a "TLS 1.3 … offered" line and every "SSLv2/SSL
 
 ### 5.6 Run the P19 check on the VM (X4 + X5 together)
 
-`p19.sh` runs X5 as `sudo -n bash deploy/kavach-demo/scripts/check-disk-encryption.sh`, **from the repository root**,
-non-interactively (`-n`: it fails instead of asking for a password). So the operator account needs passwordless sudo
-for **exactly that command line**: `/usr/bin/bash` with the single **relative** argument
-`deploy/kavach-demo/scripts/check-disk-encryption.sh`. A sudoers rule naming only the script path does **not** match,
-because sudo sees `bash` as the command.
+`p19.sh` runs X5 as `sudo -n /usr/local/sbin/kavach-check-disk-encryption` (override with `P19_DISK_CHECK`), non-interactively
+(`-n`: it fails instead of asking for a password). That file is a **root-owned copy** of the reviewed repo script;
+`p19.sh` refuses to run it unless it is identical to `deploy/kavach-demo/scripts/check-disk-encryption.sh`, owned by
+root and not writable by the operator. The sudoers rule therefore names one absolute file the operator cannot change
+(fixed 2026-12-07; it used to be `bash <relative path>`, which was effectively a root grant).
 
 ```bash
+# install the reviewed script as a root-owned copy (repeat after any change to the repo script)
+sudo install -o root -g root -m 0755 deploy/kavach-demo/scripts/check-disk-encryption.sh /usr/local/sbin/kavach-check-disk-encryption
 # add (visudo validates the syntax); replace <operator> with the login that runs p19.sh
 sudo visudo -f /etc/sudoers.d/kavach-p19
-#   <operator> ALL=(root) NOPASSWD: /usr/bin/bash deploy/kavach-demo/scripts/check-disk-encryption.sh
-sudo -n -l /usr/bin/bash deploy/kavach-demo/scripts/check-disk-encryption.sh    # prints the command if the rule matches
+#   <operator> ALL=(root) NOPASSWD: /usr/local/sbin/kavach-check-disk-encryption
+sudo -n -l /usr/local/sbin/kavach-check-disk-encryption    # prints the command if the rule matches
 
 # run from the repository root
 P19_DEMO_HOST=<demo-host> P19_ON_DEMO_VM=1 bash docs/spec/ap-kavach/pipeline/checks/p19.sh 2>&1 | tee ~/p19-$(date -u +%F).log
 
-# remove the rule straight after the run
+# the rule may stay (it grants only the read-only check); remove it when the VM is handed over
 sudo rm /etc/sudoers.d/kavach-p19
 ```
 
@@ -222,7 +224,7 @@ docker compose --profile tools run --rm --user "$(id -u):$(id -g)" rehearsal sco
 | 1 | VM: vCPU / RAM / disk / OS (from `run/host-profile.json`) | | | |
 | 2 | Install start → healthy duration (< 2 h) run 1 / run 2 (`run/bundle.json`) | | | |
 | 3 | `health-report.sh` = HEALTHY (run 1 / run 2) | | | |
-| 4 | `check-disk-encryption.sh` exit 0; file `docs/reviews/<date>-disk-encryption.md` | | | |
+| 4 | `check-disk-encryption.sh` exit 0; file `docs/reviews/kavach-disk-encryption-<YYYY-MM-DD>.md` | | | |
 | 5 | testssl: TLS 1.3 offered, ≤ 1.2 not offered; testssl version; file | | | |
 | 6 | Certificate subject / issuer / expiry | | | |
 | 7 | `p19.sh` on the VM: X4 ok, X5 ok (log path) | | | |
@@ -251,7 +253,7 @@ docker compose --profile tools run --rm --user "$(id -u):$(id -g)" rehearsal sco
 |---|---|
 | **P19-X3** | Reports: files matching `docs/reviews/kavach-rehearsal-*.md` whose content has a line starting `# KAVACH rehearsal dry-run report` (the header `rehearsal report` writes). Across those files: **≥ 2** lines matching `^### Run <id> — REHEARSAL ` and **≥ 1** line matching `^### Run <id> — ALT_SCHEMA ` (the report writes `### Run <runId> — REHEARSAL (synthetic)`). Note the em dash. Presentation CSVs: **≥ 2** files matching `docs/reviews/kavach-rehearsal-*-presentation.csv`. |
 | **P19-X4** | No file: `testssl.sh --quiet --protocols $P19_DEMO_HOST:443` must run during `p19.sh` (`P19_DEMO_HOST` set, `testssl.sh` on `PATH`). Keep `docs/reviews/<date>-tls-testssl.md` as the human evidence. |
-| **P19-X5** | No file: `p19.sh` with `P19_ON_DEMO_VM=1` runs `sudo -n bash deploy/kavach-demo/scripts/check-disk-encryption.sh`, which must exit 0. Human evidence: `docs/reviews/<YYYY-MM-DD>-disk-encryption.md` (RELEASE-CHECKLIST A5). |
+| **P19-X5** | No file: `p19.sh` with `P19_ON_DEMO_VM=1` runs `sudo -n /usr/local/sbin/kavach-check-disk-encryption` (root-owned copy, identical to the repo script), which must exit 0. Human evidence: `docs/reviews/<YYYY-MM-DD>-disk-encryption.md` (RELEASE-CHECKLIST A5). |
 
 Blockers and checklist lines closed: `RELEASE-CHECKLIST.md` A1–A3, A5, A9, A11 (VM parts), B1–B3, B6–B8, §G steps
 2–10; done report §8 item 4; manifest `operator_inputs_needed` "AMB-10 VMs, TLS cert, LUKS2 data disk", "image-check

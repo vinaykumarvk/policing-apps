@@ -50,10 +50,20 @@ if [ -n "${P19_DEMO_HOST:-}" ] && command -v testssl.sh >/dev/null; then
   else grn "P19-X4 TLS 1.2 and lower not offered"; fi
 else red "P19-X4 needs P19_DEMO_HOST and testssl.sh (run on/against the demo VM)"; fi
 
-# P19-X5  LUKS2 aes-xts-plain64 512-bit (on the VM; sudo -n so the driver never blocks on a password prompt)
+# P19-X5  LUKS2 aes-xts-plain64 512-bit (on the VM; sudo -n so the driver never blocks on a password prompt).
+#   Fixed 2026-12-07 (kits README inconsistency 3): sudo runs a ROOT-OWNED installed copy by absolute path
+#   (P19_DISK_CHECK, default /usr/local/sbin/kavach-check-disk-encryption), so the sudoers rule names one file the
+#   operator cannot edit — not `bash <relative path>`, which was effectively a root grant. The copy must be identical
+#   to the reviewed repo script:
+#     sudo install -o root -g root -m 0755 deploy/kavach-demo/scripts/check-disk-encryption.sh /usr/local/sbin/kavach-check-disk-encryption
+#     sudoers: <operator> ALL=(root) NOPASSWD: /usr/local/sbin/kavach-check-disk-encryption
+DISK_CHECK="${P19_DISK_CHECK:-/usr/local/sbin/kavach-check-disk-encryption}"
 if [ "${P19_ON_DEMO_VM:-0}" = 1 ]; then
-  run_ok P19-X5 "disk encryption (LUKS2, aes-xts-plain64, 512-bit)" "sudo -n bash deploy/kavach-demo/scripts/check-disk-encryption.sh"
-else red "P19-X5 must run on the demo VM (P19_ON_DEMO_VM=1, passwordless sudo for this one script)"; fi
+  if [ ! -f "$DISK_CHECK" ]; then red "P19-X5 $DISK_CHECK not installed (see the install line in checks/p19.sh or kit 5)"
+  elif ! cmp -s "$DISK_CHECK" deploy/kavach-demo/scripts/check-disk-encryption.sh; then red "P19-X5 $DISK_CHECK differs from deploy/kavach-demo/scripts/check-disk-encryption.sh (re-install it)"
+  elif [ "$(stat -c '%U' "$DISK_CHECK" 2>/dev/null || stat -f '%Su' "$DISK_CHECK")" != root ] || [ -w "$DISK_CHECK" ] && [ "$(id -u)" != 0 ]; then red "P19-X5 $DISK_CHECK must be root-owned and not writable by $(id -un)"
+  else run_ok P19-X5 "disk encryption (LUKS2, aes-xts-plain64, 512-bit)" "sudo -n \"$DISK_CHECK\""; fi
+else red "P19-X5 must run on the demo VM (P19_ON_DEMO_VM=1, passwordless sudo for $DISK_CHECK only)"; fi
 
 # P19-AM-P12-TRUSTPROXY  trustProxy configured in all four APIs (behaviour is tested by the phase's own tests)
 for app in dopams-api forensic-api social-media-api kavach-api; do

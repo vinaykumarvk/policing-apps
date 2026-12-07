@@ -7,8 +7,12 @@ AC-011-5: "India's boundaries are depicted as per Survey of India", with OpenStr
 boundary data. No software check can prove this (AMB-28), so a person must compare the rendered map with the
 official Survey of India (SoI) map and record a verdict (acceptance case **AT-FR011-15**).
 
-Today the map shows the caption "© OpenStreetMap contributors (ODbL). Boundaries as per Survey of India." The second
-sentence is an **unverified claim** until this review passes (`deploy/kavach-demo/boundaries/README.md`).
+Since 2026-12-07 the map caption reads "© OpenStreetMap contributors (ODbL). Boundary depiction not yet verified against
+Survey of India maps." (te: "… సరిహద్దుల చిత్రణను సర్వే ఆఫ్ ఇండియా మ్యాప్‌లతో ఇంకా సరిచూడలేదు."). It used to claim "Boundaries as per
+Survey of India" before any check. **If this review passes**, change `map.attribution` in
+`apps/kavach-ui/src/locales/en.ts` and `te.ts` back to the AC-011-5 wording ("Boundaries as per Survey of India.") and cite
+the review file. Note that the basemap is cut to the AP box (`--bbox=76.5,12.5,85.0,19.5`), so India's external
+boundary at zoom 4–8 (AT-FR011-15) is not drawn today; the reviewer must decide whether that can pass.
 
 ### What the repository says (summary of the search)
 

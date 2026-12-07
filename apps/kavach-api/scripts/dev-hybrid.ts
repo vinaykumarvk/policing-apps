@@ -194,7 +194,7 @@ async function main(): Promise<number> {
             retrievedExpected: sources.some((s) => wanted.has((docSha.get(s.documentId) ?? "").toLowerCase())), retrieved: sources.length,
             rowsOk: expected && b.route !== "DOCS" ? rowsMatch(expected, b) : null,
             stepMs, speculative: (routeStep?.detail as { speculative?: unknown } | undefined)?.speculative ?? null,
-            notices: b.notices, answer: String(b.answer ?? "").slice(0, 400),
+            notices: b.notices, answer: String(b.answer ?? ""),
           });
         } else if (out.kind === "rejected") {
           r.reason = out.reason;

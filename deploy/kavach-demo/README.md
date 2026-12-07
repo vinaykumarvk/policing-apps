@@ -36,7 +36,8 @@ echo '{ "data-root": "/srv/kavach/docker" }' | sudo tee /etc/docker/daemon.json 
 ```
 
 Record the LUKS passphrase in the operator's secret store (never in the repository). After the install (step 7) run
-`sudo deploy/kavach-demo/scripts/check-disk-encryption.sh` — it must exit 0 (P19-X5).
+`sudo /usr/local/sbin/kavach-check-disk-encryption` — a root-owned copy of `deploy/kavach-demo/scripts/check-disk-encryption.sh`
+(`sudo install -o root -g root -m 0755 deploy/kavach-demo/scripts/check-disk-encryption.sh /usr/local/sbin/kavach-check-disk-encryption`); it must exit 0 (P19-X5).
 
 ## 4. Docker
 
@@ -110,7 +111,7 @@ hashes · 2 kavach-db/kafka/minio · 3 databases · 4 simulator migrate · 6 D-S
 
 ```bash
 ./health-report.sh
-sudo scripts/check-disk-encryption.sh
+sudo /usr/local/sbin/kavach-check-disk-encryption   # root-owned copy of scripts/check-disk-encryption.sh (§3)
 ```
 
 `health-report.sh` must end `HEALTHY` (every `/ready`/`/health`, published ports = 443/80 only, `ss -ltnp` shows Docker on

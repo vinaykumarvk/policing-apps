@@ -337,7 +337,7 @@ const te: Record<string, string> = {
   "map.feature_hotspot": "హాట్‌స్పాట్ {{n}}: {{count}} FIRలు ({{method}})",
   "map.feature_grid": "ఈ గడిలో {{count}} FIRలు ({{station}} పోలీస్ స్టేషన్ వద్ద చూపినవి)",
   "map.feature_heat": "హీట్ గడి: {{count}} FIRలు (5లో స్థాయి {{level}})",
-  "map.attribution": "© OpenStreetMap సహకారులు (ODbL). సరిహద్దులు సర్వే ఆఫ్ ఇండియా ప్రకారం.",
+  "map.attribution": "© OpenStreetMap సహకారులు (ODbL). సరిహద్దుల చిత్రణను సర్వే ఆఫ్ ఇండియా మ్యాప్‌లతో ఇంకా సరిచూడలేదు.",
   "map.region_label": "{{area}} నేర మ్యాప్",
   "map.zoom_in": "జూమ్ ఇన్",
   "map.zoom_out": "జూమ్ అవుట్",

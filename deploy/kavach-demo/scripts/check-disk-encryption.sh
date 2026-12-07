@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-disk-encryption.sh — AMB-20 / AC-015-4 / CAV-009 gate (LLD FR-015 WP-9; TC-089, TC-090; P19-X5). Run as root ON THE
-# DEMO VM after install:   sudo deploy/kavach-demo/scripts/check-disk-encryption.sh
+# DEMO VM after install, as a root-owned copy:   sudo /usr/local/sbin/kavach-check-disk-encryption (see checks/p19.sh P19-X5)
 # For the Docker root (docker info .DockerRootDir) and the mountpoint of every kavach-demo named volume, resolve the source
 # device (findmnt), walk to its `crypt` ancestor (lsblk -s), run `cryptsetup status <mapping>` and require
 #   type: LUKS2, cipher: aes-xts-plain64, keysize: 512 bits (AES-256 in XTS).

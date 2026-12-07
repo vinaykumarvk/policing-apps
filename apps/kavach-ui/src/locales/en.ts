@@ -337,7 +337,7 @@ const en: Record<string, string> = {
   "map.feature_hotspot": "Hotspot {{n}}: {{count}} FIRs ({{method}})",
   "map.feature_grid": "{{count}} FIRs in this cell ({{station}} placed at a police station)",
   "map.feature_heat": "Heat cell: {{count}} FIRs (level {{level}} of 5)",
-  "map.attribution": "© OpenStreetMap contributors (ODbL). Boundaries as per Survey of India.",
+  "map.attribution": "© OpenStreetMap contributors (ODbL). Boundary depiction not yet verified against Survey of India maps.",
   "map.region_label": "Crime map of {{area}}",
   "map.zoom_in": "Zoom in",
   "map.zoom_out": "Zoom out",
