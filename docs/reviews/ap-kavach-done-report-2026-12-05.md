@@ -160,7 +160,7 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
 
 ## 8. Remaining operator work (release)
 
-1. ~~RB-P13 / RB-P14 latency (NFR-1)~~ **CLOSED 2026-12-07:** before the fixes, SQL p95 was 13–22 s against the 15 s target and hybrid p95 was 28–30 s against 25 s. After the parallel hybrid finish (AM-NFR1-PAR, speculation off) and hedged LLM requests (AM-NFR1-HEDGE), the 2026-12-07 conductor run on Gemini 3.1 Pro gave hybrid p95 21.2 s and 22.4 s (**met**), SQL p95 11.7 s and 18.9 s (**met in 1 of 2 runs**), no timeouts, SEALED 50/50 and MIXED 10/10 twice. The SQL part stays open: a SQL question makes three Gemini calls in a row (median 12–13 s), so its p95 depends on provider tail latency. It needs an operator decision on the target or the model. A second 2026-12-07 run added rows-first answers for SQL questions (AM-NFR1-ROWSFIRST, behind `KAVACH_ROWS_FIRST`, off by default, proposed): rows-ready p95 7.9 s and 8.3 s with it on; 12.6 s and 13.2 s SQL p95 with it off in the same window; hybrid 17.1–19.8 s; SEALED 50/50 and MIXED 10/10. The operator adopted it on 2026-12-07 (NFR-1 v3, acceptance v1.6, demo deployment sets `KAVACH_ROWS_FIRST=true`). **The NFR-1 latency part of RB-P13 / RB-P14 is CLOSED.** Remaining risk: slow Gemini days (full-answer SQL p95 up to 20.7 s, reported but not gated), and sticky routing would be needed for more than one API replica.
+1. ~~RB-P13 / RB-P14 latency (NFR-1)~~ **CLOSED 2026-12-07:** before the fixes, SQL p95 was 13–22 s against the 15 s target and hybrid p95 was 28–30 s against 25 s. After the parallel hybrid finish (AM-NFR1-PAR, speculation off) and hedged LLM requests (AM-NFR1-HEDGE), the 2026-12-07 conductor run on Gemini 3.1 Pro gave hybrid p95 21.2 s and 22.4 s (**met**), SQL p95 11.7 s and 18.9 s (**met in 1 of 2 runs**), no timeouts, SEALED 50/50 and MIXED 10/10 twice. The SQL part stays open: a SQL question makes three Gemini calls in a row (median 12–13 s), so its p95 depends on provider tail latency. It needs an operator decision on the target or the model. A second 2026-12-07 run added rows-first answers for SQL questions (AM-NFR1-ROWSFIRST, behind `KAVACH_ROWS_FIRST`, off by default, proposed): rows-ready p95 7.9 s and 8.3 s with it on; 12.6 s and 13.2 s SQL p95 with it off in the same window; hybrid 17.1–19.8 s; SEALED 50/50 and MIXED 10/10. The operator adopted it on 2026-12-07 (NFR-1 v3, acceptance v1.6, demo deployment sets `KAVACH_ROWS_FIRST=true`). **The NFR-1 latency part of RB-P13 / RB-P14 was marked CLOSED, then REOPENED by the final regression (below).** Remaining risk: slow Gemini days (full-answer SQL p95 up to 20.7 s, reported but not gated), and sticky routing would be needed for more than one API replica.
 2. **RB-P17-STABILITY:** MIXED must score 10/10 in 3 consecutive recorded runs. The missed citations should be fixed without tuning on the held-out sets. **CLOSED 2026-12-06 (operator gate):** AM-RBP17 (grouped citation parsing, DOCS_ANSWER@2, one re-ask safety net), built on a separate dev set; independent runs SEALED 50/50, MIXED 10/10 ×3, route accuracy 100 %, re-ask fired 0 times. TC-005-08 rule change accepted.
 3. **RB-P14:** a human re-review of IMAGES10; a legal confirmation of the Act-PDF commentary; the ground-truth doubts in the image review (img06, img08, img09); a native Telugu review of the manufactured sets.
 4. **Demo VM (P19 X3/X4/X5)** — the full list is in `deploy/kavach-demo/RELEASE-CHECKLIST.md` §G:
@@ -182,6 +182,17 @@ The model was `gemini-3.1-pro-preview` (thinking level low) with `gemini-embeddi
    - NCRB 2022 share confirmation, seasonality source;
    - synthetic station-strength acceptance;
    - revisit UD-001.
+
+## 8a. Final regression 2026-12-07 (P19-X6 and re-run of the failed phases)
+
+- **Full regression:** 3 domain APIs + kavach-api + a11y GREEN (504, 504, 686, 1435 tests; 50 Playwright a11y tests).
+- **Re-run phases:** P08, P10, P17 GREEN.
+- **P01-X2 RED (flaky):** one social-media test (`ai-draft-alert.test.ts`, migration 072 on pre-existing rows) hit `deadlock detected`; the same suite passed (686/686) in the full regression the same evening. Test-isolation issue, not a product defect; open.
+- **P13-X4 RED (NFR-1 SQL):** rows-ready p95 16.3 s against 15 s (full answer p95 21.9 s, hybrid 22.8 s, image 7.0 s).
+- **P14-V-perf RED (NFR-1 hybrid):** hybrid p95 27.2 s against 25 s (rows-ready SQL p95 11.7 s, image 8.1 s).
+- **P14-X3 RED:** no human-signed IMAGES10 review yet (kit 1, operator).
+- **Verdict on NFR-1:** each metric passes in some runs and fails in others on the live preview model (gemini-3.1-pro-preview); the margin is too thin to call it met. RB-P13 / RB-P14 latency is **REOPENED**. Options for the operator: a stable (non-preview) or faster model for NL_TO_SQL / DOCS_ANSWER, a provisioned-throughput endpoint, or a target expressed over several runs.
+- P19-X3/X4/X5 need the demo VM and the rehearsals (unchanged). KEY-LEAK scan clean; no throwaway containers left.
 
 ## 9. Remaining risks and verification gaps
 
