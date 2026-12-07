@@ -41,6 +41,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 | B9 | Licence gate (AT-FR007-09) | `npm run check:licences` + pip-licenses (P19-X6); container licences in `image-digests.json` |
 | B10 | Offline basemap pinned (AC-011-5) | `scripts/fetch-basemap.sh` (go-pmtiles 1.31.2, Protomaps build 20261201, sha256 pinned and re-verified) |
 | B11 | OSM boundaries loaded (AM-P16-BOUNDARY) | `boundaries/` (snapshot 2026-02-01, ODbL-1.0) + install step 7f; **operator**: Survey of India depiction check (AMB-28, RB-P16) |
+| B12 | Rows first (AM-NFR1-ROWSFIRST, adopted 2026-12-07; NFR-1 v3) | `KAVACH_ROWS_FIRST: ${KAVACH_ROWS_FIRST:-true}` on `kavach-api` (and `kavach-api-alt`, same environment); rehearsal follows the 202 to `GET /api/v1/query/{id}/result`; one api replica (more needs sticky routing for that route) | config + `rehearsal.test.ts` (AM-NFR1-ROWSFIRST cases); VM: **operator** (P13-X4 / P14-V-perf run with it on) |
 
 ## C. Open pre-production blockers (manifest `pre_production_blockers`) — NOT fixed in P19
 
@@ -64,7 +65,7 @@ question sets, two dry runs, presentation reviewers, Telugu review, PPB/RB decis
 
 | ID | Needs |
 |---|---|
-| RB-P13 | LLM key (shell env only) + `sealed.v1.json` (50 items, ≥ 15 Telugu, written by a person); P13-X2 (≥ 45/50) and P13-X4 real-gateway p95 ≤ 15 s |
+| RB-P13 | LLM key (shell env only) + `sealed.v1.json` (50 items, ≥ 15 Telugu, written by a person); P13-X2 (≥ 45/50) and P13-X4 real-gateway p95 ≤ 15 s (NFR-1 v3, AM-NFR1-ROWSFIRST adopted 2026-12-07: SQL = rows-ready p95, measured with `KAVACH_ROWS_FIRST=true`; full-answer p50/p90/p95 and withdrawn count reported, not gated; hybrid / image p95 ≤ 25 s unchanged) |
 | RB-P14 | OpenAI/Gemini key, licensed corpus + manifest, `mixed.v1.json`, 10 test images + manifest, image reviewer; P14-X2/X3 + real-gateway perf; revisit UD-001 (unmasked images) |
 | RB-P16 | Survey of India depiction check (AMB-28) on the OSM boundaries loaded in P19; manual keyboard + screen-reader pass (AT-FR011-17) |
 

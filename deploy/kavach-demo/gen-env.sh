@@ -74,6 +74,7 @@ PLATFORM_ADMIN_TOTP_SECRET='${ADMIN_TOTP}'
 OPEN_AI_API_KEY=''
 ANTHROPIC_API_KEY=''
 GEMINI_API_KEY=''
+KAVACH_ROWS_FIRST='true'
 EOF
   chmod 600 .env
   echo "[gen-env] wrote .env (operator: set OPEN_AI_API_KEY or GEMINI_API_KEY; enrol PLATFORM_ADMIN_TOTP_SECRET in an authenticator)"

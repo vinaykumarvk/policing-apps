@@ -22,7 +22,7 @@ import { migratorDatabaseUrl } from "@puda/ai-signoff";
 import { createKavachPool, createQueryPool } from "../src/db";
 import { withBoundScope } from "../src/query/scope-binder";
 import { initScoring, scoreItem, flowOk, type DocsContext, type RehearsalExpected } from "../src/rehearsal/score";
-import { SignInError, SsoClient, type Credentials, type FetchFn } from "../src/rehearsal/sso-client";
+import { SignInError, SsoClient, followRowsFirst, type Credentials, type FetchFn } from "../src/rehearsal/sso-client";
 import {
   frozenProblems, parsePresentationCsv, presentationCsv, readRunDir, readSetFile, sha256File, shapeProblems, SetNotReady, toEvalRow,
   type RehearsalSetName, type SetFile, type SetItem,
@@ -195,7 +195,8 @@ export async function runRehearsal(pool: Pool, o: RunOptions): Promise<RunSummar
         },
       });
     } else {
-      r = await client.call("/api/v1/query", { method: "POST", json: { question: it.question, language: it.language, route: "AUTO" } });
+      // AM-NFR1-ROWSFIRST: a 202 provisional body is not the answer — collect the final outcome
+      r = await followRowsFirst(client, await client.call("/api/v1/query", { method: "POST", json: { question: it.question, language: it.language, route: "AUTO" } }));
     }
     const ok = flowOk(r.status, r.body);
     const docs = (kind === "docs" || kind === "mixed") && r.status === 200 ? await docsContext(client, r.body) : undefined;

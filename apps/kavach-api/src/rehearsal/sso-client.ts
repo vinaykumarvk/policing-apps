@@ -175,3 +175,25 @@ export class SsoClient {
     return { status: 401, body: null, reauthenticated, latencyMs: 0 };
   }
 }
+
+/**
+ * AM-NFR1-ROWSFIRST (adopted 2026-12-07; the kavach-demo bundle runs KAVACH_ROWS_FIRST=true): a 202 from
+ * POST /api/v1/query is a provisional body (outcome EXPLAINING, answer / rationale null) and never the answer. Long-poll
+ * its resultPath (GET /api/v1/query/{queryId}/result?waitMs=20000) until the final outcome: 200 ANSWERED or the error the
+ * POST would have returned. Anything that is not a 202 with a resultPath is returned unchanged. latencyMs and
+ * reauthenticated cover the POST and every poll; after maxRounds polls still at 202 the last 202 is returned (not a
+ * completed flow, D-7.9).
+ */
+export async function followRowsFirst(client: Pick<SsoClient, "call">, first: ApiResult, maxRounds = 6): Promise<ApiResult> {
+  let r = first;
+  let latencyMs = first.latencyMs;
+  let reauthenticated = first.reauthenticated;
+  for (let round = 0; round < maxRounds; round++) {
+    const b = r.body as { resultPath?: unknown } | null;
+    if (r.status !== 202 || !b || typeof b.resultPath !== "string" || !b.resultPath.startsWith("/api/v1/query/")) break;
+    r = await client.call(`${b.resultPath}?waitMs=20000`, { method: "GET" });
+    latencyMs += r.latencyMs;
+    reauthenticated = reauthenticated || r.reauthenticated;
+  }
+  return { ...r, latencyMs, reauthenticated };
+}

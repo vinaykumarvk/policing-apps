@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { totp, totpRaw, base32Decode, secondsIntoWindow } from "../rehearsal/totp";
-import { SignInError, SsoClient, parseLaunchFragment, type FetchFn } from "../rehearsal/sso-client";
+import { SignInError, SsoClient, followRowsFirst, parseLaunchFragment, type ApiResult, type FetchFn } from "../rehearsal/sso-client";
 import { initScoring, scoreItem, sqlRelations, type RehearsalExpected } from "../rehearsal/score";
 import { frozenProblems, parsePresentationCsv, presentationCsv, readSetFile, shapeProblems, SET_MINIMUMS } from "../rehearsal/run-files";
 import { pairVerdict, renderReport, runVerdict, type ResultRecord, type RunRecord } from "../rehearsal/report";
@@ -174,6 +174,36 @@ describe("TC-007-17 401 mid-run → one re-sign-in and retry", () => {
     const r = await c.call("/api/v1/query", { method: "POST", json: { question: "q?" } });
     expect(r.status).toBe(401);
     expect(scoreItem({ expected: { category: "COUNT", kind: "rows", columns: ["n"], rows: [["1"]] }, status: r.status, body: r.body })).toMatchObject({ answer: 0, justification: 0 });
+  });
+});
+
+describe("AM-NFR1-ROWSFIRST: rehearsal follows a 202 provisional body to the final outcome", () => {
+  const scripted = (results: ApiResult[]) => {
+    const paths: string[] = [];
+    return { paths, client: { call: async (p: string) => { paths.push(p); return results.shift()!; } } };
+  };
+  const provisional: ApiResult = { status: 202, body: { queryId: "q1", outcome: "EXPLAINING", answer: null, rows: [[1]], resultPath: "/api/v1/query/q1/result" }, reauthenticated: false, latencyMs: 7 };
+  it("202 → 202 → 200: polls resultPath, returns the final body, latency covers every call", async () => {
+    const f = scripted([{ ...provisional, latencyMs: 20 }, { status: 200, body: { queryId: "q1", outcome: "ANSWERED", answer: "42" }, reauthenticated: true, latencyMs: 3 }]);
+    const r = await followRowsFirst(f.client, provisional);
+    expect(r).toMatchObject({ status: 200, body: { answer: "42" }, latencyMs: 30, reauthenticated: true });
+    expect(f.paths).toEqual(["/api/v1/query/q1/result?waitMs=20000", "/api/v1/query/q1/result?waitMs=20000"]);
+  });
+  it("a failed explanation is returned as the error (rows never kept as the answer)", async () => {
+    const f = scripted([{ status: 503, body: { error: "LLM_UNAVAILABLE" }, reauthenticated: false, latencyMs: 1 }]);
+    const r = await followRowsFirst(f.client, provisional);
+    expect(r.status).toBe(503);
+    expect(r.body).not.toHaveProperty("rows");
+  });
+  it("a 200 (rows-first off, or DOCS / BOTH) is returned unchanged; still 202 after maxRounds is not a completed flow", async () => {
+    const done: ApiResult = { status: 200, body: { answer: "x" }, reauthenticated: false, latencyMs: 5 };
+    const f = scripted([]);
+    expect(await followRowsFirst(f.client, done)).toEqual(done);
+    expect(f.paths).toEqual([]);
+    const g = scripted([provisional, provisional]);
+    const r = await followRowsFirst(g.client, provisional, 2);
+    expect(r.status).toBe(202);
+    expect(g.paths).toHaveLength(2);
   });
 });
 

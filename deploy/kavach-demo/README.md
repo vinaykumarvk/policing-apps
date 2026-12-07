@@ -86,6 +86,14 @@ limits and audit IPs see the real client and a client-supplied `X-Forwarded-For`
 address (comma-separated IPs/CIDRs; never `true`, `*` or `/0` — the APIs refuse to start) and make the proxy overwrite
 `X-Forwarded-For` with `$remote_addr`. Unset = trust nothing (the socket address is the client).
 
+**Rows first (AM-NFR1-ROWSFIRST, adopted 2026-12-07).** `kavach-api` runs with `KAVACH_ROWS_FIRST=true`
+(`docker-compose.yml`, overridable from `.env`; the code default is `false`). A database question answers with the
+executed SQL and rows first ("Results — explanation in progress"); the answer and rationale follow from
+`GET /api/v1/query/{id}/result`. NFR-1 v3 gates SQL questions on this rows-ready p95 (≤ 15 s); the full-answer time is
+reported. The outcome store is in process: if you run more than one `kavach-api` replica, route
+`/api/v1/query/{id}/result` stickily to the replica that took the POST (a miss returns 404 and the UI falls back to the
+stored record). Set `KAVACH_ROWS_FIRST=false` in `.env` to return to answer-only responses.
+
 ## 7. Install
 
 ```bash

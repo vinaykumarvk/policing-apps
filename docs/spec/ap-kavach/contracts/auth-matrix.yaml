@@ -2,7 +2,7 @@
 # Every protected operation has a row; deny = 403. Audit (NFR-5): every row with audit_action writes kavach.audit_event / the app audit with outcome ALLOWED|DENIED|ERROR.
 contract:
   id: CONTRACT-AUTH-MATRIX
-  version: 13
+  version: 14
   source_requirement:
   - requirements.md §1
   - AC-008-2
@@ -13,6 +13,7 @@ contract:
   - AM-PPB004 (row AUTH-LEG-019, 2026-12-06)
   - AM-PPB005 (row AUTH-LEG-020, 2026-12-06; v12 — renumbered from a parallel AUTH-LEG-019 at merge)
   - AM-NFR1-ROWSFIRST (row AUTH-KAV-QUERY-004, 2026-12-07, v13 — proposed, pending operator sign-off)
+  - AM-NFR1-ROWSFIRST adopted (v14, 2026-12-07 — operator decision; AUTH-KAV-QUERY-004 active, cells unchanged)
   depends_on:
   - CONTRACT-API
   status: active
@@ -2500,12 +2501,12 @@ rows:
   source_requirement:
   - NFR-1
   - AC-004-1
-  - AM-NFR1-ROWSFIRST (proposed)
+  - AM-NFR1-ROWSFIRST (adopted 2026-12-07)
   depends_on:
   - API-KAV-QUERY-004
   - AUTH-KAV-QUERY-001
   - SR-OWN
-  status: proposed
+  status: active
   operationId: kavachGetQueryResult
   method: GET
   path: /api/v1/query/{queryId}/result
@@ -2531,7 +2532,7 @@ rows:
     svc_kavach_api: deny
     svc_analytics: deny
     svc_ci: deny
-  notes: 'AM-NFR1-ROWSFIRST (proposed; route registered only with KAVACH_ROWS_FIRST on). Same checks as AUTH-KAV-QUERY-001
+  notes: 'AM-NFR1-ROWSFIRST (adopted 2026-12-07 by operator decision; route registered only with KAVACH_ROWS_FIRST on — the kavach-demo deployment sets it true). Same checks as AUTH-KAV-QUERY-001
     (query role, resolved scope: 403 FORBIDDEN / SCOPE_NOT_RESOLVED), then own-only: the question must have been asked by
     the caller under the same scope paths (sorted set equality). Another user''s question, a changed scope, an unknown or
     expired id all return 404 NOT_FOUND. No audit entry of its own (the POST writes query.run).'
