@@ -1,8 +1,8 @@
 # ADR-006: Unified Police Platform on Capability-Based Microservices
 
-**Status**: Proposed  
+**Status**: Accepted  
 **Date**: 2026-12-07  
-**Deciders**: Architecture team (sign-off pending)
+**Deciders**: Operator standing instruction of 2026-12-07 ("keep all gates automatic without manual approval"); acceptance recorded automatically by the Phase 0 pipeline gate P0-06 ([decision record](../spec/adr006-p0/decision-record.md))
 
 ## Context
 
@@ -80,7 +80,7 @@ The policing apps become **one police application**: one shell, one sign-in, one
 | Domain | Knowledge Hub / Case History | RAG over case documents (Python) | `Generic-RAG-app` repo |
 | Read | Case360 and dashboards | read models only, rebuilt from events | `platform-api` case projection |
 
-Rule of thumb: aim for about 8 to 12 deployable units. Services are not split below the level of a capability that one team owns.
+Rule of thumb: aim for about 8 to 12 deployable units. Services are not split below the level of a capability that one team owns. The Phase 0 service catalogue groups the 16 entries above into 11 deployable units.
 
 ### D5. Communication: events by default, synchronous calls for queries
 
@@ -170,6 +170,20 @@ If the team is too small to run around ten deployables, the domain services may 
 | Event schema drift | Schema registry, versioned topics, contract tests in CI |
 | Scope leaks through events or read models | Scope travels on every event; read models filter by token scope; covered by security review |
 | Migration stalls halfway | Each phase has a measurable exit criterion and delivers value on its own |
+
+## Catalogues (Phase 0 output)
+
+The decisions above are checked in as validated data and enforced in CI by `npm run check:platform-catalogue`. How the catalogues resolve the open points is recorded in the [Phase 0 decision record](../spec/adr006-p0/decision-record.md).
+
+| Catalogue | Data | Schema |
+|---|---|---|
+| Services and deployable units (D4, D6) | [services.json](../../packages/api-integrations/src/platform-catalogue/services.json) | [services.schema.json](../../packages/api-integrations/src/platform-catalogue/schemas/services.schema.json) |
+| Events and topics (D5) | [events.json](../../packages/api-integrations/src/platform-catalogue/events.json) | [events.schema.json](../../packages/api-integrations/src/platform-catalogue/schemas/events.schema.json), [platform.event-envelope.v1.json](../../packages/api-integrations/src/platform-catalogue/schemas/platform.event-envelope.v1.json) |
+| Service conformance contract (D3, D7) | [conformance.json](../../packages/api-integrations/src/platform-catalogue/conformance.json) | [conformance.schema.json](../../packages/api-integrations/src/platform-catalogue/schemas/conformance.schema.json) |
+| Allowlisted HTTP calls (D5) | [http-allowlist.json](../../packages/api-integrations/src/platform-catalogue/http-allowlist.json) | - |
+| Catalogue version lock | [catalogue.lock.json](../../packages/api-integrations/src/platform-catalogue/catalogue.lock.json) | - |
+
+Supporting evidence: [current-state inventory](../spec/adr006-p0/inventory.json), [conformance baseline](../spec/adr006-p0/conformance-baseline.json), [Phase 0 manifest](../spec/adr006-p0/manifest.json).
 
 ## Related
 - ADR-003 JWT revocation strategy (applies to platform tokens)

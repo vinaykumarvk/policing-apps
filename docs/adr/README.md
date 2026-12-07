@@ -11,7 +11,7 @@ This directory contains Architecture Decision Records (ADRs) for the PUDA Workfl
 | [003](003-jwt-revocation-strategy.md) | Dual JWT Revocation (Denylist + Cutoff) | Accepted | 2025-10-01 |
 | [004](004-provider-abstraction-with-stubs.md) | Provider Abstraction with Stub Safety | Accepted | 2025-07-01 |
 | [005](005-tamper-evident-audit-chain.md) | Tamper-Evident SHA-256 Audit Chain | Accepted | 2025-11-01 |
-| [006](006-unified-police-platform-microservices.md) | Unified Police Platform on Capability-Based Microservices | Proposed | 2026-12-07 |
+| [006](006-unified-police-platform-microservices.md) | Unified Police Platform on Capability-Based Microservices | Accepted | 2026-12-07 |
 
 ## Template
 
