@@ -1,0 +1,221 @@
+{
+  "catalogue": "adr006.services",
+  "notes": [
+    "Source: docs/adr/006-unified-police-platform-microservices.md D4 (service table), D6 (data ownership), 4a (modular-monolith variant). Facts checked against docs/spec/adr006-p0/inventory.json (P0-01).",
+    "15 services vs 8-12 units: the 16 catalogue entries (15 services + the read tier) are contract boundaries; deployable_unit is a deployment boundary. Per variant 4a, services sharing a unit still keep separate databases/schemas and talk only through events and APIs, so splitting a unit later is a deployment change, not a contract change.",
+    "Grouping rule: (1) each existing domain backend stays its own unit because it already has its own Dockerfile and database; (2) the two external Python repos are their own units because they cannot share a process with Node services; (3) low-traffic platform capabilities share one unit; (4) the authoritative write-side core records share one unit; (5) the event-built read side shares one unit; (6) identity and the AI gateway stay alone because they are the security and egress choke points. Result: 11 units.",
+    "owns[] lists data entities; every entity has exactly one owning service (D6 single-owner invariant). Other services hold only references or event-built copies.",
+    "origin.ref is the primary origin (repo-relative path, or repository name for external-repo); origin.refs are further in-repo paths folded into the service. Kind new carries origin.from instead."
+  ],
+  "deployable_units": [
+    { "id": "ai-gateway", "rationale": "Single egress point to LLM providers (cloud now, on-prem later); scales and is secured independently of every caller." },
+    { "id": "core-records", "rationale": "Write-side system of record for FIR, evidence/custody and canonical entities. Case and evidence originate in shared libs (case-core, evidence-core) and the registry links them; one team owns the record model." },
+    { "id": "dopams", "rationale": "Existing deployable (Dockerfile.dopams-api) with its own database; kept as is." },
+    { "id": "forensic", "rationale": "Existing deployable (Dockerfile.forensic-api) with its own database; kept as is." },
+    { "id": "identity", "rationale": "Only token issuer (D3); kept alone so sign-in availability and key handling do not depend on any other release." },
+    { "id": "iqw", "rationale": "External Python repository (compliant-parser); deployed from its own repo under the platform contracts (D8)." },
+    { "id": "kavach", "rationale": "Existing deployable (Dockerfile.kavach-api) with its own database, plus its Python analytics sidecar (Dockerfile.analytics)." },
+    { "id": "knowledge", "rationale": "External Python repository (Generic-RAG-app, deployed as police-cases-kb); RAG workload scales on its own (ADR-006 Consequences)." },
+    { "id": "platform-services", "rationale": "Audit ledger, notifications and documents/OCR are low-traffic shared capabilities consumed mostly through events; one deployment, separate schemas (variant 4a)." },
+    { "id": "read-side", "rationale": "Search index and Case360/dashboard read models are both rebuilt from events (D6 CQRS) and can be dropped and replayed together." },
+    { "id": "social-media", "rationale": "Existing deployable (Dockerfile.social-media-api) with its own database; connector load scales independently." }
+  ],
+  "services": [
+    {
+      "id": "identity-postings",
+      "name": "Identity & Postings",
+      "tier": "platform",
+      "owns": ["delegation_key", "hierarchy_node", "posting", "role", "user"],
+      "origin": { "kind": "repo-path", "ref": "apps/platform-api" },
+      "language": "ts",
+      "deployable_unit": "identity",
+      "introduced_in_phase": 0,
+      "notes": "Exists: platform-api signs launch and delegation tokens and publishes the JWKS (ADR-006 Context)."
+    },
+    {
+      "id": "audit-ledger",
+      "name": "Audit Ledger",
+      "tier": "platform",
+      "owns": ["audit_event"],
+      "origin": { "kind": "repo-path", "ref": "packages/audit-ledger" },
+      "language": "ts",
+      "deployable_unit": "platform-services",
+      "introduced_in_phase": 4,
+      "notes": "Tamper-evident chain of ADR-005 becomes a service fed by audit.event.v1."
+    },
+    {
+      "id": "ai-gateway",
+      "name": "AI Gateway",
+      "tier": "platform",
+      "owns": ["ai_signoff", "model_usage"],
+      "origin": {
+        "kind": "repo-path",
+        "ref": "packages/ai-signoff",
+        "refs": [
+          "apps/dopams-api/src/ai-signoff-registry.ts",
+          "apps/forensic-api/src/ai-signoff-registry.ts",
+          "apps/social-media-api/src/ai-signoff-registry.ts",
+          "packages/nl-assistant"
+        ]
+      },
+      "language": "ts",
+      "deployable_unit": "ai-gateway",
+      "introduced_in_phase": 3,
+      "notes": "Folds the shared ai-signoff and nl-assistant packages and the per-app sign-off registries (diverged copies, D7)."
+    },
+    {
+      "id": "notifications",
+      "name": "Notifications",
+      "tier": "platform",
+      "owns": ["escalation_rule", "notification"],
+      "origin": { "kind": "new", "from": "per-app SMS, email and in-app senders" },
+      "language": "ts",
+      "deployable_unit": "platform-services",
+      "introduced_in_phase": 4,
+      "notes": "Consumes alert.raised.v1 from every domain."
+    },
+    {
+      "id": "documents-ocr",
+      "name": "Documents & OCR",
+      "tier": "platform",
+      "owns": ["document", "ocr_extraction"],
+      "origin": { "kind": "new", "from": "per-app document parsers and file storage" },
+      "language": "ts",
+      "deployable_unit": "platform-services",
+      "introduced_in_phase": 4
+    },
+    {
+      "id": "case-fir",
+      "name": "Case / FIR",
+      "tier": "core",
+      "owns": ["fir"],
+      "origin": {
+        "kind": "repo-path",
+        "ref": "packages/case-core",
+        "refs": [
+          "packages/api-integrations/src/connectors/cctns-connector.ts",
+          "packages/api-integrations/src/connectors/cctns-poller.ts"
+        ]
+      },
+      "language": "ts",
+      "deployable_unit": "core-records",
+      "introduced_in_phase": 4,
+      "notes": "Single CCTNS ingestion point; publishes cctns.fir.v1. Takes the CCTNS connector and poller out of kavach-api."
+    },
+    {
+      "id": "entity-registry",
+      "name": "Person & Entity Registry",
+      "tier": "core",
+      "owns": ["account", "entity_link", "person", "phone", "vehicle"],
+      "origin": { "kind": "new", "from": "accused/person, phone, vehicle and account models duplicated in each domain app" },
+      "language": "ts",
+      "deployable_unit": "core-records",
+      "introduced_in_phase": 5,
+      "notes": "Canonical ids and reviewed, reversible merges (ADR-006 Negative consequences)."
+    },
+    {
+      "id": "evidence",
+      "name": "Evidence",
+      "tier": "core",
+      "owns": ["custody_event", "evidence"],
+      "origin": { "kind": "repo-path", "ref": "packages/evidence-core" },
+      "language": "ts",
+      "deployable_unit": "core-records",
+      "introduced_in_phase": 4
+    },
+    {
+      "id": "search",
+      "name": "Search",
+      "tier": "core",
+      "owns": ["search_document"],
+      "origin": { "kind": "new", "from": "per-app search endpoints; index built from platform events" },
+      "language": "ts",
+      "deployable_unit": "read-side",
+      "introduced_in_phase": 5,
+      "notes": "Index entries are derived from events and filtered by token scope."
+    },
+    {
+      "id": "dopams",
+      "name": "DOPAMS",
+      "tier": "domain",
+      "owns": ["narcotics_lead"],
+      "origin": { "kind": "repo-path", "ref": "apps/dopams-api" },
+      "language": "ts",
+      "deployable_unit": "dopams",
+      "introduced_in_phase": 0
+    },
+    {
+      "id": "social-media",
+      "name": "Social Media Monitoring",
+      "tier": "domain",
+      "owns": ["social_connector", "social_post", "takedown_request"],
+      "origin": { "kind": "repo-path", "ref": "apps/social-media-api" },
+      "language": "ts",
+      "deployable_unit": "social-media",
+      "introduced_in_phase": 0
+    },
+    {
+      "id": "forensic",
+      "name": "Forensic",
+      "tier": "domain",
+      "owns": ["analysis_job", "forensic_finding"],
+      "origin": { "kind": "repo-path", "ref": "apps/forensic-api" },
+      "language": "ts",
+      "deployable_unit": "forensic",
+      "introduced_in_phase": 0
+    },
+    {
+      "id": "kavach",
+      "name": "KAVACH",
+      "tier": "domain",
+      "owns": ["kavach_alert", "risk_score"],
+      "origin": { "kind": "repo-path", "ref": "apps/kavach-api", "refs": ["services/analytics"] },
+      "language": "ts",
+      "deployable_unit": "kavach",
+      "introduced_in_phase": 0,
+      "notes": "kavach-api minus FIR ingestion (moves to case-fir). services/analytics is its Python analytics sidecar, called from apps/kavach-api/src/analytics/client.ts."
+    },
+    {
+      "id": "iqw",
+      "name": "IQW",
+      "tier": "domain",
+      "owns": ["iqw_query"],
+      "origin": { "kind": "external-repo", "ref": "compliant-parser", "refs": ["domains/iqw-api"] },
+      "language": "python",
+      "deployable_unit": "iqw",
+      "introduced_in_phase": 6,
+      "notes": "domains/iqw-api is the in-repo platform-auth adapter (inventory stub)."
+    },
+    {
+      "id": "knowledge",
+      "name": "Knowledge Hub / Case History",
+      "tier": "domain",
+      "owns": ["case_document_chunk"],
+      "origin": { "kind": "external-repo", "ref": "Generic-RAG-app", "refs": ["domains/knowledge"] },
+      "language": "python",
+      "deployable_unit": "knowledge",
+      "introduced_in_phase": 6,
+      "notes": "Deployed as police-cases-kb; domains/knowledge is the in-repo stub adapter."
+    },
+    {
+      "id": "read-models",
+      "name": "Case360 and dashboards",
+      "tier": "read",
+      "owns": ["case360_view", "dashboard_view"],
+      "origin": { "kind": "repo-path", "ref": "apps/platform-api/src/services/case-projection.ts" },
+      "language": "ts",
+      "deployable_unit": "read-side",
+      "introduced_in_phase": 5,
+      "notes": "Moves Case360 off fixtures/platform/cases.json onto event-built read models (D6)."
+    }
+  ],
+  "excluded": [
+    { "path": "apps/api", "category": "non-platform-backend", "reason": "PUDA citizen/officer workflow API; a separate product, not a policing domain in ADR-006." },
+    { "path": "apps/cctns-simulator", "category": "test-double", "reason": "Simulator of the external CCTNS system for local and CI runs; it stands in for an external source, not a platform service." },
+    { "path": "apps/dopams-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /dopams (D1), not a backend service." },
+    { "path": "apps/forensic-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /forensic (D1), not a backend service." },
+    { "path": "apps/kavach-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /kavach (D1), not a backend service." },
+    { "path": "apps/platform-web", "category": "frontend", "reason": "The single shell UI (D1); hosts domain micro-frontends, owns no data." },
+    { "path": "apps/social-media-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /social (D1), not a backend service." }
+  ]
+}
