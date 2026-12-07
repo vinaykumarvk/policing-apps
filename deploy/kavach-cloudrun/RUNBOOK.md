@@ -1,0 +1,136 @@
+# AP KAVACH on Cloud Run — deploy runbook (policing-apps, asia-southeast1)
+
+Decided 2026-12-08 by the operator:
+- Cloud Run in Singapore (asia-southeast1); synthetic data only (UD-001, kit-6 item 5).
+- TimescaleDB removed (AM-CLOUDSQL-NOTSDB), so KAVACH runs on Cloud SQL.
+- No live Kafka feed. The synthetic FIRs are loaded once (§5).
+- The live platform and the three domain apps are redeployed in the same window, because KAVACH's SSO (EdDSA launch tokens, FR-015) and AI sign-off gate (FR-012) change them too.
+- The code is merged to `main` first; images are built from `main`.
+
+Rules for this runbook:
+- Follow `.claude/skills/policing-deploy` (image-only redeploys; `--update-*` flags, never `--set-*`, on existing services; `--project` on every command).
+- No secret value is ever typed into a shell history, a file or a report. Use `openssl rand … | gcloud secrets versions add NAME --data-file=-`.
+- Steps marked **[LIVE]** change something users see. They run only in the maintenance window, after the operator says go.
+
+## 0. What gets deployed
+
+| Service (Cloud Run) | Image | Notes |
+|---|---|---|
+| `kavach-api` | Dockerfile.kavach-api (`KAVACH_MODE=api`) | **max-instances 1** (kit-6 item 1a: in-memory delegation store and rows-first outcome store). min-instances 1. Cloud SQL socket. `KAVACH_ROWS_FIRST=true`. |
+| `kavach-ui` | Dockerfile.kavach-ui | `TILE_SERVER_URL=https://<martin host>`, `NGINX_RESOLVER=169.254.169.254`; basemap `ap.pmtiles` baked in (`deploy/kavach-demo/scripts/fetch-basemap.sh` before the build). |
+| `kavach-analytics` | Dockerfile.analytics | Cloud Storage volume mount for `ANALYTICS_ARTIFACT_DIR`. Internal ingress + ID-token-free service token (`ANALYTICS_SERVICE_TOKEN`). |
+| `kavach-martin` | `ghcr.io/maplibre/martin:v0.15.0` mirrored to Artifact Registry | `MARTIN_DATABASE_URL` over the Cloud SQL socket (`host=/cloudsql/…`), `sslmode=disable`. |
+| `cctns-simulator` | Dockerfile.cctns-simulator | Stands in for CCTNS (`CONNECTOR_MODE_CCTNS=simulator`). Internal ingress. |
+| `kavach-worker` | — | **Not deployed** (no Kafka). The one-off load in §5 runs it from the operator machine. |
+| platform-api, platform-web, dopams/forensic/social-media api + ui | existing Dockerfiles | **[LIVE]** redeploy from `main` (§6). platform-web gets `KAVACH_UI_HOST` / `KAVACH_API_HOST` (AM-CLOUDRUN-ROUTES), so KAVACH is served at `https://<platform host>/kavach/`. |
+
+Storage: buckets `policing-apps-kavach-images` and `policing-apps-kavach-documents` (uniform access, public access prevention, no versioning). The S3 interop endpoint `https://storage.googleapis.com` is used with an HMAC key of a dedicated service account `kavach-objects@`, which has `roles/storage.objectAdmin` on those two buckets only. Set `OBJECT_STORE_SSE=provider` (AM-CLOUDRUN-GCS). Artifact bucket `policing-apps-kavach-analytics`.
+
+Database: instance `policing-db-v2` (PostgreSQL 15). New databases `kavach` and `cctns_sim` (plus `kavach_eval` only if the eval sets are loaded). Extensions are created by `postgres` (cloudsqlsuperuser): `ltree`, `postgis`, `vector`. The live `policing_platform` and domain databases are **not** created or re-owned by bundle-init.
+
+## 1. Preconditions (no live change)
+
+1. `main` contains the KAVACH branch merge. The full regression is green on `main`; NFR-1 latency is a known open item (done report §8a).
+2. The kit-6 decisions are recorded, or recorded as "accepted for demo".
+3. Docker builds pass locally for every image (`docker build -f Dockerfile.<x> .`).
+4. Notice to users of the live apps: maintenance window, date and time, expected 60–90 min.
+
+## 2. Rehearsal on a clone (no live change)
+
+1. `gcloud sql instances clone policing-db-v2 policing-db-v2-rehearsal --project policing-apps`
+2. Run each new image's migration step against the clone through `cloud-sql-proxy --gcloud-auth`:
+   - platform-api (new 005, 005, 006);
+   - dopams (064–069 plus ai-signoff 001–004);
+   - forensic (048–050 plus ai-signoff);
+   - social-media (067–072 plus ai-signoff).
+   Capture the output. Data-changing statements to check afterwards:
+   - dopams 065 (PII columns): then run `scripts/encrypt-pii-backfill.ts --dry-run` and confirm `CONFLICT_left_plaintext = 0`;
+   - dopams 066 (jurisdiction cache rebuild);
+   - social-media 072 (links existing classification alerts to AI drafts).
+3. Run the FR-012 `verify.sh` against the clone. Check row counts before and after for `sm_alert`, `identity_document`, `bank_account` and `organization_unit`.
+4. Delete the clone: `gcloud sql instances delete policing-db-v2-rehearsal`.
+
+Stop here if anything fails. Fix it on a branch, merge, and repeat.
+
+## 3. KAVACH infrastructure (new resources only; no live change)
+
+1. Secrets (all new; generated, never typed):
+   - `kavach-jwt-secret`, `kavach-pii-encryption-key`, `kavach-analytics-service-token`;
+   - `cctns-sim-token-secret`, `cctns-sim-client-secret`;
+   - `kavach-service-client-secret` (its hash goes to platform-api as `KAVACH_SERVICE_CLIENT_SECRET_HASH`);
+   - one secret per database URL: `kavach-migrator-database-url`, `kavach-database-url`, `kavach-worker-database-url`, `kavach-query-database-url`, `kavach-analytics-database-url`, `kavach-martin-database-url`, `cctns-sim-migrator-database-url`, `cctns-sim-database-url`;
+   - `kavach-objects-hmac-access` / `-secret`;
+   - `platform-token-signing-key` (`node scripts/generate-platform-signing-key.mjs`).
+   
+   LLM: reuse the existing `gemini-api-key` secret.
+2. Buckets, the service account, the HMAC key and the IAM binding (§0).
+3. The databases and logins: `bundle-init --phase databases` and `--phase logins` run from the operator machine through the proxy, with `postgres` as the bootstrap user and only the `kavach` and `cctns_sim` databases in scope. Grant each new owner role to `postgres` before `CREATE DATABASE … OWNER`, as Cloud SQL requires.
+4. Migrations, in this order:
+   - simulator migrate;
+   - kavach migrate;
+   - `sync-prompts`;
+   - `load-hierarchy-ref`, `load-station-scope`, `load-area-boundaries`.
+   
+   These are install.sh steps 4 and 7a–7f, run against the proxy.
+5. Build and push the images: Cloud Build with the generic configs, `_SERVICE_NAME` = kavach-api, kavach-ui, kavach-analytics, cctns-simulator. Mirror the Martin image.
+6. Deploy the new services:
+   - order: cctns-simulator → kavach-martin → kavach-analytics → kavach-api → kavach-ui;
+   - `--no-allow-unauthenticated` for the internal ones; only kavach-api and kavach-ui are public (they're reached through platform-web);
+   - `kavach-api`: `--max-instances 1 --min-instances 1 --cpu 2 --memory 2Gi --timeout 60`, `TRUST_PROXY` as measured in §7.4.
+
+## 4. KAVACH smoke test (no live change)
+
+- `GET <kavach-api>/ready` must return 200. Kafka and the CCTNS connector are non-critical checks, so their absence gives `degraded`, not `down`.
+- kavach-ui `/kavach/` must return 200, and a tile `/tiles/martin/area_boundary/6/45/28` must return 200.
+
+## 5. One-off synthetic data load (no live change)
+
+On the operator machine, against the proxy:
+1. Generate D-SIM-100K (seed 42) into `cctns_sim` (install.sh step 6).
+2. Start a throwaway local Kafka (`docker run --name kv-load-kafka …`). Run `kavach-api` in `KAVACH_MODE=worker` with `KAVACH_WORKER_DATABASE_URL` → proxy and `CCTNS_SIM_BASE_URL` → the simulator's Cloud Run URL (with an ID token).
+3. Wait until consumer lag is 0 and the `analytics.fir_event` count matches. Then refresh the dashboard materialized view.
+4. Train the analytics models: `python -m kavach_analytics.train --all` writes into the artifact bucket.
+5. Remove the throwaway containers (`docker rm -f -v`).
+
+## 6. [LIVE] Maintenance window: platform + domain apps
+
+Order (FR-015 D-3, FR-012 §6). All steps run in one window with approvals paused.
+
+1. Take an on-demand backup: `gcloud sql backups create --instance policing-db-v2`. Note its ID; it's the rollback point.
+2. Run the FR-012 §6 step 4 roles: create the runtime logins `<app>_api` (DML only) and grant `ai_signoff_runtime`. Then switch each domain API's DB secret to its runtime login. The old owner URL stays as `<app>-migrator-database-url` for the migration step.
+3. **platform-api**:
+   - `--update-secrets PLATFORM_TOKEN_SIGNING_KEY=platform-token-signing-key:latest`;
+   - `--update-env-vars PLATFORM_LAUNCH_TARGETS=…` (adds kavach), plus `KAVACH_SERVICE_CLIENT_ID` and `…_HASH`;
+   - remove `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` and `PLATFORM_DEMO_ADMIN_PASSWORD` (R1).
+   
+   Then deploy the image; its migrations run at start.
+4. **dopams-api, forensic-api, social-media-api**:
+   - image from `main`;
+   - `--update-env-vars PLATFORM_TOKEN_JWKS_URL=https://<platform host>/api/v1/platform/.well-known/jwks.json,PLATFORM_LOGIN_URL=https://<platform host>`;
+   - dopams also `--update-secrets PII_ENCRYPTION_KEY=dopams-pii-encryption-key:latest`, followed straight away by the backfill (skill §6b).
+   
+   Then their UIs, from `main`.
+5. **platform-web**: the image from `main` with `--update-env-vars KAVACH_UI_HOST=<kavach-ui host>,KAVACH_API_HOST=<kavach-api host>`.
+6. **IQW** (`police-complaints`, compliant-parser repo): switch to EdDSA launch tokens. This is an operator step in that repo; until it's done, launching IQW from the platform returns 401.
+7. Every demo user enrols an authenticator: platform-web Users → Reset authenticator. Password-only sign-in no longer exists.
+8. After the EdDSA images are live, remove the `PLATFORM_SSO_SECRET` mounts (`--remove-secrets`).
+
+## 7. [LIVE] Verification
+
+1. Health checks:
+   - `/health` on every API;
+   - `/api/v1/platform/health` through platform-web;
+   - the four custom domains must return 200.
+2. Sign in to the platform with TOTP, then launch each app: DOPAMS, Forensic, Social Media, **KAVACH**, IQW (after step 6.6). Each must reach its app signed in.
+3. KAVACH:
+   - ask one question that returns database rows and one that answers from documents;
+   - open the map and a dashboard;
+   - upload one image (IMAGE_POLICY as agreed);
+   - see one sign-off queue item.
+4. `TRUST_PROXY`: read `request.ip` for a KAVACH login in the logs. Set `TRUST_PROXY` to the Cloud Run proxy range that is actually seen, so the per-IP limits use the client IP. Redeploy with `--update-env-vars`.
+5. Write the deploy report as an addendum to `docs/reviews/deploy-readiness-platform-2026-07-02.md`.
+
+## 8. Rollback
+
+- **KAVACH only:** remove `KAVACH_*_HOST` from platform-web (`--remove-env-vars`). The new services can be deleted; they hold synthetic data only.
+- **Live apps:** route traffic back to the previous revision of each service: `gcloud run services update-traffic <svc> --to-revisions <prev>=100`. The schema changes are additive except the data-changing statements listed in §2.2. For those, restore from the §6.1 backup to a new instance (operator decision), or for the AI gate, `DROP TRIGGER trg_gate ON <table>` (FR-012 §6 step 7, operator approval).
