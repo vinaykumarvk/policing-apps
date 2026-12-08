@@ -20,8 +20,10 @@ import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
 import { ROLE_TEMPLATES } from "./role-templates";
 import type { AppRoleStore } from "./app-role-store";
 import { createDelegationTokenRoute, delegationDecisionEvidence, type KavachServiceClient } from "./delegation-routes";
+import { createInMemorySessionStore, isLiveSession, isSessionId, type SessionStore } from "./session-store";
+import { createTokenRouter } from "./token-routes";
 import type { JWK } from "jose";
-import type { PlatformClaims, PlatformSigningKey, PostingClaim } from "../../../../packages/authz/src";
+import { postingClaim, type PlatformClaims, type PlatformSigningKey, type PostingClaim } from "../../../../packages/authz/src";
 
 const SESSION_COOKIE = "platform_session";
 const JWKS_PATH = "/api/v1/platform/.well-known/jwks.json";
@@ -63,6 +65,15 @@ export interface AuthGatewayOptions {
    * are the user's platform_app_role rows for audience 'kavach', and the admin app-role routes are served.
    */
   appRoleStore?: AppRoleStore;
+  /**
+   * ADR-006 D-P1-3: the server-side platform session (platform.platform_session; Postgres store in server.ts). Login
+   * creates a row; a cookie whose sid is unknown or revoked is no session. Default: a process-local store.
+   */
+  sessionStore?: SessionStore;
+  /** D-P1-2 / P1-03: exact origins allowed to call the token and logout endpoints with credentials (PLATFORM_APP_ORIGINS). */
+  appOrigins?: readonly string[];
+  /** D-P1-2: Domain attribute of the pp_at_* cookies (PLATFORM_COOKIE_DOMAIN); unset -> host-only cookies. */
+  cookieDomain?: string;
 }
 
 /**
@@ -102,7 +113,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     now,
   });
 
-  const readSession = async (request: Request) => {
+  const sessionStore = options.sessionStore ?? createInMemorySessionStore();
+
+  /** The signed platform cookie, signature and expiry checked; the session store is NOT consulted. */
+  const readCookieSession = async (request: Request) => {
     const cookie = parseCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (!cookie) {
       return null;
@@ -110,17 +124,58 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     return verifySessionToken(cookie, options.sessionSecret, now().getTime());
   };
 
-  const sessionUserFor = async (request: Request) => {
-    const session = await readSession(request);
-    if (!session) {
+  /** D-P1-3: a session exists only while its sid is a live platform_session row of the same user. */
+  const readLiveSession = async (request: Request) => {
+    const session = await readCookieSession(request);
+    if (!session || !isSessionId(session.sessionId)) {
       return null;
     }
-    const user = await options.store.getUserById(session.userId);
+    const record = await sessionStore.get(session.sessionId);
+    return isLiveSession(record, session.userId) ? { session, record } : null;
+  };
+
+  const readSession = async (request: Request) => (await readLiveSession(request))?.session ?? null;
+
+  const sessionUserFor = async (request: Request) => {
+    const live = await readLiveSession(request);
+    if (!live) {
+      return null;
+    }
+    const user = await options.store.getUserById(live.session.userId);
     if (!user || user.status !== "active") {
       return null;
     }
-    return { session, user };
+    return { session: live.session, record: live.record, user };
   };
+
+  // P1-03: POST /auth/token (pp_at_<aud> cookies), POST /auth/logout (revoke + clear), GET /auth/login-redirect.
+  const tokenRouter = createTokenRouter({
+    sessionStore,
+    liveSession: async (request) => {
+      const found = await sessionUserFor(request);
+      return found ? { user: found.user, record: found.record } : null;
+    },
+    cookieSessionId: async (request) => (await readCookieSession(request))?.sessionId ?? null,
+    clearPlatformCookie: clearCookieHeader(secure)["set-cookie"],
+    postingsFor: async (user) => {
+      if (!options.postingStore) return [];
+      const rows = await options.postingStore.activePostings(user.userId, todayIst(now()));
+      return rows.map((row) =>
+        postingClaim({
+          path: row.nodePath,
+          role_template: row.roleTemplate,
+          is_additional_charge: row.isAdditionalCharge,
+          level: row.nodeLevel,
+          name_en: row.nodeNameEn,
+        }),
+      );
+    },
+    appRoleStore: options.appRoleStore,
+    signingKey: options.signingKey,
+    appOrigins: options.appOrigins ?? [],
+    cookies: { secure, ...(options.cookieDomain ? { domain: options.cookieDomain } : {}) },
+    now,
+  });
 
   const mintFor = async (found: NonNullable<Awaited<ReturnType<typeof sessionUserFor>>>): Promise<PlatformClaims> => {
     const entitlements = await options.store.getEntitlements(found.user.userId);
@@ -249,6 +304,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     if (!url.pathname.startsWith("/api/v1/platform/auth/")) {
       return null;
     }
+    const tokenResponse = await tokenRouter.handle(request);
+    if (tokenResponse) {
+      return tokenResponse;
+    }
 
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/config") {
       // FR-015 D-10: constant for old clients — platform sign-in always verifies TOTP.
@@ -259,9 +318,6 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     if (request.method === "POST" && url.pathname === REVERIFY_PATH) {
       return reverify(request);
-    }
-    if (request.method === "POST" && url.pathname === "/api/v1/platform/auth/logout") {
-      return json(200, { ok: true }, clearCookieHeader(secure));
     }
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/session") {
       const session = await readSession(request);
@@ -316,8 +372,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     failures.delete(username);
+    // D-P1-3: every login is a platform_session row; the cookie carries its sid.
+    const sid = await sessionStore.create(user.userId, new Date(nowMs));
     // FR-015 WP-5: the session records when TOTP was last verified (ma = now).
-    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS, "totp", nowMs);
+    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS, "totp", nowMs, sid);
     return json(
       200,
       {
@@ -400,6 +458,8 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     failures.delete(username);
+    // D-P1-5: reverified_at on the server-side session drives the stepup_at claim of access tokens.
+    await sessionStore.markReverified(found.record.sid, new Date(nowMs));
     const token = await reissueSessionToken(found.session, options.sessionSecret, nowMs);
     await audit("allow", "REVERIFIED");
     const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - nowMs) / 1000));

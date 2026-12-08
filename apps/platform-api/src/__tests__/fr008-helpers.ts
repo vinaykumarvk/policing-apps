@@ -13,6 +13,7 @@ import type { PlatformUser, UserEntitlement } from "../auth/identity";
 import { createPgEvidenceStore } from "../auth/pg-evidence-store";
 import { createPgIdentityStore } from "../auth/pg-identity-store";
 import { createPgPostingStore } from "../auth/pg-posting-store";
+import { createPgSessionStore } from "../auth/session-store";
 import { findRoleTemplate } from "../auth/role-templates";
 import { addDays, todayIst } from "../auth/posting-store";
 
@@ -148,7 +149,10 @@ export async function harness(
   const { loadSigningKey } = await import("../../../../packages/authz/src");
   const signingKey = await loadSigningKey(await pair.privateJwkJson());
   const evidence = createPgEvidenceStore(pool);
+  // ADR-006 D-P1-3: a session cookie is only honoured while its sid is a live platform_session row.
+  const sessionStore = createPgSessionStore(pool);
   const gateway = createAuthGateway({
+    sessionStore,
     store: createPgIdentityStore(pool),
     sessionSecret,
     now: clock.now,
@@ -173,8 +177,11 @@ export async function harness(
     if (claimHeaders) for (const [k, v] of Object.entries(claimHeaders)) headers.set(k, v);
     return app.fetch(new Request(request.url, { method: request.method, headers, body: request.body, duplex: "half" } as RequestInit));
   };
-  const cookie = async (userId: string) =>
-    `platform_session=${await createSessionToken(userId, sessionSecret, clock.now().getTime(), 8 * 3600)}`;
+  const cookie = async (userId: string) => {
+    const at = clock.now();
+    const sid = await sessionStore.create(userId, at);
+    return `platform_session=${await createSessionToken(userId, sessionSecret, at.getTime(), 8 * 3600, "totp", at.getTime(), sid)}`;
+  };
   const get = async (path: string, userId?: string) =>
     serve(new Request(`http://platform${path}`, { headers: userId ? { cookie: await cookie(userId) } : {} }));
   const send = async (method: string, path: string, body: unknown, userId?: string) =>

@@ -159,8 +159,9 @@ export async function createSessionToken(
   ttlSeconds: number,
   method: SessionAuthMethod = "totp",
   mfaAtMs: number = nowMs,
+  /** ADR-006 D-P1-3: the platform_session sid (uuid) the gateway created for this login. */
+  sessionId: string = `sess-${randomBytes(12).toString("hex")}`,
 ): Promise<string> {
-  const sessionId = `sess-${randomBytes(12).toString("hex")}`;
   const expiresAtMs = nowMs + ttlSeconds * 1000;
   return encodeSession({ u: userId, s: sessionId, e: expiresAtMs, m: method, ma: mfaAtMs }, secret);
 }

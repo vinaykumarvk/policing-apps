@@ -86,8 +86,10 @@ function tokenOf(response: Response | null): string {
 
 /** A correctly MACed pre-step-up session cookie (no `ma` member), as issued before this release. */
 async function legacySessionCookie(userId: string, nowMs: number): Promise<string> {
+  // ADR-006 D-P1-3: only a live platform_session sid is a session, so the cookie without ma carries a signed-in sid.
+  const sid = (await sessionOf(await signIn()))!.sessionId;
   const payload = Buffer.from(
-    JSON.stringify({ u: userId, s: "sess-legacy0000000000000000", e: nowMs + 3_600_000, m: "totp" }),
+    JSON.stringify({ u: userId, s: sid, e: nowMs + 3_600_000, m: "totp" }),
   ).toString("base64url");
   const key = await webcrypto.subtle.importKey("raw", Buffer.from(SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = Buffer.from(await webcrypto.subtle.sign("HMAC", key, Buffer.from(payload))).toString("base64url");
