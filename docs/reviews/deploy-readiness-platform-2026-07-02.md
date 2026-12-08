@@ -317,3 +317,37 @@ Not in scope: IQW `/sso?token=` consumes the same token format from its own
 repo (police-complaints) — its subject mapping still falls back to its local
 admin until that repo adopts the username field; the Knowledge app still has
 no SSO endpoint (plain redirect by design).
+
+---
+
+## Addendum 2026-12-08: AP KAVACH live window (FR-015 EdDSA SSO, FR-012 AI sign-off, KAVACH on Cloud Run)
+
+Runbook: `deploy/kavach-cloudrun/RUNBOOK.md` §6–§7. Code: `main` at `f4e1ba0`. Rollback point: on-demand backup `1796711109950` (06:25 UTC). The previous revisions are platform-api-00011-2wq, platform-web-00007-57x, dopams-api-00040-4b2, dopams-ui-00015-m86, forensic-api-00019-hrd, forensic-ui-00004-nlh, social-media-api-00024-tnr, social-media-ui-00007-jzz.
+
+**Deployed (images pinned by digest, Cloud Build from `main`):**
+
+| Service | Revision | Change |
+|---|---|---|
+| platform-api | 00013-rr6 | `PLATFORM_TOKEN_SIGNING_KEY` (kid `plat-20261208`); `PLATFORM_LAUNCH_TARGETS` = the 5 defaults plus `kavach` → `https://police-case-history.adssoftek.com/kavach/`; `KAVACH_SERVICE_CLIENT_ID`/`_SECRET_HASH`; removed `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY`, `PLATFORM_DEMO_ADMIN_PASSWORD` and `PLATFORM_SSO_SECRET`. Migrations 005_hierarchy_postings, 005_platform_totp_last_step, 006_hierarchy_parent_level applied; 1374 hierarchy nodes, 7 app_registry entries. |
+| platform-web | 00008-lij | `KAVACH_UI_HOST`, `KAVACH_API_HOST` (AM-CLOUDRUN-ROUTES). `/kavach/`, `/kavach/api/` and `/tiles/` were tested on a no-traffic tag before the switch. |
+| dopams-api | 00042-9vw | JWKS/login URL, `PII_ENCRYPTION_KEY`; 15 migrations (incl. ai-signoff 001–004); `PLATFORM_SSO_SECRET` removed. PII backfill: 7 identity_document, 34 bank_account and 20 subject_profile encrypted, 47 network_node relabelled, 0 pending afterwards, no conflicts. |
+| forensic-api | 00021-9zq | JWKS/login URL; 12 migrations; `PLATFORM_SSO_SECRET` removed. |
+| social-media-api | 00026-bfz | JWKS/login URL; 15 migrations; `PLATFORM_SSO_SECRET` removed. |
+| dopams-ui / forensic-ui / social-media-ui | 00017-hoy / 00006-sir / 00009-bet | Same-origin `/api` proxy (AM-P05-M2): built with `VITE_API_BASE_URL=""`, runtime `API_UPSTREAM=https://<app>-api-ik2uvb7epq-as.a.run.app`. |
+
+**Incident in the window (no outage):** the first UI revisions (dopams-ui-00016, forensic-ui-00005, social-media-ui-00008) failed to start: `host not found in upstream "dopams-api"`. Since AM-P05-M2 the UIs proxy `/api` to `API_UPSTREAM`, which defaults to the compose hostname, and the proxy forwarded the browser's Host, which Cloud Run cannot route. Traffic stayed on the old revisions. Fix `f4e1ba0` (Host = `$proxy_host`, SNI on), followed by a rebuild, no-traffic tagged tests (`/api` → API JSON 401) and the switch.
+
+**Verification (§7):**
+- Health is 200 on platform (through platform-web), dopams, forensic and social-media APIs, and kavach-api `/ready`.
+- Custom domains return 200: police-case-history, police-dopams, police-forensic, police-smmt, police-complaints. `/api/v1/auth/me` through each UI domain returns 401 (proxy reaches the API).
+- Platform login as `platform-admin` with password + TOTP: 200.
+- DOPAMS launch: 302 to police-dopams with an EdDSA token; the exchange verified the token against the JWKS and answered 403 `PLATFORM_SSO_NO_LOCAL_USER` (no `platform-admin` in the DOPAMS DB, T-P5); a replay got 401. Forensic, Social Media and KAVACH launches got 403 (entitlement: `platform-admin` is not entitled); their exchanges answer 401 `PLATFORM_SSO_TOKEN_INVALID` to a bad token. The JWKS serves only the public key.
+- No service mounts `PLATFORM_SSO_SECRET` any more.
+
+**Not done / open:**
+1. **CAV-B05 runtime logins (runbook §6.2) were not run.** `deploy/db-roles/bootstrap.sql` transfers ownership of every object in the live domain DBs; the file marks it as an operator/DBA step, never an agent's, and it was not rehearsed. The domain APIs still connect as the owner login. The FR-012 gate triggers fire, but an owner could disable them.
+2. **IQW (`police-complaints`)**: launches from the platform fail (401) until the compliant-parser repo switches to EdDSA launch tokens (operator step).
+3. **Demo users**: platform sign-in now always needs the user's own TOTP. Give each demo user an authenticator (platform-web Users → Reset authenticator).
+4. **Entitled launch round trips** for Forensic, Social Media and KAVACH (and the §7.3 KAVACH functional checks and §7.4 `TRUST_PROXY` measurement) need an entitled user's own sign-in; not run from the agent session.
+5. **Unmapped units** (rehearsal finding): DOPAMS DIST-1, DIST-2, HQ and all 12 social-media units have no `hierarchy_path`; AI sign-off there needs a state-level signer until they are mapped.
+6. **PUBLIC CONNECT** stays on the live domain DBs, so any login on the instance (now including the KAVACH runtime logins, which are members of `ai_signoff_runtime`) can connect. Revoke it once the set of legitimate logins per DB is confirmed.
