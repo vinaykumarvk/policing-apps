@@ -4,6 +4,7 @@ import { initErrorReporting } from "@puda/shared/error-reporting";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ToastProvider } from "@puda/shared";
 import App from "./App";
+import { installAppFetch } from "./platformAuth";
 import "@fontsource/noto-sans-telugu/400.css";
 import "@fontsource/noto-sans-telugu/600.css";
 import "./i18n";
@@ -14,6 +15,9 @@ initErrorReporting({
   environment: import.meta.env.MODE,
   app: "dopams-ui",
 });
+
+// ADR-006 D-P1-3: every API call refreshes an expired platform token once; a signed-out user goes to platform sign-in.
+installAppFetch();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

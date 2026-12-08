@@ -1,21 +1,30 @@
-// kavach-ui session (LLD FR-015 §2.3a/WP-4 "kavach-ui has no direct login", FR-008 §9.4 silent re-launch, AM-P05-M2).
-// Cookie-only: kavach-api sets the httpOnly `kavach_session` cookie on the same origin (/kavach/api proxy); this module
-// never sees, stores, logs or forwards a session token: the exchange answers `{ user }` only (contract amendment, review
-// M-2). The silent re-launch is scheduled from the exchange time + the maximum session life (15 min, ADR-K9); only that
-// number is kept in sessionStorage.
-// A 401 from any API call ends the session in the UI: full-page notice + "Return to the platform", never a login form.
-import { readSessionNumber, writeSession } from "./relaunch";
-
-/** Sessions never outlive 15 min (FR-015 D-6 / ADR-K9); a shorter server value ends in the session-ended notice. */
-export const MAX_SESSION_MS = 15 * 60_000;
+// kavach-ui session (ADR-006 Phase 1, D-P1-2 / D-P1-3; LLD FR-015 WP-4 "kavach-ui has no direct login", AM-P05-M2).
+// The platform access token lives only in the HttpOnly pp_at_kavach cookie set by platform-api; this module never sees,
+// stores, logs or forwards a token. kavach-ui sits on the platform's origin (/kavach/), so platform-web is "/" and
+// platform-api answers on the same origin under /api/v1/platform/.
+// Every API call goes through the platform fetch (installKavachFetch, main.tsx): a 401 TOKEN_EXPIRED is refreshed once (POST
+// /api/v1/platform/auth/token {audience: "kavach"}) and the request retried once; TOKEN_MISSING (or a second expiry)
+// sends the browser to the platform's /login with return_to = the current URL. A 401 that still reaches a screen ends
+// the session in the UI (full-page notice + "Return to the platform"), never a login form.
+import {
+  createPlatformFetch,
+  installPlatformFetch,
+  platformLogout,
+  type PlatformSessionConfig,
+} from "../../../../packages/shared/src/platform-session";
 
 /** Same-origin API base: `/kavach/api` behind the proxy (LLD FR-007 §3.3). */
 export const API_BASE = `${import.meta.env.BASE_URL}api`;
-/** The platform shell (same origin, `/`) and its KAVACH launch route (`/domains/kavach`, FR-008 §6). */
+/** The platform shell (same origin, `/`). */
 export const PLATFORM_HOME = "/";
-export const PLATFORM_LAUNCH_URL = "/domains/kavach";
-export const RETURN_ROUTE_KEY = "kavach_return_route";
-export const SESSION_EXP_KEY = "kavach_session_exp";
+/** This app's service id (the token audience, cookie pp_at_kavach). */
+export const PLATFORM_AUDIENCE = "kavach";
+
+export const platformSession: PlatformSessionConfig = {
+  audience: PLATFORM_AUDIENCE,
+  platformWebUrl: (import.meta.env.VITE_PLATFORM_WEB_URL as string | undefined) ?? "",
+  platformApiUrl: (import.meta.env.VITE_PLATFORM_API_URL as string | undefined) ?? "",
+};
 
 export interface PostingClaim {
   path: string;
@@ -57,10 +66,36 @@ export class NetworkError extends Error {
   }
 }
 
-
-/** A 401 from any KAVACH API (AUTHENTICATION_REQUIRED, INVALID_TOKEN, TOKEN_REVOKED, SESSION_INACTIVE) ends the session (SCR-001). */
+/** A 401 from any KAVACH API (TOKEN_MISSING, TOKEN_EXPIRED after the one refresh, TOKEN_INVALID, ...) ends the session. */
 export function isSessionEnded(err: unknown): boolean {
   return err instanceof ApiError && err.status === 401;
+}
+
+/** The fetch every KAVACH API call uses (overrides are for tests). */
+export function kavachFetch(overrides: Partial<PlatformSessionConfig> = {}): typeof fetch {
+  return createPlatformFetch({ ...platformSession, ...overrides });
+}
+
+/** Requests to the KAVACH API (same origin, under API_BASE). */
+export function isKavachApi(url: URL): boolean {
+  try {
+    return url.origin === window.location.origin && url.pathname.startsWith(`${API_BASE}/`);
+  } catch {
+    return false;
+  }
+}
+
+/** Called once at startup: every fetch() to the KAVACH API (session, query, sign-off, ...) gets the refresh-once flow. */
+export function installKavachFetch(): () => void {
+  return installPlatformFetch(platformSession, isKavachApi);
+}
+
+/** Error code of a body {error: {code}} (shared verifier) or {error: "CODE"} (KAVACH contract errors). */
+function errorCodeOf(body: Record<string, unknown>): string {
+  const err = body.error;
+  if (typeof err === "string") return err;
+  if (err && typeof err === "object" && typeof (err as { code?: unknown }).code === "string") return (err as { code: string }).code;
+  return "INTERNAL_ERROR";
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -81,50 +116,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     body = {};
   }
   if (!res.ok) {
-    const code = typeof body.error === "string" ? body.error : "INTERNAL_ERROR";
-    throw new ApiError(res.status, code, typeof body.requestId === "string" ? body.requestId : undefined);
+    throw new ApiError(res.status, errorCodeOf(body), typeof body.requestId === "string" ? body.requestId : undefined);
   }
   return body as T;
 }
 
-/**
- * POST /api/v1/auth/platform-sso {token, delegationToken} (API-KAV-AUTH-001). The launch and delegation tokens leave
- * the browser exactly once, here; the session arrives as the httpOnly cookie.
- */
-export async function exchangeSso(launchToken: string, delegationToken: string | null): Promise<SessionUser> {
-  const startedAt = Date.now();
-  const body = await request<{ user: SessionUser }>("/v1/auth/platform-sso", {
-    method: "POST",
-    body: JSON.stringify({ token: launchToken, delegationToken: delegationToken ?? "" }),
-  });
-  const expMs = startedAt + MAX_SESSION_MS;
-  writeSession(SESSION_EXP_KEY, String(expMs));
-  return body.user;
-}
-
-/** GET /api/v1/auth/me (API-KAV-AUTH-002) — the cookie authenticates. */
+/** GET /api/v1/auth/me (API-KAV-AUTH-002) — the access cookie authenticates. */
 export function fetchSession(): Promise<SessionUser> {
   return request<SessionUser>("/v1/auth/me");
 }
 
-/** POST /api/v1/auth/logout (API-KAV-AUTH-003), then back to the platform. Errors still leave KAVACH. */
+/** Platform logout (revokes the platform session and clears every pp_at_* cookie), then back to the platform. */
 export async function signOut(): Promise<void> {
-  try {
-    await request("/v1/auth/logout", { method: "POST" });
-  } catch {
-    // the server session expires on its own (≤ 15 min); leave anyway
-  }
-  writeSession(SESSION_EXP_KEY, null);
   // security review S6: the offline cache (other apps' AI outputs) never outlives the session on a shared terminal
   try {
     for (const k of Object.keys(window.sessionStorage)) if (k.startsWith("kavach_cache:")) window.sessionStorage.removeItem(k);
   } catch {
     /* storage unavailable */
   }
-  window.location.assign(PLATFORM_HOME);
-}
-
-/** Session expiry (epoch ms) from the last exchange in this tab, or null. */
-export function sessionExpMs(): number | null {
-  return readSessionNumber(SESSION_EXP_KEY);
+  await platformLogout(platformSession);
 }

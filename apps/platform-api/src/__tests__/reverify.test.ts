@@ -2,10 +2,8 @@
 // (FR-015-tests TC-050..TC-054; TS-FR015-INT-01 reverify clause; API-PLAT-017 / API-PLAT-018).
 // Signing keys are generated per run; the TOTP secret is the public RFC 6238 test vector (fr015-helpers).
 import { webcrypto } from "node:crypto";
-import { decodeJwt } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createJwksResolver, verifyPlatformToken } from "../../../../packages/authz/src";
-import { generateTestKeyPair, publicKeysJson, type TestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
+import { generateTestKeyPair, type TestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
 import type { AuthorizationDecisionEvidence } from "../../../../packages/audit-ledger/src";
 import { verifySessionToken } from "../auth/crypto";
 import { createAuthGateway, type AuthGateway } from "../auth/gateway";
@@ -78,11 +76,6 @@ const sessionOf = (cookie: string) => verifySessionToken(cookie.split("=").slice
 
 const launch = (cookie: string, path: string) =>
   gateway.handleLaunchRoute(new Request(`http://platform${path}`, { headers: { cookie } }));
-
-function tokenOf(response: Response | null): string {
-  const location = new URL(response!.headers.get("location")!);
-  return new URLSearchParams(location.hash.slice(1)).get("sso")!;
-}
 
 /** A correctly MACed pre-step-up session cookie (no `ma` member), as issued before this release. */
 async function legacySessionCookie(userId: string, nowMs: number): Promise<string> {
@@ -210,72 +203,39 @@ describe("TC-052 stale MFA → re-verify redirect (API-PLAT-018)", () => {
   });
 });
 
-describe("TC-053 fresh MFA → step-up claims", () => {
-  it("ma = now − 10 s: 302 #sso= whose token carries sa = report_publish and at = ma in seconds", async () => {
+// ADR-006 P1-07: a fresh step-up launch is a plain redirect; the step-up itself is the access token's stepup_at claim
+// (D-P1-5, covered in token-routes.test.ts). The launch no longer mints a launch token with sa/at, and no longer spends
+// the session's TOTP (the retired "one fresh TOTP buys one step-up launch" case).
+describe("TC-053 fresh MFA → step-up launch", () => {
+  it("ma = now − 10 s: 302 to the forensic target, no fragment and no query", async () => {
     const cookie = await signIn();
     clock = at(10);
     const response = await launch(cookie, "/domains/forensic?stepup=report_publish");
     expect(response?.status).toBe(302);
-    const location = new URL(response!.headers.get("location")!);
-    expect(location.origin).toBe(TARGETS.forensic);
-    expect(location.search).toBe("");
-    const token = tokenOf(response);
-    const claims = await verifyPlatformToken(token, {
-      kind: "launch",
-      expectedAud: "forensic",
-      jwks: createJwksResolver({ publicKeysJson: publicKeysJson(pair) })!,
-      now: clock,
-    });
-    expect(claims.sa).toBe("report_publish");
-    expect(claims.at).toBe(Math.floor(NOW.getTime() / 1000));
+    expect(response?.headers.get("location")).toBe(TARGETS.forensic);
   });
 
-  it("window: MFA age 241 s → reverify redirect, nothing minted; exactly 240 s still mints (coordinator window ≤ 240 s)", async () => {
+  it("window: MFA age 241 s → reverify redirect; exactly 240 s goes through (coordinator window ≤ 240 s)", async () => {
     const cookie = await signIn();
     clock = at(241);
     expect((await launch(cookie, "/domains/forensic?stepup=report_publish"))?.headers.get("location")).toBe(STEPUP_NEXT);
     clock = at(240);
-    const fresh = await launch(cookie, "/domains/forensic?stepup=report_publish");
-    expect(decodeJwt(tokenOf(fresh)).sa).toBe("report_publish");
-    expect(decodeJwt(tokenOf(fresh)).at).toBe(Math.floor(NOW.getTime() / 1000));
+    expect((await launch(cookie, "/domains/forensic?stepup=report_publish"))?.headers.get("location")).toBe(TARGETS.forensic);
   });
 
-  it("after reverify the token's at is the reverify time", async () => {
+  it("after reverify the step-up launch goes through", async () => {
     const cookie = await signIn();
-
     clock = at(900);
     expect((await launch(cookie, "/domains/forensic?stepup=report_publish"))?.headers.get("location")).toBe(STEPUP_NEXT);
     const reverified = await gateway.handleAuthRoute(reverifyRequest(cookie, { totp: await currentCode(clock), action: "report_publish" }));
     expect(reverified?.status).toBe(200);
     clock = at(905);
-    const payload = decodeJwt(tokenOf(await launch(cookieOf(reverified), "/domains/forensic?stepup=report_publish")));
-    expect(payload.sa).toBe("report_publish");
-    expect(payload.at).toBe(Math.floor(at(900).getTime() / 1000));
+    const response = await launch(cookieOf(reverified), "/domains/forensic?stepup=report_publish");
+    expect(response?.headers.get("location")).toBe(TARGETS.forensic);
   });
 });
 
-describe("one fresh TOTP buys one step-up launch (P06 security review F-2)", () => {
-  it("a step-up launch re-issues the same session without ma; the next step-up launch re-verifies; normal launches still work", async () => {
-    const cookie = await signIn();
-    const before = (await sessionOf(cookie))!;
-    clock = at(20);
-    const first = await launch(cookie, "/domains/forensic?stepup=report_publish");
-    expect(decodeJwt(tokenOf(first)).sa).toBe("report_publish");
-    const setCookie = first!.headers.get("set-cookie")!;
-    expect(setCookie).toMatch(/^platform_session=/);
-    expect(setCookie).toContain(`Max-Age=${Math.ceil((before.expiresAtMs - clock.getTime()) / 1000)}`);
-    const spent = (await sessionOf(cookieOf(first)))!;
-    expect(spent.sessionId).toBe(before.sessionId);
-    expect(spent.expiresAtMs).toBe(before.expiresAtMs);
-    expect(spent.mfaAtMs).toBeUndefined();
-
-    const second = await launch(cookieOf(first), "/domains/forensic?stepup=report_publish");
-    expect(second?.headers.get("location")).toBe(STEPUP_NEXT);
-    const normal = await launch(cookieOf(first), "/domains/forensic");
-    expect(decodeJwt(tokenOf(normal)).sa).toBeUndefined();
-    expect(normal?.headers.get("set-cookie")).toBeNull();
-  });
-
+describe("step-up launch evidence", () => {
   it("the launch decision evidence records the step-up request", async () => {
     const cookie = await signIn();
     clock = at(5);
@@ -286,20 +246,18 @@ describe("one fresh TOTP buys one step-up launch (P06 security review F-2)", () 
 });
 
 describe("TC-054 step-up ignored elsewhere", () => {
-  it("dopams with stepup, forensic with another stepup value or none → token without sa/at, even with stale MFA", async () => {
+  it("dopams with stepup, forensic with another stepup value or none → plain redirect to the target, even with stale MFA", async () => {
     const cookie = await signIn();
     clock = at(1000); // stale MFA: still no re-verify redirect for these
-    for (const path of [
-      "/domains/dopams?stepup=report_publish",
-      "/domains/social-media?stepup=report_publish",
-      "/domains/forensic?stepup=evidence_delete",
-      "/domains/forensic",
-    ]) {
+    for (const [path, target] of [
+      ["/domains/dopams?stepup=report_publish", TARGETS.dopams],
+      ["/domains/social-media?stepup=report_publish", TARGETS["social-media"]],
+      ["/domains/forensic?stepup=evidence_delete", TARGETS.forensic],
+      ["/domains/forensic", TARGETS.forensic],
+    ] as const) {
       const response = await launch(cookie, path);
       expect(response?.status, path).toBe(302);
-      const payload = decodeJwt(tokenOf(response));
-      expect(payload.sa, path).toBeUndefined();
-      expect(payload.at, path).toBeUndefined();
+      expect(response?.headers.get("location"), path).toBe(target);
     }
   });
 });

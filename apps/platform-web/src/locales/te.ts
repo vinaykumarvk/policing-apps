@@ -44,6 +44,10 @@ const te: Record<string, string> = {
   "launcher.entitlement": "అర్హత",
   "launcher.gate": "గేట్",
   "launcher.open_app": "{{label}} తెరవండి",
+  "launcher.not_entitled": "ఈ అప్లికేషన్‌కు మీకు యాక్సెస్ లేదు. యాక్సెస్ ఇవ్వమని మీ నిర్వాహకుడిని అడగండి.",
+  "launcher.launch_failed": "అప్లికేషన్‌ను తెరవలేకపోయాం ({{code}}). మళ్లీ ప్రయత్నించండి.",
+  "handoff.signing_in": "మిమ్మల్ని సైన్ ఇన్ చేస్తున్నాం…",
+  "handoff.failed": "అప్లికేషన్‌లోకి మిమ్మల్ని సైన్ ఇన్ చేయలేకపోయాం ({{reason}}). దిగువ జాబితా నుండి తెరవండి లేదా మీ నిర్వాహకుడిని అడగండి.",
 
   // audit
   "audit.eyebrow": "నిర్ణయ ఆడిట్",

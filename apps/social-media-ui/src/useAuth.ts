@@ -1,153 +1,93 @@
 import { useState, useEffect, useCallback } from "react";
-import { AuthState, apiBaseUrl } from "./types";
-import { fetchAuthConfig, platformLaunchUrl, readSsoToken, scrubSsoToken } from "./sso";
-import { readSessionNumber, scheduleRelaunch, takeReturnRoute, trackActivity, writeSession } from "./relaunch";
-
-/** LLD FR-008 §9.4 (D-10): saved hash route across a silent re-launch, and the SSO session expiry (epoch ms). */
-export const RETURN_ROUTE_KEY = "sm_return_route";
-export const SSO_SESSION_EXP_KEY = "sm_sso_session_exp";
+import { AuthState, UserAccount, apiBaseUrl } from "./types";
+import { signOutOfPlatform } from "./platformAuth";
 
 /**
- * Cookie-only session (AP KAVACH P12, amendment AM-P05-M2): the session JWT lives only in the HttpOnly, SameSite=Strict
- * cookie the API sets; the UI calls its API same-origin (/api proxy) and never stores or sends a bearer token. Only the
- * non-secret user profile is kept in localStorage for the shell. Keys written by earlier versions are purged.
+ * Platform-only session (ADR-006 Phase 1): the platform access token lives only in the HttpOnly pp_at_social-media cookie
+ * set by platform-api; this UI never sees, stores or sends a token. Signing in happens on platform-web; the global
+ * fetch wrapper (platformAuth.ts installAppFetch) refreshes an expired token once and sends a signed-out user to
+ * platform sign-in. Keys written by earlier versions (local session, cached profile) are purged.
  */
-const STORAGE_USER = "sm_auth_user";
-const LEGACY_SESSION_KEYS = ["sm_auth"];
-/** Server sessions last at most 15 minutes (FR-015 D-6); used as the silent re-launch deadline. */
-const SESSION_TTL_MS = 15 * 60_000;
+const LEGACY_STORAGE_KEYS = ["sm_auth", "sm_auth_user"];
+const LEGACY_SESSION_KEYS = ["sm_return_route", "sm_sso_session_exp"];
 
-function purgeLegacySessionKeys(): void {
+/** checking: GET /auth/me in flight; redirecting: on the way to platform sign-in; no-access / unavailable: stay. */
+export type SignInStatus = "checking" | "signed-in" | "redirecting" | "no-access" | "unavailable";
+
+function purgeLegacyKeys(): void {
   try {
-    for (const k of LEGACY_SESSION_KEYS) localStorage.removeItem(k);
+    for (const k of LEGACY_STORAGE_KEYS) localStorage.removeItem(k);
+    for (const k of LEGACY_SESSION_KEYS) sessionStorage.removeItem(k);
   } catch {
     // storage unavailable: nothing to purge
   }
 }
 
-function getStoredAuth(): AuthState | null {
-  purgeLegacySessionKeys();
-  try {
-    const u = localStorage.getItem(STORAGE_USER);
-    if (u) return { user: JSON.parse(u) };
-  } catch {}
-  return null;
+interface MeUser {
+  userId: string;
+  username: string;
+  userType?: string;
+  roles?: string[];
+}
+
+function toUserAccount(u: MeUser): UserAccount {
+  return {
+    user_id: u.userId,
+    username: u.username,
+    full_name: u.username,
+    user_type: u.userType ?? "",
+    email: "",
+    phone: "",
+    is_active: true,
+    roles: Array.isArray(u.roles) ? u.roles : [],
+  };
 }
 
 export function useAuth() {
-  const [auth, setAuth] = useState<AuthState | null>(getStoredAuth);
-  const [ssoStatus, setSsoStatus] = useState<"exchanging" | "failed" | null>(() => {
-    try {
-      return readSsoToken() ? "exchanging" : null;
-    } catch {
-      return null;
-    }
-  });
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [status, setStatus] = useState<SignInStatus>("checking");
 
-  const [ssoErrorCode, setSsoErrorCode] = useState<string | null>(null);
-
-  // Platform SSO: when launched from the policing platform with #sso=<token>, exchange the launch token for a local
-  // Social Media session — the API answers { user } and sets the HttpOnly session cookie.
   useEffect(() => {
-    const ssoToken = readSsoToken();
-    if (!ssoToken) return;
-    scrubSsoToken();
-    fetch(`${apiBaseUrl}/api/v1/auth/platform-sso`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ token: ssoToken }),
-    })
+    purgeLegacyKeys();
+    let active = true;
+    fetch(`${apiBaseUrl}/api/v1/auth/me`, { credentials: "include", headers: { accept: "application/json" } })
       .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.error) throw new Error(typeof data.error === "string" ? data.error : "PLATFORM_SSO_TOKEN_INVALID");
-        const newAuth: AuthState = { user: data.user };
-        setAuth(newAuth);
-        localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
-        // D-10: only platform-launched sessions re-launch silently; direct-login (dev/test) sessions never do.
-        writeSession(SSO_SESSION_EXP_KEY, String(Date.now() + SESSION_TTL_MS));
-        const route = takeReturnRoute(RETURN_ROUTE_KEY);
-        if (route) window.location.hash = route;
-        setSsoStatus(null);
+        if (!active) return;
+        if (res.ok) {
+          const data = (await res.json()) as { user?: MeUser };
+          if (!active) return;
+          if (data.user) {
+            setAuth({ user: toUserAccount(data.user) });
+            setStatus("signed-in");
+            return;
+          }
+          setStatus("unavailable");
+          return;
+        }
+        // 401: the fetch wrapper has already sent the browser to platform sign-in (or refreshed and retried).
+        setStatus(res.status === 401 ? "redirecting" : res.status === 403 ? "no-access" : "unavailable");
       })
-      .catch((err) => {
-        console.warn("Platform SSO failed:", err instanceof Error ? err.message : "unknown");
-        setSsoErrorCode(err instanceof Error && /^[A-Z_]+$/.test(err.message) ? err.message : "PLATFORM_SSO_TOKEN_INVALID");
-        setSsoStatus("failed");
+      .catch(() => {
+        if (active) setStatus("unavailable");
       });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const login = async (username: string, password: string) => {
-    const res = await fetch(`${apiBaseUrl}/api/v1/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ username, password }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.error || "Invalid credentials");
-    // Development direct login (AUTH_DIRECT_LOGIN): the session is the cookie; any token in the body is ignored.
-    const newAuth: AuthState = { user: data.user };
-    setAuth(newAuth);
-    localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
-    return newAuth;
-  };
 
   const logout = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/auth/logout`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-    }).catch((err) => { console.warn("Logout request failed:", err instanceof Error ? err.message : "unknown"); });
     setAuth(null);
-    writeSession(SSO_SESSION_EXP_KEY, null);
-    localStorage.removeItem(STORAGE_USER);
-    purgeLegacySessionKeys();
+    setStatus("redirecting");
+    purgeLegacyKeys();
+    void signOutOfPlatform();
   }, []);
 
-  /** Request options for the API: JSON + the session cookie (same-origin); never an Authorization header. */
+  /** Request options for the API: JSON + the access cookie (same-origin); never an Authorization header. */
   const authHeaders = useCallback((): RequestInit => {
     return { headers: { "Content-Type": "application/json" }, credentials: "include" };
   }, []);
 
-  // Verify the cookie session on mount (not while an SSO exchange is in flight).
-  useEffect(() => {
-    if (ssoStatus === "exchanging" || !getStoredAuth()) return;
-    fetch(`${apiBaseUrl}/api/v1/auth/me`, { credentials: "include" })
-      .then((res) => {
-        if (!res.ok) {
-          setAuth(null);
-          localStorage.removeItem(STORAGE_USER);
-        }
-      })
-      .catch((err) => { console.warn("Session verify failed:", err instanceof Error ? err.message : "unknown"); });
-  }, [ssoStatus]);
-
-  // D-10 silent re-launch at exp − 60 s (visible tab, active in the last 15 min, online); 401s still end the session.
-  useEffect(() => {
-    if (!auth) return;
-    const expMs = readSessionNumber(SSO_SESSION_EXP_KEY);
-    if (expMs === null) return;
-    let cancel: (() => void) | null = null;
-    let stopped = false;
-    const stopTracking = trackActivity();
-    fetchAuthConfig()
-      .then((config) => {
-        if (!stopped) cancel = scheduleRelaunch(expMs, platformLaunchUrl(config.platformLoginUrl), RETURN_ROUTE_KEY);
-      })
-      .catch(() => {
-        // no platform URL: the session simply ends; the next 401 shows the session-ended notice
-      });
-    return () => {
-      stopped = true;
-      cancel?.();
-      stopTracking();
-    };
-  }, [auth]);
-
-  const clearSsoStatus = useCallback(() => setSsoStatus(null), []);
-
   const roles: string[] = auth?.user.roles || [];
 
-  return { auth, login, logout, authHeaders, roles, ssoStatus, ssoErrorCode, clearSsoStatus };
+  return { auth, status, logout, authHeaders, roles };
 }

@@ -1,10 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- FR-015 §2.5 / INT-PLATFORM-SSO fragment hygiene: take the launch token (sso) and the aud=kavach delegation token
-         (dlg) out of the URL fragment before any bundle script runs; the bundle reads and deletes window.__kavachSso.
-         The CSP in nginx.conf allows exactly this script by its sha256 hash. -->
-    <script>(function(){try{var h=new URLSearchParams(location.hash.slice(1));var s=h.get("sso"),d=h.get("dlg");if(s===null&&d===null)return;window.__kavachSso={sso:s,dlg:d};h.delete("sso");h.delete("dlg");var r=h.toString();history.replaceState(null,"",location.pathname+location.search+(r?"#"+r:""));}catch(e){}})();</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />

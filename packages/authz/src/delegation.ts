@@ -1,7 +1,8 @@
-// SU-DELEGATION-TOKEN — EdDSA (Ed25519) platform tokens (LLD FR-015 WP-1 §2.1, D-2, D-3; FR-008 §6.2; FR-012).
+// SU-DELEGATION-TOKEN — EdDSA (Ed25519) platform tokens (LLD FR-015 WP-1 §2.1, D-3; FR-008 §6.2; FR-012).
 //
-// Asymmetric only: platform-api holds the private key (PLATFORM_TOKEN_SIGNING_KEY) and signs launch and delegation
-// tokens; every other service verifies against the public JWKS (PLATFORM_TOKEN_PUBLIC_KEYS or PLATFORM_TOKEN_JWKS_URL).
+// Asymmetric only: platform-api holds the private key (PLATFORM_TOKEN_SIGNING_KEY) and signs delegation (and, in
+// access-token.ts, access) tokens; every other service verifies against the public JWKS (PLATFORM_TOKEN_PUBLIC_KEYS or
+// PLATFORM_TOKEN_JWKS_URL). ADR-006 P1-07 retired the launch token.
 // The protected header is checked (alg === 'EdDSA', kid present) BEFORE any signature verification, and jwtVerify is
 // pinned to algorithms ['EdDSA'] — HS256, alg=none, missing/unknown kid and keys outside the JWKS are all rejected.
 // No dual mode: there is no HMAC fallback anywhere in this module.
@@ -22,20 +23,13 @@ import {
 import { NODE_PATH_RE } from "./scope";
 
 export const PLATFORM_TOKEN_ISSUER = "platform-api";
-export const LAUNCH_TOKEN_TTL_SECONDS = 60;
-export const LAUNCH_CLOCK_TOLERANCE_SECONDS = 5;
 export const DELEGATION_TOKEN_TTL_SECONDS = 900;
 export const DELEGATION_CLOCK_TOLERANCE_SECONDS = 30;
+/** Maximum token age from iat (security review L-6); jose adds the clock tolerance, so the effective limit is 930 s. */
 export const DELEGATION_MAX_TOKEN_AGE_SECONDS = 900;
 export const DEFAULT_JWKS_CACHE_SECONDS = 300;
-/** Explicit token types (security review L-7): a launch token is never accepted as a delegation token or vice versa. */
-export const LAUNCH_TOKEN_TYP = "launch+jwt";
+/** Explicit token type (security review L-7): a delegation token is never accepted as any other kind of token. */
 export const DELEGATION_TOKEN_TYP = "dlg+jwt";
-/**
- * Maximum token age from iat (security review L-6). jose adds the clock tolerance, so the effective limits are
- * 60 + 5 = 65 s (launch) and 900 + 30 = 930 s (delegation).
- */
-export const LAUNCH_MAX_TOKEN_AGE_SECONDS = LAUNCH_TOKEN_TTL_SECONDS;
 const MAX_SCOPE_ENTRIES = 64;
 
 export type Audience = "dopams" | "forensic" | "social-media" | "kavach";
@@ -46,21 +40,6 @@ export interface PostingClaim {
   rank_level: 1 | 2 | 3 | 4 | 5 | 6 | 7 | null;
   designation: string | null;
   additionalCharge?: boolean;
-}
-
-/** Launch token payload (contract LaunchTokenClaims; LLD FR-015 D-2). */
-export interface LaunchClaims {
-  u: string; // username
-  d: string; // display name
-  p: string; // persona
-  t: string; // tenant id
-  a: string; // audience (destination app slug)
-  e: number; // expiry, epoch ms
-  n: string; // single-use nonce (= jti)
-  j: string[]; // scope paths (FR-008)
-  postings: PostingClaim[]; // FR-008
-  at?: number; // epoch s of the last TOTP verification (step-up, WP-5)
-  sa?: "report_publish"; // step-up action (WP-5)
 }
 
 export interface DelegationClaims {
@@ -102,7 +81,6 @@ export class ConfigError extends Error {
 }
 
 export type PlatformTokenErrorCode =
-  | "PLATFORM_SSO_TOKEN_INVALID"
   | "PLATFORM_SSO_NOT_CONFIGURED"
   | "DELEGATION_TOKEN_INVALID"
   | "DELEGATION_TOKEN_EXPIRED"
@@ -209,39 +187,6 @@ export function buildJwks(
     }
   }
   return { keys };
-}
-
-/** Mints a launch JWS (header {alg:'EdDSA', kid, typ:'JWT'}; iss platform-api, aud a, exp = iat + 60, jti = n). */
-export async function mintLaunchToken(
-  c: Omit<LaunchClaims, "e" | "n">,
-  sk: PlatformSigningKey,
-  now: Date,
-): Promise<{ token: string; nonce: string; exp: number }> {
-  const nonce = randomUUID();
-  const iat = Math.floor(now.getTime() / 1000);
-  const exp = iat + LAUNCH_TOKEN_TTL_SECONDS;
-  const payload: LaunchClaims = {
-    u: c.u,
-    d: c.d,
-    p: c.p,
-    t: c.t,
-    a: c.a,
-    e: now.getTime() + LAUNCH_TOKEN_TTL_SECONDS * 1000,
-    n: nonce,
-    j: [...c.j],
-    postings: c.postings.map((p) => ({ ...p })),
-  };
-  if (typeof c.at === "number") payload.at = c.at;
-  if (c.sa) payload.sa = c.sa;
-  const token = await new SignJWT(payload as unknown as JWTPayload)
-    .setProtectedHeader({ alg: "EdDSA", kid: sk.kid, typ: LAUNCH_TOKEN_TYP })
-    .setIssuer(PLATFORM_TOKEN_ISSUER)
-    .setAudience(c.a)
-    .setIssuedAt(iat)
-    .setExpirationTime(exp)
-    .setJti(nonce)
-    .sign(sk.key);
-  return { token, nonce, exp };
 }
 
 /**
@@ -427,40 +372,6 @@ function isPostingArray(value: unknown): value is PostingClaim[] {
   );
 }
 
-function launchClaimsOf(payload: JWTPayload, expectedAud: string, now: Date): LaunchClaims {
-  const invalid = () => new PlatformTokenError("PLATFORM_SSO_TOKEN_INVALID");
-  const p = payload as Record<string, unknown>;
-  if (p.a !== expectedAud) throw invalid();
-  if (typeof p.u !== "string" || p.u.length === 0 || p.u.length > 255) throw invalid();
-  if (typeof p.n !== "string" || p.n.length < 16 || p.n.length > 128) throw invalid();
-  if (p.jti !== p.n) throw invalid();
-  // e is the same expiry in ms; the D-2 5 s clock tolerance applies to it as to exp (TC-010).
-  if (typeof p.e !== "number" || !Number.isFinite(p.e) || p.e + LAUNCH_CLOCK_TOLERANCE_SECONDS * 1000 <= now.getTime()) {
-    throw invalid();
-  }
-  for (const field of ["d", "p", "t"]) {
-    if (typeof p[field] !== "string") throw invalid();
-  }
-  if (!isStringArray(p.j, MAX_SCOPE_ENTRIES, NODE_PATH_RE)) throw invalid();
-  if (!isPostingArray(p.postings)) throw invalid();
-  if (p.at !== undefined && (typeof p.at !== "number" || !Number.isInteger(p.at))) throw invalid();
-  if (p.sa !== undefined && p.sa !== "report_publish") throw invalid();
-  const claims: LaunchClaims = {
-    u: p.u,
-    d: p.d as string,
-    p: p.p as string,
-    t: p.t as string,
-    a: p.a as string,
-    e: p.e,
-    n: p.n,
-    j: p.j,
-    postings: p.postings,
-  };
-  if (typeof p.at === "number") claims.at = p.at;
-  if (p.sa === "report_publish") claims.sa = "report_publish";
-  return claims;
-}
-
 function delegationClaimsOf(payload: JWTPayload): DelegationClaims {
   const invalid = () => new PlatformTokenError("DELEGATION_TOKEN_INVALID");
   const p = payload as Record<string, unknown>;
@@ -483,60 +394,50 @@ function delegationClaimsOf(payload: JWTPayload): DelegationClaims {
   };
 }
 
-export function verifyPlatformToken(
-  token: string,
-  o: { kind: "launch"; expectedAud: string; jwks: JwksResolver; now: Date },
-): Promise<LaunchClaims>;
-export function verifyPlatformToken(
-  token: string,
-  o: { kind: "delegation"; expectedAud: string; jwks: JwksResolver; now: Date },
-): Promise<DelegationClaims>;
 /**
+ * Verifies a dlg+jwt delegation token.
  * 1. decodeProtectedHeader: alg !== 'EdDSA', no kid or the wrong typ → invalid (before any key lookup or signature check).
- * 2. jwtVerify pinned to EdDSA, issuer platform-api, audience, typ launch+jwt / dlg+jwt, clock tolerance 5 s / 30 s,
- *    maxTokenAge 65 s / 930 s. JWKS unobtainable (no cached key) → PLATFORM_SSO_NOT_CONFIGURED (both kinds);
- *    launch: anything else → PLATFORM_SSO_TOKEN_INVALID.
- *    Delegation: expired → DELEGATION_TOKEN_EXPIRED; audience → DELEGATION_TOKEN_AUDIENCE; else DELEGATION_TOKEN_INVALID.
+ * 2. jwtVerify pinned to EdDSA, issuer platform-api, audience, typ dlg+jwt, clock tolerance 30 s, maxTokenAge 930 s.
+ *    JWKS unobtainable (no cached key) → PLATFORM_SSO_NOT_CONFIGURED; expired → DELEGATION_TOKEN_EXPIRED;
+ *    audience → DELEGATION_TOKEN_AUDIENCE; else DELEGATION_TOKEN_INVALID.
  * 3. Payload shape checks.
+ * Any other token type (an at+jwt access token, a retired launch token) is DELEGATION_TOKEN_INVALID.
  */
 export async function verifyPlatformToken(
   token: string,
-  o: { kind: "launch" | "delegation"; expectedAud: string; jwks: JwksResolver; now: Date },
-): Promise<LaunchClaims | DelegationClaims> {
-  const launch = o.kind === "launch";
-  const expectedTyp = launch ? LAUNCH_TOKEN_TYP : DELEGATION_TOKEN_TYP;
-  const invalidCode: PlatformTokenErrorCode = launch ? "PLATFORM_SSO_TOKEN_INVALID" : "DELEGATION_TOKEN_INVALID";
+  o: { kind: "delegation"; expectedAud: string; jwks: JwksResolver; now: Date },
+): Promise<DelegationClaims> {
+  const invalidCode: PlatformTokenErrorCode = "DELEGATION_TOKEN_INVALID";
   if (typeof token !== "string" || token.length === 0) throw new PlatformTokenError(invalidCode);
-  assertEdDsaHeader(token, invalidCode, expectedTyp);
+  assertEdDsaHeader(token, invalidCode, DELEGATION_TOKEN_TYP);
   let payload: JWTPayload;
   try {
     const result = await jwtVerify(token, o.jwks, {
       algorithms: ["EdDSA"],
       issuer: PLATFORM_TOKEN_ISSUER,
       audience: o.expectedAud,
-      typ: expectedTyp,
+      typ: DELEGATION_TOKEN_TYP,
       currentDate: o.now,
-      clockTolerance: launch ? LAUNCH_CLOCK_TOLERANCE_SECONDS : DELEGATION_CLOCK_TOLERANCE_SECONDS,
-      maxTokenAge: launch ? LAUNCH_MAX_TOKEN_AGE_SECONDS : DELEGATION_MAX_TOKEN_AGE_SECONDS,
+      clockTolerance: DELEGATION_CLOCK_TOLERANCE_SECONDS,
+      maxTokenAge: DELEGATION_MAX_TOKEN_AGE_SECONDS,
       requiredClaims: ["iss", "aud", "iat", "exp", "jti"],
     });
     payload = result.payload;
   } catch (err) {
-    // JWKS unobtainable (no cached key) → 503 for both kinds (security review L-5); never a token verdict.
+    // JWKS unobtainable (no cached key) → 503 (security review L-5); never a token verdict.
     if (isKeySourceFailure(err, o.jwks)) throw new PlatformTokenError("PLATFORM_SSO_NOT_CONFIGURED");
-    if (launch) throw new PlatformTokenError(invalidCode);
     if (err instanceof joseErrors.JWTExpired) throw new PlatformTokenError("DELEGATION_TOKEN_EXPIRED");
     if (err instanceof joseErrors.JWTClaimValidationFailed && err.claim === "aud") {
       throw new PlatformTokenError("DELEGATION_TOKEN_AUDIENCE");
     }
     throw new PlatformTokenError(invalidCode);
   }
-  return launch ? launchClaimsOf(payload, o.expectedAud, o.now) : delegationClaimsOf(payload);
+  return delegationClaimsOf(payload);
 }
 
 /**
- * kavach SSO exchange (LLD FR-015 §2.3a step 2; FR-008 §6.2): verifies the aud=<expectedAud> delegation token delivered
- * with the launch token and also returns its expiry, so kavach-api keeps the raw token server-side no longer than it is
+ * FR-008 §6.2 / FR-012: verifies an aud=<expectedAud> delegation token and also returns its expiry, so a holder (the
+ * kavach-api delegation store) keeps the raw token server-side no longer than it is
  * valid (delegation-store, ≤ 900 s). Same verification and error codes as verifyDelegationToken.
  */
 export async function verifyDelegationForExchange(

@@ -5,7 +5,10 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import { setLogContext } from "./logging/log-context";
-import type { AuthMiddleware } from "./middleware/auth-middleware";
+/** The service's authentication hook (createPlatformTokenAuth for the domain APIs, ADR-006 P1-04). */
+export interface AuthMiddleware {
+  register: (app: FastifyInstance) => void;
+}
 import type { AuditLogger } from "./middleware/audit-logger";
 import { isAuthStateUnavailable, sendAuthStateUnavailable } from "./security/pg-rate-limit-store";
 

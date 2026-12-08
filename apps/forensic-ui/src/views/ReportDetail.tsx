@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, ConfirmDialog, Field, Input, Select, Tabs, Textarea, useToast } from "@puda/shared";
-import { goToPlatformStepUp } from "../sso";
+import { goToPlatformStepUp } from "../platformAuth";
 import { apiBaseUrl, Report } from "../types";
 import SignoffDecisionForm, { responseNeedsDecision, transitionDecisions, type SignoffBody } from "../components/SignoffDecisionForm";
 
@@ -108,7 +108,8 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
       if (res.status === 403) {
         // FR-015 WP-5: PUBLISH needs a fresh platform authenticator check (step-up); explain, then go to the platform.
         const body = await res.json().catch(() => ({}));
-        if (body?.error === "MFA_REQUIRED" && body?.details?.action === "report_publish") {
+        // D-P1-5: 403 {error: {code: STEP_UP_REQUIRED, action}} when the token has no fresh stepup_at.
+        if (body?.error?.code === "STEP_UP_REQUIRED" || (body?.error === "MFA_REQUIRED" && body?.details?.action === "report_publish")) {
           setStepUpOpen(true);
           return;
         }
@@ -229,7 +230,7 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
         message={t("stepup.body")}
         confirmLabel={t("stepup.continue")}
         cancelLabel={t("common.cancel")}
-        onConfirm={() => { setStepUpOpen(false); void goToPlatformStepUp(); }}
+        onConfirm={() => { setStepUpOpen(false); goToPlatformStepUp(); }}
         onCancel={() => setStepUpOpen(false)}
       />
     </>

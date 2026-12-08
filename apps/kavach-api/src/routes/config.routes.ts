@@ -2,13 +2,15 @@
 // screen show the external-API notice naming the model BEFORE any upload and pre-check the restricted policy.
 // No secrets: the policy, the vision model id, the size/type limits and the platform launch URL only.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { DEFAULT_PLATFORM_LOGIN_URL, sendApiError, type LlmProvider } from "@puda/api-core";
+import { sendApiError, type LlmProvider } from "@puda/api-core";
 import { PLATFORM_ADMIN_ROLE, principalFromSession } from "../auth/principal";
 import type { ImagePolicy } from "../images/policy";
 import { MAX_IMAGE_BYTES } from "../images/sniff";
 import { QUERY_ROLES } from "../query/kavach-nl-deps";
 
 const HUMAN_ROLES = [...QUERY_ROLES, PLATFORM_ADMIN_ROLE];
+/** The platform shell used when PLATFORM_LOGIN_URL is unset (local stack). */
+export const DEFAULT_PLATFORM_LOGIN_URL = "http://localhost:8088/";
 
 export async function visionModelName(llm: LlmProvider, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   if (env.LLM_VISION_MODEL) return env.LLM_VISION_MODEL;

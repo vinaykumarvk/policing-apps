@@ -128,79 +128,16 @@ describe("launch routes", async () => {
     expect(response?.headers.get("location")).toBe("/");
   });
 
+  // ADR-006 P1-07: launches carry no token (replaces the FR-015 "sso launch tokens" cases).
+  it("redirects to the bare target with no fragment or query, IQW included", async () => {
+    const telangana = await router.handle(new Request("http://web/domains/iqw"), claimsFor("telangana_pilot_operator"));
+    expect(telangana?.status).toBe(302);
+    expect(telangana?.headers.get("location")).toBe("https://iqw.example.gov");
+  });
+
   it("404s unknown launch slugs and ignores non-launch paths", async () => {
     const unknown = await router.handle(new Request("http://web/domains/nope"), null);
     expect(unknown?.status).toBe(404);
     expect(await router.handle(new Request("http://web/other"), null)).toBeNull();
-  });
-});
-
-// Requirement-driven replacement (FR-015 WP-1 D-2/D-3/D-5, CAV-C02; recorded in
-// docs/reviews/fr015-requirement-driven-test-changes.md): these cases asserted the shared-secret HMAC launch token
-// and the IQW ?token= query delivery, both removed by FR-015. They now assert the same properties (audience binding,
-// tenant, expiry, distinct single-use nonce, fragment delivery, no token without key material) on the EdDSA JWS.
-describe("sso launch tokens", async () => {
-  const { createLaunchRouter, createSsoLaunchToken } = await import("../auth/launch-routes");
-  const { createJwksResolver, loadSigningKey, verifyPlatformToken } = await import("../../../../packages/authz/src");
-  const { generateTestKeyPair, publicKeysJson } = await import("../../../../packages/authz/src/__tests__/helpers");
-  const pair = await generateTestKeyPair();
-  const signingKey = await loadSigningKey(await pair.privateJwkJson());
-  const jwks = createJwksResolver({ publicKeysJson: publicKeysJson(pair) })!;
-
-  it("appends a valid audience-bound token to dopams and iqw launches, in the fragment only", async () => {
-    const router = createLaunchRouter({
-      targets: { dopams: "https://dopams.example.gov", iqw: "https://iqw.example.gov" },
-      signingKey,
-      now: () => NOW,
-    });
-    const claims = claimsFor("kerala_pilot_operator");
-
-    const dopams = await router.handle(new Request("http://web/domains/dopams"), claims);
-    const dopamsUrl = new URL(dopams!.headers.get("location")!);
-    // SPA launches carry the token in the fragment so it never reaches a server log.
-    expect(dopamsUrl.searchParams.has("sso")).toBe(false);
-    const dopamsToken = new URLSearchParams(dopamsUrl.hash.slice(1)).get("sso")!;
-    expect(dopamsUrl.origin).toBe("https://dopams.example.gov");
-
-    const iqw = await router.handle(new Request("http://web/domains/iqw"), claims);
-    const iqwUrl = new URL(iqw!.headers.get("location")!);
-    expect(iqwUrl.pathname).toBe("/sso");
-    expect(iqwUrl.search).toBe("");
-    const iqwToken = new URLSearchParams(iqwUrl.hash.slice(1)).get("token")!;
-
-    for (const [token, audience] of [[dopamsToken, "dopams"], [iqwToken, "iqw"]] as const) {
-      const decoded = await verifyPlatformToken(token, { kind: "launch", expectedAud: audience, jwks, now: NOW });
-      expect(decoded.a).toBe(audience);
-      expect(decoded.t).toBe("kerala-police");
-      expect(decoded.e).toBeGreaterThan(NOW.getTime());
-      expect(typeof decoded.n).toBe("string");
-      expect(decoded.n.length).toBeGreaterThanOrEqual(16);
-    }
-  });
-
-  it("gives every launch token a distinct single-use nonce", async () => {
-    const claims = claimsFor("kerala_pilot_operator");
-    const first = await createSsoLaunchToken(claims, "dopams", signingKey, NOW);
-    const second = await createSsoLaunchToken(claims, "dopams", signingKey, NOW);
-    expect(first.nonce).not.toBe(second.nonce);
-  });
-
-  it("omits tokens when no signing key is configured", async () => {
-    const router = createLaunchRouter({
-      targets: { dopams: "https://dopams.example.gov" },
-      now: () => NOW,
-    });
-    const response = await router.handle(
-      new Request("http://web/domains/dopams"),
-      claimsFor("kerala_pilot_operator"),
-    );
-    expect(response?.headers.get("location")).toBe("https://dopams.example.gov");
-  });
-
-  it("createSsoLaunchToken embeds the platform subject", async () => {
-    const { token } = await createSsoLaunchToken(claimsFor("telangana_pilot_operator"), "dopams", signingKey, NOW);
-    const decoded = await verifyPlatformToken(token, { kind: "launch", expectedAud: "dopams", jwks, now: NOW });
-    expect(decoded.t).toBe("telangana-police");
-    expect(decoded.p).toBe("platform_pilot_operator");
   });
 });

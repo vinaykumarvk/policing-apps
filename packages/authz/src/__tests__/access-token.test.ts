@@ -20,8 +20,8 @@ import {
   verifyAccessToken,
   type AccessTokenInput,
 } from "../access-token";
-import { createJwksResolver, mintDelegationToken, mintLaunchToken, type JwksResolver, type PlatformSigningKey } from "../delegation";
-import { generateTestKeyPair, publicKeysJson, type TestKeyPair } from "./helpers";
+import { createJwksResolver, mintDelegationToken, type JwksResolver, type PlatformSigningKey } from "../delegation";
+import { generateTestKeyPair, launchClaims, publicKeysJson, signLaunch, type TestKeyPair } from "./helpers";
 import schemaFile from "../schemas/platform-access-token.v1.json";
 
 const NOW = new Date("2026-12-09T10:00:00Z");
@@ -90,14 +90,14 @@ describe("access token constants (D-P1-1, D-P1-2)", () => {
     expect(accessTokenCookieName("dopams")).toBe("pp_at_dopams");
   });
 
-  it("is exported from the package index next to the launch and delegation exports (additive)", () => {
+  it("is exported from the package index next to the delegation exports; the launch exports are retired (P1-07)", () => {
     expect(typeof authz.verifyAccessToken).toBe("function");
     expect(typeof authz.mintAccessToken).toBe("function");
-    expect(typeof authz.mintLaunchToken).toBe("function");
     expect(typeof authz.mintDelegationToken).toBe("function");
     expect(typeof authz.verifyPlatformToken).toBe("function");
-    expect(authz.LAUNCH_TOKEN_TYP).toBe("launch+jwt");
     expect(authz.DELEGATION_TOKEN_TYP).toBe("dlg+jwt");
+    expect("mintLaunchToken" in authz).toBe(false);
+    expect("LAUNCH_TOKEN_TYP" in authz).toBe(false);
   });
 });
 
@@ -220,11 +220,9 @@ describe("verifyAccessToken: hostile input (never throws)", () => {
     expect(await verify(t)).toEqual({ ok: false, code: "TOKEN_TYPE" });
   });
 
-  it("real launch and delegation tokens from this package are refused as access tokens", async () => {
-    const launch = await mintLaunchToken(
-      { u: "officer.one", d: "Officer One", p: "io", t: "ap", a: "dopams", j: [], postings: [] }, sk, NOW,
-    );
-    expect(await verify(launch.token)).toEqual({ ok: false, code: "TOKEN_TYPE" });
+  it("a launch+jwt (retired format) and a real delegation token signed with the platform key are refused as access tokens", async () => {
+    const launch = await signLaunch(launchClaims({ a: "dopams", u: "officer.one" }, NOW), { key: sk.key, kid: sk.kid });
+    expect(await verify(launch)).toEqual({ ok: false, code: "TOKEN_TYPE" });
     const dlg = await mintDelegationToken({ username: "officer.one", postings: [], roles: ["x"] }, "dopams", sk.key, sk.kid, NOW);
     expect(await verify(dlg.token)).toEqual({ ok: false, code: "TOKEN_TYPE" });
   });

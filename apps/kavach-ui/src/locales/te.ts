@@ -49,6 +49,8 @@ const te: Record<string, string> = {
   "common.session_expired_title": "మీ సెషన్ ముగిసింది",
   "common.session_expired_body": "కొనసాగించడానికి ప్లాట్‌ఫామ్ నుండి KAVACHను మళ్లీ తెరవండి.",
   "common.return_to_platform": "ప్లాట్‌ఫామ్‌కు తిరిగి వెళ్లండి",
+  "auth.signing_in_body": "ఏపీ పోలీస్ ప్లాట్‌ఫామ్‌లో మీ సైన్-ఇన్‌ను తనిఖీ చేస్తున్నాం.",
+  "auth.no_access": "మీ ప్లాట్‌ఫామ్ ఖాతాకు AP KAVACH యాక్సెస్ లేదు. ప్లాట్‌ఫామ్‌లో యాక్సెస్ ఇవ్వమని మీ నిర్వాహకుడిని అడగండి.",
   "common.network_error": "సర్వర్‌ను చేరుకోలేకపోయాం. మీ కనెక్షన్‌ను తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
   "common.sign_out": "సైన్ అవుట్ చేయండి",
 

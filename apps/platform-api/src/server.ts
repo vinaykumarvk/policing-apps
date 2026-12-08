@@ -56,7 +56,7 @@ async function initGateway(): Promise<void> {
     console.error(`FATAL: ${variable} missing or invalid`);
     process.exit(1);
   }
-  console.log("platform-api: claims issuer enabled (decision-evidence ledger on; EdDSA launch tokens, TOTP required)");
+  console.log("platform-api: claims issuer enabled (decision-evidence ledger on; EdDSA access tokens, TOTP required)");
 }
 
 // Fixture-backed pilot projections carry a fixed projected_at; against the

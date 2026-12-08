@@ -11,9 +11,7 @@ import {
   jwksResolverKind,
   loadSigningKey,
   mintDelegationToken,
-  mintLaunchToken,
   verifyDelegationToken,
-  verifyPlatformToken,
   type JwksResolver,
 } from "../delegation";
 import {
@@ -45,9 +43,6 @@ async function expectCode(p: Promise<unknown>, code: string): Promise<void> {
   await expect(p).rejects.toBeInstanceOf(PlatformTokenError);
   await expect(p).rejects.toMatchObject({ code });
 }
-
-const verifyLaunch = (token: string, aud = "dopams", now = NOW, resolver = jwks) =>
-  verifyPlatformToken(token, { kind: "launch", expectedAud: aud, jwks: resolver, now });
 
 describe("TC-001 loadSigningKey", () => {
   it("loads a valid Ed25519 private JWK with kid and exposes only public members", async () => {
@@ -124,112 +119,67 @@ describe("createJwksResolver", () => {
   });
 });
 
-describe("mintLaunchToken (D-2 shape)", () => {
-  it("header alg EdDSA + kid + typ; iss platform-api, aud, exp - iat = 60, jti = n, j, postings", async () => {
-    const sk = await loadSigningKey(await current.privateJwkJson());
-    const { token, nonce, exp } = await mintLaunchToken(
-      { u: "admin", d: "Admin", p: "platform_admin", t: "ap-police", a: "dopams", j: ["ap.guntur"], postings: [] },
-      sk,
-      NOW,
-    );
-    expect(decodeProtectedHeader(token)).toEqual({ alg: "EdDSA", kid: current.kid, typ: "launch+jwt" });
-    const p = decodeJwt(token);
-    expect(p).toMatchObject({ iss: "platform-api", aud: "dopams", jti: nonce, n: nonce, u: "admin", j: ["ap.guntur"], postings: [] });
-    expect(p.exp! - p.iat!).toBe(60);
-    expect(p.exp).toBe(exp);
-    expect(p.e).toBe(NOW.getTime() + 60_000);
-    expect(nonce.length).toBeGreaterThanOrEqual(16);
-    const verified = await verifyLaunch(token);
-    expect(verified.u).toBe("admin");
-    const second = await mintLaunchToken({ u: "admin", d: "", p: "", t: "", a: "dopams", j: [], postings: [] }, sk, NOW);
-    expect(second.nonce).not.toBe(nonce);
-  });
-});
+// ADR-006 P1-07 retired the launch token: mintLaunchToken and the "launch" kind of verifyPlatformToken are gone. The
+// verifier properties those cases proved (TC-013..TC-016, TC-019, TC-020, no token in errors) are asserted here on
+// the remaining delegation kind; a retired launch+jwt is refused like any other foreign token type.
+describe("verifyPlatformToken (shared verifier properties, delegation kind)", () => {
+  const subject = { username: "admin", postings: [], roles: [] };
+  const dlg = (key = current.privateKey, kid = current.kid) => mintDelegationToken(subject, "kavach", key, kid, NOW).then((m) => m.token);
 
-describe("verifyPlatformToken (launch)", () => {
-  const sign = (claims = launchClaims({ a: "dopams" }, NOW), extra: Partial<Parameters<typeof signLaunch>[1]> = {}) =>
-    signLaunch(claims, { key: current.privateKey, kid: current.kid, ...extra });
-
-  it("accepts a valid token", async () => {
-    const claims = await verifyLaunch(await sign());
-    expect(claims).toMatchObject({ a: "dopams", u: "admin", j: [], postings: [] });
+  it("the retired launch kind and launch API are gone from the package", async () => {
+    const authz = await import("../index");
+    expect("mintLaunchToken" in authz).toBe(false);
+    expect("LAUNCH_TOKEN_TYP" in authz).toBe(false);
   });
 
-  it("TC-009 expired by 6 s → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    const c = launchClaims({ a: "dopams", e: NOW.getTime() - 6000 }, NOW);
-    await expectCode(verifyLaunch(await sign(c)), "PLATFORM_SSO_TOKEN_INVALID");
+  it("a launch+jwt signed by the platform key is refused (DELEGATION_TOKEN_INVALID)", async () => {
+    const launch = await signLaunch(launchClaims({ a: "kavach" }, NOW), { key: current.privateKey, kid: current.kid });
+    await expectCode(verifyDelegationToken(launch, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
-  it("TC-010 expired by 4 s → accepted (5 s clock tolerance)", async () => {
-    const c = launchClaims({ a: "dopams", e: NOW.getTime() - 4000 }, NOW);
-    await expect(verifyLaunch(await sign(c))).resolves.toMatchObject({ a: "dopams" });
+  it("TC-013 the legacy shared-secret format → DELEGATION_TOKEN_INVALID", async () => {
+    await expectCode(verifyDelegationToken(legacyHmacShapedToken({ sub: "admin", aud: "kavach" }), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
-  it("TC-011 wrong audience → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    const token = await sign();
-    await expectCode(verifyLaunch(token, "forensic"), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(token, "kavach"), "PLATFORM_SSO_TOKEN_INVALID");
-    // payload a and registered aud must agree
-    const mismatch = await sign(launchClaims({ a: "forensic" }, NOW), { aud: "dopams" });
-    await expectCode(verifyLaunch(mismatch), "PLATFORM_SSO_TOKEN_INVALID");
-  });
-
-  it("TC-012 tampered payload → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    await expectCode(verifyLaunch(tamperPayload(await sign())), "PLATFORM_SSO_TOKEN_INVALID");
-  });
-
-  it("TC-013 HS256 forgery and the legacy shared-secret format → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    const claims = launchClaims({ a: "dopams" }, NOW);
-    const hs = await signLaunch(claims, { key: new TextEncoder().encode("any-shared-secret-value-123456"), kid: current.kid, alg: "HS256" });
-    await expectCode(verifyLaunch(hs), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(legacyHmacShapedToken(claims as unknown as Record<string, unknown>)), "PLATFORM_SSO_TOKEN_INVALID");
-  });
-
-  it("TC-014 alg none, missing kid, unknown kid → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    const claims = launchClaims({ a: "dopams" }, NOW);
-    const payload = { ...claims, iss: "platform-api", aud: "dopams", iat: Math.floor(NOW.getTime() / 1000), exp: Math.floor(NOW.getTime() / 1000) + 60, jti: claims.n };
-    await expectCode(verifyLaunch(unsignedToken(payload)), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(claims, { kid: null })), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(claims, { kid: "unknown-kid" })), "PLATFORM_SSO_TOKEN_INVALID");
-  });
-
-  it("TC-015 foreign Ed25519 key with the same kid → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    const token = await signLaunch(launchClaims({ a: "dopams" }, NOW), { key: foreign.privateKey, kid: current.kid });
-    await expectCode(verifyLaunch(token), "PLATFORM_SSO_TOKEN_INVALID");
+  it("TC-014 unknown kid → DELEGATION_TOKEN_INVALID", async () => {
+    await expectCode(verifyDelegationToken(await dlg(current.privateKey, "unknown-kid"), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
   it("TC-016 rotation: previous kid accepted while published, refused after removal", async () => {
-    const token = await signLaunch(launchClaims({ a: "dopams" }, NOW), { key: other.privateKey, kid: other.kid });
+    const token = await dlg(other.privateKey, other.kid);
     const withPrevious = createJwksResolver({ publicKeysJson: publicKeysJson(current, other) })!;
-    await expect(verifyLaunch(token, "dopams", NOW, withPrevious)).resolves.toMatchObject({ a: "dopams" });
-    await expectCode(verifyLaunch(token, "dopams", NOW, jwks), "PLATFORM_SSO_TOKEN_INVALID");
+    await expect(verifyDelegationToken(token, "kavach", withPrevious, NOW)).resolves.toMatchObject({ username: "admin" });
+    await expectCode(verifyDelegationToken(token, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
-  it("TC-020 truncated token and garbage → PLATFORM_SSO_TOKEN_INVALID (never a crash)", async () => {
-    const token = await sign();
-    await expectCode(verifyLaunch(token.slice(0, 40)), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(token.slice(0, Math.floor(token.length / 2))), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch("x".repeat(20)), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(""), "PLATFORM_SSO_TOKEN_INVALID");
+  it("TC-020 truncated token and garbage → DELEGATION_TOKEN_INVALID (never a crash)", async () => {
+    const token = await dlg();
+    await expectCode(verifyDelegationToken(token.slice(0, 40), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
+    await expectCode(verifyDelegationToken(token.slice(0, Math.floor(token.length / 2)), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
+    await expectCode(verifyDelegationToken(tamperPayload(token), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
+    await expectCode(verifyDelegationToken("x".repeat(20), "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
+    await expectCode(verifyDelegationToken("", "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
-  it("payload checks: short nonce, jti ≠ n, bad scope path, wrong issuer → PLATFORM_SSO_TOKEN_INVALID", async () => {
-    await expectCode(verifyLaunch(await sign(launchClaims({ a: "dopams", n: "short" }, NOW))), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(undefined, { jti: "another-jti-value-0000" })), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(launchClaims({ a: "dopams", j: ["AP; DROP"] }, NOW))), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(undefined, { iss: "someone-else" })), "PLATFORM_SSO_TOKEN_INVALID");
-    await expectCode(verifyLaunch(await sign(launchClaims({ a: "dopams", u: "" }, NOW))), "PLATFORM_SSO_TOKEN_INVALID");
+  it("wrong issuer → DELEGATION_TOKEN_INVALID", async () => {
+    const forged = await signLaunch(launchClaims({ a: "kavach" }, NOW), {
+      key: current.privateKey,
+      kid: current.kid,
+      iss: "someone-else",
+      header: { typ: "dlg+jwt" },
+    });
+    await expectCode(verifyDelegationToken(forged, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });
 
   it("TC-019 JWKS URL unreachable with no cached key → PLATFORM_SSO_NOT_CONFIGURED", async () => {
     const port = await closedPort();
     const remote = createJwksResolver({ jwksUrl: `http://127.0.0.1:${port}/api/v1/platform/.well-known/jwks.json` })!;
-    await expectCode(verifyLaunch(await sign(), "dopams", NOW, remote), "PLATFORM_SSO_NOT_CONFIGURED");
+    await expectCode(verifyDelegationToken(await dlg(), "kavach", remote, NOW), "PLATFORM_SSO_NOT_CONFIGURED");
   });
 
   it("errors never contain the token", async () => {
-    const token = await sign();
-    const err = await verifyLaunch(token, "forensic").catch((e: unknown) => e as Error);
+    const token = await dlg();
+    const err = await verifyDelegationToken(token, "dopams", jwks, NOW).catch((e: unknown) => e as Error);
     expect(String((err as Error).message)).not.toContain(token);
     expect(JSON.stringify(err)).not.toContain(token);
   });
@@ -334,26 +284,16 @@ describe("security review fixes (M-3, L-5, L-6, L-7)", () => {
     await expectCode(verifyDelegationToken(token, "kavach", remote, NOW), "PLATFORM_SSO_NOT_CONFIGURED");
   });
 
-  it("L-6 maxTokenAge: a launch token issued more than 65 s ago is refused even if exp/e were stretched", async () => {
-    const claims = launchClaims({ a: "dopams", e: NOW.getTime() + 30_000 }, NOW);
-    const old = await signLaunch(claims, { key: current.privateKey, kid: current.kid, iat: nowS - 66, exp: nowS + 30 });
-    await expectCode(verifyLaunch(old), "PLATFORM_SSO_TOKEN_INVALID");
-    const fresh = await signLaunch(claims, { key: current.privateKey, kid: current.kid, iat: nowS - 64, exp: nowS + 30 });
-    await expect(verifyLaunch(fresh)).resolves.toMatchObject({ a: "dopams" });
-  });
-
   it("L-6 maxTokenAge: a delegation token issued more than 930 s ago is refused", async () => {
     const { token } = await mintDelegationToken({ username: "u1", postings: [], roles: [] }, "kavach", current.privateKey, current.kid, new Date(NOW.getTime() - 935_000), 900);
     // exp = iat + 900 → expired beyond the 30 s skew as well; either way refused as expired.
     await expectCode(verifyDelegationToken(token, "kavach", jwks, NOW), "DELEGATION_TOKEN_EXPIRED");
   });
 
-  it("L-7 typ: launch tokens need typ launch+jwt, delegation tokens dlg+jwt; the kinds are not interchangeable", async () => {
+  it("L-7 typ: delegation tokens need typ dlg+jwt; a plain JWT or a launch+jwt is refused", async () => {
     const claims = launchClaims({ a: "kavach" }, NOW);
     const plainJwt = await signLaunch(claims, { key: current.privateKey, kid: current.kid, header: { typ: "JWT" } });
-    await expectCode(verifyLaunch(plainJwt, "kavach"), "PLATFORM_SSO_TOKEN_INVALID");
-    const { token: dlg } = await mintDelegationToken({ username: "admin", postings: [], roles: [] }, "kavach", current.privateKey, current.kid, NOW);
-    await expectCode(verifyLaunch(dlg, "kavach"), "PLATFORM_SSO_TOKEN_INVALID");
+    await expectCode(verifyDelegationToken(plainJwt, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
     const launch = await signLaunch(claims, { key: current.privateKey, kid: current.kid });
     await expectCode(verifyDelegationToken(launch, "kavach", jwks, NOW), "DELEGATION_TOKEN_INVALID");
   });

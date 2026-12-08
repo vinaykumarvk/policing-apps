@@ -6,7 +6,6 @@ import { FastifyInstance } from "fastify";
 import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID, tokenFor } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
 import { randomUUID } from "node:crypto";
-import { hashPassword } from "@puda/api-core";
 import { query } from "../db";
 
 let app: FastifyInstance;
@@ -56,21 +55,20 @@ describe("Report Approval & Findings Guard (FR-11)", () => {
   });
 });
 
-/** Test fixture: an active user with the given role and unit (null = no unit); returns a login token. */
+/** Test fixture: an active actor (no local credential) with the given role and unit (null = no unit); returns a token. */
 async function fixtureUserToken(roleKey: string, unitCode: string | null): Promise<string> {
   const username = `fr001-${roleKey.toLowerCase()}-${randomUUID().slice(0, 8)}`;
-  const password = `pw-${randomUUID()}`;
   await query(
     `INSERT INTO role (role_key, display_name, description) VALUES ($1, $1, 'FR-001 test fixture role') ON CONFLICT (role_key) DO NOTHING`,
     [roleKey],
   );
   const u = await query(
-    `INSERT INTO user_account (username, password_hash, full_name, user_type, unit_id, is_active)
-     VALUES ($1, $2, $1, 'OFFICER', (SELECT unit_id FROM organization_unit WHERE code = $3), TRUE) RETURNING user_id`,
-    [username, await hashPassword(password), unitCode],
+    `INSERT INTO user_account (username, full_name, user_type, unit_id, is_active)
+     VALUES ($1, $1, 'OFFICER', (SELECT unit_id FROM organization_unit WHERE code = $2), TRUE) RETURNING user_id`,
+    [username, unitCode],
   );
   await query(`INSERT INTO user_role (user_id, role_id) SELECT $1, role_id FROM role WHERE role_key = $2`, [u.rows[0].user_id, roleKey]);
-  const t = await getAuthToken(app, username, password);
+  const t = await getAuthToken(app, username);
   expect(t).toBeTruthy();
   return t!;
 }

@@ -1,5 +1,12 @@
+import { useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlatformAppState, PlatformAppView } from "../platform-api";
+import {
+  continueToApp,
+  isDomainTokenAudience,
+  type NavigateOptions,
+  type PlatformAppState,
+  type PlatformAppView,
+} from "../platform-api";
 import { STATE_LABEL_KEYS } from "../routes";
 
 interface AppLauncherProps {
@@ -111,15 +118,7 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
               </dl>
               <div className="module-actions">
                 {launchUrlForDisplay(app) ? (
-                  <a
-                    href={launchUrlForDisplay(app) ?? undefined}
-                    className="launch-link"
-                    target="_blank"
-                    rel="noopener"
-                  >
-                    {t("launcher.open_app", { label: app.label })}
-                    <LaunchArrow />
-                  </a>
+                  <LaunchLink app={app} href={launchUrlForDisplay(app) as string} />
                 ) : (
                   <span className="launch-unavailable" aria-disabled="true">
                     {app.launch_block_reason ?? app.status_reason_code}
@@ -131,6 +130,56 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Opens an app (ADR-006 Phase 1, no launch token): for the apps that accept only the platform access token, first
+ * POST /api/v1/platform/auth/token {audience} (platform-api sets pp_at_<audience>), then go to the launch URL. Other
+ * apps are opened directly. A refused token request throws and does not navigate.
+ */
+export async function launchApp(app: PlatformAppView, href: string, options: NavigateOptions = {}): Promise<void> {
+  if (isDomainTokenAudience(app.id)) {
+    await continueToApp(href, app.id, options);
+    return;
+  }
+  (options.navigate ?? ((url: string) => window.location.assign(url)))(href);
+}
+
+function LaunchLink({ app, href }: { app: PlatformAppView; href: string }): JSX.Element {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    // A modified click (new tab/window) keeps the plain link; the app then asks the platform for a token itself.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setErrorCode(null);
+    launchApp(app, href).catch((error: unknown) => {
+      setErrorCode(error instanceof Error ? error.message : "PLATFORM_TOKEN_FAILED");
+      setBusy(false);
+    });
+  };
+
+  return (
+    <>
+      <a href={href} className="launch-link" onClick={handleClick} aria-busy={busy || undefined}>
+        {t("launcher.open_app", { label: app.label })}
+        <LaunchArrow />
+      </a>
+      {errorCode ? (
+        <p className="launch-error" role="alert">
+          {t(errorCode === "AUDIENCE_NOT_ENTITLED" ? "launcher.not_entitled" : "launcher.launch_failed", { code: errorCode })}
+        </p>
+      ) : null}
+    </>
   );
 }
 

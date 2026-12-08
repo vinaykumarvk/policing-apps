@@ -70,56 +70,18 @@ describe("Admin — GET /api/v1/users", () => {
 /*  Admin — POST /api/v1/users                                         */
 /* ------------------------------------------------------------------ */
 
-describe("Admin — POST /api/v1/users", () => {
-  it("returns 401 without authentication", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/users",
-      payload: {
-        username: "testuser",
-        password: "StrongP@ssw0rd1",
-        fullName: "Test User",
-      },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("returns 403 for non-admin user", async () => {
-    if (!dbReady) return;
-
-    const res = await authInject(app, examinerToken, "POST", "/api/v1/users", {
-      username: "testuser",
-      password: "StrongP@ssw0rd1",
-      fullName: "Test User",
-    });
-    expect(res.statusCode).toBe(403);
-  });
-
-  it("rejects weak password", async () => {
+// ADR-006 P1-07: local account creation (with a password) is retired; users exist only in platform-api and the
+// domain actor row is created on first sight of a platform token (D-P1-4, D-P1-8). The old create/weak-password
+// cases covered the removed behaviour.
+describe("Admin — POST /api/v1/users (retired)", () => {
+  it("is no longer served, even for an administrator", async () => {
     if (!dbReady) return;
 
     const res = await authInject(app, adminToken, "POST", "/api/v1/users", {
-      username: "weakpwuser",
-      password: "short",
-      fullName: "Weak Password User",
-    });
-    // Schema validation will reject password < 12 chars
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("creates a new user when all fields are valid", async () => {
-    if (!dbReady) return;
-
-    const username = `testuser_${Date.now()}`;
-    const res = await authInject(app, adminToken, "POST", "/api/v1/users", {
-      username,
-      password: "StrongP@ssw0rd!1",
+      username: `testuser_${Date.now()}`,
       fullName: "Integration Test User",
     });
-    expect(res.statusCode).toBe(201);
-    const body = JSON.parse(res.payload);
-    expect(body.user).toBeDefined();
-    expect(body.user.username).toBe(username);
+    expect(res.statusCode).toBe(404);
   });
 });
 

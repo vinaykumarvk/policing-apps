@@ -12,7 +12,7 @@ import {
 } from "./admin-routes";
 import { createSessionToken, matchTotpStep, reissueSessionToken, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
-import { createLaunchRouter, isLaunchRoute, isStepUpLaunch } from "./launch-routes";
+import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
 import { handleHierarchyRoute, isHierarchyRoute } from "./hierarchy-routes";
 import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
@@ -42,7 +42,7 @@ export interface AuthGatewayOptions {
   evidenceReader?: AdminEvidenceReader;
   /** Destination URLs for /domains/<app> launch handoffs, keyed by launch slug. */
   launchTargets?: Readonly<Record<string, string>>;
-  /** Ed25519 signing key for launch tokens (PLATFORM_TOKEN_SIGNING_KEY; FR-015 WP-1). */
+  /** Ed25519 signing key for access and delegation tokens (PLATFORM_TOKEN_SIGNING_KEY). */
   signingKey?: PlatformSigningKey;
   /** Public JWKS served at /api/v1/platform/.well-known/jwks.json (current + at most one previous key). */
   jwks?: { keys: JWK[] };
@@ -53,8 +53,6 @@ export interface AuthGatewayOptions {
    * postings at todayIst(now) (§7.1), and the hierarchy, posting and me/scope routes are served.
    */
   postingStore?: PostingStore;
-  /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS; FR-008 §6.2). */
-  delegationLaunchTtlSeconds?: number;
   /**
    * kavach-api service client for the delegation-token exchange (KAVACH_SERVICE_CLIENT_ID +
    * KAVACH_SERVICE_CLIENT_SECRET_HASH, API-PLAT-009). Absent → every exchange is refused (fail closed).
@@ -107,9 +105,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   const launchRouter = createLaunchRouter({
     targets: options.launchTargets,
     evidenceSink: options.evidenceSink,
-    signingKey: options.signingKey,
     demoAllowAllLaunches: options.demoAllowAllLaunches,
-    ...(options.delegationLaunchTtlSeconds !== undefined ? { delegationLaunchTtlSeconds: options.delegationLaunchTtlSeconds } : {}),
     now,
   });
 
@@ -477,20 +473,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
-    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs, {
-      delegationRoles: async () => (found ? kavachRolesFor(found.user) : []),
-    });
-    // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
-    // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.
-    const location = response?.headers.get("location") ?? "";
-    if (found && response && response.status === 302 && isStepUpLaunch(url) && location.includes("#sso=")) {
-      const token = await reissueSessionToken(found.session, options.sessionSecret, undefined);
-      const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - now().getTime()) / 1000));
-      const headers = new Headers(response.headers);
-      headers.append("set-cookie", sessionCookieHeader(token, remainingSeconds, secure)["set-cookie"]);
-      return new Response(null, { status: 302, headers });
-    }
-    return response;
+    return launchRouter.handle(request, claims, found?.session.mfaAtMs);
   };
 
   const claimsHeadersFor = async (request: Request): Promise<Record<string, string> | null> => {

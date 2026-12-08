@@ -11,12 +11,37 @@ import { intlLocale } from "./i18n";
 import { RouteTable, SHELL_ROUTES } from "./routes";
 import {
   canManageUsers,
+  continueAfterReverify,
+  continueToApp,
   fetchPlatformSession,
   fetchPlatformShellData,
   platformLogout,
+  readReturnToRequest,
+  resolveReturnTo,
   type PlatformSessionUser,
   type PlatformShellData,
+  type ReturnToTarget,
 } from "./platform-api";
+
+/**
+ * Sign-in hand-off for a domain app (ADR-006 Phase 1): `/login?return_to=<url>&audience=<id>`. checking: asking
+ * platform-api whether return_to is allow-listed; ready: allowed, waiting for a signed-in session; signing-in: the
+ * audience token is being requested before navigating back; failed: the token was refused (no navigation, no loop).
+ */
+type Handoff =
+  | { status: "none" }
+  | { status: "checking" }
+  | { status: "ready"; target: ReturnToTarget }
+  | { status: "signing-in"; target: ReturnToTarget }
+  | { status: "failed"; reason: string };
+
+function initialHandoff(): Handoff {
+  try {
+    return readReturnToRequest(window.location.search) ? { status: "checking" } : { status: "none" };
+  } catch {
+    return { status: "none" }; // no location (non-browser render)
+  }
+}
 
 type SessionState =
   | { status: "checking" }
@@ -32,6 +57,43 @@ export default function App(): JSX.Element {
   const { t } = useTranslation();
   const [session, setSession] = useState<SessionState>({ status: "checking" });
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
+  const [handoff, setHandoff] = useState<Handoff>(initialHandoff);
+
+  // return_to is honoured only when platform-api's allowlist accepts it; otherwise it is ignored (normal shell).
+  useEffect(() => {
+    if (handoff.status !== "checking") {
+      return;
+    }
+    let active = true;
+    resolveReturnTo(readReturnToRequest(window.location.search)).then((target) => {
+      if (!active) {
+        return;
+      }
+      setHandoff(target ? { status: "ready", target } : { status: "none" });
+      if (!target) {
+        try {
+          window.history.replaceState(null, "", "/" + window.location.hash);
+        } catch {
+          /* history unavailable: the ignored return_to stays in the address bar */
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [handoff.status]);
+
+  // Signed in with an allow-listed return_to: request the app's access token, then go back to the app.
+  useEffect(() => {
+    if (session.status !== "signed-in" || handoff.status !== "ready") {
+      return;
+    }
+    const { target } = handoff;
+    setHandoff({ status: "signing-in", target });
+    continueToApp(target.target, target.audience).catch((error: unknown) => {
+      setHandoff({ status: "failed", reason: error instanceof Error ? error.message : "PLATFORM_TOKEN_FAILED" });
+    });
+  }, [session.status, handoff]);
 
   useEffect(() => {
     let active = true;
@@ -103,7 +165,7 @@ export default function App(): JSX.Element {
     (user: PlatformSessionUser) => {
       // A sign-in just verified a TOTP, so a pending step-up continues straight away (the launch re-checks freshness).
       if (reverify && reverify.next !== "/") {
-        window.location.assign(reverify.next);
+        void continueAfterReverify(reverify.next);
         return;
       }
       setSession({ status: "signed-in", user });
@@ -122,6 +184,15 @@ export default function App(): JSX.Element {
     return <LoginScreen onSignedIn={handleSignedIn} />;
   }
 
+  if (session.status === "signed-in" && (handoff.status === "ready" || handoff.status === "signing-in" || handoff.status === "checking")) {
+    return (
+      <div className="app-shell">
+        <GovBanner />
+        <StatusPanel title={t("handoff.signing_in")} />
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {session.status === "signed-in" ? <ShellHeader user={session.user} onSignOut={handleSignOut} /> : <GovBanner />}
@@ -129,6 +200,11 @@ export default function App(): JSX.Element {
       {session.status === "checking" ? <StatusPanel title={t("shell.checking_session")} /> : null}
       {session.status === "signed-in" ? (
         <>
+          {handoff.status === "failed" ? (
+            <p className="handoff-error" role="alert">
+              {t("handoff.failed", { reason: handoff.reason })}
+            </p>
+          ) : null}
           {loadState.status === "loading" ? <StatusPanel title={t("shell.loading_registry")} /> : null}
           {loadState.status === "failed" ? <FailureState reason={loadState.reason} /> : null}
           {loadState.status === "ready" ? <ShellDashboard data={loadState.data} /> : null}

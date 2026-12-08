@@ -175,11 +175,11 @@ describe("admin app-role routes (user:manage)", () => {
 });
 
 describe("aud=kavach delegation roles read platform_app_role(audience='kavach')", () => {
+  // session-mode aud=kavach delegation token (the kavach launch no longer carries one, ADR-006 P1-07)
   const dlgRoles = async (userId: string) => {
-    const r = await h.get("/domains/kavach", userId);
-    expect(r.status).toBe(302);
-    const frag = new URLSearchParams(new URL(r.headers.get("location")!).hash.slice(1));
-    return (decodeJwt(frag.get("dlg")!) as { roles: string[] }).roles;
+    const r = await h.send("POST", "/api/v1/platform/delegation-tokens", { audience: "kavach" }, userId);
+    expect(r.status).toBe(201);
+    return (decodeJwt(((await r.json()) as { token: string }).token) as { roles: string[] }).roles;
   };
 
   it("roles are exactly the kavach rows — not the persona template or posting roles, not other audiences", async () => {
