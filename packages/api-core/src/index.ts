@@ -53,6 +53,25 @@ export {
 export type { StartupGuardOptions } from "./auth/startup-guard";
 export { registerAuthConfigRoute, DEFAULT_PLATFORM_LOGIN_URL } from "./routes/auth-config";
 export type { LdapAuth, LdapAuthConfig, LdapAuthResult } from "./auth/ldap-auth";
+// ADR-006 P1-04: shared domain verifier (platform access tokens only)
+export {
+  createPlatformTokenAuth,
+  registerPlatformAuthMeRoute,
+  platformJwksFromEnv,
+  defaultUpsertActor,
+  DEFAULT_ACTOR_UPSERT_SQL,
+  DEFAULT_PLATFORM_USER_TYPE,
+  PLATFORM_ACTOR_CACHE_TTL_MS,
+  PLATFORM_ACTOR_CACHE_MAX,
+} from "./auth/platform-token-auth";
+export type {
+  PlatformTokenAuth,
+  PlatformTokenAuthConfig,
+  PlatformTokenErrorCode,
+  PlatformActor,
+  PlatformActorRecord,
+  UpsertActorFn,
+} from "./auth/platform-token-auth";
 
 // Middleware
 export {
