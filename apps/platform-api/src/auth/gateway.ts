@@ -2,6 +2,7 @@
 // signed session cookie, and injects freshly minted, server-verified platform
 // claims into requests before they reach the platform app. The platform app
 // itself stays unchanged — it continues to trust only the claims headers.
+import { fixedOtpAccepted, type MfaPolicy } from "./mfa-policy";
 import {
   adminDecisionEvidence,
   callerCanManageUsers,
@@ -57,6 +58,8 @@ export interface AuthGatewayOptions {
    * KAVACH_SERVICE_CLIENT_SECRET_HASH, API-PLAT-009). Absent → every exchange is refused (fail closed).
    */
   kavachServiceClient?: KavachServiceClient | null;
+  /** AM-MFA-SWITCH: authenticator (default) or otp with a fixed code for listed users (auth/mfa-policy.ts). */
+  mfaPolicy?: MfaPolicy;
 }
 
 /**
@@ -274,8 +277,8 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     const username = typeof body.username === "string" ? body.username.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
     const totp = typeof body.totp === "string" ? body.totp.trim() : "";
-    // FR-015 D-10 / AC-015-2: username, password AND a TOTP code are always required (no password-only mode, no
-    // shared demo code).
+    // FR-015 D-10 / AC-015-2: username, password AND a code are always required (no password-only mode). The code is
+    // the user's authenticator code, or — only in PLATFORM_MFA_MODE=otp for listed non-admin users — the fixed OTP.
     if (!username || !password || !totp) {
       return json(400, { error: { code: "LOGIN_FIELDS_REQUIRED" } });
     }
@@ -288,12 +291,16 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
 
     const user = await options.store.getUserByUsername(username);
     const passwordOk = user ? verifyPassword(password, user.passwordHash) : false;
-    const step = user ? await matchTotpStep(user.totpSecret, totp, nowMs) : null;
+    // AM-MFA-SWITCH: in otp mode a listed (non-admin) user may use the fixed code instead of the authenticator
+    const fixedOk = user !== null && user.status === "active" && passwordOk && fixedOtpAccepted(options.mfaPolicy, user, totp);
+    const step = user && !fixedOk ? await matchTotpStep(user.totpSecret, totp, nowMs) : null;
     // Replay protection: a time-step is accepted once per user, and only after password and code both matched.
     const totpOk =
-      user !== null && user.status === "active" && passwordOk && step !== null
+      fixedOk ||
+      (user !== null && user.status === "active" && passwordOk && step !== null
         ? await options.store.consumeTotpStep(user.userId, step)
-        : false;
+        : false);
+    if (fixedOk) console.warn(`platform-api: fixed OTP sign-in user=${user.username} (PLATFORM_MFA_MODE=otp)`);
     if (!user || user.status !== "active" || !passwordOk || !totpOk) {
       recordFailure(username, nowMs);
       return json(401, { error: { code: "LOGIN_FAILED", message: "invalid credentials" } });
@@ -375,8 +382,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       await audit("deny", "LOGIN_LOCKED");
       return json(429, { error: { code: "LOGIN_LOCKED", message: "too many failed attempts" } });
     }
-    const step = await matchTotpStep(found.user.totpSecret, totp, nowMs);
-    const totpOk = step !== null ? await options.store.consumeTotpStep(found.user.userId, step) : false;
+    const fixedOk = fixedOtpAccepted(options.mfaPolicy, found.user, totp);
+    const step = fixedOk ? null : await matchTotpStep(found.user.totpSecret, totp, nowMs);
+    const totpOk = fixedOk || (step !== null ? await options.store.consumeTotpStep(found.user.userId, step) : false);
+    if (fixedOk) console.warn(`platform-api: fixed OTP re-verification user=${username} (PLATFORM_MFA_MODE=otp)`);
     if (!totpOk) {
       recordFailure(username, nowMs);
       await audit("deny", "LOGIN_FAILED");

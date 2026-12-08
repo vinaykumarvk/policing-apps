@@ -11,6 +11,7 @@ import { delegationLaunchTtl } from "./launch-routes";
 import { kavachServiceClientFromEnv } from "./delegation-routes";
 import type { IdentityAdminStore } from "./identity";
 import type { PostingStore } from "./posting-store";
+import { mfaPolicyFromEnv } from "./mfa-policy";
 
 export interface GatewayEnvDeps {
   store: IdentityAdminStore;
@@ -53,5 +54,7 @@ export async function gatewayOptionsFromEnv(
     delegationLaunchTtlSeconds: delegationLaunchTtl(env.DELEGATION_LAUNCH_TTL_SECONDS),
     ...(deps.postingStore ? { postingStore: deps.postingStore } : {}),
     kavachServiceClient: kavachServiceClientFromEnv(env),
+    // AM-MFA-SWITCH: PLATFORM_MFA_MODE / PLATFORM_OTP_CODE / PLATFORM_OTP_USERS
+    mfaPolicy: mfaPolicyFromEnv(env),
   };
 }

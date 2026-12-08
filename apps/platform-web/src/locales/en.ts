@@ -77,7 +77,7 @@ const en: Record<string, string> = {
   "login.authorised_only": "Authorised AP Police personnel only",
   "login.username": "Username",
   "login.password": "Password",
-  "login.totp": "Authenticator code",
+  "login.totp": "Authenticator / OTP code",
   "login.signing_in": "Signing in…",
   "login.restricted":
     "Restricted system — all access is logged and audited. Unauthorised access is an offence under the Information Technology Act, 2000.",

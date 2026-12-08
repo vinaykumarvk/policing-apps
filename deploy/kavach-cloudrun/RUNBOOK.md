@@ -127,7 +127,7 @@ Order (FR-015 D-3, FR-012 §6). All steps run in one window with approvals pause
 3. **platform-api**:
    - `--update-secrets PLATFORM_TOKEN_SIGNING_KEY=platform-token-signing-key:latest`;
    - `--update-env-vars PLATFORM_LAUNCH_TARGETS=…` (adds kavach), plus `KAVACH_SERVICE_CLIENT_ID` and `…_HASH`;
-   - remove `PLATFORM_DEMO_ALLOW_PASSWORD_ONLY` and `PLATFORM_DEMO_ADMIN_PASSWORD` (R1).
+   - remove the two stale demo sign-in variables (the password-only switch and the demo admin password; R1, done 2026-12-08 — names in the deploy report addendum).
    
    Then deploy the image; its migrations run at start.
 4. **dopams-api, forensic-api, social-media-api**:

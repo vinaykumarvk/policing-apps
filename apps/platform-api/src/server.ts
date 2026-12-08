@@ -4,6 +4,7 @@ import { createPlatformApp } from "./app";
 import { ConfigError } from "../../../packages/authz/src";
 import { createAuthGateway, type AuthGateway } from "./auth/gateway";
 import { gatewayOptionsFromEnv } from "./auth/gateway-env";
+import { describeMfaPolicy } from "./auth/mfa-policy";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
 import { createPgPostingStore } from "./auth/pg-posting-store";
@@ -35,16 +36,16 @@ async function initGateway(): Promise<void> {
     return;
   }
   try {
-    gateway = createAuthGateway(
-      await gatewayOptionsFromEnv(process.env, {
+    const gatewayOptions = await gatewayOptionsFromEnv(process.env, {
         store: createPgIdentityStore(gatewayPool),
         evidenceSink: evidenceStore,
         evidenceReader: evidenceStore,
         postingStore: createPgPostingStore(gatewayPool),
         // LLD FR-008 D-2: the gateway (posting status, claims) uses the same clock as the platform app.
         ...(fixedNow.now ? { now: fixedNow.now } : {}),
-      }),
-    );
+      });
+    if (gatewayOptions.mfaPolicy) console.log(describeMfaPolicy(gatewayOptions.mfaPolicy));
+    gateway = createAuthGateway(gatewayOptions);
   } catch (err) {
     const variable = err instanceof ConfigError ? err.variable : "PLATFORM_TOKEN_SIGNING_KEY";
     console.error(`FATAL: ${variable} missing or invalid`);
