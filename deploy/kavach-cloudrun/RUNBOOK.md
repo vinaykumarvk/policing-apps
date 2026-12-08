@@ -94,6 +94,16 @@ Stop here if anything fails. Fix it on a branch, merge, and repeat.
 - **Image fix.** The first analytics start crashed at import (`parents[4]` at `/app`); fixed in `2e38739` and rebuilt.
 - **Extra secrets:** `cctns-sim-clients` (scrypt registry), `kavach-service-client-secret-hash` (argon2id, for platform-api in §6.3), `kavach-truth-database-url`.
 
+### As built 2026-12-08 (§5 done)
+
+- D-SIM-100K (seed 42) was generated into `cctns_sim` in 83 s: 100,000 FIRs and 258,222 persons.
+- The worker **cannot** do the load from the operator machine: about 8 sequential DB round trips per FIR across regions gave about 3.8 FIRs/s, so about 7 h. The load ran instead as a temporary Cloud Run service `kavach-worker-load`: the kavach-api image in `KAVACH_MODE=worker` plus an `apache/kafka:3.8.1` sidecar on 127.0.0.1, `--min-instances 1 --max-instances 1 --no-cpu-throttling`. It was deleted afterwards.
+- The simulator's rate limit is 600 requests/min per client **per instance** (in memory, not configurable). For the load, `cctns-simulator` ran at min = max 16 instances (about 34 FIRs/s, about 50 min), then went back to 0..2.
+- The 22 events dead-lettered by 429s were recovered by a second pass, not a DLQ replay (the DLQ lived in the sidecar): delete the service, `reset-connector-cursor.ts --to 0`, redeploy. The consumer skips stored keys before enrichment.
+- Result: cursor 100000; `fir_current` = `fir_event` = `consumed_event` = 100,000; `fir_accused_current` 64,437; geo OCCURRENCE 85,156 / STATION 13,807 / NONE 1,037. `analytics.refresh_kpi_views()` ran (mv_fir_kpi 100,000 rows).
+- Training ran as the Cloud Run job `kavach-analytics-train` (same image and artifact volume): 8 models registered (hotspot kde/kmeans/dbscan, forecast_sarima, anomaly poisson/iforest, risk lr/rf). They are born CANDIDATE (AM-013-1); promotion is an operator step.
+- No worker runs on Cloud Run, so nothing refreshes the KPI views every 15 min. Dashboards show the 05:49 UTC refresh as stale. The data is static (no feed), so re-run `select analytics.refresh_kpi_views()` as the migrator before a demo, or accept the stale badge.
+
 ## 4. KAVACH smoke test (no live change)
 
 - `GET <kavach-api>/ready` must return 200. Kafka and the CCTNS connector are non-critical checks, so their absence gives `degraded`, not `down`.
