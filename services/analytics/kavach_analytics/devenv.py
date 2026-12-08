@@ -28,7 +28,10 @@ from pathlib import Path
 
 import psycopg
 
-REPO = Path(__file__).resolve().parents[3]
+# repository root in a source checkout; in the image (/app/kavach_analytics) there is no repository and the local
+# throwaway-database helpers are unusable anyway, so fall back to the package's parent instead of an import-time IndexError
+_PARENTS = Path(__file__).resolve().parents
+REPO = _PARENTS[3] if len(_PARENTS) > 3 else _PARENTS[-1]
 IMAGE = "kavach-db:pg15"
 PORTS = {"dev": (57510, 57511), "test": (57520, 57521), "train": (57530, 57531),
          # FR-013 (P17): the evaluation CLI's local fallback and the evaluation DB suite

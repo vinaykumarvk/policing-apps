@@ -32,13 +32,16 @@ AP_LON = (76.5, 85.0)
 NIGHT_HOURS = (22, 23, 0, 1, 2, 3, 4, 5)
 
 _PKG_DATA = Path(__file__).resolve().parent.parent / "data" / "ap-hierarchy.json"
-_REPO_DATA = Path(__file__).resolve().parents[4] / "apps" / "cctns-simulator" / "data" / "ap-hierarchy.json"
+# repository copy (source checkout only): in the image the package sits at /app/kavach_analytics, which has fewer than
+# five ancestors — so this must not index parents[4] unguarded at import time (it crashed the container on Cloud Run)
+_PARENTS = Path(__file__).resolve().parents
+_REPO_DATA = (_PARENTS[4] / "apps" / "cctns-simulator" / "data" / "ap-hierarchy.json") if len(_PARENTS) > 4 else None
 
 
 def hierarchy_file() -> Path:
     """kavach_analytics/data/ap-hierarchy.json in the image (copied at build), else the repository copy."""
     for p in (_PKG_DATA, _REPO_DATA):
-        if p.is_file():
+        if p is not None and p.is_file():
             return p
     raise FileNotFoundError("ap-hierarchy.json not found (kavach_analytics/data/ or apps/cctns-simulator/data/)")
 
