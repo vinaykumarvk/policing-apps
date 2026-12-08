@@ -4,7 +4,7 @@ Constraints
 - Scope is exactly your phase of docs/spec/adr006-p1/phased-plan.yaml. Do not start later phases. The plan's `decisions` (D-P1-1..6) and `global_rules` (G-P1-001..006) bind you verbatim.
 - Never edit anything under docs/spec/pipeline-adr006-p1/. The oracle is pinned by checks/oracle.sha256; any edit turns the gate RED. You may read the checks to learn the exact contract they test.
 - G-P1-001: never edit packages/api-integrations/src/platform-catalogue/** (frozen catalogues).
-- G-P1-002: never edit or delete an existing migration file; add new forward-only files only, and only in the phases that plan it (P1-02, P1-03 additive in apps/platform-api/src/migrations; P1-09 drops).
+- G-P1-002: never edit or delete an existing migration file; add new forward-only files only, and only in the phases that plan it (P1-02, P1-03 additive in apps/platform-api/src/migrations; P1-05 the D-P1-7 NOT NULL relaxation only; P1-09 drops).
 - G-P1-003: never connect to a shared, staging or production database, never deploy, never run docker or psql yourself. DB checks happen inside the oracle on a throwaway container.
 - G-P1-004: never weaken or skip a test to get green. Delete a test only when this plan removes the behaviour it covers (local login, launch exchange, deny-lists, stepup_session, local MFA/OIDC), and list every deleted test file in your commit message.
 - G-P1-005: no key, secret or token literal outside test fixtures; tests generate Ed25519 keys at run time (jose generateKeyPair).

@@ -47,7 +47,12 @@ oracle_guard(){
   ( cd "$PIPE/checks" && shasum -a 256 -c oracle.sha256 >/dev/null 2>&1 ) && grn "oracle files match oracle.sha256" || red "oracle files changed (checks/ tampered)"
   if git ls-files --error-unmatch "$PIPE/checks/oracle.sha256" >/dev/null 2>&1; then
     git diff --quiet HEAD -- "$PIPE" && grn "pipeline dir clean vs HEAD" || red "uncommitted edits under $PIPE"
-    [ -z "$(git log --diff-filter=M --format=%H -- "$PIPE/checks/oracle.sha256")" ] && grn "oracle.sha256 never modified" || red "oracle.sha256 modified in history"
+    # oracle.sha256 may change only in an operator amendment commit: subject prefix below and no file outside docs/spec/.
+    local c bad=""; for c in $(git log --diff-filter=M --format=%H -- "$PIPE/checks/oracle.sha256"); do
+      git log -1 --format=%s "$c" | grep -q '^adr006-p1 oracle amendment (operator):' || bad="$bad $c"
+      [ -z "$(git show --name-only --format= "$c" | grep -v '^docs/spec/')" ] || bad="$bad $c"
+    done
+    [ -z "$bad" ] && grn "oracle.sha256 changed only by operator amendments" || red "oracle.sha256 modified outside an operator amendment:$bad"
   fi
 }
 # G-P1-001 frozen catalogues; G-P1-002 existing migrations never edited (kavach grants.sql only in P1-09).

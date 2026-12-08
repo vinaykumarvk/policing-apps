@@ -9,8 +9,9 @@ need_file "$P1/deploy-runbook.md" 2500
 for k in pg_dump "import-domain-roles" "--apply" PLATFORM_APP_ORIGINS PLATFORM_COOKIE_DOMAIN rollback; do grep -q -- "$k" "$P1/deploy-runbook.md" && grn "runbook mentions $k" || red "runbook lacks $k"; done
 for a in dopams forensic social-media kavach; do
   f="$(git diff --name-only --diff-filter=A "$BASE" -- "apps/$a-api/migrations/*.sql"; git ls-files --others --exclude-standard -- "apps/$a-api/migrations/*.sql")"
-  [ -n "$f" ] && grn "$a new drop migration: $(echo $f | tr '\n' ' ')" || red "$a has no new migration"
-  for m in $f; do grep -qi "irreversible" "$m" && grep -q "pg_dump" "$m" && grn "$m header: irreversible + pg_dump" || red "$m header lacks 'irreversible' or the pg_dump backup command"; done
+  dropf=""; for m in $f; do grep -qiE "DROP (TABLE|COLUMN)" "$m" && dropf="$dropf $m"; done
+  [ -n "$dropf" ] && grn "$a new drop migration: $(echo $f | tr '\n' ' ')" || red "$a has no new migration"
+  for m in $f; do grep -qiE "DROP (TABLE|COLUMN)" "$m" || continue; grep -qi "irreversible" "$m" && grep -q "pg_dump" "$m" && grn "$m header: irreversible + pg_dump" || red "$m header lacks 'irreversible' or the pg_dump backup command"; done
 done
 changed_grants="$(changed apps/kavach-api/migrations-grants)"; [ -z "$changed_grants" ] || grn "kavach grants.sql edited (allowed in P1-09)"
 assert forbidden dopams forensic social-media kavach
