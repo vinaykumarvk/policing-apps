@@ -7,6 +7,7 @@ import { gatewayOptionsFromEnv } from "./auth/gateway-env";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
 import { createPgPostingStore } from "./auth/pg-posting-store";
+import { createPgAppRoleStore } from "./auth/app-role-store";
 import { createCaseProjectionService } from "./services/case-projection";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 
@@ -41,6 +42,8 @@ async function initGateway(): Promise<void> {
         evidenceSink: evidenceStore,
         evidenceReader: evidenceStore,
         postingStore: createPgPostingStore(gatewayPool),
+        // ADR-006 D-P1-4: platform-held domain roles (aud=kavach delegation roles, admin app-role routes).
+        appRoleStore: createPgAppRoleStore(gatewayPool),
         // LLD FR-008 D-2: the gateway (posting status, claims) uses the same clock as the platform app.
         ...(fixedNow.now ? { now: fixedNow.now } : {}),
       }),

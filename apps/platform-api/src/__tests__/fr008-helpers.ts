@@ -141,7 +141,7 @@ export async function harness(
   pool: Pool,
   clock: FakeClock,
   launchTargets?: Record<string, string>,
-  extra: Pick<AuthGatewayOptions, "kavachServiceClient"> = {},
+  extra: Pick<AuthGatewayOptions, "kavachServiceClient" | "appRoleStore"> = {},
 ): Promise<Harness> {
   const sessionSecret = randomBytes(16).toString("hex");
   const pair = await generateTestKeyPair();

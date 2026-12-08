@@ -18,6 +18,7 @@ import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
 import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
 import { ROLE_TEMPLATES } from "./role-templates";
+import type { AppRoleStore } from "./app-role-store";
 import { createDelegationTokenRoute, delegationDecisionEvidence, type KavachServiceClient } from "./delegation-routes";
 import type { JWK } from "jose";
 import type { PlatformClaims, PlatformSigningKey, PostingClaim } from "../../../../packages/authz/src";
@@ -57,6 +58,11 @@ export interface AuthGatewayOptions {
    * KAVACH_SERVICE_CLIENT_SECRET_HASH, API-PLAT-009). Absent → every exchange is refused (fail closed).
    */
   kavachServiceClient?: KavachServiceClient | null;
+  /**
+   * Platform-held domain roles (ADR-006 D-P1-4, platform.platform_app_role). When set, the aud=kavach delegation roles
+   * are the user's platform_app_role rows for audience 'kavach', and the admin app-role routes are served.
+   */
+  appRoleStore?: AppRoleStore;
 }
 
 /**
@@ -138,6 +144,16 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     return found ? mintFor(found) : null;
   };
 
+  // aud=kavach delegation roles: platform_app_role(audience='kavach') when the store is configured (D-P1-4);
+  // otherwise the role-template id plus active posting role templates (FR-008 §6.2).
+  const kavachRolesFor = async (user: { userId: string; persona: string }): Promise<string[]> => {
+    if (options.appRoleStore) {
+      return options.appRoleStore.listRolesFor(user.userId, "kavach");
+    }
+    const postings = options.postingStore ? await options.postingStore.activePostings(user.userId, todayIst(now())) : [];
+    return delegationRolesFor(user.persona, postings.map((p) => p.roleTemplate));
+  };
+
   // API-PLAT-009: session mode (aud = kavach only) or the kavach-api token exchange (LLD FR-012 §5.1)
   const delegationRoute = createDelegationTokenRoute({
     signingKey: options.signingKey,
@@ -148,12 +164,11 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       const found = await sessionUserFor(request);
       if (!found) return null;
       const claims = (await mintFor(found)) as PlatformClaims & { postings?: PostingClaim[] };
-      const postings = options.postingStore ? await options.postingStore.activePostings(found.user.userId, todayIst(now())) : [];
       return {
         userId: found.user.userId,
         username: found.user.username,
         postings: claims.postings ?? [],
-        roles: delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate)),
+        roles: await kavachRolesFor(found.user),
       };
     },
     audit: async (e) => {
@@ -215,6 +230,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
         claims,
         evidenceSink: options.evidenceSink,
         evidenceReader: options.evidenceReader,
+        appRoleStore: options.appRoleStore,
         now,
       };
       const postingMatch = options.postingStore ? matchPostingRoute(url.pathname) : null;
@@ -402,13 +418,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
     const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs, {
-      delegationRoles: async () => {
-        if (!found) return [];
-        const postings = options.postingStore
-          ? await options.postingStore.activePostings(found.user.userId, todayIst(now()))
-          : [];
-        return delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate));
-      },
+      delegationRoles: async () => (found ? kavachRolesFor(found.user) : []),
     });
     // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
     // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.

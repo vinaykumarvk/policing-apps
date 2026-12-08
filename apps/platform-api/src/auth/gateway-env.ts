@@ -11,6 +11,7 @@ import { delegationLaunchTtl } from "./launch-routes";
 import { kavachServiceClientFromEnv } from "./delegation-routes";
 import type { IdentityAdminStore } from "./identity";
 import type { PostingStore } from "./posting-store";
+import type { AppRoleStore } from "./app-role-store";
 
 export interface GatewayEnvDeps {
   store: IdentityAdminStore;
@@ -20,6 +21,8 @@ export interface GatewayEnvDeps {
   secureCookies?: boolean;
   /** LLD FR-008 §7: hierarchy + postings (Postgres store in server.ts). */
   postingStore?: PostingStore;
+  /** ADR-006 D-P1-4: platform-held domain roles (Postgres store in server.ts). */
+  appRoleStore?: AppRoleStore;
 }
 
 /** Throws ConfigError (variable name only) when the signing key or the previous-key list is missing/invalid. */
@@ -52,6 +55,7 @@ export async function gatewayOptionsFromEnv(
     // FR-008 §6.2: aud=kavach delegation token minted at a kavach launch (1..900 s, default 900)
     delegationLaunchTtlSeconds: delegationLaunchTtl(env.DELEGATION_LAUNCH_TTL_SECONDS),
     ...(deps.postingStore ? { postingStore: deps.postingStore } : {}),
+    ...(deps.appRoleStore ? { appRoleStore: deps.appRoleStore } : {}),
     kavachServiceClient: kavachServiceClientFromEnv(env),
   };
 }
