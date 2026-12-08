@@ -59,7 +59,9 @@ export {
   registerPlatformAuthMeRoute,
   platformJwksFromEnv,
   defaultUpsertActor,
+  updateFirstUpsertActor,
   DEFAULT_ACTOR_UPSERT_SQL,
+  ACTOR_UPDATE_SQL,
   DEFAULT_PLATFORM_USER_TYPE,
   PLATFORM_ACTOR_CACHE_TTL_MS,
   PLATFORM_ACTOR_CACHE_MAX,
@@ -168,6 +170,8 @@ export type { CreatePoolConfig } from "./db";
 // Testing
 export { createTestHelpers } from "./testing/test-helpers";
 export type { TestHelperConfig } from "./testing/test-helpers";
+export { ensureTestPlatformKey, mintTestAccessToken, refusedTestTokens, TEST_TOKEN_TENANT } from "./testing/platform-token";
+export type { TestPlatformKey, TestAccessTokenInput } from "./testing/platform-token";
 
 // Migrations (LLD FR-001 D-1)
 export { runMigrations, SHARED_MIGRATIONS_DIR } from "./migrations/runner";

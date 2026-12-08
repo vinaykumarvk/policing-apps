@@ -78,6 +78,18 @@ describe("createDelegationAuth (dopams-api / forensic-api / social-media-api del
     }
   });
 
+  it("a platform access token (typ at+jwt, ADR-006 D-P1-2) is not a delegation token: untouched on and off the prefix", async () => {
+    const at = await new SignJWT({ iss: "platform-api", aud: "dopams", sub: "u", preferred_username: "sp.guntur" })
+      .setProtectedHeader({ alg: "EdDSA", typ: "at+jwt", kid: pair.kid })
+      .sign(pair.privateKey);
+    expect(looksLikeDelegationToken(at)).toBe(false);
+    for (const url of ["/api/v1/alerts", "/api/v1/ai-outputs?limit=5"]) {
+      const { out, req } = await run(at, url);
+      expect(out.status).toBeUndefined();
+      expect(req.signoffPrincipal).toBeUndefined();
+    }
+  });
+
   it("a delegation token used outside /api/v1/ai-outputs* → 403 DELEGATION_TOKEN_AUDIENCE", async () => {
     const t = await mint();
     for (const url of ["/api/v1/alerts", "/api/v1/ai-outputsX", "/api/v1/legal/mappings/x/confirm"]) {

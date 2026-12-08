@@ -9,8 +9,8 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     testTimeout: 15000,
     sequence: { concurrent: false },
-    // CAV-008 (LLD FR-001 D-2): the suites authenticate through direct login; inert until FR-015 adds the flag.
-    env: { AUTH_DIRECT_LOGIN: "true" },
+    // ADR-006 P1-05: suites authenticate with platform access tokens; the setup file installs the run-time test key.
+    setupFiles: ["./src/test-setup.ts"],
   },
   resolve: {
     alias: {

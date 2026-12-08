@@ -3,8 +3,7 @@
  * Run: npx tsx scripts/seed.ts (from apps/dopams-api)
  */
 import { query, pool } from "../src/db";
-import { hashPassword } from "../src/auth";
-import { applyHierarchyBackfill } from "@puda/api-core";
+import { applyHierarchyBackfill, hashPassword } from "@puda/api-core";
 
 async function seed() {
   console.log("[SEED] Starting DOPAMS API seed...");

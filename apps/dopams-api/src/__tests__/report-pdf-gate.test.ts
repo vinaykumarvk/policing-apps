@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { raiseOutput } from "@puda/ai-signoff";
 import { DRAFT_NOTICE, DRAFT_NOTICE_EN } from "@puda/api-integrations";
-import { createLocalUser, launchClaims, signLaunch } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
 import { REPORT_PDF_MAX_MARKDOWN, REPORT_PDF_RATE_LIMIT } from "../services/report-pdf-gate";
@@ -42,18 +41,10 @@ interface User { userId: string; username: string; token: string }
 
 let env: Fr012Env;
 let analyst: User;
-let ipSeq = 0;
-/** Local officer + platform-SSO session; each sign-in from its own client address (the sign-in limiter is not under test). */
+/** Local officer with a platform access token (scope node + posting = the test district). */
 async function officer(prefix: string, roles: string[]): Promise<User> {
-  const u = await createLocalUser(query, { prefix, roleKeys: roles, unitId: env.unit.unitId });
-  const p = posting(DISTRICT, 4);
-  const launch = await signLaunch(launchClaims({ a: "dopams", u: u.username, j: [p.path], postings: [p] }), { key: env.pair.privateKey, kid: env.pair.kid });
-  ipSeq += 1;
-  const res = await env.app.inject({ method: "POST", url: "/api/v1/auth/platform-sso", payload: { token: launch }, remoteAddress: `10.205.${ipSeq}.1` });
-  if (res.statusCode !== 200) throw new Error(`platform-sso ${res.statusCode}: ${res.body}`);
-  const cookie = ([] as string[]).concat(res.headers["set-cookie"] ?? []).map((c) => /^dopams_auth=([^;]+)/.exec(c)).find(Boolean);
-  if (!cookie) throw new Error("no dopams_auth cookie");
-  return { ...u, token: decodeURIComponent(cookie[1]) };
+  const { userId, username, token } = await env.officer(prefix, roles, [posting(DISTRICT, 4)]);
+  return { userId, username, token };
 }
 
 beforeAll(async () => {

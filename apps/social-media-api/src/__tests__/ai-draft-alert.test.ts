@@ -38,7 +38,7 @@ beforeAll(async () => {
   const u = await createLocalUser(query, { prefix: "ppb005-dgp", roleKeys: ["SUPERVISOR"], unitId: GUNTUR_DIST_ID });
   stateSigner = {
     ...u,
-    session: await ssoSession(env.app, env.pair, { appId: "social-media", cookieName: "sm_auth", username: u.username, postings: [posting("ap", 6, "DGP", "Director General of Police")] }),
+    session: await ssoSession(env.app, env.pair, { appId: "social-media", query, username: u.username, postings: [posting("ap", 6, "DGP", "Director General of Police")] }),
   };
   stateDlg = await delegationToken(env.pair, { aud: "social-media", username: u.username, postings: [posting("ap", 6, "DGP", "Director General of Police")] });
   connectorId = (await query(`SELECT connector_id FROM source_connector LIMIT 1`)).rows[0]?.connector_id ?? null;

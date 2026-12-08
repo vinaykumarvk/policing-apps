@@ -9,17 +9,41 @@
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { mintDelegationToken, type Audience, type PostingClaim } from "@policing-platform/authz";
+import {
+  accessTokenCookieName,
+  mintAccessToken,
+  mintDelegationToken,
+  type Audience,
+  type PostingClaim,
+} from "@policing-platform/authz";
 import {
   generateTestKeyPair,
   launchClaims,
-  publicKeysJson,
+  publicKeysJson as pairKeysJson,
   signLaunch,
   type TestKeyPair,
 } from "../../../authz/src/__tests__/helpers";
 
 export type { TestKeyPair };
-export { generateTestKeyPair, publicKeysJson, signLaunch, launchClaims };
+export { generateTestKeyPair, signLaunch, launchClaims };
+
+/**
+ * {"keys":[...]} for PLATFORM_TOKEN_PUBLIC_KEYS: the given pairs plus the process test key the app's vitest setup
+ * installed (ADR-006 P1-05), so tokens from the shared test helpers (getAuthToken) keep verifying when a suite stubs
+ * the JWKS with its own pair.
+ */
+export function publicKeysJson(...pairs: Array<Pick<TestKeyPair, "publicJwk">>): string {
+  const keys = JSON.parse(pairKeysJson(...pairs)).keys as unknown[];
+  try {
+    const installed = JSON.parse(process.env.PLATFORM_TOKEN_PUBLIC_KEYS ?? "{}").keys;
+    if (Array.isArray(installed)) {
+      for (const k of installed) if (!keys.some((x) => (x as { kid?: string }).kid === (k as { kid?: string }).kid)) keys.push(k);
+    }
+  } catch {
+    /* no installed key */
+  }
+  return JSON.stringify({ keys });
+}
 
 type QueryFn = (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>;
 
@@ -69,34 +93,52 @@ export async function createLocalUser(
   return { userId, username };
 }
 
-function cookieValue(setCookie: string | string[] | undefined, name: string): string | null {
-  const all = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
-  for (const c of all) {
-    const m = new RegExp(`^${name}=([^;]+)`).exec(c);
-    if (m) return decodeURIComponent(m[1]);
-  }
-  return null;
-}
+/** Tenant of fixture tokens (not the AP tenant; the node list carries the scope). */
+export const FIXTURE_TENANT = "test-tenant";
 
 /**
- * Platform-SSO session for `username` with `postings` (launch-token j = posting paths). Returns the session JWT taken
- * from the HttpOnly cookie (the JSON body carries no token after AM-P05-M2); `inject` sends it back as that cookie
- * (the domain apps refuse `Authorization: Bearer` sessions, AM-PPB003).
+ * Platform access token (ADR-006 D-P1-1: at+jwt, aud = the app) for the local actor `username`, signed with `pair`
+ * (the suite's stubbed JWKS key). Scope nodes = the posting paths, roles = the actor's domain roles (what
+ * platform_app_role carries in a deployment), sub = the actor's user_account.user_id. `inject` sends it as the
+ * app's pp_at_<aud> cookie. `stepupAt` (epoch s) sets the D-P1-5 step-up claim.
  */
 export async function ssoSession(
-  app: FastifyInstance,
+  _app: FastifyInstance,
   pair: TestKeyPair,
-  o: { appId: Exclude<Audience, "kavach">; cookieName: string; username: string; postings: PostingClaim[] },
+  o: {
+    appId: Exclude<Audience, "kavach">;
+    query: QueryFn;
+    username: string;
+    postings: PostingClaim[];
+    roles?: string[];
+    tenant?: string;
+    /** Scope nodes; default the posting paths. */
+    nodes?: string[];
+    stepupAt?: number;
+  },
 ): Promise<string> {
-  const token = await signLaunch(
-    launchClaims({ a: o.appId, u: o.username, j: o.postings.map((p) => p.path), postings: o.postings }),
-    { key: pair.privateKey, kid: pair.kid },
+  const r = await o.query(
+    `SELECT ua.user_id, COALESCE(array_agg(r.role_key) FILTER (WHERE r.role_key IS NOT NULL), '{}') AS roles
+       FROM user_account ua LEFT JOIN user_role ur ON ur.user_id = ua.user_id LEFT JOIN role r ON r.role_id = ur.role_id
+      WHERE ua.username = $1 AND ua.is_active = TRUE GROUP BY ua.user_id`,
+    [o.username],
   );
-  const res = await app.inject({ method: "POST", url: "/api/v1/auth/platform-sso", payload: { token } });
-  if (res.statusCode !== 200) throw new Error(`platform-sso ${res.statusCode}: ${res.body}`);
-  const fromCookie = cookieValue(res.headers["set-cookie"], o.cookieName);
-  if (!fromCookie) throw new Error("platform-sso set no session cookie");
-  return fromCookie;
+  if (!r.rows[0]) throw new Error(`ssoSession: no active local actor ${o.username}`);
+  const now = new Date();
+  const nowS = Math.floor(now.getTime() / 1000);
+  const claims: Record<string, unknown> = {
+    aud: o.appId,
+    sub: r.rows[0].user_id,
+    preferred_username: o.username,
+    roles: o.roles ?? r.rows[0].roles,
+    scope: { tenant: o.tenant ?? FIXTURE_TENANT, nodes: o.nodes ?? o.postings.map((p) => p.path) },
+    postings: o.postings,
+    sid: randomUUID(),
+    auth_time: nowS - 60,
+  };
+  if (o.stepupAt !== undefined) claims.stepup_at = o.stepupAt;
+  const { token } = await mintAccessToken({ key: pair.privateKey, kid: pair.kid, publicJwk: pair.publicJwk }, claims as never, now);
+  return token;
 }
 
 /** Platform delegation token (aud = the app, EdDSA, typ dlg+jwt) — what kavach-api forwards after the exchange. */
@@ -115,30 +157,24 @@ export async function delegationToken(
   return token;
 }
 
-/** Session cookie of each domain app (the session JWT's iss / aud is the app id, LLD FR-015 D-6). */
-export const SESSION_COOKIE_NAMES: Record<Exclude<Audience, "kavach">, string> = {
-  dopams: "dopams_auth",
-  forensic: "forensic_auth",
-  "social-media": "sm_auth",
-};
-
-/** The domain session cookie for an app-local session JWT (iss = a domain app id); null for any other token. */
+/** The pp_at_<aud> cookie for a platform access token (header typ at+jwt); null for any other token. */
 function sessionCookieOf(token: string): Record<string, string> | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { iss?: unknown };
-    const name = typeof claims.iss === "string" ? SESSION_COOKIE_NAMES[claims.iss as Exclude<Audience, "kavach">] : undefined;
-    return name ? { [name]: token } : null;
+    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as { typ?: unknown };
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { aud?: unknown };
+    if (header.typ !== "at+jwt" || typeof claims.aud !== "string") return null;
+    return { [accessTokenCookieName(claims.aud)]: token };
   } catch {
     return null;
   }
 }
 
 /**
- * fastify inject with a credential. An app session JWT (iss = dopams | forensic | social-media) is sent as that app's
- * session cookie: the domain apps accept sessions only from the cookie (PPB-003, AM-PPB003). Any other token (platform
- * delegation token, or the foreign / malformed tokens of negative cases) is sent as `Authorization: Bearer`.
+ * fastify inject with a credential. A platform access token (at+jwt) is sent as the app's pp_at_<aud> cookie (ADR-006
+ * D-P1-2). Any other token (platform delegation token, or the foreign / malformed tokens of negative cases) is sent
+ * as `Authorization: Bearer`.
  */
 export function inject(app: FastifyInstance, credential: string, method: string, url: string, payload?: unknown) {
   const cookies = sessionCookieOf(credential);

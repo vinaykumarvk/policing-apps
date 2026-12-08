@@ -209,7 +209,7 @@ describe("F-1 / F-2 / F-3 legal mapping sign-offs", () => {
     expectError(copy, 409, "CONFLICT");
     expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [caseId])).rows[0].n).toBe(0);
     const analyst = await createLocalUser(query, { prefix: "p12-s01-analyst", roleKeys: ["FORENSIC_ANALYST"] });
-    const analystToken = await ssoSession(ctx.app, ctx.pair, { appId: "forensic", cookieName: "forensic_auth", username: analyst.username, postings: [posting(GNT_DISTRICT, 4)] });
+    const analystToken = await ssoSession(ctx.app, ctx.pair, { appId: "forensic", query, username: analyst.username, postings: [posting(GNT_DISTRICT, 4)] });
     expectError(await inject(ctx.app, analystToken, "POST", "/api/v1/legal/mappings", { entityType: "forensic_case", entityId: caseId, statuteId: await anyStatute(8) }), 403, "FORBIDDEN");
     // after the AI suggestion is rejected through the gate, an officer may add the statute manually
     const rej = await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/legal/mappings/${ai}/reject`, { decision: "REJECT", basis: GOOD_BASIS });
@@ -309,7 +309,7 @@ describe("F-6 finding transitions", () => {
 });
 
 describe("F-7 report transitions", () => {
-  it.skipIf(!DB_READY)("AI-assisted APPROVE: old call → 400; CONCUR → stamp + link + APPROVED in one transaction; PUBLISH keeps the step-up (403 MFA_REQUIRED)", async () => {
+  it.skipIf(!DB_READY)("AI-assisted APPROVE: old call → 400; CONCUR → stamp + link + APPROVED in one transaction; PUBLISH keeps the step-up (403 STEP_UP_REQUIRED)", async () => {
     const id = await newReport(rptCase, true);
     expectError(await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, { transitionId: "APPROVE" }), 400, "VALIDATION_ERROR");
     expectError(await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, { transitionId: "APPROVE", decision: "REJECT", basis: GOOD_BASIS }), 400, "VALIDATION_ERROR");
@@ -320,7 +320,9 @@ describe("F-7 report transitions", () => {
     expect(row.approved_at).toBeTruthy();
     expect((await gateRows(query, `report:${id}`)).uses).toHaveLength(1);
     // PC-001: the publish step-up check stays ahead of everything; an approved AI report needs no new sign-off to publish
-    expectError(await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, { transitionId: "PUBLISH" }), 403, "MFA_REQUIRED");
+    const publish = await inject(ctx.app, ctx.supA.token, "POST", `/api/v1/reports/${id}/transition`, { transitionId: "PUBLISH" });
+    expect(publish.statusCode, publish.body).toBe(403);
+    expect(json(publish).error.code, publish.body).toBe("STEP_UP_REQUIRED");
     // published_at alone is not an approval event: publishing the approved version consumes nothing
     expect(await sqlError(`UPDATE report SET state_id = 'PUBLISHED', published_at = now() WHERE report_id = $1`, [id])).toBe("OK");
     expect((await gateRows(query, `report:${id}`)).uses).toHaveLength(1);
@@ -450,7 +452,7 @@ describe("TS-FR012-INT-03 cross-cutting", () => {
   it.skipIf(!DB_READY)("a service / system principal can never create a sign-off (AMB-17): 403 FORBIDDEN, nothing written", async () => {
     const { createLocalUser, ssoSession, posting } = await import("../../../../packages/ai-signoff/src/testing/domain-fixtures");
     const svc = await createLocalUser(query, { prefix: "svc_p12", roleKeys: ["SUPERVISOR", "LEGAL_ADVISOR"] });
-    const token = await ssoSession(ctx.app, ctx.pair, { appId: "forensic", cookieName: "forensic_auth", username: svc.username, postings: [posting("ap.rng_guntur.dst_2814")] });
+    const token = await ssoSession(ctx.app, ctx.pair, { appId: "forensic", query, username: svc.username, postings: [posting("ap.rng_guntur.dst_2814")] });
     const id = await newMapping(gntCase);
     expectError(await inject(ctx.app, token, "POST", `/api/v1/legal/mappings/${id}/approve`, { decision: "CONCUR", basis: GOOD_BASIS }), 403, "FORBIDDEN");
     expect((await gateRows(query, `legal_mapping:${id}`)).outputs).toHaveLength(0);

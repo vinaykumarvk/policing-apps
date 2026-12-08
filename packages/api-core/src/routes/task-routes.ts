@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import type { QueryFn } from "../types";
-import { sendApiError, sendError, send403, send404 } from "../errors";
+import { sendError, send403, send404 } from "../errors";
 
 export interface TaskRouteDeps {
   queryFn: QueryFn;
@@ -86,10 +86,14 @@ export function createTaskRoutes(deps: TaskRouteDeps) {
       const result = await executeTransition(
         task.entity_id, task.entity_type, action, userId, "OFFICER", roles, remarks,
       );
-      if (result.error === "MFA_REQUIRED") {
-        // FR-015 WP-5: the action needs a step-up (forensic report publish); details.action names it.
-        return sendApiError(reply, 403, "MFA_REQUIRED", "Confirm with your authenticator to continue.", {
-          details: result.details,
+      if (result.error === "STEP_UP_REQUIRED") {
+        // ADR-006 D-P1-5: the action needs a fresh platform step-up claim (forensic report publish).
+        return reply.code(403).send({
+          error: {
+            code: "STEP_UP_REQUIRED",
+            message: "This operation requires a recent authenticator re-verification",
+            action: result.details?.action,
+          },
         });
       }
       if (!result.success) {

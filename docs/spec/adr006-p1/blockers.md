@@ -60,3 +60,9 @@ Workarounds I rejected because they game the oracle or break a rule:
 - (a) Let P1-05 add one forward-only, non-destructive migration per domain (dopams, forensic, social-media): `ALTER TABLE user_account ALTER COLUMN password_hash DROP NOT NULL`. Amend G-P1-002 to list P1-05. The column is still dropped in P1-09 per D-P1-6.
 - (b) Move that NOT NULL relaxation into a re-run of an earlier phase, or into a new phase before P1-05.
 - Under either option, also decide how the existing domain `user_id`s map to the platform `sub` (the second risk above): align the ids, or let the actor upsert match on `username`.
+
+**Update (same day): code cutover done up to the blocker.** I did everything B-P1-05-1 does not block. The three apps now use `createPlatformTokenAuth` only. Their local routes, `src/auth.ts`, the step-up session code and the local MFA hook are gone, and forensic step-up reads `stepupAt`. The DB-backed suites mint platform tokens. The apps use api-core `updateFirstUpsertActor`, which refreshes a known actor with a plain UPDATE and never names a credential column, so existing actors work today. A first-sight actor still goes through the default INSERT and gets 503 until the column is relaxed.
+
+The only P1-05 oracle items still RED are the three "seeds/scripts set no passwords" checks. The seeds keep writing `password_hash` because the schema requires it. Once the operator decides, the remaining change is:
+- the per-app migration;
+- removing `hashPassword` and `password_hash` (and the social-media lockout reset) from the three `scripts/seed.ts`.

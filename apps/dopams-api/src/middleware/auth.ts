@@ -1,50 +1,24 @@
-import { createAuthMiddleware } from "@puda/api-core";
+import type { FastifyInstance } from "fastify";
+import { createPlatformTokenAuth, platformJwksFromEnv, updateFirstUpsertActor } from "@puda/api-core";
 import { query } from "../db";
 
 // Re-export types so existing imports still work
 export type { AuthPayload } from "@puda/api-core";
 
-/** Single source of truth for the dev-only JWT secret. Import this constant
- *  whenever you need to create an auth middleware instance elsewhere (e.g.
- *  LDAP, OIDC conditional blocks in app.ts). */
-export const DEV_JWT_SECRET = "dopams-dev-secret-DO-NOT-USE-IN-PRODUCTION";
+/** Public paths: health probes only. Every other route needs a platform access token (ADR-006 D-P1-1). */
+export const PUBLIC_ROUTES = ["/health", "/ready"];
 
-// Defense-in-depth: fail fast at module load if production is missing JWT_SECRET
-if (process.env.NODE_ENV === "production" && !process.env.JWT_SECRET) {
-  throw new Error(
-    "FATAL: JWT_SECRET environment variable must be set in production. " +
-      "Refusing to start with the hardcoded dev secret.",
-  );
-}
-
-const auth = createAuthMiddleware({
-  cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
-  cookieName: "dopams_auth",
-  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
-  defaultDevSecret: DEV_JWT_SECRET,
-  queryFn: query,
-  appId: "dopams",
-  publicRoutes: [
-    "/health",
-    "/ready",
-    "/api/v1/auth/login",
-    "/api/v1/auth/ldap/login",
-    "/api/v1/auth/logout",
-    // Platform launch-token exchange (token is verified inside the handler)
-    "/api/v1/auth/platform-sso",
-    // FR-015 API-DOM-AUTH-002: public auth configuration for the Login screen
-    "/api/v1/auth/config",
-  ],
-});
-
-export const verifyToken = auth.verifyToken;
-export const generateToken = auth.generateToken;
-export const setAuthCookie = auth.setAuthCookie;
-export const clearAuthCookie = auth.clearAuthCookie;
-export const checkTokenRevocation = auth.checkTokenRevocation;
-export const revokeToken = auth.revokeToken;
-export const revokeAllUserTokens = auth.revokeAllUserTokens;
-
-export function registerAuthMiddleware(app: import("fastify").FastifyInstance) {
-  auth.register(app);
+/**
+ * ADR-006 P1-05: DOPAMS accepts only platform access tokens (at+jwt, aud "dopams") from the pp_at_dopams cookie or
+ * Authorization: Bearer. Sessions, refresh, logout and step-up live in platform-api. Built per app instance so the
+ * JWKS is read when the app is built.
+ */
+export function registerAuthMiddleware(app: FastifyInstance): void {
+  createPlatformTokenAuth({
+    audience: "dopams",
+    jwks: platformJwksFromEnv(),
+    queryFn: query,
+    publicRoutes: PUBLIC_ROUTES,
+    upsertActor: updateFirstUpsertActor,
+  }).register(app);
 }

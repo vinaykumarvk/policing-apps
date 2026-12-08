@@ -1,6 +1,6 @@
 /**
  * DOPAMS FR-012 test fixtures (not a test file): one app built with a per-run platform key, officers that sign
- * through real platform-SSO sessions (launch j + postings), and rows created in the seeded AP units.
+ * with platform access tokens (scope nodes + postings), and rows created in the seeded AP units.
  * Shared builders: packages/ai-signoff/src/testing/domain-fixtures.ts.
  */
 import { vi, expect } from "vitest";
@@ -48,7 +48,7 @@ export async function setupFr012(): Promise<Fr012Env> {
   const unit = await anyUnitUnder(query, DISTRICT);
   const officer = async (prefix: string, roleKeys: string[], postings: PostingClaim[]): Promise<Officer> => {
     const u = await createLocalUser(query, { prefix, roleKeys, unitId: unit.unitId });
-    const token = await ssoSession(app, pair, { appId: "dopams", cookieName: "dopams_auth", username: u.username, postings });
+    const token = await ssoSession(app, pair, { appId: "dopams", query, username: u.username, postings });
     return { ...u, token, postings };
   };
   return { app, pair, unit, officer };

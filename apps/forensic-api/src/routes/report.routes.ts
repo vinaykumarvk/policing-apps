@@ -3,9 +3,10 @@ import { getClient, query } from "../db";
 import { sendError, send404 } from "../errors";
 import { executeTransition, setReportPublishHandler, type TransitionResult } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
-import { STEPUP_AUDIT_CONSUME, writeStepUpAudit } from "../workflow-bridge/audit-writer";
+import { STEPUP_AUDIT_USE, writeStepUpAudit } from "../workflow-bridge/audit-writer";
+import { currentStepUp, isStepUpFresh, sendStepUpRequired } from "../middleware/auth";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
-import { createRoleGuard, sendApiError } from "@puda/api-core";
+import { createRoleGuard } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
 import { auditRaise, legacyDeps } from "../ai-signoff-audit";
@@ -25,11 +26,11 @@ const PUBLISH_ROLES = ["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"];
  * way any caller (this route, POST /api/v1/tasks/:id/action, …) reaches PUBLISHED. In ONE transaction:
  *   1. lock the report row and re-read its state (a stale best-effort read can never skip the checks);
  *   2. re-check the publish role guard and the FR-11 AC-04 unreviewed-findings rule on the locked state;
- *   3. lock the caller's newest unexpired `stepup_session` row for report_publish (FOR UPDATE) — none → ROLLBACK,
- *      MFA_REQUIRED (details.action = report_publish), report state unchanged;
- *   4. run the transition on the same client, delete the step-up row (single use), COMMIT.
- * A failed transition rolls back, so the row survives for a retry. Concurrent publishes serialise on the row lock and
- * the loser finds no row. From a state where PUBLISH is not available the result is INVALID_STATE (409), as before.
+ *   3. require the request's platform step-up claim (stepup_at within 15 minutes, ADR-006 D-P1-5) — missing or stale
+ *      → ROLLBACK, STEP_UP_REQUIRED (action = report_publish), report state unchanged;
+ *   4. run the transition on the same client, audit which platform session's step-up authorised it, COMMIT.
+ * Concurrent publishes serialise on the report row lock; the loser finds the report already PUBLISHED.
+ * From a state where PUBLISH is not available the result is INVALID_STATE (409), as before.
  */
 async function publishWithStepUp(
   reportId: string, transitionId: string, userId: string, roles: string[], remarks?: string,
@@ -61,15 +62,10 @@ async function publishWithStepUp(
       await client.query("ROLLBACK");
       return { success: false, error: "UNREVIEWED_FINDINGS" };
     }
-    const stepup_session = await client.query(
-      `SELECT session_id FROM stepup_session
-        WHERE user_id = $1 AND action_type = $2 AND expires_at > now()
-        ORDER BY verified_at DESC LIMIT 1 FOR UPDATE`,
-      [userId, REPORT_PUBLISH_STEPUP],
-    );
-    if (stepup_session.rows.length === 0) {
+    const stepUp = currentStepUp();
+    if (!isStepUpFresh(stepUp.stepupAt) || !stepUp.sid) {
       await client.query("ROLLBACK");
-      return { success: false, error: "MFA_REQUIRED", details: { action: REPORT_PUBLISH_STEPUP } };
+      return { success: false, error: "STEP_UP_REQUIRED", details: { action: REPORT_PUBLISH_STEPUP } };
     }
     const result = await executeTransition(
       reportId, "forensic_report", transitionId, userId, "OFFICER", roles, remarks, undefined, client,
@@ -78,17 +74,16 @@ async function publishWithStepUp(
       await client.query("ROLLBACK");
       return result;
     }
-    await client.query(`DELETE FROM stepup_session WHERE session_id = $1`, [stepup_session.rows[0].session_id]);
-    // Audited in the same transaction: which step-up authorised which publish.
+    // Audited in the same transaction: which platform step-up authorised which publish.
     await writeStepUpAudit(client, {
-      action: STEPUP_AUDIT_CONSUME,
-      stepupSessionId: stepup_session.rows[0].session_id,
+      action: STEPUP_AUDIT_USE,
+      platformSessionId: stepUp.sid,
       actorUserId: userId,
-      detail: { action: REPORT_PUBLISH_STEPUP, reportId, transitionId },
+      detail: { action: REPORT_PUBLISH_STEPUP, reportId, transitionId, stepupAt: stepUp.stepupAt },
     });
     await client.query("COMMIT");
     // Which step-up authorised the publish (never a token or code).
-    console.info(JSON.stringify({ event: "report_publish_stepup_consumed", reportId, userId, stepupSessionId: stepup_session.rows[0].session_id }));
+    console.info(JSON.stringify({ event: "report_publish_stepup_used", reportId, userId, sid: stepUp.sid, stepupAt: stepUp.stepupAt }));
     return result;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -619,11 +614,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       // FR-015 WP-5: the workflow bridge routes every transition that can reach PUBLISHED (decided from the definition,
       // not from the best-effort state read above) through publishWithStepUp. Other transitions never need a step-up.
       const result = await executeTransition(id, "forensic_report", transitionId, userId, "OFFICER", roles, remarks);
-      if (result.error === "MFA_REQUIRED") {
-        return sendApiError(reply, 403, "MFA_REQUIRED", "Confirm with your authenticator to publish.", {
-          details: { action: REPORT_PUBLISH_STEPUP },
-        });
-      }
+      if (result.error === "STEP_UP_REQUIRED") return sendStepUpRequired(reply, REPORT_PUBLISH_STEPUP);
       if (!result.success) {
         if (result.error === "ENTITY_NOT_FOUND") return send404(reply, "REPORT_NOT_FOUND", "Report not found");
         return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Report transition failed");

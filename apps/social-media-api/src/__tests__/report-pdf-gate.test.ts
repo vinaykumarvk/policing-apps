@@ -17,10 +17,9 @@ import {
   createLocalUser,
   delegationToken,
   inject,
-  launchClaims,
   posting,
-  signLaunch,
   smEnv,
+  ssoSession,
   type Officer,
   type SmEnv,
 } from "./helpers/sm-signoff";
@@ -53,21 +52,11 @@ async function auditRow(generationId: string) {
 }
 
 let env: SmEnv;
-let ipSeq = 0;
-/**
- * A local officer with the given roles and a platform-SSO session. Each sign-in comes from its own client address so
- * the per-IP sign-in limiter (not under test here) does not trip.
- */
+/** A local officer with the given roles and a platform access token (scope node + posting = Guntur district). */
 const officer = async (prefix: string, roles: string[]): Promise<Officer> => {
   const u = await createLocalUser(query, { prefix, roleKeys: roles, unitId: GUNTUR_DIST_ID });
-  const p = posting(GUNTUR_DIST, 4);
-  const token = await signLaunch(launchClaims({ a: "social-media", u: u.username, j: [p.path], postings: [p] }), { key: env.pair.privateKey, kid: env.pair.kid });
-  ipSeq += 1;
-  const res = await env.app.inject({ method: "POST", url: "/api/v1/auth/platform-sso", payload: { token }, remoteAddress: `10.204.${ipSeq}.1` });
-  if (res.statusCode !== 200) throw new Error(`platform-sso ${res.statusCode}: ${res.body}`);
-  const cookie = ([] as string[]).concat(res.headers["set-cookie"] ?? []).map((c) => /^sm_auth=([^;]+)/.exec(c)).find(Boolean);
-  if (!cookie) throw new Error("no sm_auth cookie");
-  return { ...u, session: decodeURIComponent(cookie[1]) };
+  const session = await ssoSession(env.app, env.pair, { appId: "social-media", query, username: u.username, postings: [posting(GUNTUR_DIST, 4)] });
+  return { ...u, session };
 };
 
 beforeAll(async () => {

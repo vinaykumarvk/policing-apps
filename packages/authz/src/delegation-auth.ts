@@ -9,6 +9,7 @@
 //     request.signoffPrincipal (source 'delegation', claims copied unchanged).
 // The token is never logged (jti only). Structural Fastify types keep this package free of a fastify dependency.
 import { decodeJwt, decodeProtectedHeader } from "jose";
+import { ACCESS_TOKEN_TYP } from "./access-token";
 import {
   DELEGATION_TOKEN_TYP,
   PLATFORM_TOKEN_ISSUER,
@@ -70,10 +71,15 @@ function bearerOf(req: HookRequest): string | null {
   return t.length > 0 ? t : null;
 }
 
-/** A platform-issued delegation token (by header typ or issuer), judged WITHOUT verification — routing only. */
+/**
+ * A platform-issued delegation token (by header typ or issuer), judged WITHOUT verification — routing only. A platform
+ * access token (typ at+jwt, ADR-006 D-P1-2) is not one: it is left to the domain's access-token middleware.
+ */
 export function looksLikeDelegationToken(token: string): boolean {
   try {
-    if (decodeProtectedHeader(token).typ === DELEGATION_TOKEN_TYP) return true;
+    const typ = decodeProtectedHeader(token).typ;
+    if (typ === DELEGATION_TOKEN_TYP) return true;
+    if (typ === ACCESS_TOKEN_TYP) return false;
   } catch {
     return false;
   }

@@ -1,103 +1,112 @@
+// ADR-006 P1-05: DOPAMS accepts only platform access tokens (at+jwt, aud "dopams"). Tokens are minted with a test key
+// generated at run time; its public half reaches the app through PLATFORM_TOKEN_PUBLIC_KEYS (src/test-setup.ts).
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
-import { buildTestApp, getAuthToken, isDatabaseReady, authInject } from "../test-helpers";
+import { refusedTestTokens } from "@puda/api-core";
+import { query } from "../db";
+import { buildTestApp, getAuthToken, authInject, mintToken, AUTH_COOKIE } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
 
 let app: FastifyInstance;
-let dbReady = false;
+let refused: Awaited<ReturnType<typeof refusedTestTokens>>;
 
 beforeAll(async () => {
   app = await buildTestApp();
-  dbReady = await isDatabaseReady(app);
+  refused = await refusedTestTokens(
+    { audience: "dopams", sub: "11111111-1111-4111-8111-111111111111", username: "admin", roles: ["ADMINISTRATOR"] },
+    "dopams-dev-secret-DO-NOT-USE-IN-PRODUCTION", // the retired local dev secret: its tokens must be refused
+  );
 });
 
 afterAll(async () => {
   await app.close();
 });
 
-describe("Auth – POST /api/v1/auth/login", () => {
-  it.skipIf(!DB_READY)("returns user and token for valid credentials (admin)", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { username: "admin", password: "password" },
-    });
+const get = (url: string, cookies?: Record<string, string>, headers?: Record<string, string>) =>
+  app.inject({ method: "GET", url, ...(cookies ? { cookies } : {}), ...(headers ? { headers } : {}) });
+const code = (res: { body: string }) => JSON.parse(res.body).error?.code;
 
-    expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body);
-    expect(body).toHaveProperty("token");
-    expect(body).toHaveProperty("user");
-    expect(body.user.username).toBe("admin");
-    expect(body.user.roles).toContain("ADMINISTRATOR");
-  });
-
-  it.skipIf(!DB_READY)("returns user and token for officer1", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { username: "officer1", password: "password" },
-    });
-
-    expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body);
-    expect(body.token).toBeTruthy();
-    expect(body.user.username).toBe("officer1");
-  });
-
-  it.skipIf(!DB_READY)("returns 401 for wrong password", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { username: "admin", password: "wrong" },
-    });
-
-    expect(res.statusCode).toBe(401);
-    const body = JSON.parse(res.body);
-    expect(body.error).toBe("INVALID_CREDENTIALS");
-  });
-
-  it.skipIf(!DB_READY)("returns 401 for non-existent user", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { username: "nobody", password: "password" },
-    });
-
-    expect(res.statusCode).toBe(401);
-  });
-});
-
-describe("Auth – GET /api/v1/auth/me", () => {
-  it.skipIf(!DB_READY)("returns current user when authenticated", async () => {
-    const token = await getAuthToken(app, "admin", "password");
+describe("platform access token accepted", () => {
+  it.skipIf(!DB_READY)("GET /api/v1/auth/me returns the token identity (cookie pp_at_dopams)", async () => {
+    const token = await getAuthToken(app, "admin");
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/auth/me" });
-
-    expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body);
-    expect(body).toHaveProperty("user");
-    expect(body.user.userId).toBeTruthy();
+    expect(res.statusCode, res.body).toBe(200);
+    const { user } = JSON.parse(res.body);
+    const admin = (await query("SELECT user_id FROM user_account WHERE username = 'admin'")).rows[0];
+    expect(user.userId).toBe(admin.user_id);
+    expect(user.username).toBe("admin");
+    expect(user.roles).toContain("ADMINISTRATOR");
+    expect(user.sid).toBeTruthy();
   });
 
-  it("returns 401 when no token is provided", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/v1/auth/me",
-    });
+  it.skipIf(!DB_READY)("a protected route answers 200 with a valid token", async () => {
+    const token = await getAuthToken(app, "officer1");
+    const res = await authInject(app, token, { method: "GET", url: "/api/v1/alerts" });
+    expect(res.statusCode, res.body).toBe(200);
+  });
 
-    expect(res.statusCode).toBe(401);
+  it.skipIf(!DB_READY)("Authorization: Bearer is accepted for non-browser clients", async () => {
+    const token = await getAuthToken(app, "admin");
+    const res = await get("/api/v1/auth/me", undefined, { authorization: `Bearer ${token}` });
+    expect(res.statusCode, res.body).toBe(200);
   });
 });
 
-describe("Auth – POST /api/v1/auth/logout", () => {
-  it("returns success on logout", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/logout",
-      payload: {},
-    });
+describe("refusals", () => {
+  it("no token -> 401 TOKEN_MISSING", async () => {
+    const res = await get("/api/v1/auth/me");
+    expect(res.statusCode).toBe(401);
+    expect(code(res)).toBe("TOKEN_MISSING");
+  });
 
-    expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body);
-    expect(body.success).toBe(true);
+  it("another audience's cookie is never read -> 401 TOKEN_MISSING", async () => {
+    const res = await get("/api/v1/auth/me", { "pp_at_forensic": refused.otherAudience });
+    expect(res.statusCode).toBe(401);
+    expect(code(res)).toBe("TOKEN_MISSING");
+  });
+
+  it.each([
+    ["expired", "TOKEN_EXPIRED"],
+    ["otherAudience", "TOKEN_AUDIENCE"],
+    ["unknownKey", "TOKEN_INVALID"],
+    ["launch", "TOKEN_TYPE"],
+    ["delegation", "TOKEN_TYPE"],
+  ] as const)("%s token -> 401 %s", async (kind, expected) => {
+    const res = await get("/api/v1/auth/me", { [AUTH_COOKIE]: refused[kind] });
+    expect(res.statusCode).toBe(401);
+    expect(code(res)).toBe(expected);
+  });
+
+  it("an HS256 session token signed with the old dev secret -> 401", async () => {
+    for (const res of [
+      await get("/api/v1/auth/me", { [AUTH_COOKIE]: refused.legacySession }),
+      await get("/api/v1/auth/me", { dopams_auth: refused.legacySession }),
+      await get("/api/v1/auth/me", undefined, { authorization: `Bearer ${refused.legacySession}` }),
+    ]) {
+      expect(res.statusCode).toBe(401);
+    }
+  });
+});
+
+describe("local credential routes are removed", () => {
+  it.skipIf(!DB_READY)("POST /api/v1/auth/login and /api/v1/auth/platform-sso answer 404", async () => {
+    const token = await getAuthToken(app, "admin");
+    for (const url of ["/api/v1/auth/login", "/api/v1/auth/platform-sso"]) {
+      const res = await authInject(app, token, { method: "POST", url, payload: { username: "admin", password: "password" } });
+      expect(res.statusCode, url).toBe(404);
+    }
+  });
+
+  it.skipIf(!DB_READY)("ldap, logout, oidc, mfa and auth/config routes answer 404", async () => {
+    const token = await mintToken({ sub: (await query("SELECT user_id FROM user_account WHERE username = 'admin'")).rows[0].user_id, username: "admin", roles: ["ADMINISTRATOR"] });
+    const routes: Array<["GET" | "POST", string]> = [
+      ["POST", "/api/v1/auth/ldap"], ["POST", "/api/v1/auth/ldap/login"], ["POST", "/api/v1/auth/logout"],
+      ["GET", "/api/v1/auth/oidc/login"], ["GET", "/api/v1/auth/oidc/callback"], ["POST", "/api/v1/auth/mfa/verify"],
+      ["POST", "/api/v1/auth/mfa/setup"], ["GET", "/api/v1/auth/config"],
+    ];
+    for (const [method, url] of routes) {
+      const res = await authInject(app, token, { method, url, ...(method === "POST" ? { payload: {} } : {}) });
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+    }
   });
 });

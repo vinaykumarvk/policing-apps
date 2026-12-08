@@ -3,8 +3,7 @@
  * Run: npx tsx scripts/seed.ts (from apps/social-media-api)
  */
 import { query, pool } from "../src/db";
-import { hashPassword } from "../src/auth";
-import { applyHierarchyBackfill } from "@puda/api-core";
+import { applyHierarchyBackfill, hashPassword } from "@puda/api-core";
 
 // ── Telangana divisions ──
 const TGCSB_DIVISIONS = [

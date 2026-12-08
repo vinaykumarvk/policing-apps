@@ -88,6 +88,22 @@ export const defaultUpsertActor: UpsertActorFn = async (actor, queryFn) => {
   return row ? { userType: row.user_type ?? null, unitId: row.unit_id ?? null } : {};
 };
 
+/** Refreshes an actor that is already in the directory; touches identity columns only. */
+export const ACTOR_UPDATE_SQL =
+  "UPDATE user_account SET username = $2, updated_at = NOW() WHERE user_id = $1 RETURNING user_type, unit_id";
+
+/**
+ * Domain actor upsert (P1-05): an actor already in user_account is refreshed with a plain UPDATE. Only an unknown
+ * actor goes through the INSERT of defaultUpsertActor. Postgres checks NOT NULL before it resolves ON CONFLICT, so
+ * while a legacy NOT NULL credential column remains (B-P1-05-1), the INSERT path would fail even for a known actor.
+ */
+export const updateFirstUpsertActor: UpsertActorFn = async (actor, queryFn) => {
+  const res = await queryFn(ACTOR_UPDATE_SQL, [actor.userId, actor.username]);
+  const row = res.rows?.[0];
+  if (row) return { userType: row.user_type ?? null, unitId: row.unit_id ?? null };
+  return defaultUpsertActor(actor, queryFn);
+};
+
 /** JWKS from PLATFORM_TOKEN_PUBLIC_KEYS (inline JSON) or PLATFORM_TOKEN_JWKS_URL; null when neither is set. */
 export function platformJwksFromEnv(env: NodeJS.ProcessEnv = process.env): JwksResolver | null {
   return createJwksResolver({
