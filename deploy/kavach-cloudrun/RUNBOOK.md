@@ -82,10 +82,22 @@ Stop here if anything fails. Fix it on a branch, merge, and repeat.
    - `--no-allow-unauthenticated` for the internal ones; only kavach-api and kavach-ui are public (they're reached through platform-web);
    - `kavach-api`: `--max-instances 1 --min-instances 1 --cpu 2 --memory 2Gi --timeout 60`, `TRUST_PROXY` as measured in §7.4.
 
+### As built 2026-12-08 (§3–§4 done; deviations from the plan above)
+
+- **Admin login.** The `postgres` password is not held anywhere. The DB step used the existing cloudsqlsuperuser login of the domain DB secrets. It created only new roles and the new databases `kavach` and `cctns_sim`; no live database or role was altered. `CONNECT`/`TEMPORARY` were revoked from `PUBLIC` on both new databases.
+- **Runtime logins.** `bundle-init`'s `phaseLogins` ran up to the first login shared by two URLs (`kavach_api`). There it issues `ALTER ROLE … NOSUPERUSER`, which Cloud SQL refuses. The remaining logins got the same group grants and `CONNECT` in SQL, then `scripts/bootstrap-roles.sql` ran as `kavach_migrator`. Result: `kavach_api` → `kavach_api_runtime` + `kavach_query` + `kavach_scope_binder`; `kavach_worker` → `kavach_worker_runtime`; `kavach_analytics` → `kavach_analytics_runtime` + `kavach_eval`; `cctns_sim_api` → `cctns_writer`; `martin_ro` → `martin_rt` (reads `analytics.area_boundary` only). The simulator's `pg_catalog` revokes were skipped (accepted demo deviation, synthetic data only).
+- **Operator-machine jobs** (migrate, loaders, generator, worker) run through the proxy with `DATABASE_SSL=false` and **without** `NODE_ENV=production`. The production TLS guard refuses a non-socket URL; the proxy carries the TLS.
+- **No VPC.** The Compute API is disabled in policing-apps, so there is no internal ingress. `kavach-analytics` (bearer `ANALYTICS_SERVICE_TOKEN`), `cctns-simulator` (OAuth client credentials) and `kavach-martin` (boundary tiles only) are public endpoints protected by their app-level auth. Unauthenticated calls return 401.
+- **Runtime service account** `kavach-run@`: `cloudsql.client`, `secretAccessor` on the KAVACH secrets plus `gemini-api-key`, and `objectAdmin` on the analytics bucket. Object storage uses the `kavach-objects@` HMAC key.
+- **Start commands.** The images run their migrations at start by default; the Cloud Run services override the command (`node dist/src/server.js`, `node apps/kavach-api/dist/src/index.js`) because the runtime logins are DML-only. Migrations run as the owner from the operator machine.
+- **kavach-api:** `IMAGE_POLICY=restricted` (no image upload to the cloud model, UD-001), `PLATFORM_TOKEN_PUBLIC_KEYS` = the public JWK of `platform-token-signing-key` (kid `plat-20261208`), `PLATFORM_API_URL`/`PLATFORM_LOGIN_URL`/`ALLOWED_ORIGINS` = the platform-web host, `GEMINI_MODEL=gemini-3.1-pro-preview`, `GEMINI_THINKING_LEVEL=low`, `LLM_EMBEDDING_MODEL=gemini-embedding-001`, min = max instances 1, CPU always allocated. `TRUST_PROXY` is unset until §7.4.
+- **Image fix.** The first analytics start crashed at import (`parents[4]` at `/app`); fixed in `2e38739` and rebuilt.
+- **Extra secrets:** `cctns-sim-clients` (scrypt registry), `kavach-service-client-secret-hash` (argon2id, for platform-api in §6.3), `kavach-truth-database-url`.
+
 ## 4. KAVACH smoke test (no live change)
 
 - `GET <kavach-api>/ready` must return 200. Kafka and the CCTNS connector are non-critical checks, so their absence gives `degraded`, not `down`.
-- kavach-ui `/kavach/` must return 200, and a tile `/tiles/martin/area_boundary/6/45/28` must return 200.
+- kavach-ui `/kavach/` must return 200, and a tile `/tiles/martin/area_boundary/6/46/29` must return 200 (6/45/28 lies outside AP and returns 204).
 
 ## 5. One-off synthetic data load (no live change)
 
