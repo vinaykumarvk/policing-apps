@@ -54,8 +54,8 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/dopams-api/src/app.ts:251",
-            "apps/dopams-api/src/app.ts:253"
+            "apps/dopams-api/src/app.ts:248",
+            "apps/dopams-api/src/app.ts:250"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -71,26 +71,18 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/dopams-api/src/app.ts:60",
-            "apps/dopams-api/src/auth.ts:1",
-            "apps/dopams-api/src/routes/auth.routes.ts:3",
-            "apps/dopams-api/src/routes/auth.routes.ts:41"
+            "apps/dopams-api/migrations/025_token_revocation.sql:1",
+            "apps/dopams-api/migrations/027_session_activity.sql:1"
           ],
-          "reason": "Registers a local credential route (login/ldap/otp/mfa/password/refresh) or the api-core local login factory."
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
         },
         "CF-SCOPE": {
           "evidence": [],
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [
-            "apps/dopams-api/src/app.ts:60",
-            "apps/dopams-api/src/auth.ts:1",
-            "apps/dopams-api/src/middleware/auth.ts:1",
-            "apps/dopams-api/src/middleware/auth.ts:12",
-            "apps/dopams-api/src/routes/auth.routes.ts:3"
-          ],
-          "reason": "Service mints or verifies its own tokens (local JWT secret, SignJWT or the api-core local auth factory) alongside platform tokens."
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -123,8 +115,8 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/forensic-api/src/app.ts:213",
-            "apps/forensic-api/src/app.ts:215"
+            "apps/forensic-api/src/app.ts:210",
+            "apps/forensic-api/src/app.ts:212"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -140,24 +132,19 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/forensic-api/src/app.ts:43",
-            "apps/forensic-api/src/auth.ts:1",
-            "apps/forensic-api/src/routes/auth.routes.ts:3"
+            "apps/forensic-api/migrations/024_token_revocation.sql:1",
+            "apps/forensic-api/migrations/026_session_activity.sql:1",
+            "apps/forensic-api/migrations/036_sub_ac_gaps.sql:19"
           ],
-          "reason": "Registers a local credential route (login/ldap/otp/mfa/password/refresh) or the api-core local login factory."
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
         },
         "CF-SCOPE": {
           "evidence": [],
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [
-            "apps/forensic-api/src/app.ts:43",
-            "apps/forensic-api/src/auth.ts:1",
-            "apps/forensic-api/src/middleware/auth.ts:1",
-            "apps/forensic-api/src/routes/auth.routes.ts:3"
-          ],
-          "reason": "Service mints or verifies its own tokens (local JWT secret, SignJWT or the api-core local auth factory) alongside platform tokens."
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -214,13 +201,9 @@
         },
         "CF-TOKEN": {
           "evidence": [
-            "apps/platform-api/src/auth/delegation-routes.ts:17",
-            "apps/platform-api/src/auth/gateway-env.ts:7",
-            "apps/platform-api/src/auth/launch-routes.ts:15",
-            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
-            "packages/authz/src/delegation.ts:14"
+            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer"
           ],
-          "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
+          "reason": "Issuer does not use all of the authz signer, buildJwks and the pinned authz verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -236,7 +219,7 @@
         "CF-NO-CROSS-DB": "unknown",
         "CF-NO-LOCAL-LOGIN": "n/a",
         "CF-SCOPE": "pass",
-        "CF-TOKEN": "pass",
+        "CF-TOKEN": "fail",
         "CF-TRACE": "fail"
       },
       "service_id": "identity-postings"
@@ -305,8 +288,8 @@
             "apps/kavach-api/src/app.ts:6",
             "apps/kavach-api/src/worker/health-server.ts:31",
             "apps/kavach-api/src/worker/health-server.ts:32",
-            "packages/api-core/src/app-builder.ts:193",
-            "packages/api-core/src/app-builder.ts:195"
+            "packages/api-core/src/app-builder.ts:196",
+            "packages/api-core/src/app-builder.ts:198"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -322,14 +305,13 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14",
-            "apps/kavach-api/src/auth/session.ts:100"
+            "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14"
           ],
           "reason": "Mints its own session tokens or migrates a session / token-revocation table."
         },
         "CF-SCOPE": {
           "evidence": [
-            "apps/kavach-api/src/auth/principal.ts:6",
+            "apps/kavach-api/src/auth/principal.ts:7",
             "apps/kavach-api/src/routes/alert-rules.routes.ts:9",
             "apps/kavach-api/src/routes/alerts.routes.ts:8",
             "apps/kavach-api/src/routes/recommendations.routes.ts:12"
@@ -337,11 +319,8 @@
           "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
         "CF-TOKEN": {
-          "evidence": [
-            "apps/kavach-api/src/auth/session.ts:100",
-            "apps/kavach-api/src/auth/session.ts:2"
-          ],
-          "reason": "Service mints or verifies its own tokens (local JWT secret, SignJWT or the api-core local auth factory) alongside platform tokens."
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -423,8 +402,8 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/social-media-api/src/app.ts:222",
-            "apps/social-media-api/src/app.ts:224"
+            "apps/social-media-api/src/app.ts:219",
+            "apps/social-media-api/src/app.ts:221"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -440,24 +419,18 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/social-media-api/src/app.ts:53",
-            "apps/social-media-api/src/auth.ts:1",
-            "apps/social-media-api/src/routes/auth.routes.ts:3"
+            "apps/social-media-api/migrations/024_token_revocation.sql:1",
+            "apps/social-media-api/migrations/026_session_activity.sql:1"
           ],
-          "reason": "Registers a local credential route (login/ldap/otp/mfa/password/refresh) or the api-core local login factory."
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
         },
         "CF-SCOPE": {
           "evidence": [],
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [
-            "apps/social-media-api/src/app.ts:53",
-            "apps/social-media-api/src/auth.ts:1",
-            "apps/social-media-api/src/middleware/auth.ts:1",
-            "apps/social-media-api/src/routes/auth.routes.ts:3"
-          ],
-          "reason": "Service mints or verifies its own tokens (local JWT secret, SignJWT or the api-core local auth factory) alongside platform tokens."
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -523,10 +496,10 @@
       "unknown": 2
     },
     "CF-TOKEN": {
-      "fail": 4,
+      "fail": 5,
       "hard_gate_phase": 1,
       "n/a": 0,
-      "pass": 1,
+      "pass": 0,
       "unknown": 2
     },
     "CF-TRACE": {

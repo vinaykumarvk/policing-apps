@@ -222,3 +222,171 @@ test("--baseline --check exits 1 on a stale committed baseline", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------- ENFORCE mode (ADR-006 Phase 1, P1-08)
+// Enforce fixtures pin their own minimal verifier module (the three authz-verifier-pinned markers), so the mechanics
+// of --enforce are tested independently of how packages/authz is written today.
+const PINNED = [
+  `import { createRemoteJWKSet, jwtVerify } from "jose";`,
+  `export const verify = (t, url, expectedTyp) =>`,
+  `  jwtVerify(t, createRemoteJWKSet(new URL(url)), { algorithms: ["EdDSA"], typ: expectedTyp });`,
+].join("\n");
+const LOGIN_ROUTE = `export function reg(app) { app.post("/api/v1/auth/login", async () => ({})); }\n`;
+const SECRET_USE = `export const s = process.env.JWT_SECRET;\n`;
+const ENF = ["--enforce", "CF-TOKEN,CF-NO-LOCAL-LOGIN"];
+
+function enforceTree(files) {
+  const root = fixtureTree(files);
+  writeFileSync(join(root, "packages/authz/src/delegation.ts"), PINNED);
+  return root;
+}
+const clean = (svc) => ({ [`apps/${svc}-api/src/auth/verify.ts`]: VERIFIER });
+
+test("enforce: clean fixture exits 0 and lists every (service, rule) it checked", () => {
+  const root = enforceTree({ ...clean("kavach"), ...clean("dopams") });
+  try {
+    const r = run([...ENF, "--services", "dopams,kavach", "--root", root]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /ENFORCE mode/);
+    for (const s of ["dopams", "kavach"]) for (const c of ["CF-TOKEN", "CF-NO-LOCAL-LOGIN"]) assert.match(r.stdout, new RegExp(`ok   ${s} ${c}: pass`));
+    assert.match(r.stdout, /ENFORCE OK/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("enforce: a local /login route re-added to dopams exits 1 (CF-NO-LOCAL-LOGIN), with the evidence line", () => {
+  const root = enforceTree({ ...clean("dopams"), "apps/dopams-api/src/app.ts": LOGIN_ROUTE });
+  try {
+    const r = run([...ENF, "--services", "dopams", "--root", root]);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /FAIL dopams CF-NO-LOCAL-LOGIN: .*\[apps\/dopams-api\/src\/app\.ts:1\]/);
+    assert.match(r.stdout, /ENFORCE FAILED/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("enforce: a local token secret fails CF-TOKEN; enforcing only CF-TOKEN still exits 1", () => {
+  const root = enforceTree({ ...clean("forensic"), "apps/forensic-api/src/config.ts": SECRET_USE });
+  try {
+    const r = run(["--enforce", "CF-TOKEN", "--services", "forensic", "--root", root]);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /FAIL forensic CF-TOKEN/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("enforce: only listed services and listed rules decide the exit code", () => {
+  // social-media has a local login route, kavach is clean; CF-SCOPE fails for kavach but is not enforced.
+  const root = enforceTree({ ...clean("kavach"), ...clean("social-media"), "apps/social-media-api/src/routes/auth.ts": LOGIN_ROUTE });
+  try {
+    assert.equal(run([...ENF, "--services", "kavach", "--root", root]).status, 0);
+    assert.equal(run(["--enforce", "CF-TOKEN", "--services", "social-media", "--root", root]).status, 0);
+    assert.equal(run(["--enforce", "CF-NO-LOCAL-LOGIN", "--services", "social-media", "--root", root]).status, 1);
+    assert.equal(run([...ENF, "--services", "kavach,social-media", "--root", root]).status, 1);
+    const report = run(["--root", root]);
+    assert.equal(report.status, 0, "REPORT mode still never fails on gaps");
+    assert.match(report.stdout, /FAIL social-media CF-NO-LOCAL-LOGIN/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("enforce: a listed service with no backend in the tree cannot pass (exit 1)", () => {
+  const root = enforceTree(clean("kavach"));
+  try {
+    const r = run([...ENF, "--services", "kavach,search", "--root", root]);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /FAIL search CF-TOKEN: not assessed/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("enforce: argument errors exit 2 (unknown rule, unknown service, half a pair, with --baseline, empty list)", () => {
+  for (const args of [
+    ["--enforce", "CF-NOPE", "--services", "kavach"],
+    ["--enforce", "CF-TOKEN", "--services", "no-such-service"],
+    ["--enforce", "CF-TOKEN"],
+    ["--services", "kavach"],
+    ["--enforce", "CF-TOKEN", "--services", "kavach", "--baseline"],
+    ["--enforce", ",", "--services", "kavach"],
+  ]) {
+    const r = run(args);
+    assert.equal(r.status, 2, `${args.join(" ")} -> ${r.status} ${r.stderr}`);
+  }
+});
+
+test("enforce on the unmodified repo: CF-TOKEN passes for dopams, forensic, social-media and kavach (plan P1-08)", () => {
+  const r = run(["--enforce", "CF-TOKEN", "--services", "dopams,forensic,social-media,kavach"]);
+  assert.equal(r.status, 0, r.stdout);
+});
+
+// ---------------------------------------------------------------- dropped session tables (P1-08, needed after P1-09)
+const KV = "apps/kavach-api/migrations";
+const CREATE = "CREATE TABLE IF NOT EXISTS kavach.session_revocation (jti text);\n";
+
+function noLocalLogin(files) {
+  const root = enforceTree({ ...clean("kavach"), ...files });
+  try {
+    const k = row(baselineOf(root), "kavach");
+    return { result: k.results["CF-NO-LOCAL-LOGIN"], evidence: k.details["CF-NO-LOCAL-LOGIN"].evidence };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("dropped table: a session table dropped by a later migration of the same service is no longer evidence", () => {
+  assert.equal(noLocalLogin({ [`${KV}/001_auth.sql`]: CREATE }).result, "fail");
+  assert.deepEqual(
+    noLocalLogin({ [`${KV}/001_auth.sql`]: CREATE, [`${KV}/020_drop.sql`]: "DROP TABLE IF EXISTS kavach.session_revocation;\n" }),
+    { result: "pass", evidence: ["apps/kavach-api/src/auth/verify.ts:1"] },
+  );
+  // quoted names, upper case, several tables in one statement
+  assert.equal(
+    noLocalLogin({ [`${KV}/001_auth.sql`]: CREATE, [`${KV}/020_drop.sql`]: 'DROP TABLE other_t, "KAVACH"."SESSION_REVOCATION" CASCADE;\n' }).result,
+    "pass",
+  );
+});
+
+test("dropped table: an earlier drop, a commented-out drop, another table or another service's drop does not count", () => {
+  const cases = {
+    earlier: { [`${KV}/001_drop.sql`]: "DROP TABLE IF EXISTS kavach.session_revocation;\n", [`${KV}/002_auth.sql`]: CREATE },
+    commented: { [`${KV}/001_auth.sql`]: CREATE, [`${KV}/020_drop.sql`]: "-- DROP TABLE kavach.session_revocation;\n/* DROP TABLE kavach.session_revocation; */\n" },
+    otherTable: { [`${KV}/001_auth.sql`]: CREATE, [`${KV}/020_drop.sql`]: "DROP TABLE kavach.session_revocation_archive;\n" },
+    otherService: { [`${KV}/001_auth.sql`]: CREATE, "apps/dopams-api/migrations/999_drop.sql": "DROP TABLE kavach.session_revocation;\n" },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const r = noLocalLogin(files);
+    assert.equal(r.result, "fail", name);
+    assert.ok(r.evidence.some((e) => e.startsWith(`${KV}/00`)), `${name}: ${r.evidence}`);
+  }
+});
+
+test("dropped table: re-created after the drop counts again; a second live CREATE in the same file still counts", () => {
+  const recreated = noLocalLogin({
+    [`${KV}/001_auth.sql`]: CREATE,
+    [`${KV}/020_drop.sql`]: "DROP TABLE kavach.session_revocation;\n",
+    [`${KV}/030_back.sql`]: CREATE,
+  });
+  assert.deepEqual(recreated, { result: "fail", evidence: [`${KV}/030_back.sql:1`] });
+  const sameFile = noLocalLogin({
+    [`${KV}/001_auth.sql`]: `${CREATE}CREATE TABLE auth_session_activity (jti text);\n`,
+    [`${KV}/020_drop.sql`]: "DROP TABLE kavach.session_revocation;\n",
+  });
+  assert.deepEqual(sameFile, { result: "fail", evidence: [`${KV}/001_auth.sql:2`] });
+});
+
+test("enforce with --root on a dropped-table tree: CF-NO-LOCAL-LOGIN exits 0 once the drop exists, 1 before", () => {
+  const before = enforceTree({ ...clean("kavach"), [`${KV}/015_auth.sql`]: CREATE });
+  const after = enforceTree({ ...clean("kavach"), [`${KV}/015_auth.sql`]: CREATE, [`${KV}/030_drop.sql`]: "DROP TABLE IF EXISTS kavach.session_revocation;\n" });
+  try {
+    assert.equal(run([...ENF, "--services", "kavach", "--root", before]).status, 1);
+    assert.equal(run([...ENF, "--services", "kavach", "--root", after]).status, 0);
+  } finally {
+    rmSync(before, { recursive: true, force: true });
+    rmSync(after, { recursive: true, force: true });
+  }
+});

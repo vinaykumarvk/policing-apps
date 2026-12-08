@@ -235,6 +235,10 @@ jobs:
       - name: ADR-006 platform conformance tests
         run: node --test scripts/__tests__/check-platform-conformance.test.mjs
 
+      # ADR-006 P1-08 identity gate: a domain that regains a local login, session or token fails the build.
+      - name: ADR-006 conformance enforce (single sign-on, no local login or token)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach
+
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
 

@@ -5,10 +5,17 @@
 //   node scripts/check-platform-conformance.mjs --baseline         baseline JSON to stdout (2-space indent, trailing newline)
 //   node scripts/check-platform-conformance.mjs --baseline --check exit 0 when docs/spec/adr006-p0/conformance-baseline.json
 //                                                                  equals fresh output, else 1
-//   --root <dir>                                                   scan <dir> instead of the repo root (fixture trees)
+//   node scripts/check-platform-conformance.mjs --enforce <rule,...> --services <id,...>
+//                                                                  ENFORCE mode (ADR-006 Phase 1, P1-08): exit 1 when any
+//                                                                  listed service fails any listed rule, else 0
+//   --root <dir>                                                   scan <dir> instead of the repo root (fixture trees;
+//                                                                  works with every mode)
 //
-// Exit codes: 0 report/baseline produced (conformance gaps never change the exit code in Phase 0); 1 --check mismatch;
-// 2 the tool's own input errors (missing/invalid conformance.json, services.json, events.json, bad regex, bad args).
+// Exit codes: 0 report/baseline produced (REPORT mode never fails on gaps) or enforce clean; 1 --check mismatch or an
+// enforced rule failure; 2 the tool's own input errors (missing/invalid conformance.json, services.json, events.json,
+// bad regex, bad args, unknown rule or service id).
+//
+// A CREATE TABLE in a migration whose table a later migration of the same service drops is not evidence (P1-08).
 //
 // Every decision comes from the declarative rules in packages/api-integrations/src/platform-catalogue/conformance.json
 // evaluated against the files on disk; this script holds no per-service verdicts. Output is deterministic: repo-relative
@@ -140,6 +147,41 @@ function backendFiles(root, backendDir, ctx) {
 
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
 
+// ---------------------------------------------------------------- dropped tables (P1-08)
+// A migration chain is read in file order within one migrations directory. A table created in migration N and
+// dropped in a later migration M > N of the same service no longer exists, so that CREATE TABLE is not evidence of
+// current state. A table re-created after its drop counts again (the later CREATE has no later DROP).
+const MIGRATION_FILE = /^(?:src\/)?migrations\/[^/]+\.sql$/;
+const CREATE_TABLE_AT = /create\s+table\s+(?:if\s+not\s+exists\s+)?([\w."]+)/iy;
+const DROP_TABLE = /\bdrop\s+table\s+(?:if\s+exists\s+)?((?:[\w."]+)(?:\s*,\s*[\w."]+)*)/gi;
+const stripSqlComments = (sql) => sql.replace(/--[^\n]*/g, (c) => " ".repeat(c.length)).replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+const tableName = (raw) => raw.replaceAll('"', "").toLowerCase();
+const sameTable = (a, b) => a === b || (!a.includes(".") || !b.includes(".")) && a.split(".").pop() === b.split(".").pop();
+
+/** [{dir, rel, tables[]}] of every DROP TABLE in the service's migrations (cached on the service). */
+function dropsOf(svc) {
+  if (svc.drops) return svc.drops;
+  svc.drops = [];
+  for (const f of svc.files) {
+    if (!MIGRATION_FILE.test(f.rel)) continue;
+    const sql = stripSqlComments(f.text);
+    for (const m of sql.matchAll(DROP_TABLE))
+      svc.drops.push({ dir: path.posix.dirname(f.repoRel), rel: f.repoRel, tables: m[1].split(",").map((t) => tableName(t.trim())) });
+  }
+  return svc.drops;
+}
+
+/** True when the text at `index` of migration `f` is a CREATE TABLE whose table a later migration drops. */
+function droppedLater(f, index, svc) {
+  if (!MIGRATION_FILE.test(f.rel)) return false;
+  CREATE_TABLE_AT.lastIndex = index;
+  const m = CREATE_TABLE_AT.exec(f.text);
+  if (!m) return false;
+  const created = tableName(m[1]);
+  const dir = path.posix.dirname(f.repoRel);
+  return dropsOf(svc).some((d) => d.dir === dir && d.rel > f.repoRel && d.tables.some((t) => sameTable(t, created)));
+}
+
 // ---------------------------------------------------------------- condition evaluation
 /** Returns {ok, evidence[]} — evidence are "path:line" (or catalogue pointers) supporting ok. */
 function evaluate(cond, svc, ctx) {
@@ -153,8 +195,15 @@ function evaluate(cond, svc, ctx) {
       for (const f of svc.files) {
         if (!test(files, f.rel)) continue;
         re.lastIndex = 0;
-        const m = re.exec(f.text);
-        if (m) evidence.push(`${f.repoRel}:${lineOf(f.text, m.index)}`);
+        // First match per file that still counts: a CREATE TABLE whose table a later migration of the same service
+        // drops is history, not current state (P1-08).
+        for (let m = re.exec(f.text); m; m = re.exec(f.text)) {
+          if (!droppedLater(f, m.index, svc)) {
+            evidence.push(`${f.repoRel}:${lineOf(f.text, m.index)}`);
+            break;
+          }
+          if (m[0].length === 0) re.lastIndex++;
+        }
       }
       return { ok: evidence.length > 0, evidence };
     }
@@ -298,17 +347,60 @@ export function renderReport(b) {
 }
 
 // ---------------------------------------------------------------- CLI
+const csv = (v, flag) => {
+  const items = String(v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (items.length === 0) throw new InputError(`${flag} needs a comma-separated list`);
+  return [...new Set(items)];
+};
+
+/**
+ * ENFORCE mode (ADR-006 Phase 1, P1-08): every listed service must not FAIL any listed rule. A listed service that is
+ * not assessed (no backend in the repo) cannot prove anything and counts as a failure; pass, n/a and unknown do not fail.
+ */
+export function enforce(b, rules, serviceIds) {
+  const known = new Set(Object.keys(b.summary));
+  for (const r of rules) if (!known.has(r)) throw new InputError(`--enforce: unknown rule ${r}`);
+  const rows = new Map(b.services.map((r) => [r.service_id, r]));
+  const notAssessed = new Map(b.not_assessed.map((n) => [n.service_id, n]));
+  for (const s of serviceIds) if (!rows.has(s) && !notAssessed.has(s)) throw new InputError(`--services: unknown service ${s}`);
+  const lines = [`ADR-006 platform conformance (ENFORCE mode) rules=${rules.join(",")} services=${serviceIds.join(",")}`, ""];
+  let failed = 0;
+  for (const s of serviceIds) {
+    const row = rows.get(s);
+    for (const r of rules) {
+      if (!row) {
+        failed++;
+        lines.push(`FAIL ${s} ${r}: not assessed (${notAssessed.get(s).reason})`);
+        continue;
+      }
+      const result = row.results[r];
+      const d = row.details[r];
+      if (result === "fail") {
+        failed++;
+        lines.push(`FAIL ${s} ${r}: ${d.reason}${d.evidence.length ? ` [${d.evidence.join("; ")}]` : ""}`);
+      } else lines.push(`ok   ${s} ${r}: ${result}`);
+    }
+  }
+  lines.push("", failed ? `ENFORCE FAILED: ${failed} rule failure(s)` : "ENFORCE OK");
+  return { code: failed ? 1 : 0, out: `${lines.join("\n")}\n` };
+}
+
 export function main(argv) {
-  let root = REPO_ROOT, baseline = false, check = false;
+  let root = REPO_ROOT, baseline = false, check = false, rules = null, serviceIds = null;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--baseline") baseline = true;
     else if (a === "--check") check = true;
     else if (a === "--root" && argv[i + 1]) root = path.resolve(argv[++i]);
+    else if (a === "--enforce" && argv[i + 1]) rules = csv(argv[++i], "--enforce");
+    else if (a === "--services" && argv[i + 1]) serviceIds = csv(argv[++i], "--services");
     else throw new InputError(`unknown argument ${a}`);
   }
   if (check && !baseline) throw new InputError("--check requires --baseline");
+  if ((rules === null) !== (serviceIds === null)) throw new InputError("--enforce and --services go together");
+  if (rules && baseline) throw new InputError("--enforce cannot be combined with --baseline");
   const b = buildBaseline(root);
+  if (rules) return enforce(b, rules, serviceIds);
   if (!baseline) return { code: 0, out: renderReport(b) };
   const out = render(b);
   if (!check) return { code: 0, out };

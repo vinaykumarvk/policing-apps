@@ -78,3 +78,61 @@ The only P1-05 oracle items still RED are the three "seeds/scripts set no passwo
 Oracle amendment (operator, same day): p1-09.sh checks the "irreversible + pg_dump" header only on new migrations that drop something (the D-P1-7 file drops nothing); p1-05.sh asserts the D-P1-7 migration; oracle_guard accepts oracle.sha256 changes only from commits whose subject starts "adr006-p1 oracle amendment (operator):" and that touch nothing outside docs/spec/.
 
 **B-P1-05-1 resolved (2026-12-09).** D-P1-7 migrations added (dopams 070, forensic 051, social-media 073, each the single `ALTER TABLE user_account ALTER COLUMN password_hash DROP NOT NULL`). D-P1-8 implemented as api-core `usernameMappedUpsertActor` (replaces the interim `updateFirstUpsertActor`). Seeds write no credential or lockout column. `bash docs/spec/pipeline-adr006-p1/checks/p1-05.sh` → `== GREEN — P1-05 exit-criteria met ==`.
+
+## B-P1-08-1 (2026-12-09): the frozen conformance rules cannot pass the P1-04..P1-07 cutover, and the session tables are dropped only in P1-09
+
+**Phase:** P1-08. **Oracle status:** RED on four items. All four come from the facts below, and every other item is ok. Output of `bash docs/spec/pipeline-adr006-p1/checks/p1-08.sh`:
+```
+  ok   platform-api vitest: sso-cross-domain
+  RED  node --test scripts/__tests__
+  RED  enforce CF-TOKEN on the four domains
+  RED  enforce CF-NO-LOCAL-LOGIN on dopams, forensic, social-media
+  ok   report mode still exits 0
+  ok   baseline regenerated (--baseline --check)
+  RED  control: unmodified copy fails enforce
+  ok   negative: local login re-added -> enforce exit 1
+  ok   CI runs the enforce step
+  ok   apps/platform-api typecheck
+  ok   apps/platform-api vitest (full suite)
+== RED — P1-08 not complete ==
+```
+
+**Fact 1: under the frozen conformance.json, CF-TOKEN cannot pass for any of the four domains.** The plan assumes it can: phased-plan.yaml:365 says "unmodified repo -> exit 0 for CF-TOKEN", and phased-plan.yaml:29 says conformance.json is not edited in Phase 1. The rule CF-TOKEN passes only on `authz-verifier-import` AND `authz-verifier-pinned` (conformance.json `named_conditions`):
+- `authz-verifier-import` accepts only an import of `verifyPlatformToken | verifyDelegationForExchange | createDelegationAuth` from `@policing-platform/authz`. Since P1-04/P1-05/P1-06, every domain verifies through api-core `createPlatformTokenAuth`, which calls authz `verifyAccessToken` (`packages/api-core/src/auth/platform-token-auth.ts:21,244`). The domain imports are `apps/dopams-api/src/middleware/auth.ts:2`, `apps/forensic-api/src/middleware/auth.ts:3`, `apps/social-media-api/src/middleware/auth.ts:2` and `apps/kavach-api/src/auth/session.ts:20`. Kavach imports none of the three listed names (`apps/kavach-api/src/app.ts:7` imports only `createJwksResolver`).
+- `authz-verifier-pinned` needs the literal `typ: expectedTyp` in `packages/authz/src/delegation.ts`. P1-07 removed it with the launch kind (`git show 5cf7dc4 -- packages/authz/src/delegation.ts`, diff line 279: `-      typ: expectedTyp,`). The verifier still pins typ, but now as `typ: DELEGATION_TOKEN_TYP` (`packages/authz/src/delegation.ts:419`). So this condition is false for every service, and identity-postings CF-TOKEN also turned `fail`.
+- Result: `node scripts/check-platform-conformance.mjs --enforce CF-TOKEN --services dopams,forensic,social-media,kavach` prints `FAIL <svc> CF-TOKEN: No import of the @policing-platform/authz platform-token verifier.` for all four and exits 1.
+
+**Fact 2: CF-NO-LOCAL-LOGIN cannot pass for dopams, forensic or social-media before P1-09.** phased-plan.yaml:365 expects only "kavach 015" to fail until P1-09. But the session and revocation tables of all three domains are created by migrations and dropped only by P1-09 (phased-plan.yaml:382). Current evidence:
+- `apps/dopams-api/migrations/025_token_revocation.sql:1` and `027_session_activity.sql:1`
+- `apps/forensic-api/migrations/024_token_revocation.sql:1`, `026_session_activity.sql:1` and `036_sub_ac_gaps.sql:19` (stepup_session)
+- `apps/social-media-api/migrations/024_token_revocation.sql:1` and `026_session_activity.sql:1`
+
+The new dropped-table rule (below) clears these as soon as P1-09's drop migrations exist. It cannot clear them in P1-08, because P1-08 may not add migrations (G-P1-002).
+
+**Fact 3: `node --test scripts/__tests__/*.test.mjs` already had 12 failures at 5cf7dc4, before any P1-08 edit.** Regenerating the baseline fixed one. Eleven remain:
+- `scripts/__tests__/adr006-inventory.test.mjs`, 4 tests: the committed `docs/spec/adr006-p0/inventory.json` is stale, and the Phase 0 facts it checks (identical `src/auth.ts`, kavach `issues-local-token`) were removed by P1-05/P1-06. This file is outside P1-08's files.
+- `scripts/__tests__/sso-scrub-csp.test.mjs`, 4 tests: they cover the inline `#sso` fragment scrub that P1-07 deleted. This file is outside P1-08's files.
+- `scripts/__tests__/check-platform-conformance.test.mjs`, 3 Phase 0 tests: "known facts … identity-postings passes CF-TOKEN" and the two fixtures that copy the real `delegation.ts`. Same cause as Fact 1. I left them unchanged.
+- Also failing: the plan-mandated new test "enforce on the unmodified repo: CF-TOKEN passes …", which is Fact 1 itself.
+
+**What P1-08 did (all committed together with this entry):**
+- `apps/platform-api/src/__tests__/sso-cross-domain.test.ts`, green under `npm --workspace apps/platform-api run test -- sso-cross-domain`. Flow: one platform login, then one token per audience on the same session (same `sub`, same `sid`, typ at+jwt), then each domain built in-process with its own `buildApp` / `buildKavachApp` and the run's JWKS. `GET /api/v1/auth/me` answers 200 for that subject in all four domains. Cross-audience tokens are refused. `POST /api/v1/auth/login` is 404 in all four. After the platform logout, the token endpoint answers 401 AUTH_REQUIRED for every audience. No DB: stub query functions and pools.
+- `scripts/check-platform-conformance.mjs`:
+  - `--enforce <rules> --services <ids>` (also with `--root`). Exit 1 on any listed fail. A listed service that is not assessed also exits 1. Unknown ids or a half pair exit 2.
+  - Dropped-table rule: a CREATE TABLE whose table a later migration in the same service's migrations dir drops is not evidence. Comment-aware, quoted and multi-table drops count, and a re-create counts again.
+  - Report and `--baseline` output are byte-identical to the 5cf7dc4 script; I compared them with `cmp` on both outputs.
+- 11 new fixture tests, all green, except the plan's unmodified-repo test (Fact 1).
+- CI step: `node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach`, in `.github/workflows/ci.yml` after the conformance tests. **It fails today because of Facts 1-2.** That is the honest state: CI turns red on this branch until the operator decides.
+- `docs/spec/adr006-p0/conformance-baseline.json`, regenerated with `--baseline`. `--baseline --check` exits 0.
+
+**Rejected workarounds (each games a frozen rule or leaves scope):**
+- Re-adding a dead `const expectedTyp` to authz.
+- Importing an unused `createDelegationAuth` in kavach.
+- Teaching the checker extra verifier names outside conformance.json.
+- Editing the P1-07-era tests in other files.
+- Pulling the P1-09 drops forward.
+
+**Operator decision needed:**
+- (a) **CF-TOKEN:** a version-bumped catalogue amendment of conformance.json, lifting G-P1-001 for this change only. `authz-verifier-import` would also accept `createPlatformTokenAuth` from `@puda/api-core` and `verifyAccessToken` from authz. `authz-verifier-pinned` would read `packages/authz/src/access-token.ts` (`algorithms: ["EdDSA"]` at :264, `ACCESS_TOKEN_TYP` typ check, JWKS by kid) instead of the removed launch marker. Alternatively, accept that CF-TOKEN stays red until a later phase and amend p1-08.sh.
+- (b) **CF-NO-LOCAL-LOGIN for dopams, forensic and social-media:** an oracle amendment that moves this enforce item (and the "control: unmodified copy" probe, which enforces both rules on dopams) to after P1-09, or runs P1-09 before P1-08's enforce gate. The CI step would then land, or start passing, with P1-09.
+- (c) **The 8 out-of-scope script test failures:** let P1-08, or a P1-07 follow-up, regenerate `inventory.json` with its generator and retarget the Phase 0 inventory fact tests. Delete `sso-scrub-csp.test.mjs` under G-P1-004, since it covers the removed `#sso` scrub. The 3 Phase 0 conformance tests follow decision (a).
