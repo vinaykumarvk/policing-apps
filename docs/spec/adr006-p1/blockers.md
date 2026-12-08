@@ -66,3 +66,13 @@ Workarounds I rejected because they game the oracle or break a rule:
 The only P1-05 oracle items still RED are the three "seeds/scripts set no passwords" checks. The seeds keep writing `password_hash` because the schema requires it. Once the operator decides, the remaining change is:
 - the per-app migration;
 - removing `hashPassword` and `password_hash` (and the social-media lockout reset) from the three `scripts/seed.ts`.
+
+## Operator decisions (2026-12-09, recorded by the operator's session after the P1-05 hard stop)
+
+**B-P1-03-1 -> (a) accepted.** The fixture adaptation in reverify.test.ts and fr008-helpers.ts keeps every assertion; an unknown sid stays refused. P1-03 stands as committed (5383d4d).
+
+**B-P1-05-1 -> (a) accepted, plus identity mapping by username.** Recorded as D-P1-7 and D-P1-8 in phased-plan.yaml:
+- D-P1-7: P1-05 adds exactly one forward-only, non-destructive migration per domain (dopams, forensic, social-media): `ALTER TABLE user_account ALTER COLUMN password_hash DROP NOT NULL`. The column is still dropped in P1-09. G-P1-002 now lists P1-05 for this file only.
+- D-P1-8: a domain resolves a platform user to its local actor by exact username (as the retired launch exchange did). When a user_account row with that username exists, request.authUser.userId is that row's user_id, so existing foreign keys and history keep pointing at the same actor; otherwise a new actor is inserted with user_id = sub. The upsert never raises on the username unique key.
+
+Oracle amendment (operator, same day): p1-09.sh checks the "irreversible + pg_dump" header only on new migrations that drop something (the D-P1-7 file drops nothing); p1-05.sh asserts the D-P1-7 migration; oracle_guard accepts oracle.sha256 changes only from commits whose subject starts "adr006-p1 oracle amendment (operator):" and that touch nothing outside docs/spec/.

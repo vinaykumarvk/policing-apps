@@ -95,12 +95,24 @@ decisions:
       Tables: dopams/forensic/social-media auth_token_denylist, auth_session_activity, sso_launch_nonce;
       forensic stepup_session; kavach.session_revocation. Columns of user_account in dopams, forensic and social-media:
       password_hash, tokens_revoked_before, mfa_enabled, mfa_secret_enc, mfa_backup_codes_enc, mfa_enrolled_at, failed_login_attempts, locked_until, last_failed_login (local password, lockout and MFA state; migrations 020/021 account_lockout and 023/024 mfa). Kept: user_account, role, user_role, kavach.rate_limit_counter.
+  - id: "D-P1-7"
+    title: "Relax password_hash before the cutover (added 2026-12-09, escalation B-P1-05-1)"
+    decision: >
+      password_hash is NOT NULL in the three 001_init.sql files, so actors cannot exist without a password until P1-09.
+      P1-05 adds one forward-only, non-destructive migration per domain: ALTER TABLE user_account ALTER COLUMN
+      password_hash DROP NOT NULL. P1-09 still drops the column.
+  - id: "D-P1-8"
+    title: "Actor identity by username (added 2026-12-09, escalation B-P1-05-1)"
+    decision: >
+      A domain maps the token's preferred_username to its local user_account by exact username. If a row exists,
+      request.authUser.userId is that row's user_id (existing foreign keys and history stay attached); otherwise a new
+      actor is inserted with user_id = sub. The upsert never fails on the username unique key.
 
 global_rules:
   - id: "G-P1-001"
     rule: "No change to the frozen catalogues (services.json, events.json, conformance.json, schemas, catalogue.lock.json). `node scripts/check-platform-catalogue.mjs` stays exit 0."
   - id: "G-P1-002"
-    rule: "Every DB change is a new forward-only migration file. Existing migration files are never edited. Only P1-02/P1-03 (additive, platform-api) and P1-09 (drops) add migrations."
+    rule: "Every DB change is a new forward-only migration file. Existing migration files are never edited. Only P1-02/P1-03 (additive, platform-api), P1-05 (the D-P1-7 NOT NULL relaxation, one file per domain) and P1-09 (drops) add migrations."
   - id: "G-P1-003"
     rule: "No phase connects to a shared, staging or production database or deploys anything. DB oracles use a throwaway Docker Postgres started by the check script."
   - id: "G-P1-004"
