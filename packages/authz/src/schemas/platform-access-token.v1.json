@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://policing-platform.local/schemas/platform-access-token.v1.json",
+  "title": "Platform access token claims (typ at+jwt), version 1",
+  "description": "ADR-006 Phase 1 decision D-P1-1. Payload of the per-audience EdDSA access token minted by platform-api and verified by every domain. Closed object: a claim not listed here is refused (see docs/spec/adr006-p1/decisions.md, D-P1-1 schema policy).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["iss", "aud", "sub", "preferred_username", "roles", "scope", "postings", "sid", "auth_time", "iat", "exp", "jti"],
+  "properties": {
+    "iss": { "description": "Issuer; always platform-api.", "type": "string", "const": "platform-api" },
+    "aud": {
+      "description": "Exactly one service id from services.json. An array (even of one) is refused.",
+      "type": "string",
+      "enum": ["dopams", "forensic", "social-media", "kavach", "iqw", "knowledge"]
+    },
+    "sub": { "description": "Platform user id (platform.platform_user.user_id).", "type": "string", "minLength": 1, "maxLength": 255 },
+    "preferred_username": { "description": "Platform username.", "type": "string", "minLength": 1, "maxLength": 255 },
+    "roles": {
+      "description": "The audience's domain role keys only (platform_app_role for that audience).",
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+    },
+    "scope": {
+      "description": "Jurisdiction: tenant id and the node paths the user may act on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tenant", "nodes"],
+      "properties": {
+        "tenant": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "nodes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+        }
+      }
+    },
+    "postings": {
+      "description": "Active postings (FR-008 PostingClaim shape).",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "rank": { "anyOf": [{ "type": "string", "maxLength": 128 }, { "type": "null" }] },
+          "rank_level": { "anyOf": [{ "type": "integer", "minimum": 1, "maximum": 7 }, { "type": "null" }] },
+          "designation": { "anyOf": [{ "type": "string", "maxLength": 255 }, { "type": "null" }] },
+          "additionalCharge": { "type": "boolean" }
+        }
+      }
+    },
+    "sid": { "description": "Platform session id (platform.platform_session.sid, D-P1-3).", "type": "string", "format": "uuid" },
+    "auth_time": { "description": "Epoch seconds of the interactive login that created the session.", "type": "integer", "minimum": 0 },
+    "stepup_at": { "description": "Optional. Epoch seconds of the last TOTP re-verification (D-P1-5).", "type": "integer", "minimum": 0 },
+    "iat": { "description": "Issued at, epoch seconds.", "type": "integer", "minimum": 0 },
+    "exp": { "description": "Expiry, epoch seconds; iat + 300.", "type": "integer", "minimum": 0 },
+    "jti": { "description": "Token id.", "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}
