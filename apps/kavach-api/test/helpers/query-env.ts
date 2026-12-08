@@ -14,14 +14,12 @@ import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import pg, { Pool } from "pg";
 import { createLlmProvider, type LlmProvider, type QueryFn } from "@puda/api-core";
-import { mintDelegationToken, type PostingClaim } from "@policing-platform/authz";
-import { launchClaims, signLaunch } from "../../../../packages/authz/src/__tests__/helpers";
+import type { PostingClaim } from "@policing-platform/authz";
 import { buildKavachApp } from "../../src/app";
 import type { KavachConfig } from "../../src/config";
-import { createKavachSession } from "../../src/auth/session";
 import { syncPrompts } from "../../scripts/sync-prompts";
 import { freshSimDb, q } from "../../src/__tests__/helpers/events";
-import { platformKeys, sessionCookie, testConfig, testDb, type Platform } from "../../src/__tests__/helpers";
+import { accessCookie, platformKeys, testConfig, testDb, testJwks, type Platform } from "../../src/__tests__/helpers";
 import { CONTAINER, REPO, poolFor, provisionEmptyKavachDb, type KavachTestDb } from "../../src/__tests__/db-env";
 import { runKavachMigrations } from "../../src/migrate-runner";
 import { createMemoryObjectStore, type ObjectStore } from "../../src/storage/object-store";
@@ -246,11 +244,10 @@ export async function startQueryApp(
   const store = opts.objectStore ?? createMemoryObjectStore();
   const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query, ...opts.config }), {
     logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
-    jwks: platform.jwks,
+    jwks: await testJwks(),
     llmProvider: gw.llm,
     kavachPool: kavach,
     objectStore: store,
-    session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
   });
   await app.ready();
   return {
@@ -263,34 +260,21 @@ export async function startQueryApp(
 }
 
 /**
- * A kavach session for a persona, issued by the app's own session signer with the claims the SSO exchange would carry
- * (roles, scopePaths = postings' paths). Used where a test needs many users: the SSO route is itself rate-limited
- * (30/min); the exchange path is covered by ssoLogin and P09's suites.
+ * A platform access token (aud kavach, cookie pp_at_kavach) for a persona with the claims platform-api mints (roles,
+ * scope.nodes = the postings' paths). ADR-006 P1-06: this is the only credential kavach-api accepts.
  */
-export async function login(qa: QueryApp, p: Persona, suffix = randomBytes(3).toString("hex")): Promise<{ cookie: string; userId: string }> {
+export async function login(_qa: QueryApp, p: Persona, suffix = randomBytes(3).toString("hex")): Promise<{ cookie: string; userId: string }> {
   const u = `${p.u}_${suffix}`;
   const postings: PostingClaim[] = p.paths.map((path) => ({ path, rank: "SP", rank_level: 4, designation: `Officer ${path}` }));
-  const token = await qa.app.kavach.session.generateToken({ user_id: u, user_type: "OFFICER", roles: p.roles, scopePaths: p.paths, postings, tenant: "ap-police" });
-  return { cookie: `kavach_session=${token}`, userId: u };
+  return { cookie: await accessCookie({ user_id: u, roles: p.roles, scopePaths: p.paths, postings }), userId: u };
 }
 
-/** Real platform-SSO exchange (launch + aud=kavach delegation token) → `kavach_session=…` cookie. */
-export async function ssoLogin(qa: QueryApp, p: Persona, suffix = randomBytes(3).toString("hex")): Promise<{ cookie: string; userId: string }> {
-  const u = `${p.u}_${suffix}`;
-  const postings: PostingClaim[] = p.paths.map((path) => ({ path, rank: "SP", rank_level: 4, designation: `Officer ${path}` }));
-  const isAdmin = p.roles.includes("platform_administrator");
-  const claims = launchClaims({ a: "kavach", u, d: `User ${u}`, p: isAdmin ? "platform_admin" : "ap_officer", t: "ap-police", j: p.paths, postings, n: randomUUID() });
-  const token = await signLaunch(claims, { key: qa.platform.pair.privateKey, kid: qa.platform.pair.kid });
-  const dlg = await mintDelegationToken({ username: u, postings, roles: p.roles }, "kavach", qa.platform.pair.privateKey, qa.platform.pair.kid, new Date());
-  const res = await qa.app.inject({ method: "POST", url: "/api/v1/auth/platform-sso", payload: { token, delegationToken: dlg.token } });
-  if (res.statusCode !== 200) throw new Error(`SSO ${res.statusCode}: ${res.body}`);
-  return { cookie: sessionCookie(res), userId: u };
-}
+/** Same as login (kept for the suites that named the platform sign-in path explicitly). */
+export const ssoLogin = login;
 
-/** A session issued directly by the app's session signer (e.g. an officer whose posting ended: scopePaths []). */
-export async function mintedSession(qa: QueryApp, u: string, roles: string[], scopePaths: string[]): Promise<{ cookie: string; userId: string }> {
-  const token = await qa.app.kavach.session.generateToken({ user_id: u, user_type: "OFFICER", roles, scopePaths, tenant: "ap-police" });
-  return { cookie: `kavach_session=${token}`, userId: u };
+/** A token with explicit scope paths and no postings (e.g. an officer whose posting ended: scopePaths []). */
+export async function mintedSession(_qa: QueryApp, u: string, roles: string[], scopePaths: string[]): Promise<{ cookie: string; userId: string }> {
+  return { cookie: await accessCookie({ user_id: u, roles, scopePaths }), userId: u };
 }
 
 export async function ask(qa: QueryApp, cookie: string, body: Record<string, unknown>) {

@@ -10,8 +10,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { compareQueueItems } from "../signoff/queue-cursor";
 import { buildKavachApp } from "../app";
-import { createKavachSession } from "../auth/session";
-import { platformKeys, testConfig, testDb, type Platform } from "./helpers";
+import { platformKeys, testConfig, testDb, testJwks, type Platform } from "./helpers";
 import {
   BASIS,
   N,
@@ -42,8 +41,7 @@ async function buildApp(over: { timeoutMs?: number } = {}): Promise<FastifyInsta
     testConfig({ platformApiUrl: sp.url, kavachServiceClientId: SERVICE_CLIENT_ID, kavachServiceClientSecret: SERVICE_CLIENT_SECRET }),
     {
       logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
-      jwks: platform.jwks,
-      session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+      jwks: await testJwks(),
       signoff: {
         appUrls: { dopams: stubs.dopams.url, forensic: stubs.forensic.url, "social-media": stubs["social-media"].url },
         nowMs: () => clockMs,
@@ -383,7 +381,7 @@ describe("TC-047 / AT-FR012-10 a delegation token is never a kavach credential (
     const none = await officer(app, platform, "sp_none", [], ["sp"]);
     expect((await q(none, "/api/v1/signoff/queue")).json().error).toBe("SCOPE_NOT_RESOLVED");
     const unauth = await app.inject({ method: "GET", url: "/api/v1/signoff/queue" });
-    expect([unauth.statusCode, unauth.json().error]).toEqual([401, "AUTHENTICATION_REQUIRED"]);
+    expect([unauth.statusCode, unauth.json().error.code]).toEqual([401, "TOKEN_MISSING"]);
   });
 });
 
@@ -397,7 +395,7 @@ describe("TC-049 countSignable (FR-011 PENDING_SIGNOFFS tile)", () => {
     await raiseIn(kpool, "kavach", "RISK_FLAG", scope, "SDPO_T049"); // own request
     await raiseIn(stubs.dopams.pool, "dopams", "PATROL_RECOMMENDATION", scope, "a49", { expiresAt: new Date(Date.now() + 6 * 3600_000) }); // min rank 4
     stubs.forensic.fault = { kind: "down" };
-    const ctx = { principal: { username: me.username, source: "session" as const, scopePaths: [scope], postings: me.postings, roles: me.roles }, session: { username: me.username, kavachDelegationToken: app.kavach.delegationStore.get(String(decodeJwt(me.cookie.split("=")[1]).jti))!.token }, requestId: "t049" };
+    const ctx = { principal: { username: me.username, source: "session" as const, scopePaths: [scope], postings: me.postings, roles: me.roles }, session: { username: me.username, kavachDelegationToken: app.kavach.delegationStore.get(me.sid)!.token }, requestId: "t049" };
     const c1 = await app.kavach.federation.countSignable(ctx);
     expect(c1).toEqual({ count: 3, expiringWithinHour: 1, partial: true, capped: false, unavailableApps: ["forensic"] });
     const hits = stubs.dopams.hits.length;

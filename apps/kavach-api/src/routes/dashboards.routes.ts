@@ -83,10 +83,10 @@ async function pendingSignoffs(req: FastifyRequest, deps: DashboardRouteDeps): P
     const p = verifiedPrincipalOf(req);
     const principal = principalFromSession(req.authUser);
     if (!p || !principal || !deps.federation) return null;
-    const jti = req.authUser?.jti;
+    const sid = req.authUser?.sid;
     const r = await deps.federation.countSignable({
       principal: p,
-      session: { username: p.username, kavachDelegationToken: jti ? deps.delegationStore.get(jti)?.token ?? null : null },
+      session: { username: p.username, kavachDelegationToken: sid ? deps.delegationStore.get(sid)?.token ?? null : null },
       requestId: String(req.id),
     });
     if (r.unavailableApps.length >= 4) return null;

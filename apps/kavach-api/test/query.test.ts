@@ -319,10 +319,12 @@ describe("TS-FR004-INT-01 handlers, auth, log, history", () => {
     qa.gw.setScript(sqlScript([GNT_THEFT]));
     const anon = await qa.app.inject({ method: "POST", url: "/api/v1/query", payload: { question: "How many FIRs?" } });
     expect(anon.statusCode).toBe(401);
-    expect(anon.json().error).toBe("AUTHENTICATION_REQUIRED");
-    // an officer with no active posting cannot even obtain a session …
-    await expect(ssoLogin(qa, PERSONA["P-NOPOST"])).rejects.toThrow(/SSO 403: .*SCOPE_NOT_RESOLVED/);
-    // … and a session without scope (posting ended) is refused by the route itself
+    expect(anon.json().error.code).toBe("TOKEN_MISSING");
+    // a platform token without scope (no active posting, or posting ended) is refused by the route itself
+    // (ADR-006 P1-06: kavach-api has no exchange of its own that could refuse it earlier)
+    const noPosting = await ssoLogin(qa, PERSONA["P-NOPOST"]);
+    const r0 = await ask(qa, noPosting.cookie, { question: "How many FIRs?" });
+    expect([r0.status, r0.body.error]).toEqual([403, "SCOPE_NOT_RESOLVED"]);
     const nopost = await mintedSession(qa, `sp_nopost_${randomUUID().slice(0, 6)}`, ["ap_officer", "sp"], []);
     const r1 = await ask(qa, nopost.cookie, { question: "How many FIRs?" });
     expect(r1.status).toBe(403);

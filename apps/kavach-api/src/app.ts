@@ -1,4 +1,4 @@
-// kavach-api app factory (LLD FR-004 §4.4, D-4.17). P09 skeleton: session auth (FR-008/FR-015 §2.3a), audit hook
+// kavach-api app factory (LLD FR-004 §4.4, D-4.17). Platform access-token auth (ADR-006 P1-06, auth/session.ts), audit hook
 // (SU-AUDIT-WRITER), api-mode readiness. Domain routes of later phases register after the auth routes, in the order of
 // FR-004 §4.4 step 3 (query, documents, images/config, map/alerts/dashboards, ai-signoff, evaluation, recommendations).
 import type { FastifyInstance } from "fastify";
@@ -9,8 +9,7 @@ import type { KavachConfig } from "./config";
 import { createKavachPool, createQueryPool } from "./db";
 import { createAuditWriter, registerAuditHook, type AuditWriter } from "./audit";
 import { createDelegationStore, type DelegationStore } from "./auth/delegation-store";
-import { createKavachSession, registerKavachAuth, type KavachSession } from "./auth/session";
-import { createPgRevocationStore, type RevocationStore } from "./auth/revocation-store";
+import { createKavachTokenAuth, registerKavachAuth, type KavachTokenAuth } from "./auth/session";
 import { registerKavachAuthRoutes } from "./routes/auth.routes";
 import { apiReadiness, sqlCheck, type ReadinessCheck } from "./health/api-readiness";
 import { createDictionaryService, type DictionaryService } from "./query/dictionary";
@@ -46,16 +45,14 @@ export interface KavachAppOverrides {
   logger?: boolean;
   kavachPool?: Pool;
   queryPool?: Pool;
-  session?: KavachSession;
   delegationStore?: DelegationStore;
-  /** PPB-002: logout deny-list (default: kavach.session_revocation via the kavach pool) */
-  revocations?: RevocationStore;
   /**
    * PPB-002: rate-limit key namespace in kavach.rate_limit_counter. Every replica of a deployment MUST use the same
    * value (default "" — production never sets it). Tests that build many app instances on one database give each its
    * own namespace, and give two instances the same one to prove the counters are shared.
    */
   rateLimitNamespace?: string;
+  /** platform JWKS for access-token verification (default from PLATFORM_TOKEN_PUBLIC_KEYS / PLATFORM_TOKEN_JWKS_URL) */
   jwks?: JwksResolver | null;
   /** extra readiness checks (later phases) */
   readinessChecks?: ReadinessCheck[];
@@ -88,9 +85,8 @@ export interface KavachAppOverrides {
 export interface KavachAppContext {
   kavachPool: Pool;
   queryPool: Pool;
-  session: KavachSession;
-  /** PPB-002 shared logout deny-list */
-  revocations: RevocationStore;
+  /** platform access-token verifier (audience kavach) */
+  tokenAuth: KavachTokenAuth;
   delegationStore: DelegationStore;
   audit: AuditWriter;
   /** FR-004 */
@@ -127,15 +123,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const ownQueryPool = !overrides.queryPool;
   const kavachPool = overrides.kavachPool ?? createKavachPool(config.kavachDatabaseUrl);
   const queryPool = overrides.queryPool ?? createQueryPool(config.queryDatabaseUrl);
-  const session = overrides.session ?? createKavachSession({ now });
   const delegationStore = overrides.delegationStore ?? createDelegationStore({ now: () => now().getTime() });
-  // PPB-002 (AM-PPB002): deny-list and rate-limit counters live in the kavach DB, shared by every api replica
-  const revocations =
-    overrides.revocations ??
-    createPgRevocationStore((text, params) => kavachPool.query(text, params), {
-      now: () => now().getTime(),
-      onCleanupError: (err) => logWarn("session_revocation cleanup failed", { error: (err as Error).message }),
-    });
+  // PPB-002 (AM-PPB002): rate-limit counters live in the kavach DB, shared by every api replica
   const rateLimitStore = createPgRateLimitStore({
     query: (text, params) => kavachPool.query(text, params),
     table: "kavach.rate_limit_counter",
@@ -143,6 +132,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
     onCleanupError: (err) => logWarn("rate_limit_counter cleanup failed", { error: (err as Error).message }),
   });
   const jwks = overrides.jwks !== undefined ? overrides.jwks : jwksFromConfig(config);
+  // D-P1-1: only platform access tokens for audience kavach (production without a JWKS refuses to start)
+  const tokenAuth = createKavachTokenAuth({ jwks, now, nodeEnv: config.nodeEnv });
   const audit = createAuditWriter((text, params) => kavachPool.query(text, params));
   const kavachQueryFn = (text: string, params?: unknown[]) => kavachPool.query(text, params);
 
@@ -166,8 +157,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   let federation: Federation | null = null;
   let delegationClient: DelegationClient | null = null;
 
-  // kavach session auth replaces api-core's DB-backed middleware (the kavach DB has no session tables).
-  const authMiddleware = { register: (app: FastifyInstance) => registerKavachAuth(app, session, revocations) } as unknown as AuthMiddleware;
+  // platform access-token auth replaces api-core's DB-backed middleware (the kavach DB holds no auth state).
+  const authMiddleware = { register: (app: FastifyInstance) => registerKavachAuth(app, tokenAuth) } as unknown as AuthMiddleware;
   // Audit goes to kavach.audit_event through registerAuditHook (SU-AUDIT-WRITER), not api-core's audit_log logger.
   const auditLogger = { register: () => undefined } as unknown as AuditLogger;
 
@@ -208,7 +199,7 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
       // BR-G3: no BlueOak-1.0.0 code in the production closure (the demo proxy compresses; no Swagger UI)
       compression: false,
       swaggerUi: false,
-      // PPB-002: every kavach-api limiter (global, mutation, platform-sso, query, images, sign-off) counts across replicas
+      // PPB-002: every kavach-api limiter (global, mutation, query, images, sign-off) counts across replicas
       rateLimitStore,
       domainRoutes: async (instance) => {
         // FR-012 §5.1: per-app delegation tokens via the platform exchange (INT-PLATFORM-DELEGATION)
@@ -221,7 +212,7 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
             { ...(sig.fetch ? { fetch: sig.fetch } : {}), ...(sig.nowMs ? { now: sig.nowMs } : {}) },
           );
         const dc = delegationClient;
-        await registerKavachAuthRoutes(instance, { session, revocations, delegationStore, jwks, pool: kavachPool, now, onLogout: (u) => dc.forget(u) });
+        await registerKavachAuthRoutes(instance, { delegationStore });
         registerAuditHook(instance, audit);
         await registerQueryRoutes(instance, { nl: nlDeps, kavachQueryFn });
         // FR-005 documents, FR-006 images + client config (FR-004 §4.4 step 3 order)
@@ -283,8 +274,7 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   app.decorate("kavach", {
     kavachPool,
     queryPool,
-    session,
-    revocations,
+    tokenAuth,
     delegationStore,
     audit,
     llm,

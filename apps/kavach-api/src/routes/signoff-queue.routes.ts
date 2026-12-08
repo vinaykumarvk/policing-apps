@@ -81,10 +81,10 @@ function officerOrThrow(req: FastifyRequest): VerifiedPrincipal {
 }
 
 function ctxOf(req: FastifyRequest, p: VerifiedPrincipal, store: DelegationStore): FederationCtx {
-  const jti = req.authUser?.jti;
+  const sid = req.authUser?.sid;
   return {
     principal: p,
-    session: { username: p.username, kavachDelegationToken: jti ? store.get(jti)?.token ?? null : null },
+    session: { username: p.username, kavachDelegationToken: sid ? store.get(sid)?.token ?? null : null },
     requestId: String(req.id),
   };
 }

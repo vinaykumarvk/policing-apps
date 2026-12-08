@@ -12,13 +12,12 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildKavachApp } from "../app";
 import { createAnalyticsClient } from "../analytics/client";
-import { createKavachSession } from "../auth/session";
 import { loadWorkerConfig } from "../worker";
 import { WORKER_JOBS } from "../worker/jobs";
 import type { WorkerLogger } from "../worker/job-registry";
 import { createEvaluationWatchdogJob, evaluationRunTimeoutS, evaluationWatchdogJob } from "../evaluation/watchdog-job";
 import { metricPassed } from "../evaluation/families";
-import { GUNTUR, launchPair, platformKeys, testConfig, testDb } from "./helpers";
+import { accessCookie, GUNTUR, launchPair, platformKeys, testConfig, testDb, testJwks } from "./helpers";
 
 const SERVICE_TOKEN = "s".repeat(20) + randomBytes(12).toString("hex");
 const CI_TOKEN = "ci-" + randomBytes(24).toString("hex");
@@ -77,10 +76,9 @@ let ip = 10;
 const nextIp = () => `10.13.${Math.floor(ip / 250)}.${(ip++ % 250) + 1}`;
 
 async function cookie(role: string, userId = `u_${role}`): Promise<string> {
-  const token = await app.kavach.session.generateToken({
+  return accessCookie({
     user_id: userId, user_type: "PLATFORM_USER", roles: [role], scopePaths: role === "platform_administrator" ? [] : [GUNTUR],
   });
-  return `kavach_session=${token}`;
 }
 
 async function inject(role: string | null, method: "GET" | "POST", url: string, payload?: unknown, headers: Record<string, string> = {}) {
@@ -151,8 +149,7 @@ beforeAll(async () => {
   await startStub();
   app = await buildKavachApp(testConfig(), {
     logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
-    jwks: null,
-    session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+    jwks: await testJwks(),
     analytics: () => createAnalyticsClient({ baseUrl: stubUrl, serviceToken: SERVICE_TOKEN }),
   });
   await app.ready();
@@ -255,7 +252,7 @@ describe("kavachStartEvaluationRun (TC-023..TC-030)", () => {
     expect((await inject(null, "GET", `/api/v1/evaluation/runs/${id}`, undefined, auth)).statusCode).toBe(200);
     expect((await inject(null, "GET", "/api/v1/evaluation/models", undefined, auth)).statusCode).toBe(200);
     const cancel = await inject(null, "POST", `/api/v1/evaluation/runs/${id}/cancel`, undefined, auth);
-    expect([cancel.statusCode, cancel.json().error]).toEqual([401, "INVALID_TOKEN"]);
+    expect([cancel.statusCode, cancel.json().error.code]).toEqual([401, "TOKEN_INVALID"]);
     expect((await inject(null, "GET", "/api/v1/evaluation/runs", undefined, auth)).statusCode).toBe(401);
     const wrong = await inject(null, "POST", "/api/v1/evaluation/runs", { modelVersionId: mv }, { authorization: `Bearer ${CI_TOKEN}x` });
     expect(wrong.statusCode).toBe(401);

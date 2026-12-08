@@ -9,7 +9,7 @@ import type { FastifyInstance } from "fastify";
 import { parse } from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
-import { buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
+import { accessCookie, buildTestApp, GUNTUR, launchPair, platformKeys, testDb, type Platform } from "./helpers";
 import { raiseIn } from "./helpers/signoff";
 import { loadReference } from "./fixtures/fr011";
 import { approvedKde, atIst, directPlan, freshDate, reserveDates, sign } from "./fixtures/fr014";
@@ -46,9 +46,8 @@ const concretePath = (p: string) => p.replace(/\{[^}]+\}/g, "00000000-0000-4000-
 const IMPLEMENTED_OPERATIONS = [
   "getHealth",
   "getReady",
-  "kavachPlatformSso",
+  // ADR-006 P1-06: kavachPlatformSso and kavachLogout are retired (sign-in, refresh and logout are platform-api's)
   "kavachGetSession",
-  "kavachLogout",
   // FR-012 (P11): generic sign-off routes mounted by kavach-api + the federated queue
   "listAiOutputs",
   "getAiOutput",
@@ -246,7 +245,7 @@ async function freshAlert(): Promise<string> {
 
 /**
  * Contract notes (auth-matrix AUTH-SIGN-001..003, Gate C F-005): delegated_officer is "conditional" on the generic
- * sign-off rows for dopams / forensic / social-media only — kavach-api accepts kavach sessions only, so a delegation
+ * sign-off rows for dopams / forensic / social-media only — kavach-api accepts platform access tokens only, so a delegation
  * token is refused there with 403 DELEGATION_TOKEN_AUDIENCE.
  */
 const KAVACH_SESSION_ONLY = new Set(["listAiOutputs", "getAiOutput", "signOffAiOutput"]);
@@ -256,7 +255,7 @@ const isRegistered = (row: Row) => app.hasRoute({ method: row.method as "GET", u
 async function credentialFor(role: string): Promise<{ cookie?: string; authorization?: string }> {
   const kind = ROLE_KIND.get(role);
   if (kind === "human") {
-    const token = await app.kavach.session.generateToken({
+    const cookie = await accessCookie({
       user_id: `u_${role}`,
       user_type: "PLATFORM_USER",
       roles: [role],
@@ -267,7 +266,7 @@ async function credentialFor(role: string): Promise<{ cookie?: string; authoriza
           ? [{ path: GUNTUR, rank: null, rank_level: null, designation: null }]
           : [],
     });
-    return { cookie: `kavach_session=${token}` };
+    return { cookie };
   }
   // delegated_officer: a platform delegation token (aud=kavach) presented to kavach-api
   if (kind === "principal") return { authorization: `Bearer ${(await launchPair(platform)).delegationToken}` };
@@ -307,7 +306,7 @@ describe("TS-AUTHZ-01 cells (rows × roles) for the implemented kavach-api opera
         const res = await app.inject({ method: row.method as "GET", url: concretePath(row.path), ...(row.method === "GET" ? {} : { payload: {} }) });
         if (row.auth === "protected") {
           expect(res.statusCode).toBe(401);
-          expect(res.json().error).toBe("AUTHENTICATION_REQUIRED");
+          expect(res.json().error.code).toBe("TOKEN_MISSING");
         } else {
           expect([401, 403]).not.toContain(res.statusCode);
         }

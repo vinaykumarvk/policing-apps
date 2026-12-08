@@ -7,12 +7,11 @@
 //     subject token and mints with the real authz exchange minter; counts calls; can be switched down.
 // Officers get a kavach session token + an aud=kavach delegation token in the app's delegation store, exactly what the
 // SSO exchange leaves behind. No secret is written to disk.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import { decodeJwt } from "jose";
 import pg from "pg";
 import {
   PlatformTokenError,
@@ -25,7 +24,7 @@ import {
 } from "@policing-platform/authz";
 import { aiSignoffMigrations, raiseOutput, registerAiSignoffRoutes, type SignoffAuditEntry } from "@puda/ai-signoff";
 import { readFileSync } from "node:fs";
-import type { Platform } from "../helpers";
+import { accessCookie, type Platform } from "../helpers";
 
 export type DomainApp = "dopams" | "forensic" | "social-media";
 export const SERVICE_CLIENT_ID = "kavach-api-test";
@@ -232,6 +231,8 @@ export interface Officer {
   postings: PostingClaim[];
   roles: string[];
   cookie: string;
+  /** platform session id of the officer's tokens (delegation store key) */
+  sid: string;
   dlgJti: string;
 }
 
@@ -243,19 +244,14 @@ export async function officer(
   roles: string[],
   opts: { withDelegation?: boolean } = {},
 ): Promise<Officer> {
-  const token = await app.kavach.session.generateToken({
-    user_id: username,
-    user_type: "PLATFORM_USER",
-    roles,
-    scopePaths: postings.map((p) => p.path),
-    postings,
-  });
-  const jti = String(decodeJwt(token).jti);
+  // the platform session id the officer's access tokens carry; the aud=kavach delegation token is held under it
+  const sid = randomUUID();
+  const cookie = await accessCookie({ user_id: username, user_type: "PLATFORM_USER", roles, scopePaths: postings.map((p) => p.path), postings, sid });
   const dlg = await mintDelegationToken({ username, postings, roles }, "kavach", platform.pair.privateKey, platform.pair.kid, new Date());
   if (opts.withDelegation !== false) {
-    app.kavach.delegationStore.put(jti, { username, token: dlg.token, expMs: Date.now() + 900_000 });
+    app.kavach.delegationStore.put(sid, { username, token: dlg.token, expMs: Date.now() + 900_000 });
   }
-  return { username, postings, roles, cookie: `kavach_session=${token}`, dlgJti: dlg.jti };
+  return { username, postings, roles, cookie, sid, dlgJti: dlg.jti };
 }
 
 export const BASIS = "Checked against last week's theft FIRs; allocation is proportionate.";

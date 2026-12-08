@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createAnalyticsClient } from "../analytics/client";
 import { tileContaining } from "../routes/map.routes";
 import { startAnalyticsStub, type AnalyticsStub } from "./helpers/analytics-stub";
+import { accessCookie } from "./helpers";
 import {
   BOX, DAY, GNT, GNT1, GNT2, HOUR, KRS, KRS_PS, KRS_PS_CD, PS1, PS9, PS9_CD, as, auditRow, buildFr011App, insertFirEvent, loadReference, newModelVersion, officer,
   owner as ownerPool, refreshKpi, resetFr011, type Officer,
@@ -130,8 +131,8 @@ describe("scope on every map route (TC-004, AT-FR008-06, NFR-5)", () => {
       expect((await as(app, admin, m, u.replace(KRS, GNT))).json().error).toBe("FORBIDDEN");
       expect((await as(app, null, m, u)).statusCode).toBe(401);
     }
-    const token = await app.kavach.session.generateToken({ user_id: "sp_none", user_type: "PLATFORM_USER", roles: ["sp"], scopePaths: [], postings: [] });
-    const r = await app.inject({ method: "GET", url: `/api/v1/map/incidents?areaPath=${GNT}`, headers: { cookie: `kavach_session=${token}` } });
+    const cookie = await accessCookie({ user_id: "sp_none", user_type: "PLATFORM_USER", roles: ["sp"], scopePaths: [], postings: [] });
+    const r = await app.inject({ method: "GET", url: `/api/v1/map/incidents?areaPath=${GNT}`, headers: { cookie } });
     expect([r.statusCode, r.json().error]).toEqual([403, "SCOPE_NOT_RESOLVED"]);
   });
 });

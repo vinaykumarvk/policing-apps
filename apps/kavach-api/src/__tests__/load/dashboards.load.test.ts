@@ -16,7 +16,7 @@ import pg from "pg";
 import { parse } from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import autocannon from "autocannon";
-import { requireDbReady } from "../helpers";
+import { accessCookie, requireDbReady } from "../helpers";
 import { RANK, buildFr011App, loadReference, owner as ownerPool, workerPool } from "../fixtures/fr011";
 import { REPO } from "../db-env";
 
@@ -135,14 +135,14 @@ async function loadFirs(): Promise<void> {
 
 async function mintCookies(): Promise<void> {
   for (const u of users) {
-    const token = await app.kavach.session.generateToken({
+    const cookie = await accessCookie({
       user_id: `load_${u.role}_${u.path.replace(/\./g, "_")}`,
       user_type: "PLATFORM_USER",
       roles: ["ap_officer", u.role],
       scopePaths: [u.path],
       postings: [{ path: u.path, rank: u.role.toUpperCase(), rank_level: RANK[u.role], designation: u.role }],
     });
-    cookies.set(`${u.role}|${u.path}`, `kavach_session=${token}`);
+    cookies.set(`${u.role}|${u.path}`, cookie);
   }
 }
 
