@@ -1,0 +1,427 @@
+# ADR-006 Phase 1: Single sign-on
+# Source: docs/adr/006-unified-police-platform-microservices.md  (Migration table, phase 1)
+# Exit (from the ADR): no /login route outside platform-api; per-app session tables dropped.
+#
+# Ordering rule (phased-planner): CONFLICT/migration -> PARTIAL -> MISSING data -> service -> API -> UI -> integration.
+#
+# Gate policy: every gate is automatic EXCEPT P1-09 (drop the per-app session tables and local credential
+# columns). P1-09 is gate: human because it authors forward-only DROP migrations whose deployment destroys data
+# irreversibly; plan-to-pipeline keeps "the DB-change approval (and anything destructive/irreversible)" as a human
+# gate. The pipeline itself never touches a shared or production database: every DB oracle runs on a throwaway
+# Postgres container. To make P1-09 automatic as well, change its gate in the pipeline's phases.yaml to auto;
+# that is an operator decision, not a default.
+#
+# Scope: the in-repo domains dopams-api, forensic-api, social-media-api and kavach-api, their UIs, platform-api,
+# platform-web, the shared packages api-core and authz, and the in-repo adapters domains/iqw-api and
+# domains/knowledge. The external repositories (compliant-parser = IQW, Generic-RAG-app = Knowledge) join under
+# the same contract in ADR phase 6; P1-10 records that narrowing in the ADR (no external repo is edited here).
+
+version: "1.0"
+generated_at: "2026-12-08T10:00:00+05:30"
+adr: "docs/adr/006-unified-police-platform-microservices.md"
+adr_phase: 1
+selected_path: "standard"
+gate_policy: "auto-all"
+gate_policy_source: "Operator instruction 2026-12-07 (all gates automatic) applied to Phase 0; for Phase 1 the irreversible DB drop keeps a human gate per the plan-to-pipeline DB rule, recommended to the operator 2026-12-08"
+pipeline: "docs/spec/pipeline-adr006-p1/"
+builds_on:
+  - "docs/spec/adr006-p0/conformance-baseline.json (dopams, forensic, social-media, kavach: CF-TOKEN fail, CF-NO-LOCAL-LOGIN fail)"
+  - "packages/api-integrations/src/platform-catalogue/conformance.json (rules CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE; frozen by catalogue.lock.json, NOT edited in Phase 1)"
+  - "scripts/check-platform-conformance.mjs (Phase 0 report mode; Phase 1 adds an enforce mode)"
+
+baseline:
+  recorded_at: "2026-12-08"
+  facts:
+    - "dopams-api, forensic-api, social-media-api: api-core createAuthMiddleware (HS256 local JWT_SECRET, cookies dopams_auth / forensic_auth / sm cookie, cookieOnly), createAuthRoutes (POST /api/v1/auth/login, /auth/ldap/login, /auth/logout, GET /auth/me), registerPlatformSsoRoute (60 s EdDSA launch+jwt exchanged for a local session), registerAuthConfigRoute; dopams also POST /api/v1/auth/ldap (501 stub)"
+    - "Local identity per domain: user_account (password_hash, tokens_revoked_before, lockout columns, mfa_* columns), role, user_role; each app.ts also wires api-core createOidcAuth/createOidcRoutes (per-app OIDC login, /api/v1/auth/oidc/*) and local MFA; 38 domain migration files reference user_account, so user_account stays as an actor directory"
+    - "Session tables: dopams 025 auth_token_denylist, 027 auth_session_activity, 064 sso_launch_nonce; forensic 024 auth_token_denylist, 026 auth_session_activity, 036 stepup_session, 048 sso_launch_nonce; social-media 024 auth_token_denylist, 026 auth_session_activity, 067 sso_launch_nonce; kavach 015 kavach.session_revocation"
+    - "kavach-api mints its own HS256 session (auth/session.ts, cookie kavach_session, path /kavach/, <=900 s) after the launch exchange; roles come from an aud=kavach dlg+jwt delegation token; scope via @policing-platform/authz helpers (CF-SCOPE pass)"
+    - "forensic-api step-up: stepup_session table + MFA_REQUIRED_PATTERNS in middleware/auth.ts; platform-api already has POST /api/v1/platform/auth/reverify (TOTP)"
+    - "platform-api: sole EdDSA signer (packages/authz/src/delegation.ts: launch+jwt 60 s, dlg+jwt 900 s, JWKS at /api/v1/platform/.well-known/jwks.json); platform session is a stateless HS256 cookie (gateway.ts readSession) and logout only clears it"
+    - "UIs with a local login screen: dopams-ui/src/Login.tsx, forensic-ui/src/Login.tsx, social-media-ui/src/Login.tsx; kavach-ui/src/auth/session.ts; platform-web LoginScreen.tsx"
+    - "Hosts share the registrable domain adssoftek.com (police-dopams, police-forensic, police-smmt, puda, ...), so a Domain=adssoftek.com cookie with SameSite=Strict reaches every app host"
+    - "Test runners: vitest in every api and ui; Playwright configs in e2e/ (domain-login, kavach, platform); local Docker available"
+    - "dopams/forensic/social-media vitest needs a migrated + seeded DB (src/test-global-setup.ts probes user 'admin'); without it 361/126/400 tests skip and the DB_READY tests fail. With a throwaway timescale/timescaledb-ha:pg16 DB all three suites are green (verified 2026-12-08). DB-backed suites authenticate by direct login (vitest env AUTH_DIRECT_LOGIN), so P1-05 must move that helper to platform tokens. kavach's suite starts its own throwaway container."
+    - "Baseline 2026-12-08: authz 83/83, api-core 337/337, platform-api 179/179 green"
+
+# ------------------------------------------------------------------ design decisions pinned by this plan
+# P1-01 writes these into docs/spec/adr006-p1/decisions.md; later phases and oracles rely on them verbatim.
+decisions:
+  - id: "D-P1-1"
+    title: "Platform access token"
+    decision: >
+      platform-api mints a per-audience access token: JWS header {alg: EdDSA, kid, typ: "at+jwt"}; claims iss
+      "platform-api", aud = exactly one service id from services.json (dopams | forensic | social-media | kavach |
+      iqw | knowledge), sub = platform user id, preferred_username, roles[] (the audience's domain roles only),
+      scope {tenant, nodes[]}, postings[], sid (platform session id), auth_time, stepup_at (optional), iat, exp,
+      jti. Lifetime 300 s, verifier max token age 300 s, clock tolerance 30 s. Verification is pinned to EdDSA,
+      issuer, audience and typ; launch+jwt and dlg+jwt are rejected as access tokens.
+  - id: "D-P1-2"
+    title: "Transport before the gateway exists (ADR phase 2)"
+    decision: >
+      The access token travels only in an HttpOnly cookie named pp_at_<audience> (hyphen kept, e.g.
+      pp_at_social-media), Secure in production, SameSite=Strict, Path=/, Max-Age=300, Domain from
+      PLATFORM_COOKIE_DOMAIN (unset in dev: host-only cookies on localhost reach every port). platform-api sets it
+      from POST /api/v1/platform/auth/token {audience} using the platform session cookie; the body is
+      {audience, expires_at} and never contains the token (keeps AM-P05-M2: no session token in browser JS).
+      Domains also accept "Authorization: Bearer <at+jwt>" for non-browser clients. Phase 2 replaces the
+      parent-domain cookie with a host-only cookie at the gateway.
+  - id: "D-P1-3"
+    title: "Session, refresh and logout"
+    decision: >
+      platform-api keeps the only session: a new platform_session table (sid, user_id, created_at, last_seen_at,
+      reverified_at, revoked_at). The token endpoint refuses a revoked or missing sid. Logout revokes the sid and
+      clears the platform cookie and every pp_at_* cookie. A domain answers an expired token with 401
+      {error.code: TOKEN_EXPIRED}; the UI calls the token endpoint once and retries once. Accepted residual risk:
+      a token copied out of the browser stays valid for at most 300 s after logout; domains keep no deny-list.
+      This supersedes the per-app deny-lists (PPB-002 kavach.session_revocation, auth_token_denylist).
+  - id: "D-P1-4"
+    title: "Roles and actor directory"
+    decision: >
+      Domain roles move to platform-api: platform_app_role(user_id, audience, role_key) is the source of the
+      roles[] claim. Each domain's user_account stays as an actor directory for foreign keys: the domain
+      upserts (user_id from sub, username, full_name, unit) on first sight of a token; user_role is no longer
+      read for authorisation. role and user_role tables are kept (not dropped) until ADR phase 3.
+  - id: "D-P1-5"
+    title: "Step-up"
+    decision: >
+      Step-up is a platform claim: POST /api/v1/platform/auth/reverify (TOTP) sets reverified_at on the session,
+      and tokens minted within 15 minutes of it carry stepup_at. forensic-api requires stepup_at within 15 minutes
+      for MFA_REQUIRED_PATTERNS instead of reading stepup_session; a missing or stale claim returns 403
+      {error.code: STEP_UP_REQUIRED}.
+  - id: "D-P1-6"
+    title: "What is dropped (P1-09, human gate)"
+    decision: >
+      Tables: dopams/forensic/social-media auth_token_denylist, auth_session_activity, sso_launch_nonce;
+      forensic stepup_session; kavach.session_revocation. Columns of user_account in dopams, forensic and social-media:
+      password_hash, tokens_revoked_before, mfa_enabled, mfa_secret_enc, mfa_backup_codes_enc, mfa_enrolled_at, failed_login_attempts, locked_until, last_failed_login (local password, lockout and MFA state; migrations 020/021 account_lockout and 023/024 mfa). Kept: user_account, role, user_role, kavach.rate_limit_counter.
+
+global_rules:
+  - id: "G-P1-001"
+    rule: "No change to the frozen catalogues (services.json, events.json, conformance.json, schemas, catalogue.lock.json). `node scripts/check-platform-catalogue.mjs` stays exit 0."
+  - id: "G-P1-002"
+    rule: "Every DB change is a new forward-only migration file. Existing migration files are never edited. Only P1-02/P1-03 (additive, platform-api) and P1-09 (drops) add migrations."
+  - id: "G-P1-003"
+    rule: "No phase connects to a shared, staging or production database or deploys anything. DB oracles use a throwaway Docker Postgres started by the check script."
+  - id: "G-P1-004"
+    rule: "Each touched workspace keeps typecheck and its full vitest suite green. A test may be deleted only when the behaviour it tests is removed by this plan (local login, launch exchange, deny-lists, stepup_session); the phase lists each deleted test file in its commit message."
+  - id: "G-P1-005"
+    rule: "No secret, key or token literal is committed outside test fixtures; test keys are generated at test time."
+  - id: "G-P1-006"
+    rule: "Officer-facing UI changes follow CLAUDE.md responsive rules (touch targets, :active states, dvh) and use the app's existing i18n mechanism for every new user-visible string."
+
+parallelizable_groups:
+  - id: "PG-P1-A"
+    name: "Domain API cutover"
+    phases: ["P1-05", "P1-06"]
+    note: "P1-05 covers dopams/forensic/social-media (shared api-core path), P1-06 covers kavach (own session code). Both depend only on P1-04. The driver runs them sequentially."
+
+dependency_order: ["P1-01", "P1-02", "P1-03", "P1-04", "P1-05", "P1-06", "P1-07", "P1-08", "P1-09", "P1-10"]
+
+phases:
+  # ---------------------------------------------------------------- CONFLICT / contract
+  - id: "P1-01"
+    name: "Access-token contract and decision log"
+    bucket: "conflict"
+    depends_on: []
+    objective: >
+      Resolve the conflict between per-app sessions and platform-only tokens by pinning the access-token
+      contract in packages/authz, with mint and verify functions and hostile-input tests, plus the decision log.
+    requirements:
+      - "docs/spec/adr006-p1/decisions.md records D-P1-1..D-P1-6 verbatim (ids as headings) and the superseded requirements: PPB-002 deny-list, AM-PPB003 cookie-only local session, FR-015 launch exchange (D-1), forensic stepup_session"
+      - "packages/authz exports ACCESS_TOKEN_TYP = 'at+jwt', ACCESS_TOKEN_TTL_SECONDS = 300, ACCESS_TOKEN_MAX_AGE_SECONDS = 300, ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS = 30, ACCESS_TOKEN_AUDIENCES (the six ids in D-P1-1), accessTokenCookieName(aud) => 'pp_at_' + aud, mintAccessToken(signingKey, claims, now) and verifyAccessToken(token, {audience, jwks, now})"
+      - "JSON Schema 2020-12 for the claims at packages/authz/src/schemas/platform-access-token.v1.json; mintAccessToken validates claims against it before signing"
+      - "verifyAccessToken returns {ok:true, claims} or {ok:false, code} with code in TOKEN_INVALID | TOKEN_EXPIRED | TOKEN_AUDIENCE | TOKEN_TYPE; never throws on hostile input"
+      - "Existing launch and delegation exports keep working (removed only in P1-07)"
+    files_expected:
+      - "docs/spec/adr006-p1/decisions.md"
+      - "packages/authz/src/access-token.ts"
+      - "packages/authz/src/schemas/platform-access-token.v1.json"
+      - "packages/authz/src/index.ts (additive export)"
+      - "packages/authz/src/__tests__/access-token.test.ts"
+    generated_tests:
+      - "Round trip mint -> verify for each audience"
+      - "Rejections: alg none, HS256 signed with the public key bytes, wrong kid, typ JWT / launch+jwt / dlg+jwt, wrong iss, wrong aud, two audiences, exp passed beyond tolerance, iat older than max age, missing sid / roles / scope, tampered payload, non-JWS garbage"
+      - "Oracle-owned vectors: checks/_assert.mjs mints its own tokens with a generated Ed25519 key and calls the built verifier (independent of the agent's tests)"
+    review_criteria:
+      - "authz typecheck and full vitest suite green"
+      - "No existing authz test deleted"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-01.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive files plus one export block"
+    retry_policy: "Driver hard-stops on RED; ./run.sh --reset P1-01 then rerun. Agent work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- MISSING data
+  - id: "P1-02"
+    name: "Platform-held domain roles"
+    bucket: "missing-data"
+    depends_on: ["P1-01"]
+    objective: >
+      Give platform-api the per-audience domain roles it must put in tokens, and a reconciled import path from
+      each domain's user_role so no officer loses access at cutover.
+    requirements:
+      - "Additive platform-api migration (schema platform, next free number 007+): platform.platform_app_role(user_id FK platform user, audience text CHECK in the six ids, role_key text, granted_at, granted_by, PRIMARY KEY (user_id, audience, role_key))"
+      - "Store methods listRolesFor(userId, audience) and grant/revoke used by admin routes; existing kavach delegationRoles become a read of platform_app_role(audience='kavach')"
+      - "Import CLI `node scripts/adr006-p1/import-domain-roles.mjs --audience <id> --source-url <env-var-name> [--apply]`: default dry run; reads user_account + user_role (active users) from the source DB named by the env var, maps by exact username to platform users, writes a reconciliation JSON {audience, matched[], unmatched_users[], unknown_roles[]} to stdout; --apply inserts matched rows idempotently"
+      - "The CLI never takes a URL on the command line (env var name only) and prints no connection string"
+    files_expected:
+      - "apps/platform-api/src/migrations/<next>_platform_app_role.sql"
+      - "apps/platform-api/src/auth/app-role-store.ts"
+      - "apps/platform-api/src/__tests__/app-role-store.test.ts"
+      - "scripts/adr006-p1/import-domain-roles.mjs"
+      - "scripts/__tests__/adr006-p1-import-domain-roles.test.mjs"
+    generated_tests:
+      - "Migration applies on a fresh Postgres after all existing platform-api migrations (oracle runs it in Docker)"
+      - "Import against two seeded throwaway DBs: matched, unmatched and inactive users; unknown role keys reported; --apply twice yields identical rows"
+    review_criteria:
+      - "platform-api typecheck + vitest green"
+      - "No migration file other than the new one changed"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-02.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive migration (never deployed by the pipeline)"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- service (issuer)
+  - id: "P1-03"
+    name: "Platform issuer: server session, token endpoint, logout, step-up claim"
+    bucket: "service"
+    depends_on: ["P1-02"]
+    objective: >
+      Make platform-api the only session holder and the only place that hands out domain access, per D-P1-2,
+      D-P1-3 and D-P1-5.
+    requirements:
+      - "Additive migration platform.platform_session (sid uuid PK, user_id, created_at, last_seen_at, reverified_at, revoked_at); login creates a row and puts sid in the platform cookie; readSession refuses revoked or unknown sids"
+      - "POST /api/v1/platform/auth/token {audience}: 401 without a live session; 400 AUDIENCE_UNKNOWN; 403 AUDIENCE_NOT_ENTITLED when the user has no role for the audience; 200 {audience, expires_at} with Set-Cookie pp_at_<aud> per D-P1-2; token roles = platform_app_role for that audience; stepup_at set when reverified_at is within 15 minutes"
+      - "POST /api/v1/platform/auth/logout revokes the sid and clears the platform cookie and every pp_at_* cookie with the same Domain/Path attributes"
+      - "CORS for /api/v1/platform/auth/token and /logout: credentials allowed only for origins listed in PLATFORM_APP_ORIGINS (exact match, no wildcard); preflight handled"
+      - "GET /api/v1/platform/auth/login-redirect?return_to=<url> validation helper: return_to accepted only when its origin is in PLATFORM_APP_ORIGINS (used by P1-07)"
+    files_expected:
+      - "apps/platform-api/src/migrations/<next>_platform_session.sql"
+      - "apps/platform-api/src/auth/session-store.ts"
+      - "apps/platform-api/src/auth/token-routes.ts"
+      - "apps/platform-api/src/auth/gateway.ts (wired)"
+      - "apps/platform-api/src/__tests__/token-routes.test.ts"
+    generated_tests:
+      - "Token endpoint: no session 401; revoked session 401; unknown audience 400; not entitled 403; entitled 200 with cookie attributes exactly per D-P1-2 and no token in the body"
+      - "Minted cookie value verifies with authz verifyAccessToken for that audience and carries the expected roles, sid and scope"
+      - "Logout then token request -> 401; logout clears all pp_at_* cookies"
+      - "CORS: allowed origin gets Access-Control-Allow-Credentials; any other origin gets no CORS headers"
+      - "Step-up: reverify then token carries stepup_at; 16 minutes later (fake clock) it does not"
+    review_criteria:
+      - "platform-api typecheck + full vitest green; existing login/TOTP tests unchanged"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-03.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive migration"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 5 iterations."
+
+  # ---------------------------------------------------------------- service (shared verifier)
+  - id: "P1-04"
+    name: "Shared domain verifier in api-core"
+    bucket: "service"
+    depends_on: ["P1-01"]
+    objective: >
+      One middleware every domain uses to accept only platform access tokens and populate request.authUser.
+    requirements:
+      - "createPlatformTokenAuth({audience, jwks, queryFn, publicRoutes, upsertActor?}) in packages/api-core: reads Authorization Bearer first, else cookie pp_at_<audience>; verifies with authz verifyAccessToken; 401 {error:{code}} with TOKEN_MISSING | TOKEN_EXPIRED | TOKEN_INVALID | TOKEN_AUDIENCE | TOKEN_TYPE; never mints, never sets a cookie"
+      - "request.authUser keeps the existing AuthPayload shape (userId, username, roles, userType, unitId, jti) so route code is unchanged; plus platformScope {tenant, nodes}, postings, sid, stepupAt"
+      - "Actor upsert: INSERT ... ON CONFLICT (user_id) DO UPDATE on user_account (no password column written), cached per process for 5 minutes, failure -> 503 AUTH_STATE_UNAVAILABLE (fail closed)"
+      - "JWKS from PLATFORM_TOKEN_PUBLIC_KEYS or PLATFORM_TOKEN_JWKS_URL (existing createJwksResolver); missing JWKS in production -> refuse to start"
+      - "GET /api/v1/auth/me helper returns the token's identity (no DB credential lookup)"
+    files_expected:
+      - "packages/api-core/src/auth/platform-token-auth.ts"
+      - "packages/api-core/src/index.ts (additive export)"
+      - "packages/api-core/src/__tests__/platform-token-auth.test.ts"
+    generated_tests:
+      - "Each 401 code path; public routes bypass; Bearer wins over cookie; cookie of another audience ignored"
+      - "A local HS256 session token, a launch+jwt and a dlg+jwt are all refused"
+      - "Upsert called once per user per cache window; DB failure -> 503"
+    review_criteria:
+      - "api-core typecheck + full vitest green"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-04.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; additive"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- API (domain cutover)
+  - id: "P1-05"
+    name: "Cut over dopams, forensic and social-media APIs"
+    bucket: "api"
+    depends_on: ["P1-03", "P1-04"]
+    parallel_group: "PG-P1-A"
+    objective: >
+      The three api-core domains accept only platform access tokens; their local login, launch exchange,
+      local JWT secret and deny-list code is removed.
+    requirements:
+      - "Each app registers createPlatformTokenAuth with its audience (dopams | forensic | social-media) instead of createAuthMiddleware"
+      - "Removed routes: POST /api/v1/auth/login, /auth/ldap/login, /auth/ldap (dopams 501 stub), /auth/logout, /auth/platform-sso, /auth/oidc/* (createOidcAuth/createOidcRoutes), every local MFA enrol/verify route, GET /auth/config; GET /api/v1/auth/me kept via the P1-04 helper"
+      - "Removed code: src/auth.ts local authenticate/createUser/hashPassword wrappers, DEV_JWT_SECRET and every JWT_SECRET read, generateToken/setAuthCookie/revokeToken/revokeAllUserTokens call sites, seed scripts that set passwords (they seed actors only)"
+      - "forensic-api requireStepUp uses request.authUser.stepupAt per D-P1-5; createStepUpSession and every stepup_session query removed"
+      - "No runtime query references auth_token_denylist, auth_session_activity, sso_launch_nonce, stepup_session or the user_account columns password_hash, tokens_revoked_before, mfa_enabled, mfa_secret_enc, mfa_backup_codes_enc, mfa_enrolled_at, failed_login_attempts, locked_until, last_failed_login (migration files excepted)"
+      - "Route code using request.authUser is unchanged"
+    files_expected:
+      - "apps/{dopams,forensic,social-media}-api/src/app.ts, middleware/auth.ts, routes/auth.routes.ts (rewritten or deleted), auth.ts (deleted)"
+      - "apps/{dopams,forensic,social-media}-api/src/__tests__/** (auth tests rewritten to mint platform tokens with a test key)"
+    generated_tests:
+      - "Per app: valid token 200 on a protected route; each refusal code; launch token, dlg token and an HS256 token signed with the old dev secret all 401"
+      - "Per app: POST /api/v1/auth/login and /auth/platform-sso return 404"
+      - "forensic: DELETE evidence without stepup_at 403 STEP_UP_REQUIRED, with fresh stepup_at passes the auth layer"
+    review_criteria:
+      - "typecheck + full vitest green in all three apps"
+      - "Oracle static scan: no forbidden identifier in apps/*-api/src for these three apps"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-05.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 6 iterations."
+
+  - id: "P1-06"
+    name: "Cut over kavach API"
+    bucket: "api"
+    depends_on: ["P1-03", "P1-04"]
+    parallel_group: "PG-P1-A"
+    objective: >
+      kavach-api accepts only platform access tokens; its own HS256 session, launch exchange and revocation
+      store are removed while its scope enforcement (CF-SCOPE pass) and delegation-token rules stay intact.
+    requirements:
+      - "registerKavachAuth replaced by createPlatformTokenAuth(audience 'kavach'); principalFromSession reads roles and scope from the token"
+      - "Removed: auth/session.ts minting (SignJWT, sessionSecretFrom, kavach_session cookie), auth/revocation-store.ts, auth/sso-nonce.ts, /api/v1/auth/platform-sso and /auth/logout routes, JWT_SECRET reads"
+      - "Kept: delegation-token handling for /api/v1/ai-outputs (TS-FR012-INT-02: a dlg+jwt there is still refused with 403 DELEGATION_TOKEN_AUDIENCE), requireScope/assertWithinScope, rate_limit_counter"
+      - "Posting-change latency rule (THR-FR008-SCOPE-LATENCY) now bounded by the 300 s token lifetime; the test asserts the new bound with a fake clock"
+    files_expected:
+      - "apps/kavach-api/src/auth/*.ts, src/app.ts (or equivalent bootstrap), src/__tests__/**"
+    generated_tests:
+      - "Valid token 200; each refusal code; old kavach_session token 401; launch token 401"
+      - "Scope: token nodes restrict list results exactly as before (existing scope tests unchanged and green)"
+    review_criteria:
+      - "kavach typecheck + vitest green (test:resilience, test:perf, test:load not required)"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-06.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 6 iterations."
+
+  # ---------------------------------------------------------------- UI
+  - id: "P1-07"
+    name: "UIs sign in only through platform-web; launch exchange retired"
+    bucket: "ui"
+    depends_on: ["P1-05", "P1-06"]
+    objective: >
+      No domain UI has a login screen. An unauthenticated officer is sent to platform-web and comes back; an
+      expired token is refreshed silently once; the launch-token exchange disappears end to end.
+    requirements:
+      - "dopams-ui, forensic-ui, social-media-ui: Login.tsx deleted; useAuth asks GET /api/v1/auth/me; on 401 TOKEN_MISSING it navigates to <PLATFORM_WEB_URL>/login?return_to=<current url>; on 401 TOKEN_EXPIRED it calls POST <PLATFORM_API_URL>/api/v1/platform/auth/token {audience} with credentials: 'include' once and retries the request once; logout calls the platform logout"
+      - "kavach-ui: auth/session.ts follows the same flow"
+      - "platform-web: LoginScreen honours return_to only via the platform-api allowlist; the app launcher becomes a plain link that first requests the audience token (no launch token)"
+      - "platform-api: launch-routes stop minting launch+jwt for the six audiences; mintLaunchToken, LAUNCH_* constants and registerPlatformSsoRoute, createAuthRoutes, local-auth, registerAuthConfigRoute and createAuthMiddleware's local-mint path are deleted from authz/api-core once unused (the oracle checks nothing imports them)"
+      - "e2e/playwright.domain-login.config.ts suite rewritten as platform-only sign-in (runnable later against a stack; not run by the oracle)"
+    files_expected:
+      - "apps/{dopams,forensic,social-media}-ui/src/useAuth.ts, App.tsx; Login.tsx deleted"
+      - "apps/kavach-ui/src/auth/session.ts"
+      - "apps/platform-web/src/components/LoginScreen.tsx, src/platform-api.ts"
+      - "apps/platform-api/src/auth/launch-routes.ts"
+      - "packages/api-core/src/** and packages/authz/src/** (dead code removed)"
+    generated_tests:
+      - "Per UI (vitest + mocked fetch): 401 TOKEN_MISSING redirects with return_to; TOKEN_EXPIRED triggers exactly one refresh and one retry; second expiry redirects; no element with a password input exists in the built bundle"
+      - "platform-web: return_to outside the allowlist ignored"
+    review_criteria:
+      - "typecheck + vitest + vite build green for the four domain UIs and platform-web"
+      - "CLAUDE.md responsive and i18n rules for any new visible string (none expected beyond a 'Signing you in...' state)"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-07.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 6 iterations."
+
+  # ---------------------------------------------------------------- integration (code-level enforcement)
+  - id: "P1-08"
+    name: "Cross-service SSO contract test and conformance enforcement"
+    bucket: "integration"
+    depends_on: ["P1-07"]
+    objective: >
+      Prove one platform sign-in reaches every in-repo domain without a second login, and make CI fail if any
+      domain regains a local login or token.
+    requirements:
+      - "Contract test in apps/platform-api (in-process): log in, request tokens for dopams, forensic, social-media and kavach, build each domain app in-process with the platform JWKS, call GET /api/v1/auth/me with the minted cookie -> 200 with the same sub; after platform logout the token endpoint refuses"
+      - "scripts/check-platform-conformance.mjs gains `--enforce <rule,...> --services <id,...>`: exit 1 when any listed service fails a listed rule, 0 otherwise; report and --baseline modes unchanged"
+      - "Rule evidence learns that a table dropped by a later migration in the same service no longer counts as 'migrates a session table' (needed after P1-09)"
+      - "CI (.github/workflows/ci.yml) runs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach"
+      - "docs/spec/adr006-p0/conformance-baseline.json regenerated (report data; Phase 0's p0-04 oracle is expected to differ from now on and is not re-run)"
+    files_expected:
+      - "apps/platform-api/src/__tests__/sso-cross-domain.test.ts"
+      - "scripts/check-platform-conformance.mjs, scripts/__tests__/check-platform-conformance*.test.mjs"
+      - ".github/workflows/ci.yml"
+      - "docs/spec/adr006-p0/conformance-baseline.json"
+    generated_tests:
+      - "Contract test above"
+      - "Enforce mode: fixture tree with a local /login route -> exit 1; unmodified repo -> exit 0 for CF-TOKEN (CF-NO-LOCAL-LOGIN may still fail on kavach 015 until P1-09; the oracle runs CF-NO-LOCAL-LOGIN only for dopams, forensic, social-media here)"
+    review_criteria:
+      - "node --test scripts/__tests__ green; platform-api vitest green"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-08.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 5 iterations."
+
+  # ---------------------------------------------------------------- CONFLICT/migration (destructive; human gate)
+  - id: "P1-09"
+    name: "Drop per-app session tables and local credential columns"
+    bucket: "migration"
+    depends_on: ["P1-08"]
+    objective: >
+      Author the forward-only migrations that drop what D-P1-6 lists, prove them on a throwaway database, and
+      park for a human decision before anything that ships them.
+    requirements:
+      - "One new migration per app: dopams, forensic, social-media (DROP TABLE IF EXISTS auth_token_denylist, auth_session_activity, sso_launch_nonce; forensic also stepup_session; ALTER TABLE user_account DROP COLUMN IF EXISTS password_hash, tokens_revoked_before, mfa_enabled, mfa_secret_enc, mfa_backup_codes_enc, mfa_enrolled_at, failed_login_attempts, locked_until, last_failed_login) and kavach (DROP TABLE IF EXISTS kavach.session_revocation, matching grants removed from migrations-grants/grants.sql)"
+      - "Each migration header states: irreversible, the tables/columns dropped, the deploy precondition (P1-05/P1-06 code live everywhere first) and the backup command an operator runs before deploy: pg_dump --data-only -t <each table> to the deployment's backup bucket"
+      - "docs/spec/adr006-p1/deploy-runbook.md: order platform-api (migrations + PLATFORM_APP_ORIGINS, PLATFORM_COOKIE_DOMAIN) -> role import (dry run, review, --apply) -> domain APIs -> UIs -> drop migrations, with a smoke check after each step and the rollback for each (code: previous revision; drops: restore from the pg_dump)"
+      - "No code anywhere references the dropped objects"
+    files_expected:
+      - "apps/{dopams,forensic,social-media}-api/migrations/<next>_drop_local_session_state.sql"
+      - "apps/kavach-api/migrations/<next>_drop_session_revocation.sql (+ grants.sql edit)"
+      - "docs/spec/adr006-p1/deploy-runbook.md"
+    generated_tests:
+      - "Oracle: start a throwaway postgres:16-alpine container, run every app's full migration chain on fresh databases, assert each dropped object is absent and user_account, role, user_role, kavach.rate_limit_counter remain; re-run the chain (idempotent no-op)"
+      - "All four domain API vitest suites still green"
+    review_criteria:
+      - "Operator approved the drops in advance (2026-12-09); the oracle is the gate"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-09.sh"
+    gate: "auto"
+    gate_source: "Operator instruction 2026-12-09: proceed with table drop wherever needed (advance approval of the human gate)"
+    rollback: "Before deploy: git reset --hard <pre-phase rev>. After deploy: restore the dropped tables/columns from the pre-deploy pg_dump (the code no longer needs them, so restore is only for audit or forensics)."
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations. A RED never parks for approval."
+
+  # ---------------------------------------------------------------- integration (exit)
+  - id: "P1-10"
+    name: "Phase 1 exit check and ADR record"
+    bucket: "integration"
+    depends_on: ["P1-09"]
+    objective: >
+      Verify the ADR exit criteria mechanically and record Phase 1 as done in the ADR.
+    requirements:
+      - "Static route scan (oracle-owned, not agent-owned): no route path matching /(login|logout|ldap|otp|mfa|password|refresh|platform-sso)(/|$) registered under apps/*-api or domains/* except apps/platform-api"
+      - "Conformance enforce CF-TOKEN,CF-NO-LOCAL-LOGIN for dopams, forensic, social-media, kavach exits 0"
+      - "ADR-006 migration table row 1 gains a status note 'Done (in-repo domains) — 2026-12-xx, see docs/spec/adr006-p1/exit-report.md'; Phase 6 row notes that IQW and Knowledge adopt the access-token contract there"
+      - "docs/spec/adr006-p1/exit-report.md: each exit criterion, the command that proves it and its result; the residual risks (D-P1-2 parent-domain cookie until phase 2, D-P1-3 300 s window)"
+      - "docs/spec/adr006-p0/conformance-baseline.json regenerated after the P1-09 drops (kavach CF-NO-LOCAL-LOGIN turns pass), so p1-08's --baseline --check stays GREEN"
+      - "Aggregate: p1-01..p1-09 checks still GREEN"
+    files_expected:
+      - "docs/spec/adr006-p1/exit-report.md"
+      - "docs/adr/006-unified-police-platform-microservices.md (status note only)"
+    generated_tests:
+      - "Aggregate oracle re-runs every earlier check"
+    review_criteria:
+      - "ADR links resolve; catalogue check still exit 0"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-10.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 3 iterations."
+
+risks:
+  - id: "R-P1-1"
+    risk: "Parent-domain cookies (D-P1-2) reach every *.adssoftek.com host, including unrelated apps."
+    mitigation: "Tokens are audience-bound and 300 s; HttpOnly. Removed in ADR phase 2 (gateway, host-only cookie)."
+  - id: "R-P1-2"
+    risk: "An officer without a platform_app_role row loses domain access at cutover."
+    mitigation: "P1-02 dry-run reconciliation is a runbook step with zero unmatched active users required before domain deploy."
+  - id: "R-P1-3"
+    risk: "Existing requirements tests (PPB-002, AM-PPB003, FR-015 launch) assert behaviour this plan removes."
+    mitigation: "decisions.md lists the superseded requirements; G-P1-004 requires each deleted test to be named in its commit."
+  - id: "R-P1-4"
+    risk: "Dropping password_hash is irreversible and removes the break-glass local login."
+    mitigation: "P1-09 human gate; pg_dump before deploy; platform-api's own admin login is the break-glass path."
