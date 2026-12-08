@@ -21,3 +21,42 @@ Also changed: `apps/platform-api/src/__tests__/fr008-helpers.ts`. This is not a 
 - (c) Revise the P1-03 constraint wording to "existing login/TOTP assertions unchanged".
 
 An unknown sid must not be honoured as a way to restore the original fixture: that reopens exactly what D-P1-3 closes.
+
+## B-P1-05-1 (2026-12-09): user_account.password_hash is NOT NULL, so actors cannot be created without a password
+
+**Phase:** P1-05. **Oracle status:** not run to completion. No P1-05 code change was made. The cutover cannot go GREEN without breaking a constraint, so I stopped before editing.
+
+**The plan's assumption.** phased-plan.yaml P1-04 says "Actor upsert: INSERT ... ON CONFLICT (user_id) DO UPDATE on user_account (no password column written)". P1-05 says "seed scripts that set passwords (they seed actors only)". The P1-05 prompt adds "Seeds create actors only (no password, lockout or MFA columns)". D-P1-6 drops `password_hash` only in P1-09. All of these assume that a `user_account` row can exist without `password_hash` before P1-09.
+
+**What the repo says.** `password_hash` is `NOT NULL` with no default in all three domains:
+- `apps/dopams-api/migrations/001_init.sql:11`: `password_hash VARCHAR(256) NOT NULL,`
+- `apps/forensic-api/migrations/001_init.sql:10`: same
+- `apps/social-media-api/migrations/001_init.sql:19`: same
+
+No later migration relaxes it. `grep -rln password_hash apps/{dopams,forensic,social-media}-api --include=*.sql` lists only the three `001_init.sql` files.
+
+**Evidence (throwaway DB).** I ran a scratch probe through `bash docs/spec/pipeline-adr006-p1/checks/testdb.sh dopams zz-scratch-upsert` (fresh migrate and seed; the probe file was deleted afterwards and never committed). It ran api-core `DEFAULT_ACTOR_UPSERT_SQL` (`packages/api-core/src/auth/platform-token-auth.ts:80-83`):
+```
+SCRATCH upsert existing seeded actor (admin): ERROR 23502 null value in column "password_hash" of relation "user_account" violates not-null constraint
+SCRATCH upsert new actor: ERROR 23502 null value in column "password_hash" of relation "user_account" violates not-null constraint
+SCRATCH upsert platform sub with existing username: ERROR 23502 null value in column "password_hash" of relation "user_account" violates not-null constraint
+SCRATCH password_hash column: [{"is_nullable":"NO","column_default":null}]
+```
+Postgres checks NOT NULL before it resolves ON CONFLICT, so the upsert fails even for an actor that already exists.
+
+**Consequences if P1-05 proceeds as written:**
+1. Every authenticated request through `createPlatformTokenAuth` with the default upsert gets `503 AUTH_STATE_UNAVAILABLE`. The suites cannot go green, and the deployed apps would refuse every user.
+2. `scripts/seed.ts` in each app cannot create the `admin` actor that `src/test-global-setup.ts` probes. The INSERT needs `password_hash`, but `_assert.mjs forbidden` (seeds scan) bans that identifier and the constraint bans the column. With `password_hash` the seed is RED; without it the seed fails. Either way `api_green` is RED.
+3. Fixing the schema in P1-05 would need a new domain migration. G-P1-002 allows migrations only in P1-02/P1-03 (platform-api) and P1-09.
+
+Workarounds I rejected because they game the oracle or break a rule:
+- A positional `INSERT ... VALUES` or `json_populate_record` that fills the column without naming it.
+- DDL in the seed script.
+- A placeholder hash.
+
+**Second risk (not verified, the NOT NULL error fires first).** `username` is `NOT NULL UNIQUE` (`001_init.sql:10` dopams). The upsert resolves conflicts on `user_id` only. If a platform `sub` differs from the domain's existing local `user_id` for the same username (true for every pre-existing domain user unless P1-02 aligned the ids), the INSERT raises a unique violation on `username`, which also becomes a 503.
+
+**Operator decision needed (one of):**
+- (a) Let P1-05 add one forward-only, non-destructive migration per domain (dopams, forensic, social-media): `ALTER TABLE user_account ALTER COLUMN password_hash DROP NOT NULL`. Amend G-P1-002 to list P1-05. The column is still dropped in P1-09 per D-P1-6.
+- (b) Move that NOT NULL relaxation into a re-run of an earlier phase, or into a new phase before P1-05.
+- Under either option, also decide how the existing domain `user_id`s map to the platform `sub` (the second risk above): align the ids, or let the actor upsert match on `username`.
