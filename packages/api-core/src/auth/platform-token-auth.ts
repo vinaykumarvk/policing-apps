@@ -33,8 +33,10 @@ export interface PlatformActor {
   username: string;
 }
 
-/** What the actor directory reports back (both optional; defaults apply when absent). */
+/** What the actor directory reports back (all optional; defaults apply when absent). */
 export interface PlatformActorRecord {
+  /** Local actor id when it differs from the token sub (D-P1-8 username mapping); default sub. */
+  userId?: string | null;
   userType?: string | null;
   unitId?: string | null;
 }
@@ -88,20 +90,50 @@ export const defaultUpsertActor: UpsertActorFn = async (actor, queryFn) => {
   return row ? { userType: row.user_type ?? null, unitId: row.unit_id ?? null } : {};
 };
 
-/** Refreshes an actor that is already in the directory; touches identity columns only. */
-export const ACTOR_UPDATE_SQL =
-  "UPDATE user_account SET username = $2, updated_at = NOW() WHERE user_id = $1 RETURNING user_type, unit_id";
+/** D-P1-8: the local actor that owns a username. */
+export const ACTOR_BY_USERNAME_SQL = "SELECT user_id, user_type, unit_id FROM user_account WHERE username = $1";
+/** D-P1-8: first sight of a username. DO NOTHING on any unique key (user_id or username), never an error. */
+export const ACTOR_INSERT_SQL =
+  "INSERT INTO user_account (user_id, username, full_name) VALUES ($1, $2, $2) " +
+  "ON CONFLICT DO NOTHING RETURNING user_id, user_type, unit_id";
+/** D-P1-8: the sub already owns a row under another username (renamed on the platform) and the new name is free. */
+export const ACTOR_RENAME_SQL =
+  "UPDATE user_account SET username = $2, updated_at = NOW() WHERE user_id = $1 " +
+  "AND NOT EXISTS (SELECT 1 FROM user_account WHERE username = $2) RETURNING user_id, user_type, unit_id";
+
+const UNIQUE_VIOLATION = "23505";
+
+function actorRecord(row: { user_id: string; user_type?: string | null; unit_id?: string | null }): PlatformActorRecord {
+  return { userId: row.user_id, userType: row.user_type ?? null, unitId: row.unit_id ?? null };
+}
 
 /**
- * Domain actor upsert (P1-05): an actor already in user_account is refreshed with a plain UPDATE. Only an unknown
- * actor goes through the INSERT of defaultUpsertActor. Postgres checks NOT NULL before it resolves ON CONFLICT, so
- * while a legacy NOT NULL credential column remains (B-P1-05-1), the INSERT path would fail even for a known actor.
+ * Domain actor resolution (D-P1-8). The token's preferred_username is matched to user_account by exact username;
+ * when a row exists, its user_id becomes request.authUser.userId, so existing foreign keys and history stay with
+ * the same actor. Otherwise a new actor is inserted with user_id = sub (identity columns only, no credential
+ * column). A concurrent insert or a sub that already owns a row under an older username is resolved without ever
+ * surfacing the username unique-key violation.
  */
-export const updateFirstUpsertActor: UpsertActorFn = async (actor, queryFn) => {
-  const res = await queryFn(ACTOR_UPDATE_SQL, [actor.userId, actor.username]);
-  const row = res.rows?.[0];
-  if (row) return { userType: row.user_type ?? null, unitId: row.unit_id ?? null };
-  return defaultUpsertActor(actor, queryFn);
+export const usernameMappedUpsertActor: UpsertActorFn = async (actor, queryFn) => {
+  const byName = async () => (await queryFn(ACTOR_BY_USERNAME_SQL, [actor.username])).rows?.[0];
+  const existing = await byName();
+  if (existing) return actorRecord(existing);
+
+  const inserted = (await queryFn(ACTOR_INSERT_SQL, [actor.userId, actor.username])).rows?.[0];
+  if (inserted) return actorRecord(inserted);
+
+  // Nothing inserted: either another request inserted the username first, or the sub's row has another username.
+  const raced = await byName();
+  if (raced) return actorRecord(raced);
+  try {
+    const renamed = (await queryFn(ACTOR_RENAME_SQL, [actor.userId, actor.username])).rows?.[0];
+    if (renamed) return actorRecord(renamed);
+  } catch (err) {
+    if ((err as { code?: string })?.code !== UNIQUE_VIOLATION) throw err;
+  }
+  const late = await byName();
+  if (late) return actorRecord(late);
+  throw new Error("usernameMappedUpsertActor: actor could not be resolved");
 };
 
 /** JWKS from PLATFORM_TOKEN_PUBLIC_KEYS (inline JSON) or PLATFORM_TOKEN_JWKS_URL; null when neither is set. */
@@ -185,7 +217,7 @@ export function createPlatformTokenAuth(config: PlatformTokenAuthConfig) {
   /** Maps verified claims onto the AuthPayload route code already reads. */
   function toAuthPayload(claims: AccessTokenClaims, record: PlatformActorRecord): AuthPayload {
     const payload: AuthPayload = {
-      userId: claims.sub,
+      userId: record.userId || claims.sub,
       username: claims.preferred_username,
       userType: record.userType || DEFAULT_PLATFORM_USER_TYPE,
       roles: [...claims.roles],

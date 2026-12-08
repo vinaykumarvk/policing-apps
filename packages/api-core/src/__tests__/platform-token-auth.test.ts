@@ -403,6 +403,92 @@ describe("createPlatformTokenAuth: actor upsert (D-P1-4)", () => {
   });
 });
 
+describe("usernameMappedUpsertActor (D-P1-8)", () => {
+  type Row = { user_id: string; username: string; user_type: string | null; unit_id: string | null };
+  const LOCAL_ID = "33333333-3333-4333-8333-333333333333";
+
+  /** In-memory user_account with both unique keys; `beforeInsert` simulates a concurrent writer. */
+  function fakeDirectory(rows: Row[], beforeInsert?: () => void) {
+    const sql: string[] = [];
+    const queryFn = async (text: string, params: unknown[] = []) => {
+      sql.push(text);
+      if (text === core.ACTOR_BY_USERNAME_SQL) {
+        return { rows: rows.filter((r) => r.username === params[0]), rowCount: 0 };
+      }
+      if (text === core.ACTOR_INSERT_SQL) {
+        beforeInsert?.();
+        const [userId, username] = params as string[];
+        if (rows.some((r) => r.user_id === userId || r.username === username)) return { rows: [], rowCount: 0 };
+        const row = { user_id: userId, username, user_type: null, unit_id: null };
+        rows.push(row);
+        return { rows: [row], rowCount: 1 };
+      }
+      if (text === core.ACTOR_RENAME_SQL) {
+        const [userId, username] = params as string[];
+        const row = rows.find((r) => r.user_id === userId);
+        if (!row || rows.some((r) => r.username === username)) return { rows: [], rowCount: 0 };
+        row.username = username;
+        return { rows: [row], rowCount: 1 };
+      }
+      throw new Error(`unexpected SQL ${text}`);
+    };
+    return { queryFn, sql, rows };
+  }
+
+  it("an existing username resolves to that row's user_id (not the token sub) and inserts nothing", async () => {
+    const d = fakeDirectory([{ user_id: LOCAL_ID, username: "test.officer", user_type: "SUPERVISOR", unit_id: "u1" }]);
+    const rec = await core.usernameMappedUpsertActor({ userId: SUB, username: "test.officer" }, d.queryFn);
+    expect(rec).toEqual({ userId: LOCAL_ID, userType: "SUPERVISOR", unitId: "u1" });
+    expect(d.sql).toEqual([core.ACTOR_BY_USERNAME_SQL]);
+    expect(d.rows).toHaveLength(1);
+  });
+
+  it("an unknown username inserts a new actor with user_id = sub and no credential column", async () => {
+    const d = fakeDirectory([]);
+    const rec = await core.usernameMappedUpsertActor({ userId: SUB, username: "new.officer" }, d.queryFn);
+    expect(rec).toMatchObject({ userId: SUB });
+    expect(d.rows).toEqual([{ user_id: SUB, username: "new.officer", user_type: null, unit_id: null }]);
+    expect(core.ACTOR_INSERT_SQL).not.toMatch(/password|mfa|failed_login|locked/i);
+    expect(core.ACTOR_INSERT_SQL).toMatch(/ON CONFLICT DO NOTHING/);
+  });
+
+  it("a concurrent insert of the same username resolves to the winner's row instead of failing", async () => {
+    const rows: Row[] = [];
+    const d = fakeDirectory(rows, () => rows.push({ user_id: LOCAL_ID, username: "race.officer", user_type: null, unit_id: null }));
+    const rec = await core.usernameMappedUpsertActor({ userId: SUB, username: "race.officer" }, d.queryFn);
+    expect(rec).toMatchObject({ userId: LOCAL_ID });
+    expect(rows).toHaveLength(1);
+  });
+
+  it("a sub that owns a row under an older username is renamed in place", async () => {
+    const d = fakeDirectory([{ user_id: SUB, username: "old.name", user_type: null, unit_id: null }]);
+    const rec = await core.usernameMappedUpsertActor({ userId: SUB, username: "new.name" }, d.queryFn);
+    expect(rec).toMatchObject({ userId: SUB });
+    expect(d.rows).toEqual([{ user_id: SUB, username: "new.name", user_type: null, unit_id: null }]);
+  });
+
+  it("a unique violation during the rename is absorbed and the username's owner is returned", async () => {
+    const rows: Row[] = [{ user_id: SUB, username: "old.name", user_type: null, unit_id: null }];
+    const base = fakeDirectory(rows);
+    const queryFn = async (text: string, params: unknown[] = []) => {
+      if (text === core.ACTOR_RENAME_SQL) {
+        rows.push({ user_id: LOCAL_ID, username: "taken.name", user_type: null, unit_id: null });
+        throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+      }
+      return base.queryFn(text, params);
+    };
+    const rec = await core.usernameMappedUpsertActor({ userId: SUB, username: "taken.name" }, queryFn);
+    expect(rec).toMatchObject({ userId: LOCAL_ID });
+  });
+
+  it("request.authUser.userId is the mapped local actor; username and roles still come from the token", async () => {
+    const d = fakeDirectory([{ user_id: LOCAL_ID, username: "test.officer", user_type: "OFFICER", unit_id: null }]);
+    const { app } = await build({ queryFn: d.queryFn as never, upsertActor: core.usernameMappedUpsertActor });
+    const u = (await app.inject({ method: "GET", url: "/x", cookies: { pp_at_dopams: await mint() } })).json().user;
+    expect(u).toMatchObject({ userId: LOCAL_ID, username: "test.officer", roles: ["investigating_officer"] });
+  });
+});
+
 describe("registerPlatformAuthMeRoute", () => {
   it("GET /api/v1/auth/me returns the token identity without a credential lookup", async () => {
     const { app, sql } = await build();

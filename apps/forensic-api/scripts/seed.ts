@@ -3,7 +3,7 @@
  * Run: npx tsx scripts/seed.ts (from apps/forensic-api)
  */
 import { query, pool } from "../src/db";
-import { applyHierarchyBackfill, hashPassword } from "@puda/api-core";
+import { applyHierarchyBackfill } from "@puda/api-core";
 
 async function seed() {
   console.log("[SEED] Starting Forensic API seed...");
@@ -65,32 +65,28 @@ async function seed() {
   const hqResult = await query(`SELECT unit_id FROM organization_unit WHERE code = 'HQ' LIMIT 1`);
   const hqUnitId = hqResult.rows[0]?.unit_id || null;
 
-  // 3. Users
+  // 3. Actors (ADR-006 P1-05: identity only; users sign in on the platform, D-P1-8 maps them here by username)
   const users = [
-    { username: "admin", password: "password", fullName: "Admin User", userType: "OFFICER", roleMappings: ["ADMINISTRATOR"] },
-    { username: "examiner1", password: "password", fullName: "Examiner One", userType: "OFFICER", roleMappings: ["FORENSIC_ANALYST"] },
-    { username: "supervisor1", password: "password", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISOR"] },
+    { username: "admin", fullName: "Admin User", userType: "OFFICER", roleMappings: ["ADMINISTRATOR"] },
+    { username: "examiner1", fullName: "Examiner One", userType: "OFFICER", roleMappings: ["FORENSIC_ANALYST"] },
+    { username: "supervisor1", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISOR"] },
   ];
 
-  // Platform SSO landing identity: matches the platform persona username so
-  // /api/v1/auth/platform-sso resolves this user (there is no fallback
-  // account; an unmatched platform user is refused). Shares the demo password of the seed users above.
+  // Platform persona actor: the platform user with this username resolves to this actor (D-P1-8).
   users.push({
     username: "forensic.analyst",
-    password: users[0].password,
     fullName: "Forensic Analyst",
     userType: "OFFICER",
     roleMappings: ["FORENSIC_ANALYST"],
   });
 
   for (const u of users) {
-    const hash = await hashPassword(u.password);
     const result = await query(
-      `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, is_active)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
+      `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, is_active)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, true)
        ON CONFLICT (username) DO NOTHING
        RETURNING user_id`,
-      [u.username, hash, u.fullName, u.userType, hqUnitId],
+      [u.username, u.fullName, u.userType, hqUnitId],
     );
 
     if (result.rows.length > 0) {

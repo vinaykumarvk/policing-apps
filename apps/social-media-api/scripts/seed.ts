@@ -3,7 +3,7 @@
  * Run: npx tsx scripts/seed.ts (from apps/social-media-api)
  */
 import { query, pool } from "../src/db";
-import { applyHierarchyBackfill, hashPassword } from "@puda/api-core";
+import { applyHierarchyBackfill } from "@puda/api-core";
 
 // ── Telangana divisions ──
 const TGCSB_DIVISIONS = [
@@ -355,19 +355,17 @@ async function seed() {
   const hqResult = await query(`SELECT unit_id FROM organization_unit WHERE name = 'Headquarters' LIMIT 1`);
   const hqUnitId = hqResult.rows[0]?.unit_id || null;
 
-  // 3. Original generic users
+  // 3. Original generic actors (ADR-006 P1-05: identity only; users sign in on the platform, D-P1-8 maps them here
+  //    by username)
   const users = [
-    { username: "admin", password: "password", fullName: "Admin User", userType: "OFFICER", roleMappings: ["PLATFORM_ADMINISTRATOR"], unitId: hqUnitId },
-    { username: "analyst1", password: "password", fullName: "Analyst One", userType: "OFFICER", roleMappings: ["INTELLIGENCE_ANALYST"], unitId: hqUnitId },
-    { username: "supervisor1", password: "password", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISOR"], unitId: hqUnitId },
+    { username: "admin", fullName: "Admin User", userType: "OFFICER", roleMappings: ["PLATFORM_ADMINISTRATOR"], unitId: hqUnitId },
+    { username: "analyst1", fullName: "Analyst One", userType: "OFFICER", roleMappings: ["INTELLIGENCE_ANALYST"], unitId: hqUnitId },
+    { username: "supervisor1", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISOR"], unitId: hqUnitId },
   ];
 
-  // Platform SSO landing identity: matches the platform persona username so
-  // /api/v1/auth/platform-sso resolves this user (there is no fallback
-  // account; an unmatched platform user is refused). Shares the demo password of the seed users above.
+  // Platform persona actor: the platform user with this username resolves to this actor (D-P1-8).
   users.push({
     username: "intel.analyst",
-    password: users[0].password,
     fullName: "Intelligence Analyst",
     userType: "OFFICER",
     roleMappings: ["INTELLIGENCE_ANALYST"],
@@ -375,13 +373,12 @@ async function seed() {
   });
 
   for (const u of users) {
-    const hash = await hashPassword(u.password);
     const result = await query(
-      `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, is_active)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
+      `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, is_active)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, true)
        ON CONFLICT (username) DO NOTHING
        RETURNING user_id`,
-      [u.username, hash, u.fullName, u.userType, u.unitId],
+      [u.username, u.fullName, u.userType, u.unitId],
     );
 
     if (result.rows.length > 0) {
@@ -402,24 +399,23 @@ async function seed() {
 
   // 3b. Telangana Police (TGCSB) officers
   const tgcsbOfficers = [
-    { username: "dg_rao", password: "tgcsb2026", fullName: "K. Venkateswara Rao", designation: "ADGP, Director TGCSB", roleMappings: ["PLATFORM_ADMINISTRATOR"] },
-    { username: "dig_deepthi", password: "tgcsb2026", fullName: "G. Chandana Deepthi", designation: "DIG, Cyber Crime Range", roleMappings: ["SUPERVISOR"] },
-    { username: "dcp_raghav", password: "tgcsb2026", fullName: "S. Raghavendra Reddy", designation: "DCP Cybercrime, Cyberabad", roleMappings: ["SUPERVISOR"] },
-    { username: "dsp_srinivas", password: "tgcsb2026", fullName: "P. Srinivasa Rao", designation: "DSP, Cyber Crime PS", roleMappings: ["INVESTIGATOR"] },
-    { username: "acp_sudarshan", password: "tgcsb2026", fullName: "R. Sudarshan", designation: "ACP, Social Media Cell", roleMappings: ["INVESTIGATOR"] },
-    { username: "insp_lakshmi", password: "tgcsb2026", fullName: "M. Lakshmi Prasad", designation: "Inspector, Cyber Crime PS", roleMappings: ["INTELLIGENCE_ANALYST"] },
-    { username: "si_padma", password: "tgcsb2026", fullName: "N. Padmavathi", designation: "Sub-Inspector, TGCSB HQ", roleMappings: ["INTELLIGENCE_ANALYST"] },
-    { username: "si_anuradha", password: "tgcsb2026", fullName: "B. Anuradha Sharma", designation: "Sub-Inspector, Digital Forensics", roleMappings: ["EVIDENCE_CUSTODIAN"] },
+    { username: "dg_rao", fullName: "K. Venkateswara Rao", designation: "ADGP, Director TGCSB", roleMappings: ["PLATFORM_ADMINISTRATOR"] },
+    { username: "dig_deepthi", fullName: "G. Chandana Deepthi", designation: "DIG, Cyber Crime Range", roleMappings: ["SUPERVISOR"] },
+    { username: "dcp_raghav", fullName: "S. Raghavendra Reddy", designation: "DCP Cybercrime, Cyberabad", roleMappings: ["SUPERVISOR"] },
+    { username: "dsp_srinivas", fullName: "P. Srinivasa Rao", designation: "DSP, Cyber Crime PS", roleMappings: ["INVESTIGATOR"] },
+    { username: "acp_sudarshan", fullName: "R. Sudarshan", designation: "ACP, Social Media Cell", roleMappings: ["INVESTIGATOR"] },
+    { username: "insp_lakshmi", fullName: "M. Lakshmi Prasad", designation: "Inspector, Cyber Crime PS", roleMappings: ["INTELLIGENCE_ANALYST"] },
+    { username: "si_padma", fullName: "N. Padmavathi", designation: "Sub-Inspector, TGCSB HQ", roleMappings: ["INTELLIGENCE_ANALYST"] },
+    { username: "si_anuradha", fullName: "B. Anuradha Sharma", designation: "Sub-Inspector, Digital Forensics", roleMappings: ["EVIDENCE_CUSTODIAN"] },
   ];
 
   for (const o of tgcsbOfficers) {
-    const hash = await hashPassword(o.password);
     const result = await query(
-      `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, designation, is_active)
-       VALUES (gen_random_uuid(), $1, $2, $3, 'OFFICER', $4, $5, true)
+      `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, designation, is_active)
+       VALUES (gen_random_uuid(), $1, $2, 'OFFICER', $3, $4, true)
        ON CONFLICT (username) DO UPDATE SET designation = EXCLUDED.designation
        RETURNING user_id`,
-      [o.username, hash, o.fullName, tgcsbUnitId, o.designation],
+      [o.username, o.fullName, tgcsbUnitId, o.designation],
     );
 
     if (result.rows.length > 0) {
@@ -457,13 +453,12 @@ async function seed() {
       const uname = `div${i + 1}_officer${j + 1}`;
       const roleKey = j === 0 ? "INVESTIGATOR" : "INTELLIGENCE_ANALYST";
       const designation = j === 0 ? "Inspector" : "Sub-Inspector";
-      const hash = await hashPassword("tgcsb2026");
       const res = await query(
-        `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, designation, is_active)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'OFFICER', $4, $5, true)
+        `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, designation, is_active)
+         VALUES (gen_random_uuid(), $1, $2, 'OFFICER', $3, $4, true)
          ON CONFLICT (username) DO UPDATE SET unit_id = EXCLUDED.unit_id, designation = EXCLUDED.designation
          RETURNING user_id`,
-        [uname, hash, names[j], unitId, designation],
+        [uname, names[j], unitId, designation],
       );
       if (res.rows[0]) {
         officerIds.push(res.rows[0].user_id);
@@ -479,14 +474,13 @@ async function seed() {
   }
   console.log("[SEED] Division officers created");
 
-  // 3d. Stable demo superuser — password always reset on seed
-  const demoHash = await hashPassword("demo");
+  // 3d. Stable demo superuser actor — re-activated on every seed
   const demoResult = await query(
-    `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, designation, is_active, failed_login_attempts, locked_until)
-     VALUES (gen_random_uuid(), 'demo', $1, 'Demo Superuser', 'OFFICER', $2, 'System Administrator', true, 0, NULL)
-     ON CONFLICT (username) DO UPDATE SET password_hash = $1, is_active = true, failed_login_attempts = 0, locked_until = NULL, unit_id = $2
+    `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, designation, is_active)
+     VALUES (gen_random_uuid(), 'demo', 'Demo Superuser', 'OFFICER', $1, 'System Administrator', true)
+     ON CONFLICT (username) DO UPDATE SET is_active = true, unit_id = $1
      RETURNING user_id`,
-    [demoHash, tgcsbUnitId],
+    [tgcsbUnitId],
   );
   const demoUserId = demoResult.rows[0].user_id;
   for (const rk of roles) {
@@ -497,7 +491,7 @@ async function seed() {
       [demoUserId, rk],
     );
   }
-  console.log("[SEED] Demo superuser created/reset: demo / demo");
+  console.log("[SEED] Demo superuser actor created/reset: demo");
 
   // 4. Source connectors
   for (const c of [

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { createPlatformTokenAuth, platformJwksFromEnv, updateFirstUpsertActor } from "@puda/api-core";
+import { createPlatformTokenAuth, platformJwksFromEnv, usernameMappedUpsertActor } from "@puda/api-core";
 import { query } from "../db";
 
 export type { AuthPayload } from "@puda/api-core";
@@ -17,6 +17,7 @@ export function registerAuthMiddleware(app: FastifyInstance): void {
     jwks: platformJwksFromEnv(),
     queryFn: query,
     publicRoutes: PUBLIC_ROUTES,
-    upsertActor: updateFirstUpsertActor,
+    // D-P1-8: the token's preferred_username resolves to the existing local actor (its user_id); else a new actor.
+    upsertActor: usernameMappedUpsertActor,
   }).register(app);
 }

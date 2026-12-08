@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { refusedTestTokens } from "@puda/api-core";
 import { query } from "../db";
-import { buildTestApp, getAuthToken, authInject, AUTH_COOKIE, SEED_USERS, TestApp } from "../test-helpers";
+import { buildTestApp, getAuthToken, authInject, mintToken, AUTH_COOKIE, SEED_USERS, TestApp } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
 
 let app: TestApp;
@@ -48,6 +48,30 @@ describe("platform access token accepted", () => {
     const token = (await getAuthToken(app, SEED_USERS.admin.username))!;
     const res = await get("/api/v1/auth/me", undefined, { authorization: `Bearer ${token}` });
     expect(res.statusCode, res.body).toBe(200);
+  });
+});
+
+describe("actor identity by username (D-P1-8)", () => {
+  it.skipIf(!DB_READY)("a platform sub that differs from the local user_id resolves to the existing actor", async () => {
+    const admin = (await query("SELECT user_id FROM user_account WHERE username = 'admin'")).rows[0];
+    const platformSub = crypto.randomUUID();
+    const token = await mintToken({ sub: platformSub, username: "admin", roles: ["PLATFORM_ADMINISTRATOR"] });
+    const res = await authInject(app, token, { method: "GET", url: "/api/v1/auth/me" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(JSON.parse(res.body).user.userId).toBe(admin.user_id);
+    const dup = await query("SELECT count(*)::int AS n FROM user_account WHERE user_id = $1", [platformSub]);
+    expect(dup.rows[0].n).toBe(0);
+  });
+
+  it.skipIf(!DB_READY)("an unknown username becomes a new actor with user_id = sub and no local credential", async () => {
+    const sub = crypto.randomUUID();
+    const username = `p105-${sub.slice(0, 8)}`;
+    const token = await mintToken({ sub, username, roles: ["INTELLIGENCE_ANALYST"] });
+    const res = await authInject(app, token, { method: "GET", url: "/api/v1/auth/me" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(JSON.parse(res.body).user.userId).toBe(sub);
+    const row = (await query("SELECT user_id, password_hash FROM user_account WHERE username = $1", [username])).rows[0];
+    expect(row).toEqual({ user_id: sub, password_hash: null });
   });
 });
 
