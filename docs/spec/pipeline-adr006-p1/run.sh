@@ -105,7 +105,7 @@ while IFS=$'\t' read -r id name prompt exit_cmd gate deps; do
   echo ""; echo "── $id : $name ──"; echo "   prompt: $prompt"; echo "   verify: $exit_cmd"; echo "   gate:   $gate"
   if [ "$EXECUTE" = 0 ]; then
     echo "   [dry-run] would run a fresh agent session on the prompt, then verify. Preview of exit_criteria:"
-    ( eval "$exit_cmd" ) 2>&1 | sed 's/^/     /' || true
+    ( eval "$exit_cmd" ) </dev/null 2>&1 | sed 's/^/     /' || true
     echo "   → stop (dry-run shows the next actionable phase only)."; exit 0
   fi
 
@@ -121,7 +121,9 @@ while IFS=$'\t' read -r id name prompt exit_cmd gate deps; do
   fi
 
   echo "   verifying exit_criteria (external oracle)…"
-  if eval "$exit_cmd"; then
+  # The check runs with </dev/null: a check that reads stdin (docker exec -i, ssh, read) would otherwise consume the
+  # phase list this loop reads, and the driver would end early reporting "all phases done".
+  if eval "$exit_cmd" </dev/null; then
     if [ "$gate" = auto ]; then set_state "$id" done; echo "   ✓ GREEN + gate:auto → advancing"; continue
     else set_state "$id" awaiting-approval
       notify "GREEN — $id ($name) passed checks; PARKED at human gate. Review then:  touch $APPROVALS/$id.approved  and re-run."; exit 0
