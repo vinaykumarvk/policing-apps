@@ -121,12 +121,12 @@ The monorepo is not a requirement. IQW and Knowledge may stay in their own repos
 | Phase | Scope | Exit criterion |
 |---|---|---|
 | 0 | Accept this ADR; freeze the service catalogue and the event catalogue | ADR status Accepted; catalogue checked into `packages/api-integrations` |
-| 1 | **Single sign-on.** Every domain accepts only platform tokens; local login and session code is removed | No `/login` route outside `platform-api`; per-app session tables dropped |
+| 1 | **Single sign-on.** Every domain accepts only platform tokens; local login and session code is removed | No `/login` route outside `platform-api`; per-app session tables dropped. *Status: Done (in-repo domains), 2026-12-09, see [exit report](../spec/adr006-p1/exit-report.md).* |
 | 2 | **One URL.** Gateway in front; domain UIs mounted inside `platform-web` | An officer reaches every domain without a second sign-in or a second host |
 | 3 | **Chassis.** Duplicated plumbing moves into `api-core` | Zero copies of the five files listed in D7 in `apps/*-api/src` |
 | 4 | **Event backbone.** Case/FIR service owns CCTNS ingestion; outbox in every producer; `dopams-sync.ts` replaced by `forensic.finding.v1` | No service-to-service HTTP writes remain |
 | 5 | **Entity Registry and Case360 read model** | Case360 served from events; one person id resolvable across ≥ 3 domains |
-| 6 | **IQW and Knowledge join** under the same contracts | Contract tests green in both external repos |
+| 6 | **IQW and Knowledge join** under the same contracts | Contract tests green in both external repos. *Note (phase 1): IQW and Knowledge adopt the platform access-token contract (`at+jwt`, audiences `iqw` / `knowledge`) here.* |
 | 7 | **Operations.** Per-service CI/CD, end-to-end tracing across gateway and events, mTLS between services, the same manifests for Cloud Run now and on-prem Kubernetes later | One trace follows a request from the shell to a Kafka consumer |
 
 Phases 1, 2 and 4 provide most of the value. A phase can ship while later phases are still open.
