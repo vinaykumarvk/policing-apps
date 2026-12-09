@@ -30,6 +30,12 @@ COPY apps/forensic-ui/src/ apps/forensic-ui/src/
 # Default "" = same-origin /api (AM-P05-M2): nginx proxies /api/* to API_UPSTREAM (runtime env, below).
 ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+# ADR-006 Phase 1 (P1-07): platform sign-in hand-off. Default = the code default (local platform-web on :8088);
+# cloud builds pass the platform-web origin, e.g. https://police-case-history.adssoftek.com.
+ARG VITE_PLATFORM_WEB_URL="http://localhost:8088"
+ARG VITE_PLATFORM_API_URL="http://localhost:8088"
+ENV VITE_PLATFORM_WEB_URL=${VITE_PLATFORM_WEB_URL}
+ENV VITE_PLATFORM_API_URL=${VITE_PLATFORM_API_URL}
 
 # Build the SPA
 RUN npm run build:forensic-ui
