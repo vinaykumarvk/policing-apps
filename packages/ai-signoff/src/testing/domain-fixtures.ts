@@ -75,16 +75,16 @@ export async function anyUnitUnder(query: QueryFn, prefix = "ap"): Promise<{ uni
   return { unitId: r.rows[0].unit_id, path: r.rows[0].p };
 }
 
-/** A local account (random password, never logged) with the given role keys; returns its id and username. */
+/** A local actor row (no local credential, ADR-006 D-P1-6) with the given role keys; returns its id and username. */
 export async function createLocalUser(
   query: QueryFn,
   o: { prefix: string; roleKeys: string[]; unitId?: string | null; userType?: string },
 ): Promise<{ userId: string; username: string }> {
   const username = `${o.prefix}-${randomUUID().slice(0, 8)}`.toLowerCase();
   const r = await query(
-    `INSERT INTO user_account (username, password_hash, full_name, user_type, unit_id, is_active)
-     VALUES ($1, $2, $1, $3, $4, TRUE) RETURNING user_id`,
-    [username, `!disabled-${randomUUID()}`, o.userType ?? "OFFICER", o.unitId ?? null],
+    `INSERT INTO user_account (username, full_name, user_type, unit_id, is_active)
+     VALUES ($1, $1, $2, $3, TRUE) RETURNING user_id`,
+    [username, o.userType ?? "OFFICER", o.unitId ?? null],
   );
   const userId = r.rows[0].user_id as string;
   for (const k of o.roleKeys) {

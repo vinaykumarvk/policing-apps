@@ -71,10 +71,12 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/dopams-api/migrations/025_token_revocation.sql:1",
-            "apps/dopams-api/migrations/027_session_activity.sql:1"
+            "apps/dopams-api/src/ai-signoff-audit.ts:14",
+            "apps/dopams-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244"
           ],
-          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
           "evidence": [],
@@ -102,7 +104,7 @@
         "CF-EVENT-ENVELOPE": "fail",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
-        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
@@ -138,11 +140,12 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/forensic-api/migrations/024_token_revocation.sql:1",
-            "apps/forensic-api/migrations/026_session_activity.sql:1",
-            "apps/forensic-api/migrations/036_sub_ac_gaps.sql:19"
+            "apps/forensic-api/src/ai-signoff-audit.ts:14",
+            "apps/forensic-api/src/middleware/auth.ts:3",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244"
           ],
-          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
           "evidence": [],
@@ -170,7 +173,7 @@
         "CF-EVENT-ENVELOPE": "fail",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
-        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
@@ -321,9 +324,11 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14"
+            "apps/kavach-api/src/auth/session.ts:20",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244"
           ],
-          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
           "evidence": [
@@ -356,7 +361,7 @@
         "CF-EVENT-ENVELOPE": "fail",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "fail",
-        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
@@ -441,10 +446,12 @@
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/social-media-api/migrations/024_token_revocation.sql:1",
-            "apps/social-media-api/migrations/026_session_activity.sql:1"
+            "apps/social-media-api/src/ai-signoff-audit.ts:14",
+            "apps/social-media-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244"
           ],
-          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
           "evidence": [],
@@ -472,7 +479,7 @@
         "CF-EVENT-ENVELOPE": "fail",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
-        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
@@ -510,10 +517,10 @@
       "unknown": 3
     },
     "CF-NO-LOCAL-LOGIN": {
-      "fail": 4,
+      "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 1,
-      "pass": 0,
+      "pass": 4,
       "unknown": 2
     },
     "CF-SCOPE": {

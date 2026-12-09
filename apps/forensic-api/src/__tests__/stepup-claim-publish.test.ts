@@ -28,9 +28,9 @@ beforeAll(async () => {
   app = await buildTestApp();
   if (!DB_READY) return;
   const created = await query(
-    `INSERT INTO user_account (username, password_hash, full_name, user_type, unit_id, is_active)
-     SELECT $1, $2, $1, 'OFFICER', unit_id, TRUE FROM user_account WHERE username = 'supervisor1' RETURNING user_id`,
-    [supervisorName, `!disabled-${randomUUID()}`],
+    `INSERT INTO user_account (username, full_name, user_type, unit_id, is_active)
+     SELECT $1, $1, 'OFFICER', unit_id, TRUE FROM user_account WHERE username = 'supervisor1' RETURNING user_id`,
+    [supervisorName],
   );
   supervisorId = created.rows[0].user_id;
   await query(`INSERT INTO user_role (user_id, role_id) SELECT $1, role_id FROM role WHERE role_key = 'SUPERVISOR'`, [supervisorId]);

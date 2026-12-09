@@ -70,8 +70,13 @@ describe("actor identity by username (D-P1-8)", () => {
     const res = await authInject(app, token, { method: "GET", url: "/api/v1/auth/me" });
     expect(res.statusCode, res.body).toBe(200);
     expect(JSON.parse(res.body).user.userId).toBe(sub);
-    const row = (await query("SELECT user_id, password_hash FROM user_account WHERE username = $1", [username])).rows[0];
-    expect(row).toEqual({ user_id: sub, password_hash: null });
+    const row = (await query("SELECT user_id FROM user_account WHERE username = $1", [username])).rows[0];
+    expect(row).toEqual({ user_id: sub });
+    // No local credential can exist at all: P1-09 (D-P1-6) dropped the column.
+    const cred = await query(
+      "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'user_account' AND column_name = 'password_hash'",
+    );
+    expect(cred.rows[0].n).toBe(0);
   });
 });
 

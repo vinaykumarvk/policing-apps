@@ -58,7 +58,10 @@ test("default REPORT mode exits 0 despite known gaps", () => {
   const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /REPORT mode/);
-  assert.match(r.stdout, /FAIL kavach CF-NO-LOCAL-LOGIN/);
+  // A gap still open after Phase 1 (kavach reads the case-fir CCTNS database until phase 4); the CF-NO-LOCAL-LOGIN gap
+  // this used to show is closed by the P1-09 drops.
+  assert.match(r.stdout, /FAIL kavach CF-NO-CROSS-DB/);
+  assert.doesNotMatch(r.stdout, /FAIL \S+ CF-NO-LOCAL-LOGIN/);
 });
 
 // ---------------------------------------------------------------- baseline facts
@@ -78,14 +81,16 @@ test("baseline covers every in-repo backend service in services.json", () => {
     assert.ok(row(base, s.id), s.id);
 });
 
-// Phase 1 (catalogue 1.1.0, B-P1-08-1): kavach's own HS256 sessions are gone (P1-06); until P1-09 drops it, the
-// session_revocation table from migration 015 is the remaining CF-NO-LOCAL-LOGIN evidence. Every domain verifies
-// through api-core createPlatformTokenAuth -> authz verifyAccessToken.
-test("known facts: kavach fails CF-NO-LOCAL-LOGIN (session table until P1-09); identity-postings passes CF-TOKEN as issuer", () => {
-  const k = row(base, "kavach");
-  assert.equal(k.results["CF-NO-LOCAL-LOGIN"], "fail");
-  assert.ok(k.details["CF-NO-LOCAL-LOGIN"].evidence.some((e) => e.startsWith("apps/kavach-api/migrations/015_")));
-  for (const id of ["dopams", "forensic", "social-media", "kavach"]) assert.equal(row(base, id).results["CF-TOKEN"], "pass", id);
+// Phase 1 (catalogue 1.1.0, B-P1-08-1): kavach's own HS256 sessions are gone (P1-06) and P1-09 drops every per-app
+// session table (kavach 016 drops the 015 session_revocation table), so all four domains pass CF-NO-LOCAL-LOGIN
+// (B-P1-08-1 (b)). Every domain verifies through api-core createPlatformTokenAuth -> authz verifyAccessToken.
+test("known facts: the four domains pass CF-NO-LOCAL-LOGIN after the P1-09 drops; identity-postings passes CF-TOKEN as issuer", () => {
+  for (const id of ["dopams", "forensic", "social-media", "kavach"]) {
+    const r = row(base, id);
+    assert.equal(r.results["CF-TOKEN"], "pass", id);
+    assert.equal(r.results["CF-NO-LOCAL-LOGIN"], "pass", id);
+    assert.ok(!r.details["CF-NO-LOCAL-LOGIN"].evidence.some((e) => /\/migrations\//.test(e)), id);
+  }
   const ip = row(base, "identity-postings");
   assert.equal(ip.results["CF-TOKEN"], "pass");
   assert.equal(ip.results["CF-NO-LOCAL-LOGIN"], "n/a");
