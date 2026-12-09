@@ -17,6 +17,8 @@ COPY packages/ai-signoff/package.json packages/ai-signoff/package.json
 RUN npm ci --workspace=apps/kavach-ui --include-workspace-root
 COPY tsconfig.base.json ./
 COPY packages/ai-signoff/src/eligibility.ts packages/ai-signoff/src/eligibility.ts
+# ADR-006 Phase 1 (P1-07): platform sign-in client, imported by src/auth/session.ts (self-contained, no imports).
+COPY packages/shared/src/platform-session.ts packages/shared/src/platform-session.ts
 COPY apps/kavach-ui/ apps/kavach-ui/
 RUN npm --workspace apps/kavach-ui run build \
  && mkdir -p /out/kavach /out/tiles \
