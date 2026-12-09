@@ -4,16 +4,11 @@
     {
       "claim": "KAVACH runs its own sessions; DOPAMS, Social Media and Forensic each keep an auth.ts; jurisdiction scope is enforced per app",
       "evidence": [
-        "apps/kavach-api/src/auth/session.ts:1 auth-module issues-local-token,sets-cookie,revocation",
-        "apps/kavach-api/src/auth/session.ts:23 route /api/v1/auth/logout",
-        "apps/kavach-api/src/auth/session.ts:23 route /api/v1/auth/platform-sso",
+        "apps/kavach-api/src/auth/session.ts:1 auth-module verifies-platform-token,revocation",
         "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14 session-table kavach.session_revocation",
-        "apps/dopams-api/src/auth.ts:1",
-        "apps/social-media-api/src/auth.ts:1",
-        "apps/forensic-api/src/auth.ts:1",
         "scope modules: cctns-simulator(1), dopams-api(3), forensic-api(1), kavach-api(1), knowledge(1), platform-api(1), social-media-api(2); distinct implementations: 8"
       ],
-      "holds": true,
+      "holds": false,
       "item": 1
     },
     {
@@ -63,11 +58,10 @@
       "evidence": [
         "src/logger.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
         "src/redact.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
-        "src/auth.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
         "src/migrate-runner.ts: dopams-api,forensic-api,kavach-api,platform-api,social-media-api identical=false variants=5",
         "src/ai-signoff-registry.ts: dopams-api,forensic-api,social-media-api identical=false variants=3"
       ],
-      "holds": true,
+      "holds": false,
       "item": 5
     },
     {
@@ -142,14 +136,7 @@
   ],
   "auth_surfaces": [
     {
-      "detail": "checks-password",
-      "file": "apps/dopams-api/src/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "revocation",
+      "detail": "verifies-platform-token",
       "file": "apps/dopams-api/src/middleware/auth.ts",
       "kind": "auth-module",
       "line": 1,
@@ -163,45 +150,10 @@
       "service": "dopams-api"
     },
     {
-      "detail": "verifies-platform-token",
+      "detail": "auth-module",
       "file": "apps/dopams-api/src/routes/auth.routes.ts",
       "kind": "auth-module",
       "line": 1,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "/api/v1/auth/ldap/login",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "route",
-      "line": 31,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "/api/v1/auth/login",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "route",
-      "line": 30,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "/api/v1/auth/logout",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "route",
-      "line": 32,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "/api/v1/auth/platform-sso",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "route",
-      "line": 34,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "/api/v1/auth/ldap",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "route",
-      "line": 41,
       "service": "dopams-api"
     },
     {
@@ -226,84 +178,7 @@
       "service": "dopams-api"
     },
     {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 326,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createLdapAuth",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 320,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcAuth",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 348,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcRoutes",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 360,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:registerDirectLoginGate",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 226,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "shared-auth-factory",
-      "line": 20,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 7,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthRoutes",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 16,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:registerAuthConfigRoute",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 22,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "@puda/api-core:registerPlatformSsoRoute",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 27,
-      "service": "dopams-api"
-    },
-    {
-      "detail": "checks-password",
-      "file": "apps/forensic-api/src/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "mfa-otp,revocation",
+      "detail": "verifies-platform-token,mfa-otp",
       "file": "apps/forensic-api/src/middleware/auth.ts",
       "kind": "auth-module",
       "line": 1,
@@ -317,24 +192,10 @@
       "service": "forensic-api"
     },
     {
-      "detail": "verifies-platform-token,mfa-otp",
+      "detail": "auth-module",
       "file": "apps/forensic-api/src/routes/auth.routes.ts",
       "kind": "auth-module",
       "line": 1,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "/.well-known/saml-metadata.xml",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "route",
-      "line": 70,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "/api/v1/auth/saml/callback",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "route",
-      "line": 84,
       "service": "forensic-api"
     },
     {
@@ -366,76 +227,6 @@
       "service": "forensic-api"
     },
     {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 270,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createLdapAuth",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 264,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcAuth",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 292,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcRoutes",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 304,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:registerDirectLoginGate",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 188,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/forensic-api/src/middleware/auth.ts",
-      "kind": "shared-auth-factory",
-      "line": 7,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 8,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthRoutes",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 17,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:registerAuthConfigRoute",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 50,
-      "service": "forensic-api"
-    },
-    {
-      "detail": "@puda/api-core:registerPlatformSsoRoute",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 55,
-      "service": "forensic-api"
-    },
-    {
       "detail": "mfa-otp,revocation",
       "file": "domains/iqw-api/src/middleware/platform_auth.py",
       "kind": "auth-module",
@@ -443,7 +234,7 @@
       "service": "iqw-api"
     },
     {
-      "detail": "revocation",
+      "detail": "auth-module",
       "file": "apps/kavach-api/src/auth/delegation-store.ts",
       "kind": "auth-module",
       "line": 1,
@@ -457,14 +248,7 @@
       "service": "kavach-api"
     },
     {
-      "detail": "revocation",
-      "file": "apps/kavach-api/src/auth/revocation-store.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "kavach-api"
-    },
-    {
-      "detail": "issues-local-token,sets-cookie,revocation",
+      "detail": "verifies-platform-token,revocation",
       "file": "apps/kavach-api/src/auth/session.ts",
       "kind": "auth-module",
       "line": 1,
@@ -472,37 +256,9 @@
     },
     {
       "detail": "auth-module",
-      "file": "apps/kavach-api/src/auth/sso-nonce.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "kavach-api"
-    },
-    {
-      "detail": "verifies-platform-token,revocation",
       "file": "apps/kavach-api/src/routes/auth.routes.ts",
       "kind": "auth-module",
       "line": 1,
-      "service": "kavach-api"
-    },
-    {
-      "detail": "/api/v1/auth/logout",
-      "file": "apps/kavach-api/src/auth/session.ts",
-      "kind": "route",
-      "line": 23,
-      "service": "kavach-api"
-    },
-    {
-      "detail": "/api/v1/auth/platform-sso",
-      "file": "apps/kavach-api/src/auth/session.ts",
-      "kind": "route",
-      "line": 23,
-      "service": "kavach-api"
-    },
-    {
-      "detail": "/api/v1/auth/logout",
-      "file": "apps/kavach-api/src/routes/auth.routes.ts",
-      "kind": "route",
-      "line": 172,
       "service": "kavach-api"
     },
     {
@@ -513,13 +269,6 @@
       "service": "kavach-api"
     },
     {
-      "detail": "@puda/api-core:registerPlatformSsoRoute",
-      "file": "apps/kavach-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 106,
-      "service": "kavach-api"
-    },
-    {
       "detail": "revocation",
       "file": "domains/knowledge/api/src/platform-auth.ts",
       "kind": "auth-module",
@@ -527,7 +276,7 @@
       "service": "knowledge"
     },
     {
-      "detail": "checks-password,mfa-otp",
+      "detail": "checks-password,mfa-otp,revocation",
       "file": "apps/platform-api/src/auth/admin-routes.ts",
       "kind": "auth-module",
       "line": 1,
@@ -536,6 +285,13 @@
     {
       "detail": "auth-module",
       "file": "apps/platform-api/src/auth/ap-roles.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "apps/platform-api/src/auth/app-role-store.ts",
       "kind": "auth-module",
       "line": 1,
       "service": "platform-api"
@@ -562,7 +318,7 @@
       "service": "platform-api"
     },
     {
-      "detail": "verifies-platform-token,sets-cookie,checks-password,mfa-otp",
+      "detail": "verifies-platform-token,sets-cookie,checks-password,mfa-otp,revocation",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "auth-module",
       "line": 1,
@@ -583,7 +339,7 @@
       "service": "platform-api"
     },
     {
-      "detail": "verifies-platform-token,mfa-otp",
+      "detail": "mfa-otp",
       "file": "apps/platform-api/src/auth/launch-routes.ts",
       "kind": "auth-module",
       "line": 1,
@@ -639,42 +395,63 @@
       "service": "platform-api"
     },
     {
-      "detail": "/api/v1/platform/auth/login",
-      "file": "apps/platform-api/src/auth/gateway.ts",
-      "kind": "route",
-      "line": 241,
+      "detail": "mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/session-store.ts",
+      "kind": "auth-module",
+      "line": 1,
       "service": "platform-api"
     },
     {
-      "detail": "/api/v1/platform/auth/logout",
+      "detail": "sets-cookie,mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/login",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "route",
-      "line": 247,
+      "line": 312,
       "service": "platform-api"
     },
     {
       "detail": "/api/v1/platform/auth/reverify",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "route",
-      "line": 27,
+      "line": 30,
       "service": "platform-api"
     },
     {
       "detail": "/api/v1/platform/auth/session",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "route",
-      "line": 250,
+      "line": 318,
       "service": "platform-api"
     },
     {
-      "detail": "checks-password",
-      "file": "apps/social-media-api/src/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "social-media-api"
+      "detail": "/api/v1/platform/auth/login-redirect",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "route",
+      "line": 37,
+      "service": "platform-api"
     },
     {
-      "detail": "mfa-otp,revocation",
+      "detail": "/api/v1/platform/auth/logout",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "route",
+      "line": 36,
+      "service": "platform-api"
+    },
+    {
+      "detail": "platform.platform_session",
+      "file": "apps/platform-api/src/migrations/008_platform_session.sql",
+      "kind": "session-table",
+      "line": 5,
+      "service": "platform-api"
+    },
+    {
+      "detail": "verifies-platform-token,mfa-otp",
       "file": "apps/social-media-api/src/middleware/auth.ts",
       "kind": "auth-module",
       "line": 1,
@@ -688,17 +465,10 @@
       "service": "social-media-api"
     },
     {
-      "detail": "verifies-platform-token",
+      "detail": "auth-module",
       "file": "apps/social-media-api/src/routes/auth.routes.ts",
       "kind": "auth-module",
       "line": 1,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "/api/v1/auth/mfa",
-      "file": "apps/social-media-api/src/middleware/auth.ts",
-      "kind": "route",
-      "line": 95,
       "service": "social-media-api"
     },
     {
@@ -720,76 +490,6 @@
       "file": "apps/social-media-api/migrations/067_sso_launch_nonce.sql",
       "kind": "session-table",
       "line": 4,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 289,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createLdapAuth",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 283,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcAuth",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 311,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createOidcRoutes",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 323,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:registerDirectLoginGate",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "shared-auth-factory",
-      "line": 197,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/social-media-api/src/middleware/auth.ts",
-      "kind": "shared-auth-factory",
-      "line": 6,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthMiddleware",
-      "file": "apps/social-media-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 6,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:createAuthRoutes",
-      "file": "apps/social-media-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 15,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:registerAuthConfigRoute",
-      "file": "apps/social-media-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 21,
-      "service": "social-media-api"
-    },
-    {
-      "detail": "@puda/api-core:registerPlatformSsoRoute",
-      "file": "apps/social-media-api/src/routes/auth.routes.ts",
-      "kind": "shared-auth-factory",
-      "line": 26,
       "service": "social-media-api"
     }
   ],
@@ -1785,17 +1485,6 @@
     },
     {
       "file_name": "auth.ts",
-      "identical": true,
-      "path": "src/auth.ts",
-      "services": [
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 1
-    },
-    {
-      "file_name": "auth.ts",
       "identical": false,
       "path": "src/middleware/auth.ts",
       "services": [
@@ -2730,30 +2419,6 @@
       "target": "forensic-api"
     },
     {
-      "env": "LDAP_URL",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "identity",
-      "line": 319,
-      "service": "dopams-api",
-      "target": null
-    },
-    {
-      "env": "LDAP_URL",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "identity",
-      "line": 263,
-      "service": "forensic-api",
-      "target": null
-    },
-    {
-      "env": "LDAP_URL",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "identity",
-      "line": 282,
-      "service": "social-media-api",
-      "target": null
-    },
-    {
       "env": "MINIO_ENDPOINT",
       "file": "apps/kavach-api/src/storage/object-store.ts",
       "kind": "infrastructure",
@@ -2778,54 +2443,6 @@
       "target": null
     },
     {
-      "env": "OIDC_ISSUER_URL",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "identity",
-      "line": 339,
-      "service": "dopams-api",
-      "target": null
-    },
-    {
-      "env": "OIDC_ISSUER_URL",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "identity",
-      "line": 283,
-      "service": "forensic-api",
-      "target": null
-    },
-    {
-      "env": "OIDC_ISSUER_URL",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "identity",
-      "line": 302,
-      "service": "social-media-api",
-      "target": null
-    },
-    {
-      "env": "OIDC_REDIRECT_URI",
-      "file": "apps/dopams-api/src/app.ts",
-      "kind": "identity",
-      "line": 352,
-      "service": "dopams-api",
-      "target": null
-    },
-    {
-      "env": "OIDC_REDIRECT_URI",
-      "file": "apps/forensic-api/src/app.ts",
-      "kind": "identity",
-      "line": 296,
-      "service": "forensic-api",
-      "target": null
-    },
-    {
-      "env": "OIDC_REDIRECT_URI",
-      "file": "apps/social-media-api/src/app.ts",
-      "kind": "identity",
-      "line": 315,
-      "service": "social-media-api",
-      "target": null
-    },
-    {
       "env": "PLATFORM_API_URL",
       "file": "apps/kavach-api/src/config.ts",
       "kind": "service",
@@ -2843,25 +2460,9 @@
     },
     {
       "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/dopams-api/src/routes/auth.routes.ts",
-      "kind": "identity",
-      "line": 35,
-      "service": "dopams-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
       "file": "apps/forensic-api/src/ai-signoff-audit.ts",
       "kind": "identity",
       "line": 123,
-      "service": "forensic-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "identity",
-      "line": 63,
       "service": "forensic-api",
       "target": "platform-api"
     },
@@ -2880,22 +2481,6 @@
       "line": 139,
       "service": "social-media-api",
       "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/social-media-api/src/routes/auth.routes.ts",
-      "kind": "identity",
-      "line": 34,
-      "service": "social-media-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "SAML_ACS_URL",
-      "file": "apps/forensic-api/src/routes/auth.routes.ts",
-      "kind": "identity",
-      "line": 72,
-      "service": "forensic-api",
-      "target": null
     },
     {
       "env": "SIEM_ENDPOINT",

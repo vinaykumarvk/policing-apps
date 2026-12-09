@@ -78,14 +78,18 @@ test("baseline covers every in-repo backend service in services.json", () => {
     assert.ok(row(base, s.id), s.id);
 });
 
-test("known facts: kavach fails CF-NO-LOCAL-LOGIN (own HS256 sessions); identity-postings passes CF-TOKEN as issuer", () => {
+// Phase 1 (catalogue 1.1.0, B-P1-08-1): kavach's own HS256 sessions are gone (P1-06); until P1-09 drops it, the
+// session_revocation table from migration 015 is the remaining CF-NO-LOCAL-LOGIN evidence. Every domain verifies
+// through api-core createPlatformTokenAuth -> authz verifyAccessToken.
+test("known facts: kavach fails CF-NO-LOCAL-LOGIN (session table until P1-09); identity-postings passes CF-TOKEN as issuer", () => {
   const k = row(base, "kavach");
   assert.equal(k.results["CF-NO-LOCAL-LOGIN"], "fail");
-  assert.ok(k.details["CF-NO-LOCAL-LOGIN"].evidence.some((e) => e.startsWith("apps/kavach-api/src/auth/session.ts:")));
+  assert.ok(k.details["CF-NO-LOCAL-LOGIN"].evidence.some((e) => e.startsWith("apps/kavach-api/migrations/015_")));
+  for (const id of ["dopams", "forensic", "social-media", "kavach"]) assert.equal(row(base, id).results["CF-TOKEN"], "pass", id);
   const ip = row(base, "identity-postings");
   assert.equal(ip.results["CF-TOKEN"], "pass");
   assert.equal(ip.results["CF-NO-LOCAL-LOGIN"], "n/a");
-  assert.ok(ip.details["CF-TOKEN"].evidence.some((e) => e.startsWith("packages/authz/src/delegation.ts:")));
+  assert.ok(ip.details["CF-TOKEN"].evidence.some((e) => e.startsWith("packages/authz/src/access-token.ts:")));
 });
 
 test("Python external services are listed with contract obligations only (unknown, no evidence)", () => {
@@ -116,10 +120,13 @@ function fixtureTree(files, { pinnedVerifier = true } = {}) {
     mkdirSync(dirname(join(root, f)), { recursive: true });
     copyFileSync(join(REPO, f), join(root, f));
   }
-  const dlg = "packages/authz/src/delegation.ts";
-  mkdirSync(dirname(join(root, dlg)), { recursive: true });
-  const real = readFileSync(join(REPO, dlg), "utf8");
-  writeFileSync(join(root, dlg), pinnedVerifier ? real : real.replaceAll(`algorithms: ["EdDSA"]`, `algorithms: ["HS256"]`));
+  // The authz verifiers (delegation + access token) and the api-core platform-token middleware that domains reach
+  // them through. pinnedVerifier:false unpins both authz verifiers.
+  for (const lib of ["packages/authz/src/delegation.ts", "packages/authz/src/access-token.ts", "packages/api-core/src/auth/platform-token-auth.ts"]) {
+    mkdirSync(dirname(join(root, lib)), { recursive: true });
+    const real = readFileSync(join(REPO, lib), "utf8");
+    writeFileSync(join(root, lib), pinnedVerifier ? real : real.replaceAll(`algorithms: ["EdDSA"]`, `algorithms: ["HS256"]`));
+  }
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
@@ -179,6 +186,28 @@ test("fixture: identity-postings CF-TOKEN needs signer + JWKS + pinned verifier;
   }
 });
 
+test("fixture: a domain on api-core createPlatformTokenAuth passes CF-TOKEN only while api-core calls the pinned authz verifyAccessToken", () => {
+  const MW = `import { createPlatformTokenAuth } from "@puda/api-core";\nexport const a = createPlatformTokenAuth;\n`;
+  const ok = fixtureTree({ "apps/kavach-api/src/auth/session.ts": MW });
+  const bypass = fixtureTree({ "apps/kavach-api/src/auth/session.ts": MW });
+  const unpinned = fixtureTree({ "apps/kavach-api/src/auth/session.ts": MW }, { pinnedVerifier: false });
+  const noTyp = fixtureTree({ "apps/kavach-api/src/auth/session.ts": MW });
+  try {
+    const mw = join(bypass, "packages/api-core/src/auth/platform-token-auth.ts");
+    writeFileSync(mw, readFileSync(mw, "utf8").replaceAll("await verifyAccessToken(", "await localVerify("));
+    const at = join(noTyp, "packages/authz/src/access-token.ts");
+    writeFileSync(at, readFileSync(at, "utf8").replace("header.typ !== ACCESS_TOKEN_TYP", "false"));
+    const g = row(baselineOf(ok), "kavach");
+    assert.equal(g.results["CF-TOKEN"], "pass");
+    assert.ok(g.details["CF-TOKEN"].evidence.includes("apps/kavach-api/src/auth/session.ts:1"));
+    assert.equal(row(baselineOf(bypass), "kavach").results["CF-TOKEN"], "fail");
+    assert.equal(row(baselineOf(unpinned), "kavach").results["CF-TOKEN"], "fail");
+    assert.equal(row(baselineOf(noTyp), "kavach").results["CF-TOKEN"], "fail");
+  } finally {
+    for (const d of [ok, bypass, unpinned, noTyp]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("fixture: foreign database env fails CF-NO-CROSS-DB, own-only passes, bare DATABASE_URL is unknown", () => {
   const foreign = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = [process.env.KAVACH_DATABASE_URL, process.env.CCTNS_QUERY_DATABASE_URL];\n" });
   const own = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = process.env.KAVACH_DATABASE_URL;\n" });
@@ -224,12 +253,23 @@ test("--baseline --check exits 1 on a stale committed baseline", () => {
 });
 
 // ---------------------------------------------------------------- ENFORCE mode (ADR-006 Phase 1, P1-08)
-// Enforce fixtures pin their own minimal verifier module (the three authz-verifier-pinned markers), so the mechanics
-// of --enforce are tested independently of how packages/authz is written today.
+// Enforce fixtures pin their own minimal verifier modules (the authz-verifier-pinned markers of catalogue 1.1.0), so the
+// mechanics of --enforce are tested independently of how packages/authz is written today.
 const PINNED = [
   `import { createRemoteJWKSet, jwtVerify } from "jose";`,
-  `export const verify = (t, url, expectedTyp) =>`,
-  `  jwtVerify(t, createRemoteJWKSet(new URL(url)), { algorithms: ["EdDSA"], typ: expectedTyp });`,
+  `export const DELEGATION_TOKEN_TYP = "dlg+jwt";`,
+  `export const verify = (t, url) =>`,
+  `  jwtVerify(t, createRemoteJWKSet(new URL(url)), { algorithms: ["EdDSA"], typ: DELEGATION_TOKEN_TYP });`,
+].join("\n");
+const PINNED_AT = [
+  `import { compactVerify } from "jose";`,
+  `export const ACCESS_TOKEN_TYP = "at+jwt";`,
+  `export async function verifyAccessToken(token, opts, header) {`,
+  `  if (header.alg !== "EdDSA" || typeof header.kid !== "string") return false;`,
+  `  await compactVerify(token, opts.jwks, { algorithms: ["EdDSA"] });`,
+  `  if (header.typ !== ACCESS_TOKEN_TYP) return false;`,
+  `  return true;`,
+  `}`,
 ].join("\n");
 const LOGIN_ROUTE = `export function reg(app) { app.post("/api/v1/auth/login", async () => ({})); }\n`;
 const SECRET_USE = `export const s = process.env.JWT_SECRET;\n`;
@@ -238,6 +278,7 @@ const ENF = ["--enforce", "CF-TOKEN,CF-NO-LOCAL-LOGIN"];
 function enforceTree(files) {
   const root = fixtureTree(files);
   writeFileSync(join(root, "packages/authz/src/delegation.ts"), PINNED);
+  writeFileSync(join(root, "packages/authz/src/access-token.ts"), PINNED_AT);
   return root;
 }
 const clean = (svc) => ({ [`apps/${svc}-api/src/auth/verify.ts`]: VERIFIER });

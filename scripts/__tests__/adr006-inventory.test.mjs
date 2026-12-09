@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -111,16 +111,18 @@ test("topics: cctns.fir.v1 constant found, consumed by kavach-api", () => {
   assert.ok(inv.topics.some((x) => x.topic === "cctns.fir.v1.dlq" && x.dlq === true));
 });
 
-test("duplicates: logger.ts, redact.ts and auth.ts are identical across the three domain APIs", () => {
-  for (const p of ["src/logger.ts", "src/redact.ts", "src/auth.ts"]) {
+// ADR-006 Phase 1 (B-P1-08-1 decision c): inventory.json is regenerated from today's tree. The identical per-app
+// src/auth.ts was removed by P1-05 (domains verify platform tokens through api-core createPlatformTokenAuth).
+test("duplicates: logger.ts and redact.ts are identical across the three domain APIs; the per-app src/auth.ts is gone", () => {
+  for (const p of ["src/logger.ts", "src/redact.ts"]) {
     const d = dup(p);
     assert.ok(d, p);
     assert.equal(d.identical, true, p);
     assert.deepEqual(d.services, [...THREE].sort(), p);
     assert.equal(d.variants, 1);
   }
-  // the oracle looks groups up by file_name: the first auth.ts group must be the identical src/auth.ts one
-  assert.equal(inv.duplicates.find((d) => d.file_name === "auth.ts").path, "src/auth.ts");
+  assert.equal(dup("src/auth.ts"), undefined);
+  for (const s of THREE) assert.ok(!existsSync(join(REPO, "apps", s, "src/auth.ts")), s);
 });
 
 test("duplicates: migrate-runner.ts and ai-signoff-registry.ts are recorded as diverged", () => {
@@ -133,15 +135,18 @@ test("duplicates: migrate-runner.ts and ai-signoff-registry.ts are recorded as d
   }
 });
 
-test("auth_surfaces: kavach-api has its own session auth (session.ts + session table)", () => {
-  const k = inv.auth_surfaces.filter((a) => a.service === "kavach-api");
-  const session = k.find((a) => a.file === "apps/kavach-api/src/auth/session.ts" && a.kind === "auth-module");
+// Phase 1: kavach (P1-06) and the three domains (P1-05) no longer mint tokens or mount api-core login routes; only
+// platform-api authenticates users.
+test("auth_surfaces: only platform-api logs users in; kavach and the domains verify platform tokens and mint none", () => {
+  const session = inv.auth_surfaces.find((a) => a.file === "apps/kavach-api/src/auth/session.ts" && a.kind === "auth-module");
   assert.ok(session);
-  assert.match(session.detail, /issues-local-token/);
-  assert.ok(k.some((a) => a.kind === "session-table" && a.detail === "kavach.session_revocation"));
-  assert.ok(k.some((a) => a.kind === "route" && a.detail === "/api/v1/auth/logout"));
+  assert.match(session.detail, /verifies-platform-token/);
+  for (const a of inv.auth_surfaces.filter((x) => x.service !== "platform-api")) {
+    assert.doesNotMatch(a.detail, /issues-local-token/, a.file);
+    assert.ok(!(a.kind === "route" && /\/auth\/(login|ldap|otp|mfa|password|refresh)\b/.test(a.detail)), `${a.service} ${a.detail}`);
+  }
   assert.ok(inv.auth_surfaces.some((a) => a.service === "platform-api" && a.detail === "/api/v1/platform/auth/login"));
-  for (const s of THREE) assert.ok(inv.auth_surfaces.some((a) => a.service === s && a.detail === "@puda/api-core:createAuthRoutes"), s);
+  for (const s of THREE) assert.ok(!inv.auth_surfaces.some((a) => a.service === s && a.detail === "@puda/api-core:createAuthRoutes"), s);
 });
 
 test("databases: each domain API has its own Postgres; kavach resolved through the bundle env generator", () => {
@@ -217,5 +222,8 @@ test("every ADR-006 Context item 1-7 maps to non-empty inventory fields and has 
   }
   assert.deepEqual(inv.adr_fact_checks.map((c) => c.item), [1, 2, 3, 4, 5, 6, 7]);
   for (const c of inv.adr_fact_checks) assert.ok(c.evidence.length > 0, `item ${c.item} has no evidence`);
-  for (const i of [1, 2, 3, 5, 6]) assert.equal(inv.adr_fact_checks[i - 1].holds, true, `ADR Context item ${i}`);
+  for (const i of [2, 3, 6]) assert.equal(inv.adr_fact_checks[i - 1].holds, true, `ADR Context item ${i}`);
+  // Items 1 (per-app sessions / auth.ts) and 5 (identical auth.ts) described the pre-SSO state that ADR-006 Phase 1
+  // removed; the generator now reports them as no longer holding.
+  for (const i of [1, 5]) assert.equal(inv.adr_fact_checks[i - 1].holds, false, `ADR Context item ${i} resolved by Phase 1`);
 });

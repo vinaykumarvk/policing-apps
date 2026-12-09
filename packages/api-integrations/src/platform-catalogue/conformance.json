@@ -3,6 +3,7 @@
   "notes": [
     "Source: docs/adr/006-unified-police-platform-microservices.md D3 (identity), D5 (events), D6 (data), D7 (chassis), D8 (contracts) and the Migration table (hard_gate_phase). Service ids come from services.json, topics from events.json.",
     "Evaluated by scripts/check-platform-conformance.mjs. Per service: not_applicable_when -> n/a; else the first rule whose condition holds; else otherwise. A rule may only return pass on positive evidence found in the repo; missing evidence is fail or unknown, never pass.",
+    "Amendment 1.1.0 (ADR-006 Phase 1, operator decision 2026-12-09, B-P1-08-1): authz-verifier-import also accepts authz verifyAccessToken, or api-core createPlatformTokenAuth when api-core calls authz verifyAccessToken; authz-verifier-pinned reads the access-token verifier (EdDSA only, kid required, typ at+jwt) and the delegation verifier's typ: DELEGATION_TOKEN_TYP, replacing the expectedTyp marker removed with the launch token in P1-07.",
     "Phase 0 is REPORT mode: the baseline (docs/spec/adr006-p0/conformance-baseline.json) records today's gaps and nothing fails on them. From hard_gate_phase onward a later phase turns the requirement into a CI gate.",
     "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners."
   ],
@@ -32,9 +33,20 @@
   },
   "named_conditions": {
     "authz-verifier-import": {
-      "source_matches": {
-        "pattern": "import\\s*\\{[^}]*\\b(?:verifyPlatformToken|verifyDelegationForExchange|createDelegationAuth)\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
-      }
+      "any_of": [
+        {
+          "source_matches": {
+            "pattern": "import\\s*\\{[^}]*\\b(?:verifyPlatformToken|verifyDelegationForExchange|createDelegationAuth|verifyAccessToken)\\b[^}]*\\}\\s*from\\s*[\"'](?:@policing-platform/authz|(?:\\.\\./)+packages/authz/src)[\"']"
+          }
+        },
+        {
+          "all_of": [
+            { "source_matches": { "pattern": "import\\s*\\{[^}]*\\bcreatePlatformTokenAuth\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']" } },
+            { "repo_file_matches": { "file": "packages/api-core/src/auth/platform-token-auth.ts", "pattern": "import\\s*\\{[^}]*\\bverifyAccessToken\\b[^}]*\\}\\s*from\\s*\"@policing-platform/authz\"" } },
+            { "repo_file_matches": { "file": "packages/api-core/src/auth/platform-token-auth.ts", "pattern": "\\bawait\\s+verifyAccessToken\\s*\\(" } }
+          ]
+        }
+      ]
     },
     "authz-signer-import": {
       "source_matches": {
@@ -49,8 +61,11 @@
     "authz-verifier-pinned": {
       "all_of": [
         { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "algorithms:\\s*\\[\\s*\"EdDSA\"\\s*\\]" } },
-        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\btyp:\\s*expectedTyp\\b" } },
-        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\bcreateRemoteJWKSet\\b" } }
+        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\btyp:\\s*DELEGATION_TOKEN_TYP\\b" } },
+        { "repo_file_matches": { "file": "packages/authz/src/delegation.ts", "pattern": "\\bcreateRemoteJWKSet\\b" } },
+        { "repo_file_matches": { "file": "packages/authz/src/access-token.ts", "pattern": "algorithms:\\s*\\[\\s*\"EdDSA\"\\s*\\]" } },
+        { "repo_file_matches": { "file": "packages/authz/src/access-token.ts", "pattern": "header\\.typ\\s*!==\\s*ACCESS_TOKEN_TYP\\b" } },
+        { "repo_file_matches": { "file": "packages/authz/src/access-token.ts", "pattern": "header\\.alg\\s*!==\\s*\"EdDSA\"\\s*\\|\\|\\s*typeof\\s+header\\.kid\\s*!==\\s*\"string\"" } }
       ]
     },
     "local-token-handling": {
@@ -125,7 +140,7 @@
       "id": "CF-TOKEN",
       "title": "Platform token verification (JWKS, EdDSA, typ)",
       "adr": ["D3", "D8"],
-      "statement": "The service verifies platform-api tokens only, through the @policing-platform/authz verifier (EdDSA pinned, explicit typ launch+jwt / dlg+jwt, keys from the platform JWKS) and accepts no locally minted token. The issuer (identity-postings) passes by minting with the authz EdDSA signer, publishing the JWKS and verifying with the same verifier.",
+      "statement": "The service verifies platform-api tokens only, through the @policing-platform/authz verifier (EdDSA pinned, explicit typ at+jwt / dlg+jwt, keys from the platform JWKS by kid; domains may reach it through api-core createPlatformTokenAuth, which calls authz verifyAccessToken) and accepts no locally minted token. The issuer (identity-postings) passes by minting with the authz EdDSA signer, publishing the JWKS and verifying with the same verifier.",
       "applies_to": { "tiers": ["platform", "core", "domain", "read"], "languages": ["ts", "python"] },
       "hard_gate_phase": 1,
       "gate_rationale": "Migration phase 1 (Single sign-on): every domain accepts only platform tokens.",

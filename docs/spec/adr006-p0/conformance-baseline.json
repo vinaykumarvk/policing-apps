@@ -81,8 +81,14 @@
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/dopams-api/src/ai-signoff-audit.ts:14",
+            "apps/dopams-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -98,7 +104,7 @@
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "fail",
         "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "dopams"
@@ -143,8 +149,14 @@
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/forensic-api/src/ai-signoff-audit.ts:14",
+            "apps/forensic-api/src/middleware/auth.ts:3",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -160,7 +172,7 @@
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "fail",
         "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "forensic"
@@ -201,9 +213,13 @@
         },
         "CF-TOKEN": {
           "evidence": [
-            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer"
+            "apps/platform-api/src/auth/delegation-routes.ts:17",
+            "apps/platform-api/src/auth/gateway-env.ts:8",
+            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
+            "packages/authz/src/access-token.ts:258",
+            "packages/authz/src/access-token.ts:264"
           ],
-          "reason": "Issuer does not use all of the authz signer, buildJwks and the pinned authz verifier."
+          "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -219,7 +235,7 @@
         "CF-NO-CROSS-DB": "unknown",
         "CF-NO-LOCAL-LOGIN": "n/a",
         "CF-SCOPE": "pass",
-        "CF-TOKEN": "fail",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "identity-postings"
@@ -319,8 +335,14 @@
           "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/kavach-api/src/auth/session.ts:20",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258",
+            "packages/authz/src/access-token.ts:264"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -336,7 +358,7 @@
         "CF-NO-CROSS-DB": "fail",
         "CF-NO-LOCAL-LOGIN": "fail",
         "CF-SCOPE": "pass",
-        "CF-TOKEN": "fail",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "kavach"
@@ -429,8 +451,14 @@
           "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/social-media-api/src/ai-signoff-audit.ts:14",
+            "apps/social-media-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -446,7 +474,7 @@
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "fail",
         "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "social-media"
@@ -496,10 +524,10 @@
       "unknown": 2
     },
     "CF-TOKEN": {
-      "fail": 5,
+      "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 0,
-      "pass": 0,
+      "pass": 5,
       "unknown": 2
     },
     "CF-TRACE": {
