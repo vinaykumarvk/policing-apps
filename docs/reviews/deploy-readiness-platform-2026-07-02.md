@@ -353,3 +353,34 @@ Runbook: `deploy/kavach-cloudrun/RUNBOOK.md` §6–§7. Code: `main` at `f4e1ba0
 6. **PUBLIC CONNECT** stays on the live domain DBs, so any login on the instance (now including the KAVACH runtime logins, which are members of `ai_signoff_runtime`) can connect. Revoke it once the set of legitimate logins per DB is confirmed.
 
 **Later 2026-12-08: AM-MFA-SWITCH** (`4c7d432`, operator decision). platform-api-00014-fim runs `PLATFORM_MFA_MODE=otp` with `PLATFORM_OTP_USERS=dopams.operator,forensic.analyst,intel.analyst,io.officer` and the default fixed code (000000). Listed users may sign in with password + 000000; everyone else, and every platform admin even if listed, needs their authenticator. Verified on a no-traffic tag: platform-admin + 000000 → 401, + authenticator code → 200; wrong password + 000000 → 401. platform-web-00011-rer shows the "Authenticator / OTP code" label. To switch back: `--update-env-vars PLATFORM_MFA_MODE=authenticator`.
+
+## Addendum 2026-12-09/10 — ADR-006 Phase 1 (single sign-on) cutover and P1-09 drops
+
+Runbook: `docs/spec/adr006-p1/deploy-runbook.md`. Project `policing-apps`, region `asia-southeast1`.
+
+**Cutover revision.** The runbook's `ab9bf42` predates main's live changes (AM-MFA-SWITCH, KAVACH Cloud Run adaptation,
+UI proxy Host fix), so steps 1–4 were built from branch `adr006-p1-cutover` = main `73c775b` + Phase 1 through
+`ab9bf42` + two deploy fixes found here (no drop migrations):
+- `e8ff773` domain UIs: `VITE_PLATFORM_WEB_URL` / `VITE_PLATFORM_API_URL` build args (bundles otherwise send users to
+  `http://localhost:8088`); `cloudbuild-frontend.yaml` passes `https://police-case-history.adssoftek.com`.
+- `98a2085` kavach-ui image: copies `packages/shared/src/platform-session.ts` (build failed without it).
+The KAVACH basemap `ap.pmtiles` was taken from the live kavach-ui image (sha256 matches the pinned `.sha256`).
+
+| Step | Result |
+|---|---|
+| 1 platform-api | `platform-api-00017-waz`; `PLATFORM_APP_ORIGINS` (police-dopams/-forensic/-smmt/-case-history) and `PLATFORM_COOKIE_DOMAIN=.adssoftek.com` via `--update-env-vars`; migrations `007_platform_app_role`, `008_platform_session` applied. platform-web `platform-web-00014-diy`. |
+| 2 role import | dopams 2, forensic 1, social-media 2 matched roles applied. 32 active domain users unmatched (DOPAMS 3, Forensic 1, SM 28; seed/demo personas, no platform user, no access before either) — operator decision: leave as is. **Runbook gap:** no `platform_app_role` rows existed for `kavach`; the 8 active platform users were granted their pre-cutover KAVACH delegation roles (persona template + active postings), `granted_by='adr006-p1 cutover: …'`. |
+| 3 APIs | dopams-api-00043-kap, forensic-api-00022-kij, social-media-api-00027-tid (P1-05 `*_password_hash_nullable` applied), kavach-api-00002-fub. Health 200; no token → 401 TOKEN_MISSING; forged → TOKEN_INVALID. |
+| 4 UIs | dopams-ui-00020-jof, forensic-ui-00009-zay, social-media-ui-00012-vid, kavach-ui-00002-gih; bundles reference the platform-web origin; custom domains 200. |
+| 5 backup | `gs://policing-apps-adr006-backups/adr006-p1-09/20261209T204129Z/` (private bucket, public access prevention): data + schema dumps of every dropped table and `user_account`, checksums verified. |
+| 6 drops | Built from main `98a2085`: dopams-api-00045-hir (`071`), forensic-api-00024-quq (`052`), social-media-api-00029-tux (`074`) migrated at start; KAVACH runs migrations from the operator machine as `kavach_migrator` (Cloud Run start command skips them) → `016_drop_session_revocation` applied. Verified: session tables absent, 0 of 9 credential columns left, `user_account`/`role`/`user_role` and `kavach.rate_limit_counter` kept; conformance `--enforce CF-TOKEN,CF-NO-LOCAL-LOGIN` OK. |
+
+Approval for the irreversible step: the operator (repository owner) approved the full run including the drops on
+2026-12-10 and chose to proceed without a recorded browser sign-in; no end-user sign-in had been observed in the
+request logs at drop time. Automated checks could not sign in (the bootstrap admin password secret no longer matches
+the live admin). **First real sign-in still to be confirmed.**
+
+Rollback now: code may go back only to the step-3 cutover revisions above (they run without the dropped objects);
+anything older needs the step-5 backup restored first. Pre-cutover revisions: platform-api-00014-fim,
+platform-web-00011-rer, dopams-api-00042-9vw, forensic-api-00021-9zq, social-media-api-00026-bfz,
+kavach-api-00001-c4s, dopams-ui-00017-hoy, forensic-ui-00006-sir, social-media-ui-00009-bet, kavach-ui-00001-mn8.
