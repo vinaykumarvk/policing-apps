@@ -136,3 +136,17 @@ The new dropped-table rule (below) clears these as soon as P1-09's drop migratio
 - (a) **CF-TOKEN:** a version-bumped catalogue amendment of conformance.json, lifting G-P1-001 for this change only. `authz-verifier-import` would also accept `createPlatformTokenAuth` from `@puda/api-core` and `verifyAccessToken` from authz. `authz-verifier-pinned` would read `packages/authz/src/access-token.ts` (`algorithms: ["EdDSA"]` at :264, `ACCESS_TOKEN_TYP` typ check, JWKS by kid) instead of the removed launch marker. Alternatively, accept that CF-TOKEN stays red until a later phase and amend p1-08.sh.
 - (b) **CF-NO-LOCAL-LOGIN for dopams, forensic and social-media:** an oracle amendment that moves this enforce item (and the "control: unmodified copy" probe, which enforces both rules on dopams) to after P1-09, or runs P1-09 before P1-08's enforce gate. The CI step would then land, or start passing, with P1-09.
 - (c) **The 8 out-of-scope script test failures:** let P1-08, or a P1-07 follow-up, regenerate `inventory.json` with its generator and retarget the Phase 0 inventory fact tests. Delete `sso-scrub-csp.test.mjs` under G-P1-004, since it covers the removed `#sso` scrub. The 3 Phase 0 conformance tests follow decision (a).
+
+### Operator decision on B-P1-08-1 (2026-12-09): options (a), (b) and (c) accepted
+
+- **(a) CF-TOKEN, catalogue amendment 1.1.0.** Committed by the operator as "adr006-p1 catalogue amendment (operator): …"; `catalogue.lock.json` re-locked at 1.1.0.
+  - `authz-verifier-import` also accepts authz `verifyAccessToken`, or api-core `createPlatformTokenAuth` when `packages/api-core/src/auth/platform-token-auth.ts` imports and awaits authz `verifyAccessToken`.
+  - `authz-verifier-pinned` requires the access-token verifier's pins: `algorithms: ["EdDSA"]`, a `header.alg`/`header.kid` check and `header.typ !== ACCESS_TOKEN_TYP`. For the delegation verifier it requires `typ: DELEGATION_TOKEN_TYP` in place of the removed `expectedTyp` marker.
+  - Negative controls confirmed by fixture tests: removing the typ check, unpinning EdDSA, or api-core not calling `verifyAccessToken` each turn CF-TOKEN to fail. CF-TOKEN now passes for dopams, forensic, social-media, kavach and identity-postings.
+  - `frozen_guard` (oracle amendment) allows changes to `conformance.json` and `catalogue.lock.json` only in commits with that subject and only with a `catalogue_version` bump.
+- **(b) CF-NO-LOCAL-LOGIN moves to P1-09.** `p1-08.sh` now only requires that the rule's remaining evidence is session-table migrations. Its control run adds a scratch-only drop migration to the copied tree. `p1-09.sh` enforces CF-TOKEN and CF-NO-LOCAL-LOGIN on all four domains, checks that the conformance baseline and inventory are current, and runs `node --test scripts/__tests__`.
+- **(c) Stale script tests.**
+  - `docs/spec/adr006-p0/inventory.json` was regenerated with `scripts/adr006-inventory.mjs`. Its tests now assert the post-Phase-1 facts: no per-app `src/auth.ts`, no local token minting or domain login routes, and ADR Context items 1 and 5 reported as no longer holding.
+  - `scripts/__tests__/sso-scrub-csp.test.mjs` was deleted, since the `#sso` scrub it covered was removed in P1-07.
+  - The three Phase 0 conformance tests were updated for catalogue 1.1.0.
+  - Not changed: the `nginx.conf` and `apps/kavach-ui/nginx.conf` CSPs still list the `sha256-` hash of the removed inline scrub script. This is harmless, but it is a follow-up.

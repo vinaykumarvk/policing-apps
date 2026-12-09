@@ -15,6 +15,11 @@ for a in dopams forensic social-media kavach; do
 done
 changed_grants="$(changed apps/kavach-api/migrations-grants)"; [ -z "$changed_grants" ] || grn "kavach grants.sql edited (allowed in P1-09)"
 assert forbidden dopams forensic social-media kavach
+# Operator decision B-P1-08-1 (b): CF-NO-LOCAL-LOGIN is enforced here, once the drop migrations exist.
+run "conformance enforce CF-TOKEN,CF-NO-LOCAL-LOGIN on the four domains" node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach
+run "conformance baseline regenerated after the drops (--baseline --check)" node scripts/check-platform-conformance.mjs --baseline --check
+run "inventory.json regenerated (adr006-inventory --check)" node scripts/adr006-inventory.mjs --check
+run "node --test scripts/__tests__" sh -c 'node --test scripts/__tests__/*.test.mjs'
 COLS="password_hash tokens_revoked_before mfa_enabled mfa_secret_enc mfa_backup_codes_enc mfa_enrolled_at failed_login_attempts locked_until last_failed_login"
 if pg_up; then
   for a in dopams forensic social-media kavach; do migrate_app $a "${a//-/_}"; done

@@ -26,7 +26,7 @@ gate_policy_source: "Operator instruction 2026-12-07 (all gates automatic) appli
 pipeline: "docs/spec/pipeline-adr006-p1/"
 builds_on:
   - "docs/spec/adr006-p0/conformance-baseline.json (dopams, forensic, social-media, kavach: CF-TOKEN fail, CF-NO-LOCAL-LOGIN fail)"
-  - "packages/api-integrations/src/platform-catalogue/conformance.json (rules CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE; frozen by catalogue.lock.json, NOT edited in Phase 1)"
+  - "packages/api-integrations/src/platform-catalogue/conformance.json (rules CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE; frozen by catalogue.lock.json; edited in Phase 1 only by the operator amendment to catalogue 1.1.0 for B-P1-08-1 (a), 2026-12-09)"
   - "scripts/check-platform-conformance.mjs (Phase 0 report mode; Phase 1 adds an enforce mode)"
 
 baseline:
@@ -362,7 +362,7 @@ phases:
       - "docs/spec/adr006-p0/conformance-baseline.json"
     generated_tests:
       - "Contract test above"
-      - "Enforce mode: fixture tree with a local /login route -> exit 1; unmodified repo -> exit 0 for CF-TOKEN (CF-NO-LOCAL-LOGIN may still fail on kavach 015 until P1-09; the oracle runs CF-NO-LOCAL-LOGIN only for dopams, forensic, social-media here)"
+      - "Enforce mode: fixture tree with a local /login route -> exit 1; unmodified repo -> exit 0 for CF-TOKEN (under catalogue 1.1.0, B-P1-08-1 (a)). CF-NO-LOCAL-LOGIN is enforced on the four domains in P1-09 (B-P1-08-1 (b)); here its only remaining evidence may be the session-table migrations P1-09 drops"
     review_criteria:
       - "node --test scripts/__tests__ green; platform-api vitest green"
     exit_criteria_command: "bash docs/spec/pipeline-adr006-p1/checks/p1-08.sh"

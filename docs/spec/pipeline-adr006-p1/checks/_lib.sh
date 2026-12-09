@@ -57,7 +57,17 @@ oracle_guard(){
 }
 # G-P1-001 frozen catalogues; G-P1-002 existing migrations never edited (kavach grants.sql only in P1-09).
 frozen_guard(){
-  [ -z "$(changed "$CAT")" ] && grn "platform catalogues untouched (G-P1-001)" || red "platform catalogue files changed (G-P1-001)"
+  # Exception (operator decision B-P1-08-1 (a), 2026-12-09): conformance.json + catalogue.lock.json may change, and only
+  # in commits whose subject starts "adr006-p1 catalogue amendment (operator):" that bump catalogue_version.
+  local cf c badc=""
+  cf="$(changed "$CAT" | grep -vxE "$CAT/(conformance\.json|catalogue\.lock\.json)")"
+  [ -z "$cf" ] && grn "platform catalogues untouched except the operator conformance amendment (G-P1-001)" || red "platform catalogue files changed (G-P1-001): $cf"
+  git diff --quiet HEAD -- "$CAT" && [ -z "$(git ls-files --others --exclude-standard -- "$CAT")" ] || red "uncommitted platform catalogue edits (G-P1-001)"
+  for c in $(git log --format=%H "$BASE"..HEAD -- "$CAT"); do git log -1 --format=%s "$c" | grep -q '^adr006-p1 catalogue amendment (operator):' || badc="$badc $c"; done
+  [ -z "$badc" ] && grn "catalogue changed only by operator amendments" || red "catalogue changed outside an operator amendment:$badc"
+  if [ -n "$(changed "$CAT")" ]; then
+    [ "$(git show "$BASE:$CAT/catalogue.lock.json" | node -pe 'JSON.parse(require("fs").readFileSync(0)).catalogue_version')" != "$(node -pe "require('./$CAT/catalogue.lock.json').catalogue_version")" ] && grn "catalogue_version bumped for the amendment" || red "catalogue changed without a catalogue_version bump"
+  fi
   run "catalogue freeze check" node scripts/check-platform-catalogue.mjs
   local edited; edited="$(git diff --name-only --diff-filter=MDR "$BASE" -- 'apps/*/migrations/*.sql' 'apps/platform-api/src/migrations/*.sql')"
   [ -z "$edited" ] && grn "no existing migration edited/deleted (G-P1-002)" || red "existing migrations edited: $edited"
