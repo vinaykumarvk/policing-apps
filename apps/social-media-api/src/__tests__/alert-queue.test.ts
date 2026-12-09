@@ -107,16 +107,23 @@ describe("Social Media API — Alert Queue & False Positive (FR-07, FR-10)", () 
       // Find an existing alert to mark as false positive
       // AM-PPB005: an AI draft alert refuses every action until its classification is signed off — pick a normal one
       const listRes = await authInject(app, token, "GET", "/api/v1/alerts?limit=200");
-      const alerts = JSON.parse(listRes.payload).alerts.filter((a: { is_ai_draft?: boolean }) => a.is_ai_draft !== true);
+      const terminal = ["CONVERTED_TO_CASE", "CLOSED_NO_ACTION", "FALSE_POSITIVE", "DISMISSED", "CLOSED"];
+      const alerts = JSON.parse(listRes.payload).alerts.filter(
+        (a: { is_ai_draft?: boolean; state_id?: string }) => a.is_ai_draft !== true && !terminal.includes(a.state_id ?? ""),
+      );
       if (alerts.length === 0) return; // skip if no seed alerts
 
-      const alertId = alerts[0].alert_id;
-      // Skip if already FALSE_POSITIVE
-      if (alerts[0].state_id === "FALSE_POSITIVE") return;
-
-      const res = await authInject(app, token, "POST", `/api/v1/alerts/${alertId}/false-positive`, {
-        reason: "Integration test: confirmed false positive",
-      });
+      // Test files share one database and run in parallel: another file can mark the chosen alert between the list
+      // and this POST. Only that race (400 ALREADY_FALSE_POSITIVE) moves on to the next eligible alert.
+      let alertId = "";
+      let res = undefined as unknown as Awaited<ReturnType<typeof authInject>>;
+      for (const candidate of alerts.slice(0, 10)) {
+        alertId = candidate.alert_id;
+        res = await authInject(app, token, "POST", `/api/v1/alerts/${alertId}/false-positive`, {
+          reason: "Integration test: confirmed false positive",
+        });
+        if (!(res.statusCode === 400 && JSON.parse(res.payload).error === "ALREADY_FALSE_POSITIVE")) break;
+      }
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.payload);
       expect(body.success).toBe(true);

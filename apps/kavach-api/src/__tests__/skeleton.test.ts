@@ -9,8 +9,7 @@ import { createDelegationStore } from "../auth/delegation-store";
 import { apiReadiness } from "../health/api-readiness";
 import { buildKavachApp } from "../app";
 import { createMemoryObjectStore } from "../storage/object-store";
-import { createKavachSession } from "../auth/session";
-import { buildTestApp, GUNTUR, platformKeys, testConfig, testDb } from "./helpers";
+import { accessCookie, buildTestApp, GUNTUR, platformKeys, testConfig, testDb } from "./helpers";
 import { cctnsQueryDb, stubGateway } from "../../test/helpers/query-env";
 
 describe("config (FR-004 §4.1)", () => {
@@ -59,7 +58,7 @@ describe("readiness (FR-004 §4.6)", () => {
     const kavach = new Pool({ connectionString: testDb().apiUrl, max: 2 });
     const gw = stubGateway((t, p) => kavach.query(t, p), () => ({ status: 500 }));
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: sim.query }), {
-      logger: false, rateLimitNamespace: randomUUID(), jwks: null, llmProvider: gw.llm, session: createKavachSession({ secret: new Uint8Array(32) }),
+      logger: false, rateLimitNamespace: randomUUID(), jwks: null, llmProvider: gw.llm,
       objectStore: createMemoryObjectStore(), // FR-005 §4.6: object_store is a critical check (P14)
     });
     const ok = await app.inject({ method: "GET", url: "/ready" });
@@ -70,7 +69,7 @@ describe("readiness (FR-004 §4.6)", () => {
     await kavach.end();
 
     const bad = testConfig({ queryDatabaseUrl: "postgres://nobody:wrong@127.0.0.1:1/none" });
-    const broken = await buildKavachApp(bad, { logger: false, rateLimitNamespace: randomUUID(), jwks: null, session: createKavachSession({ secret: new Uint8Array(32) }) });
+    const broken = await buildKavachApp(bad, { logger: false, rateLimitNamespace: randomUUID(), jwks: null });
     const r = await broken.inject({ method: "GET", url: "/ready" });
     expect(r.statusCode).toBe(503);
     // no MINIO_ENDPOINT in the test environment: the object store is down too (fail closed, no network call)
@@ -97,8 +96,8 @@ describe("audit hook (SU-AUDIT-WRITER, FR-004 §4.7; TS-AUDIT-01 mechanism)", ()
 
   it("one audit_event per response of an audited route: ALLOWED with actor + scope, DENIED for 401 (actor anonymous)", async () => {
     const user = `aud_${randomUUID().slice(0, 8)}`;
-    const token = await app.kavach.session.generateToken({ user_id: user, user_type: "PLATFORM_USER", roles: ["sp"], scopePaths: [GUNTUR], postings: [] });
-    expect((await app.inject({ method: "GET", url: "/api/v1/test/audited", headers: { cookie: `kavach_session=${token}` } })).statusCode).toBe(200);
+    const cookie = await accessCookie({ user_id: user, user_type: "PLATFORM_USER", roles: ["sp"], scopePaths: [GUNTUR], postings: [] });
+    expect((await app.inject({ method: "GET", url: "/api/v1/test/audited", headers: { cookie } })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: "/api/v1/test/audited" })).statusCode).toBe(401);
     await new Promise((r) => setTimeout(r, 100)); // onResponse runs after the reply
     const allowed = await owner.query(

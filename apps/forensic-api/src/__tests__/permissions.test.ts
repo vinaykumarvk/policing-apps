@@ -33,7 +33,7 @@ describe("Permissions — Unauthenticated access", () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/cases" });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.payload);
-    expect(body.error).toBe("AUTHENTICATION_REQUIRED");
+    expect(body.error.code).toBe("TOKEN_MISSING"); // ADR-006 P1-04 refusal shape
   });
 
   it("returns 401 for GET /api/v1/tasks/inbox without token", async () => {
@@ -53,19 +53,19 @@ describe("Permissions — Unauthenticated access", () => {
 });
 
 describe("Permissions — Invalid token", () => {
-  it("returns 401 for requests with an invalid session token (session cookie, PPB-003)", async () => {
+  it("returns 401 for requests with an invalid platform access token (pp_at_forensic cookie)", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/cases",
-      cookies: { forensic_auth: "invalid-token-value" },
+      cookies: { pp_at_forensic: "invalid-token-value" },
     });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.payload);
-    expect(body.error).toBe("INVALID_TOKEN");
+    expect(body.error.code).toBe("TOKEN_INVALID");
   });
 });
 
-describe("Permissions — Public routes remain accessible", () => {
+describe("Permissions — Public routes", () => {
   it("GET /health does not require auth", async () => {
     const res = await app.inject({ method: "GET", url: "/health" });
     expect(res.statusCode).toBe(200);
@@ -73,27 +73,11 @@ describe("Permissions — Public routes remain accessible", () => {
     expect(body.status).toBe("ok");
   });
 
-  it("POST /api/v1/auth/login does not require auth", async () => {
-    if (!dbReady) return;
-
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/login",
-      payload: {
-        username: SEED_USERS.examiner.username,
-        password: SEED_USERS.examiner.password,
-      },
-    });
-    expect(res.statusCode).toBe(200);
-  });
-
-  it("POST /api/v1/auth/logout does not require auth", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/logout",
-      payload: {},
-    });
-    expect(res.statusCode).toBe(200);
+  it("the retired login and logout routes are not public (no token -> 401)", async () => {
+    for (const url of ["/api/v1/auth/login", "/api/v1/auth/logout"]) {
+      const res = await app.inject({ method: "POST", url, payload: { username: SEED_USERS.examiner.username } });
+      expect(res.statusCode, url).toBe(401);
+    }
   });
 });
 

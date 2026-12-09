@@ -2,7 +2,25 @@
 // only the public JWK is ever exposed (PLATFORM_TOKEN_PUBLIC_KEYS). Nothing here is used by production code.
 import { randomUUID } from "node:crypto";
 import { SignJWT, exportJWK, generateKeyPair, type JWK, type JWTPayload } from "jose";
-import type { LaunchClaims } from "../delegation";
+import type { PostingClaim } from "../delegation";
+
+/**
+ * Payload of the retired FR-015 launch token (launch+jwt; removed from production by ADR-006 P1-07). Kept here only to
+ * build hostile fixtures: every verifier must refuse such a token.
+ */
+export interface LaunchClaims {
+  u: string;
+  d: string;
+  p: string;
+  t: string;
+  a: string;
+  e: number;
+  n: string;
+  j: string[];
+  postings: PostingClaim[];
+  at?: number;
+  sa?: "report_publish";
+}
 
 export interface TestKeyPair {
   kid: string;

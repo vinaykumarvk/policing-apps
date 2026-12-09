@@ -75,7 +75,7 @@
   background: var(--color-brand-soft);
 }
 
-/* ── SsoGate / full-page notices ── */
+/* ── Sign-in gate / full-page notices ── */
 .kv-gate {
   background: var(--color-bg);
   display: grid;

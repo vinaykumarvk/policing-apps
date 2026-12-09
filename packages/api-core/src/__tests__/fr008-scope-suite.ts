@@ -7,7 +7,7 @@
 // paths → legacy), TC-063 (AP session without paths → 403 SCOPE_NOT_RESOLVED), TC-064 / TC-065 (backfill).
 // Acceptance: AT-FR008-09, AT-FR008-12 (domain part).
 //
-// Sessions are real platform-SSO exchanges (FR-015 D-2): per-run Ed25519 keys, only the public JWK reaches the app.
+// Credentials are platform access tokens (ADR-006 D-P1-1): per-run Ed25519 keys, only the public JWK reaches the app.
 // Every fixture row/unit is created here with a random suffix and removed in afterAll; nothing else is touched.
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -16,13 +16,12 @@ import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { generateTestKeyPair, launchClaims, publicKeysJson, signLaunch, type TestKeyPair } from "../../../authz/src/__tests__/helpers";
+import { accessTokenCookieName } from "@policing-platform/authz";
+import { generateTestKeyPair, publicKeysJson, ssoSession, type TestKeyPair } from "../../../ai-signoff/src/testing/domain-fixtures";
 import { applyHierarchyBackfill, DEFAULT_HIERARCHY_FILES, DEFAULT_ORG_UNIT_MAP, loadNodePaths, readOrgUnitMap } from "../migrations/hierarchy-backfill";
 import type { QueryFn } from "../types";
 
 type AppId = "dopams" | "forensic" | "social-media";
-/** Session cookie of each domain app (createAuthMiddleware cookieName). */
-const SESSION_COOKIE: Record<AppId, string> = { dopams: "dopams_auth", forensic: "forensic_auth", "social-media": "sm_auth" };
 
 export interface ScopeSuiteConfig {
   appId: AppId;
@@ -30,7 +29,8 @@ export interface ScopeSuiteConfig {
   query: QueryFn;
   pool: Pool;
   dbReady: boolean;
-  getAuthToken: (app: FastifyInstance, username: string, password: string) => Promise<string>;
+  /** Default test token (non-AP tenant, no nodes: the legacy unit filter). */
+  getAuthToken: (app: FastifyInstance, username: string) => Promise<string>;
   /** dopams/forensic: organization_unit.code is the map key; social-media has no code column (unit_id is the key) */
   unitKey: "code" | "unit_id";
   entity: {
@@ -47,7 +47,6 @@ export interface ScopeSuiteConfig {
   };
 }
 
-const SSO = "/api/v1/auth/platform-sso";
 const P = {
   GNT1: "ap.rng_guntur.dst_2814.sdv_281401.cir_28140101.ps_28140001",
   GNT5: "ap.rng_guntur.dst_2814.sdv_281401.cir_28140102.ps_28140005",
@@ -98,22 +97,13 @@ export function runFr008ScopeSuite(cfg: ScopeSuiteConfig): void {
     return unitId;
   }
 
+  /** Platform access token for admin with scope {tenant, nodes: paths} (ADR-006 D-P1-1). */
   async function session(paths: readonly string[], tenant = "ap-police"): Promise<string> {
-    const token = await signLaunch(launchClaims({ a: appId, u: "admin", t: tenant, j: [...paths], postings: [] }), {
-      key: keys.privateKey,
-      kid: keys.kid,
-    });
-    const res = await app.inject({ method: "POST", url: SSO, payload: { token } });
-    expect(res.statusCode, res.body).toBe(200);
-    // AM-P05-M2 (P12): the session JWT travels only in the HttpOnly cookie (no token in the JSON body).
-    const cookie = String(res.headers["set-cookie"] ?? "").split(";")[0];
-    const eq = cookie.indexOf("=");
-    expect(eq, "platform-sso set no session cookie").toBeGreaterThan(0);
-    return decodeURIComponent(cookie.slice(eq + 1));
+    return ssoSession(app, keys, { appId, query: cfg.query, username: "admin", postings: [], nodes: [...paths], tenant });
   }
 
-  // PPB-003 (AM-PPB003): the domain apps accept the session only from their session cookie.
-  const get = (token: string, url: string) => app.inject({ method: "GET", url, cookies: { [SESSION_COOKIE[appId]]: token } });
+  // ADR-006 D-P1-2: the access token travels in the app's pp_at_<aud> cookie.
+  const get = (token: string, url: string) => app.inject({ method: "GET", url, cookies: { [accessTokenCookieName(appId)]: token } });
 
   async function visibleFixtures(token: string): Promise<FixtureKey[]> {
     const res = await get(token, cfg.entity.listUrl);
@@ -207,8 +197,8 @@ export function runFr008ScopeSuite(cfg: ScopeSuiteConfig): void {
       expect((await get(dgp, cfg.entity.singleUrl(rowIds.UNMAPPED!))).statusCode).toBe(200);
     });
 
-    it.skipIf(!cfg.dbReady)("TC-059 / TC-061 direct-login and non-AP tenant sessions without paths keep the legacy unit filter", async () => {
-      const direct = await cfg.getAuthToken(app, "admin", "password");
+    it.skipIf(!cfg.dbReady)("TC-059 / TC-061 non-AP tenant tokens without nodes keep the legacy unit filter", async () => {
+      const direct = await cfg.getAuthToken(app, "admin");
       expect(direct).toBeTruthy();
       const legacy = await visibleFixtures(direct);
       const kerala = await session([], "kerala-police");

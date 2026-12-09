@@ -40,7 +40,7 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createOidcAuth, createOidcRoutes, createAuthMiddleware, createConfigGovernanceRoutes, createIdempotencyMiddleware, createLdapAuth, createAuthRoutes as createSharedAuthRoutes, registerDirectLoginGate, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -95,7 +95,6 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   });
 
   // Apply stricter rate limits to mutation endpoints (POST/PUT/PATCH/DELETE).
-  // Auth login has its own even stricter limit set in auth.routes.ts.
   app.addHook("onRoute", (routeOptions) => {
     if (
       routeOptions.config?.rateLimit ||
@@ -155,8 +154,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
       ],
       components: {
         securitySchemes: {
-          // PPB-003 (AM-PPB003): sessions are cookie-only; a bearer is accepted only as a platform delegation token on /api/v1/ai-outputs*.
-          cookieAuth: { type: "apiKey", in: "cookie", name: "forensic_auth" },
+          // ADR-006 D-P1-2: platform access token (at+jwt, aud forensic) in the pp_at_forensic cookie or as a bearer.
+          cookieAuth: { type: "apiKey", in: "cookie", name: "pp_at_forensic" },
+          accessToken: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "platform access token (at+jwt)" },
           delegationToken: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "platform delegation token; /api/v1/ai-outputs* only" },
         },
       },
@@ -183,11 +183,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     return reply.code(statusCode).send({ error: code, message: err.message, statusCode });
   });
 
-  // FR-015 WP-4 (D-7): direct-login gate first — with AUTH_DIRECT_LOGIN off every /api/v1/auth/* credential route
-  // answers 403 DIRECT_LOGIN_DISABLED before auth or body parsing.
-  registerDirectLoginGate(app);
   // SU-DELEGATION-TOKEN createDelegationAuth (FR-012 §4.10): a platform delegation token is a credential on
-  // /api/v1/ai-outputs* only and is verified BEFORE the session middleware (which then skips that request).
+  // /api/v1/ai-outputs* only and is verified BEFORE the access-token middleware (which then skips that request).
   registerForensicDelegationAuth(app);
   registerAuthMiddleware(app);
   registerMfaEnforcement(app);
@@ -258,52 +255,6 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // Config governance routes
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });
   await registerConfigGovernanceRoutes(app);
-
-  // LDAP auth (conditionally enabled via env)
-  if (process.env.LDAP_URL) {
-    const ldapAuth = createLdapAuth({
-      url: process.env.LDAP_URL,
-      baseDn: process.env.LDAP_BASE_DN || "",
-      bindDn: process.env.LDAP_BIND_DN,
-      bindPassword: process.env.LDAP_BIND_PASSWORD,
-    }, query);
-    const auth = createAuthMiddleware({
-      cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
-      cookieName: "forensic_auth",
-      defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
-      queryFn: query,
-      cookieSameSite: "strict",
-      appId: "forensic",
-    });
-    const registerLdapAuthRoutes = createSharedAuthRoutes({ queryFn: query, auth, ldapAuth, ldapOnly: true });
-    await registerLdapAuthRoutes(app);
-  }
-
-  // OIDC routes (conditionally enabled via env)
-  if (process.env.OIDC_ISSUER_URL) {
-    const auth = createAuthMiddleware({
-      cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
-      cookieName: "forensic_auth",
-      defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
-      queryFn: query,
-      cookieSameSite: "strict",
-      appId: "forensic",
-    });
-    const oidc = createOidcAuth({
-      issuerUrl: process.env.OIDC_ISSUER_URL,
-      clientId: process.env.OIDC_CLIENT_ID || "forensic",
-      clientSecret: process.env.OIDC_CLIENT_SECRET,
-      redirectUri: process.env.OIDC_REDIRECT_URI || "http://localhost:3002/api/v1/auth/oidc/callback",
-      claimMapping: {
-        userId: process.env.OIDC_CLAIM_USER_ID,
-        userType: process.env.OIDC_CLAIM_USER_TYPE,
-        roles: process.env.OIDC_CLAIM_ROLES,
-        unitId: process.env.OIDC_CLAIM_UNIT_ID,
-      },
-    }, query);
-    const registerOidcRoutes = createOidcRoutes({ auth, oidc, omitTokenInBody: true }); // AM-P05-M2 cookie-only (P12-R4)
-    await registerOidcRoutes(app);
-  }
 
   return app;
 }

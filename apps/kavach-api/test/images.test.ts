@@ -3,8 +3,11 @@
 // container) + in-memory object store; the gateway's vision() is the shared api-core implementation with a scripted
 // provider that records the outbound payload (no network, no key). Images are generated synthetic files.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { SignJWT } from "jose";
+import { PLATFORM_TOKEN_ISSUER } from "@policing-platform/authz";
+import { ensureTestPlatformKey } from "@puda/api-core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { revealStorageKey } from "../src/images/storage-key";
@@ -266,9 +269,21 @@ describe("authorisation, read rule, rate limit, audit", () => {
     expect(await get(moved.cookie)).toBe(200);
     expect(await get((await login(qa, PERSONA["P-SP-GNT"])).cookie)).toBe(200);
     expect((await qa.app.inject({ method: "GET", url: "/api/v1/images/not-a-uuid", headers: { cookie: up.cookie } })).statusCode).toBe(400);
-    // security review S-9: an empty path in a session never widens the rule ('x' <@ '' is true in ltree)
-    const blank = await mintedSession(qa, "an_blank_scope", ["analyst"], [""]);
-    expect(await get(blank.cookie)).toBe(404);
+    // security review S-9: an empty path in a credential never widens the rule ('x' <@ '' is true in ltree). Since
+    // ADR-006 P1-06 the platform cannot mint one (schema: scope.nodes items minLength 1); a token carrying it anyway,
+    // signed with the trusted platform key, is refused by kavach-api before any route runs.
+    const { signingKey } = await ensureTestPlatformKey();
+    const nowS = Math.floor(Date.now() / 1000);
+    const blank = await new SignJWT({
+      preferred_username: "an_blank_scope", roles: ["analyst"], scope: { tenant: "ap-police", nodes: [""] }, postings: [],
+      sid: randomUUID(), auth_time: nowS - 60,
+    })
+      .setProtectedHeader({ alg: "EdDSA", typ: "at+jwt", kid: signingKey.kid })
+      .setIssuer(PLATFORM_TOKEN_ISSUER).setAudience("kavach").setSubject("sub-an_blank_scope")
+      .setIssuedAt(nowS).setExpirationTime(nowS + 300).setJti(randomUUID())
+      .sign(signingKey.key);
+    const refused = await qa.app.inject({ method: "GET", url: `/api/v1/images/${r.body.imageId}`, headers: { cookie: `pp_at_kavach=${blank}` } });
+    expect([refused.statusCode, refused.json().error?.code]).toEqual([401, "TOKEN_INVALID"]);
   });
 
   it("TC-006-19 rate limit: the 21st upload within 60 s → 429 RATE_LIMITED", async () => {

@@ -224,6 +224,24 @@ jobs:
       - name: Locale/usage check fixture tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-locales.test.mjs
 
+      # ADR-006 P0-05 freeze guardrail: code must not drift from the platform catalogues (services, events, HTTP
+      # allowlist) and catalogue files must not change without a catalogue.lock.json version bump.
+      - name: Platform catalogue freeze guardrail
+        run: npm run check:platform-catalogue
+
+      - name: ADR-006 inventory tests
+        run: node --test scripts/__tests__/adr006-inventory.test.mjs
+
+      - name: ADR-006 platform conformance tests
+        run: node --test scripts/__tests__/check-platform-conformance.test.mjs
+
+      # ADR-006 P1-08 identity gate: a domain that regains a local login, session or token fails the build.
+      - name: ADR-006 conformance enforce (single sign-on, no local login or token)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach
+
+      - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
+        run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
+
   kavach-static-checks:
     # AP KAVACH R3 (LLD FR-015 WP-7/WP-8, LLD FR-007 TC-007-01..05): published ports, TLS 1.3, no TimescaleDB (AM-CLOUDSQL-NOTSDB),
     # bundle compose lint, disk-encryption script logic. Static: nothing is started, no secrets needed.

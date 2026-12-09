@@ -1,9 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- FR-015 §2.5 (security review L-8): take the platform launch token out of the URL fragment before any
-         bundle script runs; the bundle reads window.__platformSso. CSP hash in nginx.conf (script-src). -->
-    <script>(function(){try{var h=new URLSearchParams(location.hash.slice(1));var s=h.get("sso"),d=h.get("dlg");if(s===null&&d===null)return;window.__platformSso={sso:s,dlg:d};h.delete("sso");h.delete("dlg");var r=h.toString();history.replaceState(null,"",location.pathname+location.search+(r?"#"+r:""));}catch(e){}})();</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Forensic Lab — Digital Forensics Platform</title>

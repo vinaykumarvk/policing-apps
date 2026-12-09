@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://puda.local/platform-catalogue/conformance.schema.json",
+  "title": "ADR-006 platform conformance contract",
+  "description": "What 'belongs to the platform' means (ADR-006 D3 identity, D6 data, D7 chassis, D8 contracts) as requirements with static detection rules evaluated by scripts/check-platform-conformance.mjs, and the ADR-006 migration phase that turns each into a hard gate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalogue", "notes", "results", "roles", "scan", "database_env_owners", "named_conditions", "requirements", "external_contract"],
+  "properties": {
+    "catalogue": { "type": "string", "const": "adr006.conformance" },
+    "notes": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 10 } },
+    "results": {
+      "description": "Meaning of each result value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pass", "fail", "n/a", "unknown"],
+      "properties": {
+        "pass": { "type": "string", "minLength": 10 },
+        "fail": { "type": "string", "minLength": 10 },
+        "n/a": { "type": "string", "minLength": 10 },
+        "unknown": { "type": "string", "minLength": 10 }
+      }
+    },
+    "roles": {
+      "description": "Role name -> catalogue service ids holding that role (e.g. the only token issuer, ADR-006 D3).",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/kebab" },
+      "additionalProperties": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/kebab" } }
+    },
+    "scan": {
+      "description": "Which files of a service's in-repo backend directory the rules look at.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["backend_dir_pattern", "include_dirs", "extensions", "exclude_pattern"],
+      "properties": {
+        "backend_dir_pattern": { "type": "string", "minLength": 1 },
+        "include_dirs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "extensions": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^\\.[a-z]+$" } },
+        "exclude_pattern": { "type": "string", "minLength": 1 }
+      }
+    },
+    "database_env_owners": {
+      "description": "Database URL env var prefix -> owning catalogue service (ADR-006 D6). Bare DATABASE_URL is unowned and never decides.",
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*_$" },
+      "additionalProperties": { "$ref": "#/$defs/kebab" }
+    },
+    "named_conditions": {
+      "description": "Reusable conditions referenced from rules with {ref: <name>}.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/kebab" },
+      "additionalProperties": { "$ref": "#/$defs/condition" }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 8,
+      "items": { "$ref": "#/$defs/requirement" }
+    },
+    "external_contract": {
+      "description": "How services in external repositories (Python: IQW, Knowledge) are held to the same requirements (ADR-006 D7, D8).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applies_to", "verified_by", "baseline_result", "reason"],
+      "properties": {
+        "applies_to": { "type": "string", "const": "origin.kind == external-repo" },
+        "verified_by": { "type": "string", "minLength": 10 },
+        "baseline_result": { "type": "string", "const": "unknown" },
+        "reason": { "type": "string", "minLength": 10 }
+      }
+    }
+  },
+  "$defs": {
+    "kebab": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+    "cfId": { "type": "string", "pattern": "^CF-[A-Z]+(-[A-Z]+)*$" },
+    "result": { "type": "string", "enum": ["pass", "fail", "n/a", "unknown"] },
+    "pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern"],
+      "properties": {
+        "pattern": { "type": "string", "minLength": 1 },
+        "flags": { "description": "Extra JS RegExp flags (g is always added).", "type": "string", "pattern": "^[imsu]*$" },
+        "files": { "description": "Regex on the service-relative path; default ^src/.", "type": "string", "minLength": 1 }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "ref": { "$ref": "#/$defs/kebab" },
+        "source_matches": { "$ref": "#/$defs/pattern" },
+        "repo_file_matches": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "pattern"],
+          "properties": {
+            "file": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$" },
+            "pattern": { "type": "string", "minLength": 1 }
+          }
+        },
+        "has_role": { "$ref": "#/$defs/kebab" },
+        "event_producer_of": { "description": "Topic name from events.json, or * for any topic.", "type": "string", "minLength": 1 },
+        "database_env": { "type": "string", "enum": ["foreign", "own_only"] },
+        "all_of": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } },
+        "any_of": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/condition" } },
+        "not": { "$ref": "#/$defs/condition" }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "result", "reason"],
+      "properties": {
+        "when": { "$ref": "#/$defs/condition" },
+        "result": { "$ref": "#/$defs/result" },
+        "reason": { "type": "string", "minLength": 10 }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "adr", "statement", "applies_to", "hard_gate_phase", "gate_rationale", "detection", "external_obligation"],
+      "properties": {
+        "id": { "$ref": "#/$defs/cfId" },
+        "title": { "type": "string", "minLength": 3 },
+        "adr": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^D[1-8]$" } },
+        "statement": { "type": "string", "minLength": 20 },
+        "applies_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tiers", "languages"],
+          "properties": {
+            "tiers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "enum": ["platform", "core", "domain", "read"] } },
+            "languages": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "enum": ["ts", "python"] } }
+          }
+        },
+        "hard_gate_phase": { "type": "integer", "minimum": 1, "maximum": 7 },
+        "gate_rationale": { "type": "string", "minLength": 10 },
+        "detection": {
+          "description": "Evaluated per service: not_applicable_when -> n/a; otherwise the first rule whose condition holds decides; otherwise the fallback. Rules never default to pass on missing evidence.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rules", "otherwise"],
+          "properties": {
+            "not_applicable_when": { "$ref": "#/$defs/condition" },
+            "rules": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/rule" } },
+            "otherwise": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["result", "reason"],
+              "properties": {
+                "result": { "type": "string", "enum": ["fail", "unknown"] },
+                "reason": { "type": "string", "minLength": 10 }
+              }
+            }
+          }
+        },
+        "external_obligation": { "description": "What a non-Node (external repo) service must do to meet this requirement.", "type": "string", "minLength": 10 }
+      }
+    }
+  }
+}

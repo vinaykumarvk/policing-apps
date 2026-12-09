@@ -1,0 +1,9 @@
+{
+  "catalogue_version": "1.1.0",
+  "files": {
+    "conformance.json": "996f806da9ade9d0fc98d0e7e57f25b8bf09f49a1d6f435a8102308addbb70b6",
+    "events.json": "769cd31463f6f776bad6a47c7cccd2eb909d483ec67335ff49bd2f0533767c49",
+    "http-allowlist.json": "7e8d9eef71ef33cec1b6c1c1a748915084ba5a330422a7167dc691e985106c93",
+    "services.json": "ac380fcc48abc6265c35caea548725d4948f6d0dd877ae71b8f118096adad1cb"
+  }
+}

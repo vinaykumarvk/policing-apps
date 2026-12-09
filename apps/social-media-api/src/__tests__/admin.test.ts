@@ -1,6 +1,6 @@
 /**
  * Integration tests for Social Media API admin routes.
- * Covers: list users, create user, role assignment (via @puda/api-core createAdminRoutes).
+ * Covers: list users, retired user creation, role assignment (via @puda/api-core createAdminRoutes).
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { buildTestApp, getAuthToken, authInject, isDatabaseReady, SEED_USERS, NON_EXISTENT_UUID } from "../test-helpers";
@@ -38,14 +38,13 @@ describe("Social Media API — Admin", () => {
     expect(body.users.length).toBeGreaterThanOrEqual(1);
   });
 
-  it.skipIf(!DB_READY)("POST /api/v1/users with weak password returns 400", async () => {
+  // ADR-006 P1-07: local account creation is retired (users exist only in platform-api, D-P1-4 / D-P1-8).
+  it.skipIf(!DB_READY)("POST /api/v1/users is no longer served", async () => {
     const res = await authInject(app, token, "POST", "/api/v1/users", {
-      username: "weakpwuser",
-      password: "short",
-      fullName: "Weak PW User",
+      username: "newuser",
+      fullName: "New User",
     });
-    // Schema validation requires minLength 12 for password, so 400
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(404);
   });
 
   it.skipIf(!DB_READY)("PUT /api/v1/users/:id/role with non-existent user returns 404", async () => {

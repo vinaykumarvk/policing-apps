@@ -1,0 +1,22 @@
+-- ADR-006 P1-09, decision D-P1-6: drop kavach-api's local logout deny-list.
+--
+-- IRREVERSIBLE. This migration destroys data. It cannot be undone by another migration; the only way back is a restore
+-- from the pre-deploy backup below. Forward-only and idempotent (DROP ... IF EXISTS).
+--
+-- Dropped table:
+--   kavach.session_revocation   (015 shared_auth_state_ppb002: PPB-002 per-jti logout deny-list; its index
+--                                ix_session_revocation_expires goes with it)
+-- Kept: kavach.rate_limit_counter (015; the shared @fastify/rate-limit store is still in use).
+-- The matching runtime grant is removed from migrations-grants/grants.sql in the same change (that file is re-applied
+-- after the migrations on every run).
+--
+-- Precondition: the ADR-006 P1-06 code (kavach-api accepts platform access tokens only and keeps no deny-list) is live
+-- on EVERY kavach-api revision serving traffic, together with the P1-05 domain APIs and the P1-07 UIs. An older
+-- revision still reads this table. Follow docs/spec/adr006-p1/deploy-runbook.md; this file is its last step.
+--
+-- Backup, run by the operator immediately before deploy (migrator login; the URL comes from the env, never the
+-- command line), then copy the file to the deployment's backup bucket:
+--   pg_dump "$KAVACH_MIGRATOR_DATABASE_URL" --data-only -t kavach.session_revocation -f kavach-session_revocation.sql
+--   gcloud storage cp kavach-session_revocation.sql "gs://$BACKUP_BUCKET/adr006-p1-09/$(date -u +%Y%m%dT%H%M%SZ)/"
+
+DROP TABLE IF EXISTS kavach.session_revocation;

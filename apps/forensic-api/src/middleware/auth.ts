@@ -1,78 +1,75 @@
-import { createAuthMiddleware } from "@puda/api-core";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
+import { createPlatformTokenAuth, platformJwksFromEnv, usernameMappedUpsertActor } from "@puda/api-core";
 import { query } from "../db";
 
 export type { AuthPayload } from "@puda/api-core";
 
-const auth = createAuthMiddleware({
-  cookieOnly: true, // PPB-003 (AM-PPB003): session JWT from the cookie only; Authorization: Bearer -> 401 SESSION_COOKIE_REQUIRED
-  cookieName: "forensic_auth",
-  cookieSameSite: "strict", // AM-P05-M2: same-origin UI behind a /api proxy; HttpOnly, Secure in production
-  defaultDevSecret: "forensic-dev-secret-DO-NOT-USE-IN-PRODUCTION",
-  queryFn: query,
-  appId: "forensic",
-});
-
-export const verifyToken = auth.verifyToken;
-export const generateToken = auth.generateToken;
-export const setAuthCookie = auth.setAuthCookie;
-export const clearAuthCookie = auth.clearAuthCookie;
-export const checkTokenRevocation = auth.checkTokenRevocation;
-export const revokeToken = auth.revokeToken;
-export const revokeAllUserTokens = auth.revokeAllUserTokens;
-
-export function registerAuthMiddleware(app: FastifyInstance) {
-  auth.register(app);
-}
-
-// Step-up authentication for sensitive operations
-const STEPUP_ACTIONS = ["evidence_delete", "purge_approve", "data_export", "config_change", "report_publish", "admin_action"];
-const STEPUP_VALIDITY_MINUTES = 15;
-
-export async function requireStepUp(
-  userId: string,
-  actionType: string,
-): Promise<{ valid: boolean; sessionId?: string }> {
-  if (!STEPUP_ACTIONS.includes(actionType)) {
-    return { valid: true };
-  }
-
-  const result = await query(
-    `SELECT session_id FROM stepup_session
-     WHERE user_id = $1 AND action_type = $2 AND expires_at > NOW()
-     ORDER BY verified_at DESC LIMIT 1`,
-    [userId, actionType],
-  );
-
-  if (result.rows.length > 0) {
-    return { valid: true, sessionId: result.rows[0].session_id };
-  }
-  return { valid: false };
-}
-
-export async function createStepUpSession(
-  userId: string,
-  actionType: string,
-): Promise<string> {
-  const result = await query(
-    `INSERT INTO stepup_session (user_id, action_type, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '1 minute' * $3)
-     RETURNING session_id`,
-    [userId, actionType, STEPUP_VALIDITY_MINUTES],
-  );
-  return result.rows[0].session_id;
-}
-
-// ── FR-14: MFA Step-up Enforcement for Privileged Operations ──
+/** Public paths: health probes only. Every other route needs a platform access token (ADR-006 D-P1-1). */
+export const PUBLIC_ROUTES = ["/health", "/ready"];
 
 /**
- * Route patterns that require MFA revalidation before execution.
- * Matches: DELETE evidence, publish reports, admin endpoints.
+ * ADR-006 P1-05: forensic accepts only platform access tokens (at+jwt, aud "forensic") from the pp_at_forensic cookie
+ * or Authorization: Bearer. Sessions, refresh, logout and step-up verification live in platform-api.
+ */
+export function registerAuthMiddleware(app: FastifyInstance): void {
+  createPlatformTokenAuth({
+    audience: "forensic",
+    jwks: platformJwksFromEnv(),
+    queryFn: query,
+    publicRoutes: PUBLIC_ROUTES,
+    // D-P1-8: the token's preferred_username resolves to the existing local actor (its user_id); else a new actor.
+    upsertActor: usernameMappedUpsertActor,
+  }).register(app);
+}
+
+// ── Step-up (ADR-006 D-P1-5) ──
+// platform-api sets reverified_at on the session after a TOTP re-verification; tokens minted within 15 minutes of it
+// carry stepup_at (request.authUser.stepupAt, epoch seconds). Privileged operations need a step-up no older than that.
+
+/** A step-up older than this no longer authorises a privileged operation. */
+export const STEPUP_VALIDITY_SECONDS = 15 * 60;
+/** Tolerance for a stepup_at slightly ahead of this host's clock (matches the token verifier). */
+const STEPUP_FUTURE_TOLERANCE_SECONDS = 30;
+
+/** True when `stepupAt` (epoch seconds) is present and within STEPUP_VALIDITY_SECONDS of `now`. */
+export function isStepUpFresh(stepupAt: number | undefined | null, now: Date = new Date()): boolean {
+  if (typeof stepupAt !== "number" || !Number.isFinite(stepupAt)) return false;
+  const age = now.getTime() / 1000 - stepupAt;
+  return age >= -STEPUP_FUTURE_TOLERANCE_SECONDS && age <= STEPUP_VALIDITY_SECONDS;
+}
+
+/** Whether the caller's platform token carries a fresh step-up claim. */
+export function requireStepUp(authUser: { stepupAt?: number } | undefined, now: Date = new Date()): { valid: boolean } {
+  return { valid: isStepUpFresh(authUser?.stepupAt, now) };
+}
+
+/** 403 {error: {code: STEP_UP_REQUIRED, message, action}} (D-P1-5; same error shape as the token refusals). */
+export function sendStepUpRequired(reply: FastifyReply, action: string): FastifyReply {
+  return reply.code(403).send({
+    error: { code: "STEP_UP_REQUIRED", message: "This operation requires a recent authenticator re-verification", action },
+  });
+}
+
+/** The verified step-up of the request in progress, for code that runs below the route (the publish handler). */
+export interface StepUpContext {
+  stepupAt?: number;
+  sid?: string;
+}
+const stepUpStore = new AsyncLocalStorage<StepUpContext>();
+
+/** Step-up claim of the current request; empty outside a request (schedulers, workers). */
+export function currentStepUp(): StepUpContext {
+  return stepUpStore.getStore() ?? {};
+}
+
+/**
+ * Route patterns that require a step-up before execution.
+ * Matches: DELETE evidence, admin endpoints, redaction-profile deletion, data-lifecycle actions.
  */
 const MFA_REQUIRED_PATTERNS: Array<{ method: string; pattern: RegExp; actionType: string }> = [
   { method: "DELETE", pattern: /^\/api\/v1\/evidence\//, actionType: "evidence_delete" },
-  // LLD FR-001 FX-16: the blanket report-transition rule (every POST /reports/:id/transition) was removed.
-  // Report PUBLISH step-up moves to LLD FR-015 together with a step-up issuance endpoint (L-09).
+  // Report PUBLISH is checked inside the publish transaction (routes/report.routes.ts publishWithStepUp).
   { method: "POST", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
   { method: "PUT", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
   { method: "PATCH", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
@@ -82,28 +79,23 @@ const MFA_REQUIRED_PATTERNS: Array<{ method: string; pattern: RegExp; actionType
 ];
 
 /**
- * Register an onRequest hook that enforces MFA step-up for privileged operations.
- * Checks for a valid stepup_session; if none exists, returns 403 MFA_REQUIRED.
+ * Registers the step-up enforcement: privileged routes without a fresh stepup_at -> 403 STEP_UP_REQUIRED, and every
+ * authenticated request runs with its step-up claim in the request context (currentStepUp).
  */
 export function registerMfaEnforcement(app: FastifyInstance) {
   app.addHook("onRequest", async (request: FastifyRequest, reply: FastifyReply) => {
     if (!request.authUser) return; // not authenticated yet — auth middleware will handle
 
     const url = request.url.split("?")[0];
-    const method = request.method;
-
-    const matchedRule = MFA_REQUIRED_PATTERNS.find(
-      (rule) => rule.method === method && rule.pattern.test(url),
-    );
+    const matchedRule = MFA_REQUIRED_PATTERNS.find((rule) => rule.method === request.method && rule.pattern.test(url));
     if (!matchedRule) return; // not a privileged route
 
-    const stepUp = await requireStepUp(request.authUser.userId, matchedRule.actionType);
-    if (!stepUp.valid) {
-      reply.code(403).send({
-        error: "MFA_REQUIRED",
-        message: "This operation requires MFA verification",
-        statusCode: 403,
-      });
-    }
+    if (!requireStepUp(request.authUser).valid) return sendStepUpRequired(reply, matchedRule.actionType);
+  });
+
+  // Callback-style hook: the handler and everything it awaits run inside this store.
+  app.addHook("preHandler", (request: FastifyRequest, _reply: FastifyReply, done: (err?: Error) => void) => {
+    const u = request.authUser;
+    stepUpStore.run({ stepupAt: u?.stepupAt, sid: u?.sid }, done);
   });
 }

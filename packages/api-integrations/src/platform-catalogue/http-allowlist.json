@@ -1,0 +1,26 @@
+{
+  "catalogue": "adr006.http-allowlist",
+  "notes": "ADR-006 P0-05: the only process.env *_API_URL / *_BASE_URL reads allowed in apps|packages|domains/**/src. service-to-service entries are temporary exemptions from event-first integration and expire when current_phase reaches expires_in_phase; external entries are egress to systems outside the platform. Enforced by scripts/check-platform-catalogue.mjs.",
+  "current_phase": 0,
+  "entries": [
+    {
+      "env": "DOPAMS_API_URL",
+      "kind": "service-to-service",
+      "expires_in_phase": 4,
+      "used_by": ["apps/forensic-api/src/services/dopams-sync.ts"],
+      "reason": "forensic pushes findings to dopams over HTTP; replaced by topic forensic.finding.v1 (forensic -> dopams) in phase 4."
+    },
+    {
+      "env": "NIDAAN_API_URL",
+      "kind": "external",
+      "used_by": ["apps/social-media-api/src/connectors/nidaan-connector.ts"],
+      "reason": "NIDAAN is an external system reached by the social-media connector."
+    },
+    {
+      "env": "OPENAI_BASE_URL",
+      "kind": "external",
+      "used_by": ["apps/api/src/ai.ts"],
+      "reason": "External LLM provider endpoint; later routed through ai-gateway."
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "adr": "docs/adr/006-unified-police-platform-microservices.md",
+  "adr_phase": 0,
+  "adr_status": "Accepted",
+  "catalogue_lock": "packages/api-integrations/src/platform-catalogue/catalogue.lock.json",
+  "catalogue_version": "1.0.0",
+  "decided_by": "Operator standing instruction of 2026-12-07: keep all gates automatic without manual approval (gate_policy auto-all)",
+  "decision_record": "docs/spec/adr006-p0/decision-record.md",
+  "deployable_units": 11,
+  "gaps_carried": {
+    "CF-AUDIT": 4,
+    "CF-EVENT-ENVELOPE": 4,
+    "CF-NO-CROSS-DB": 4,
+    "CF-NO-LOCAL-LOGIN": 1,
+    "CF-SCOPE": 1,
+    "CF-TOKEN": 1,
+    "CF-TRACE": 7
+  },
+  "manifest": "adr006.p0-manifest",
+  "phases": {
+    "P0-01": {
+      "commit": "1bdfb0c",
+      "name": "Current-state inventory (reproducible)",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-01.sh",
+      "verdict": "GREEN"
+    },
+    "P0-02": {
+      "commit": "b89273e",
+      "name": "Service catalogue",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-02.sh",
+      "verdict": "GREEN"
+    },
+    "P0-03": {
+      "commit": "6bf07d2",
+      "name": "Event catalogue, envelope and topic schemas",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-03.sh",
+      "verdict": "GREEN"
+    },
+    "P0-04": {
+      "commit": "800a976",
+      "name": "Service conformance contract and baseline report",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-04.sh",
+      "verdict": "GREEN"
+    },
+    "P0-05": {
+      "commit": "83dbe6b",
+      "name": "Freeze guardrail in CI",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-05.sh",
+      "verdict": "GREEN"
+    },
+    "P0-06": {
+      "name": "ADR acceptance and decision record",
+      "oracle": "docs/spec/pipeline-adr006-p0/checks/p0-06.sh",
+      "verdict": "GREEN"
+    }
+  },
+  "plan": "docs/spec/adr006-p0/phased-plan.yaml",
+  "verdict_source": "P0-01..P0-05: driver oracle gate (driver hard-stops on RED and advanced to P0-06); P0-06: driver runs bash docs/spec/pipeline-adr006-p0/checks/p0-06.sh, which re-runs p0-01..p0-05 as aggregate checks"
+}

@@ -1,6 +1,6 @@
 /**
  * Shared set-up of the forensic FR-012 suites (signoff, delegation, legacy-gate, legal-mappings-read, subject-signoff).
- * Not collected by vitest (no .test.ts suffix). Officers sign through real platform-SSO sessions (launch j + postings);
+ * Not collected by vitest (no .test.ts suffix). Officers sign with platform access tokens (scope nodes + postings);
  * the platform key pair is generated per run and only its public JWK reaches the app (PLATFORM_TOKEN_PUBLIC_KEYS).
  */
 import { vi, expect } from "vitest";
@@ -44,7 +44,7 @@ async function officer(app: FastifyInstance, pair: TestKeyPair, prefix: string, 
   const u = await createLocalUser(query, { prefix, roleKeys: SIGNER_ROLES });
   const token = await ssoSession(app, pair, {
     appId: "forensic",
-    cookieName: "forensic_auth",
+    query,
     username: u.username,
     postings: [level === 4 ? posting(path, 4, "SP", "Superintendent of Police") : posting(path, 1, "SHO", "Station House Officer")],
   });

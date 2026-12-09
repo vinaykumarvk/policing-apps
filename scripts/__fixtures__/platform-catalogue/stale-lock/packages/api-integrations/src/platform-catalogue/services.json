@@ -1,0 +1,8 @@
+{
+  "catalogue": "adr006.services",
+  "services": [
+    { "id": "demo", "origin": { "kind": "repo-path", "ref": "apps/demo-api" } },
+    { "id": "added-without-lock-bump", "origin": { "kind": "new", "from": "fixture" } }
+  ],
+  "excluded": []
+}

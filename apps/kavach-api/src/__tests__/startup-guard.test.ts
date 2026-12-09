@@ -123,7 +123,6 @@ describe("TC-045 startup guard, kavach-api api and worker modes", () => {
     const r = await run({
       KAVACH_MODE: "api",
       NODE_ENV: "production",
-      JWT_SECRET: "a".repeat(48),
       ALLOWED_ORIGINS: "https://kavach.test",
       KAVACH_DATABASE_URL: db.apiUrl,
       CCTNS_QUERY_DATABASE_URL: db.apiUrl,

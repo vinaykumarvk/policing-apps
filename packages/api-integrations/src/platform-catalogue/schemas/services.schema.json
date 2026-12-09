@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://puda.local/platform-catalogue/services.schema.json",
+  "title": "ADR-006 D4 service catalogue",
+  "description": "Capability services of the unified police platform (ADR-006 D4), their single-owner data entities (D6) and their grouping into deployable units (D4 rule of thumb, variant 4a).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalogue", "notes", "deployable_units", "services", "excluded"],
+  "properties": {
+    "catalogue": { "type": "string", "const": "adr006.services" },
+    "notes": {
+      "description": "Rationale for the deployable-unit grouping and the catalogue conventions.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 10 }
+    },
+    "deployable_units": {
+      "description": "Every deployable_unit used by a service, with the reason its members share one deployment.",
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "rationale"],
+        "properties": {
+          "id": { "$ref": "#/$defs/kebab" },
+          "rationale": { "type": "string", "minLength": 10 }
+        }
+      }
+    },
+    "services": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/service" }
+    },
+    "excluded": {
+      "description": "Inventory entries (docs/spec/adr006-p0/inventory.json) that are not platform backends, with the reason.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "category", "reason"],
+        "properties": {
+          "path": { "$ref": "#/$defs/repoPath" },
+          "category": { "type": "string", "enum": ["frontend", "non-platform-backend", "test-double"] },
+          "reason": { "type": "string", "minLength": 10 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "kebab": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+    "entity": { "type": "string", "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$" },
+    "repoPath": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$" },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "tier", "owns", "origin", "language", "deployable_unit", "introduced_in_phase"],
+      "properties": {
+        "id": { "$ref": "#/$defs/kebab" },
+        "name": { "type": "string", "minLength": 3 },
+        "tier": { "type": "string", "enum": ["platform", "core", "domain", "read"] },
+        "owns": {
+          "description": "Data entities this service owns. Single-owner invariant: an entity appears in exactly one service's owns[].",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/entity" }
+        },
+        "origin": { "$ref": "#/$defs/origin" },
+        "language": { "type": "string", "enum": ["ts", "python"] },
+        "deployable_unit": { "$ref": "#/$defs/kebab" },
+        "introduced_in_phase": {
+          "description": "ADR-006 migration phase (0-7) in which the service exists under its catalogue contract.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "notes": { "type": "string", "minLength": 10 }
+      }
+    },
+    "origin": {
+      "description": "ref: the primary origin (repo-relative path for repo-path; repository name for external-repo). refs: further repo-relative paths that fold into the service (for external-repo: in-repo adapters). kind new may omit both.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["repo-path", "external-repo", "new"] },
+        "ref": { "$ref": "#/$defs/repoPath" },
+        "refs": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/repoPath" } },
+        "from": {
+          "description": "For kind new: where the capability is carved out from today (informational, not checked on disk).",
+          "type": "string",
+          "minLength": 10
+        }
+      },
+      "anyOf": [
+        { "properties": { "kind": { "const": "new" }, "from": true }, "required": ["from"] },
+        { "properties": { "kind": { "enum": ["repo-path", "external-repo"] }, "ref": true }, "required": ["ref"] }
+      ]
+    }
+  }
+}

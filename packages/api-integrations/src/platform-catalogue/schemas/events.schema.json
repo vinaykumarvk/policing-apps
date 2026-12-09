@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://puda.local/platform-catalogue/schemas/events.schema.json",
+  "title": "ADR-006 D5 event catalogue",
+  "description": "Topics of the unified police platform (ADR-006 D5): producer/consumer bindings to services.json ids, payload schema reference, envelope kind, Kafka key, retention class and DLQ.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalogue", "envelope_ref", "notes", "retention_classes", "topics"],
+  "properties": {
+    "catalogue": { "type": "string", "const": "adr006.events" },
+    "envelope_ref": { "$ref": "#/$defs/relPath" },
+    "notes": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 10 } },
+    "retention_classes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kafka_retention_days", "rationale"],
+        "properties": {
+          "id": { "$ref": "#/$defs/retention" },
+          "kafka_retention_days": { "type": "integer", "minimum": 1 },
+          "rationale": { "type": "string", "minLength": 10 }
+        }
+      }
+    },
+    "topics": { "type": "array", "minItems": 9, "items": { "$ref": "#/$defs/topic" } }
+  },
+  "$defs": {
+    "topicName": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+\\.v[0-9]+$" },
+    "relPath": { "type": "string", "pattern": "^(\\.\\./)*[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\\.json$" },
+    "retention": { "type": "string", "enum": ["audit", "replay", "standard"] },
+    "serviceId": {
+      "type": "string",
+      "enum": [
+        "ai-gateway",
+        "audit-ledger",
+        "case-fir",
+        "documents-ocr",
+        "dopams",
+        "entity-registry",
+        "evidence",
+        "forensic",
+        "identity-postings",
+        "iqw",
+        "kavach",
+        "knowledge",
+        "notifications",
+        "read-models",
+        "search",
+        "social-media"
+      ]
+    },
+    "serviceList": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/serviceId" } },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["topic", "description", "producers", "consumers", "schema_ref", "envelope", "key", "retention", "dlq"],
+      "properties": {
+        "topic": { "$ref": "#/$defs/topicName" },
+        "description": { "type": "string", "minLength": 10 },
+        "producers": { "$ref": "#/$defs/serviceList" },
+        "consumers": { "$ref": "#/$defs/serviceList" },
+        "schema_ref": { "$ref": "#/$defs/relPath" },
+        "envelope": { "type": "string", "enum": ["platform", "legacy"] },
+        "migrate_in_phase": {
+          "description": "Legacy topics only: ADR-006 migration phase in which the topic moves onto the platform envelope.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        },
+        "key": {
+          "description": "Dotted path of the field used as the Kafka message key.",
+          "type": "string",
+          "pattern": "^[a-z_]+(\\.[a-z_]+)*$"
+        },
+        "retention": { "$ref": "#/$defs/retention" },
+        "dlq": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+\\.v[0-9]+\\.dlq$" }
+      },
+      "if": { "properties": { "envelope": { "const": "legacy" } }, "required": ["envelope"] },
+      "then": { "properties": { "migrate_in_phase": true }, "required": ["migrate_in_phase"] },
+      "else": { "properties": { "migrate_in_phase": false } }
+    }
+  }
+}

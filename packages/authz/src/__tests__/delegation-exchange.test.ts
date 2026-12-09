@@ -5,12 +5,10 @@ import {
   PlatformTokenError,
   createJwksResolver,
   mintDelegationToken,
-  mintLaunchToken,
-  loadSigningKey,
   verifyDelegationForExchange,
   type JwksResolver,
 } from "../delegation";
-import { generateTestKeyPair, publicKeysJson, type TestKeyPair } from "./helpers";
+import { generateTestKeyPair, launchClaims, publicKeysJson, signLaunch, type TestKeyPair } from "./helpers";
 
 const NOW = new Date("2026-12-02T10:00:00Z");
 const subject = {
@@ -61,8 +59,7 @@ describe("verifyDelegationForExchange (kavach exchange)", () => {
   });
 
   it("a launch token (typ launch+jwt) is never accepted as a delegation token", async () => {
-    const sk = await loadSigningKey(await pair.privateJwkJson());
-    const launch = await mintLaunchToken({ u: "sp_guntur", d: "SP", p: "ap_officer", t: "ap-police", a: "kavach", j: [], postings: [] }, sk, NOW);
-    expect(await code(verifyDelegationForExchange(launch.token, "kavach", jwks, NOW))).toBe("DELEGATION_TOKEN_INVALID");
+    const launch = await signLaunch(launchClaims({ u: "sp_guntur", a: "kavach" }, NOW), { key: pair.privateKey, kid: pair.kid });
+    expect(await code(verifyDelegationForExchange(launch, "kavach", jwks, NOW))).toBe("DELEGATION_TOKEN_INVALID");
   });
 });

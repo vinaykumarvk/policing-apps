@@ -1,26 +1,15 @@
-// SCR-001 KAVACH shell and SSO entry (UX handoff; LLD FR-015 §2.3a/WP-4, FR-008 §9.4/D-10, FR-016 D-1/D-4).
-// States: exchanging (SsoGate) → ready (AppShell around the role's screens) | sso failed (SsoGate, return link only) |
-// session_expired (full page, no credential form) | network (retry). Route changes re-check the session (a revoked or
-// expired session shows the session-ended notice on the next navigation, AT-FR015-E04), move focus to the page <h1> and
-// set the document title. The silent re-launch fires at exp − 60 s (FR-008 D-10).
+// SCR-001 KAVACH shell and platform sign-in entry (ADR-006 Phase 1; LLD FR-015 WP-4, FR-016 D-1/D-4).
+// States: loading ("Signing you in…" gate while GET /auth/me checks the platform access token; a signed-out user is
+// sent to platform sign-in by the platform fetch) → ready (AppShell around the role's screens) | refused (gate, return
+// link only) | session_expired (full page, no credential form) | network (retry). Route changes re-check the session
+// (an expired token is refreshed once; a revoked session shows the session-ended notice, AT-FR015-E04), move focus to
+// the page <h1> and set the document title.
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import SsoGate from "./SsoGate";
+import SignInGate from "./SignInGate";
 import { AppShell } from "./components/AppShell";
 import { NetworkProblem, OfflineBanner, PermissionNotice, SessionExpired } from "./components/Notices";
-import {
-  ApiError,
-  PLATFORM_LAUNCH_URL,
-  RETURN_ROUTE_KEY,
-  exchangeSso,
-  fetchSession,
-  isSessionEnded,
-  sessionExpMs,
-  signOut,
-  type SessionUser,
-} from "./auth/session";
-import { takeCapturedSso } from "./auth/sso";
-import { scheduleRelaunch, takeReturnRoute, trackActivity } from "./auth/relaunch";
+import { ApiError, fetchSession, isSessionEnded, signOut, type SessionUser } from "./auth/session";
 import { applySessionLanguage, intlLocale, setPageTitle } from "./i18n";
 import { ROUTES, hashOf, navigationFor, routeFromHash, type RouteId } from "./routes";
 import QueryConsole from "./views/QueryConsole";
@@ -61,9 +50,9 @@ function ScreenLoadFailed(): JSX.Element {
 }
 
 type Phase =
-  | { kind: "exchanging" }
   | { kind: "loading" }
-  | { kind: "sso_failed"; code: string; requestId?: string }
+  | { kind: "redirecting" }
+  | { kind: "refused"; code: string; requestId?: string }
   | { kind: "session_expired" }
   | { kind: "network" }
   | { kind: "ready"; user: SessionUser };
@@ -195,39 +184,23 @@ export default function App(): JSX.Element {
     setPhase({ kind: "ready", user });
   }, []);
 
-  const failSession = useCallback((err: unknown) => {
-    if (isSessionEnded(err)) setPhase({ kind: "session_expired" });
+  // boot: a 401 has already sent the browser to platform sign-in (return_to = this URL), so keep the gate up
+  const failBoot = useCallback((err: unknown) => {
+    if (isSessionEnded(err)) setPhase({ kind: "redirecting" });
+    else if (err instanceof ApiError) setPhase({ kind: "refused", code: err.code, requestId: err.requestId });
     else setPhase({ kind: "network" });
   }, []);
 
   const loadSession = useCallback(() => {
     setPhase({ kind: "loading" });
-    fetchSession().then(enter, failSession);
-  }, [enter, failSession]);
+    fetchSession().then(enter, failBoot);
+  }, [enter, failBoot]);
 
-  // boot: exchange a captured launch token once, else resume the cookie session
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const captured = takeCapturedSso();
-    if (!captured.sso) {
-      loadSession();
-      return;
-    }
-    setPhase({ kind: "exchanging" });
-    exchangeSso(captured.sso, captured.dlg).then(
-      (user) => {
-        const back = takeReturnRoute(RETURN_ROUTE_KEY);
-        if (back) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${back}`);
-        setHash(window.location.hash);
-        enter(user);
-      },
-      (err) => {
-        if (err instanceof ApiError) setPhase({ kind: "sso_failed", code: err.code, requestId: err.requestId });
-        else setPhase({ kind: "network" });
-      },
-    );
-  }, [enter, loadSession]);
+    loadSession();
+  }, [loadSession]);
 
   // hash routing; every navigation re-checks the session (revoked / expired → session-ended notice)
   useEffect(() => {
@@ -260,33 +233,13 @@ export default function App(): JSX.Element {
     setPhase({ kind: "session_expired" });
   }, []);
 
-  // silent re-launch at exp − 60 s (visible tab, recent activity, online)
-  const ready = phase.kind === "ready";
-  useEffect(() => {
-    if (!ready) return undefined;
-    const removeActivity = trackActivity();
-    const exp = sessionExpMs();
-    const cancel = exp ? scheduleRelaunch(exp, PLATFORM_LAUNCH_URL, RETURN_ROUTE_KEY) : () => undefined;
-    return () => {
-      cancel();
-      removeActivity();
-    };
-  }, [ready]);
-
-  if (phase.kind === "exchanging") return <SsoGate status="exchanging" />;
-  if (phase.kind === "sso_failed") return <SsoGate status="failed" errorCode={phase.code} requestId={phase.requestId} />;
+  if (phase.kind === "loading" || phase.kind === "redirecting") return <SignInGate status="checking" />;
+  if (phase.kind === "refused") return <SignInGate status="refused" errorCode={phase.code} requestId={phase.requestId} />;
   if (phase.kind === "session_expired") {
     clearQueryCache();
     return <SessionExpired />;
   }
   if (phase.kind === "network") return <NetworkProblem onRetry={loadSession} />;
-  if (phase.kind === "loading") {
-    return (
-      <div className="kv-gate" aria-busy="true">
-        <div className="kv-gate__spinner" aria-hidden="true" />
-      </div>
-    );
-  }
 
   const user = phase.user;
   const nav = navigationFor(user);

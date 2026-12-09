@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { totp, totpRaw, base32Decode, secondsIntoWindow } from "../rehearsal/totp";
-import { SignInError, SsoClient, followRowsFirst, parseLaunchFragment, type ApiResult, type FetchFn } from "../rehearsal/sso-client";
+import { SignInError, SsoClient, followRowsFirst, type ApiResult, type FetchFn } from "../rehearsal/sso-client";
 import { initScoring, scoreItem, sqlRelations, type RehearsalExpected } from "../rehearsal/score";
 import { frozenProblems, parsePresentationCsv, presentationCsv, readSetFile, shapeProblems, SET_MINIMUMS } from "../rehearsal/run-files";
 import { pairVerdict, renderReport, runVerdict, type ResultRecord, type RunRecord } from "../rehearsal/report";
@@ -70,7 +70,7 @@ const CREDS = { username: "rehearsal.analyst", password: "synthetic-test-only", 
 interface Fake { fetchFn: FetchFn; calls: Array<{ url: string; method: string; body: string | null; auth: string | null; cookie: string | null }>; clock: { t: number } }
 function fakeServers(opts: {
   loginStatuses?: number[]; queryStatuses?: Record<number, number[]>; queryBody?: (n: number, req: { question?: string }) => unknown; imageBody?: () => unknown;
-  docs?: Array<{ documentId: string; sha256: string }>; excerptStatus?: number;
+  docs?: Array<{ documentId: string; sha256: string }>; excerptStatus?: number; tokenNoCookie?: boolean;
 } = {}): Fake {
   const calls: Fake["calls"] = [];
   const clock = { t: Date.UTC(2026, 11, 4, 10, 0, 10) };
@@ -88,13 +88,11 @@ function fakeServers(opts: {
       if (st !== 200) return new Response(JSON.stringify({ error: { code: "LOGIN_FAILED" } }), { status: st });
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: [["set-cookie", "platform_session=PS1; Path=/; HttpOnly; Secure"]] });
     }
-    if (u.pathname === "/domains/kavach") {
-      if (h.get("cookie") !== "platform_session=PS1") return new Response(null, { status: 302, headers: { location: "/" } });
-      return new Response(null, { status: 302, headers: { location: "https://h/kavach/#sso=T1&dlg=D1" } });
-    }
-    if (u.pathname === "/api/v1/auth/platform-sso") {
+    if (u.pathname === "/api/v1/platform/auth/token") {
+      if (h.get("cookie") !== "platform_session=PS1") return new Response(JSON.stringify({ error: { code: "SESSION_REQUIRED" } }), { status: 401 });
+      if (opts.tokenNoCookie) return new Response(JSON.stringify({ audience: "kavach" }), { status: 200 });
       sessions += 1;
-      return new Response(JSON.stringify({ user: {} }), { status: 200, headers: [["set-cookie", `kavach_session=KS${sessions}; Path=/; HttpOnly; Secure; SameSite=Strict`]] });
+      return new Response(JSON.stringify({ audience: "kavach", expires_at: "x" }), { status: 200, headers: [["set-cookie", `pp_at_kavach=KS${sessions}; Path=/; HttpOnly; Secure; SameSite=Lax`]] });
     }
     if (u.pathname === "/api/v1/query") {
       queryN += 1;
@@ -116,20 +114,21 @@ const clientFor = (f: Fake) => new SsoClient({
   now: () => f.clock.t, sleep: async (ms) => { f.clock.t += ms; },
 });
 
-describe("TC-007-16 SSO sign-in flow (password + TOTP → launch → platform-sso)", () => {
-  it("issues the three requests in order with the right bodies and then uses the kavach session as Bearer", async () => {
+describe("TC-007-16 SSO sign-in flow (password + TOTP → platform access token for kavach)", () => {
+  it("issues the two platform requests in order with the right bodies and then uses the access token as Bearer", async () => {
     const f = fakeServers({ queryBody: () => ({ queryId: randomUUIDish(), answer: "ok" }) });
     const c = clientFor(f);
     await c.signIn();
     const r = await c.call("/api/v1/query", { method: "POST", json: { question: "q?", language: "en", route: "AUTO" } });
     expect(r.status).toBe(200);
     expect(f.calls.map((x) => `${x.method} ${new URL(x.url).pathname}`)).toEqual([
-      "POST /api/v1/platform/auth/login", "GET /domains/kavach", "POST /api/v1/auth/platform-sso", "POST /api/v1/query",
+      "POST /api/v1/platform/auth/login", "POST /api/v1/platform/auth/token", "POST /api/v1/query",
     ]);
     expect(JSON.parse(f.calls[0].body!)).toEqual({ username: CREDS.username, password: CREDS.password, totp: totp(B32, Date.UTC(2026, 11, 4, 10, 0, 10)) });
     expect(f.calls[1].cookie).toBe("platform_session=PS1");
-    expect(JSON.parse(f.calls[2].body!)).toEqual({ token: "T1", delegationToken: "D1" });
-    expect(f.calls[3].auth).toBe("Bearer KS1");
+    expect(JSON.parse(f.calls[1].body!)).toEqual({ audience: "kavach" });
+    expect(f.calls[1].url.startsWith("http://platform-api:8080/")).toBe(true);
+    expect(f.calls[2].auth).toBe("Bearer KS1");
   });
   it("login 401 for a code generated in the last 5 s of its window → one retry in the next window; second failure → SignInError (exit 3)", async () => {
     const f = fakeServers({ loginStatuses: [401, 200] });
@@ -148,10 +147,9 @@ describe("TC-007-16 SSO sign-in flow (password + TOTP → launch → platform-ss
     await expect(clientFor(h).signIn()).rejects.toThrow(/HTTP 401/);
     expect(h.calls).toHaveLength(1);
   });
-  it("a launch without #sso/#dlg fails the sign-in; the fragment parser needs both", async () => {
-    expect(parseLaunchFragment("https://h/kavach/#sso=a&dlg=b")).toEqual({ token: "a", delegationToken: "b" });
-    expect(parseLaunchFragment("https://h/kavach/#sso=a")).toBeNull();
-    expect(parseLaunchFragment("/")).toBeNull();
+  it("a token response without the pp_at_kavach cookie fails the sign-in (SignInError, exit 3)", async () => {
+    const f = fakeServers({ tokenNoCookie: true });
+    await expect(clientFor(f).signIn()).rejects.toThrow(/no access token cookie/);
   });
 });
 

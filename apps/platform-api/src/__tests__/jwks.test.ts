@@ -53,23 +53,28 @@ describe("TC-003 GET /api/v1/platform/.well-known/jwks.json", () => {
     for (const key of body.keys) expect(Object.keys(key).sort()).toEqual(["alg", "crv", "kid", "kty", "use", "x"]);
   });
 
-  it("the served JWKS verifies a launch token minted by the same gateway", async () => {
+  it("the served JWKS verifies a token minted by the same gateway (session-mode aud=kavach delegation token)", async () => {
     const gw = await gateway();
     const jwksBody = await (await gw.handleAuthRoute(new Request(JWKS_URL)))!.text();
     const login = await gw.handleAuthRoute(
       loginRequest({ username: "investigating_officer", password: PASSWORD, totp: await currentCode() }),
     );
-    const launch = await gw.handleLaunchRoute(
-      new Request("http://platform/domains/dopams", { headers: { cookie: cookieOf(login) } }),
+    const minted = await gw.handleAuthRoute(
+      new Request("http://platform/api/v1/platform/delegation-tokens", {
+        method: "POST",
+        headers: { cookie: cookieOf(login), "content-type": "application/json" },
+        body: JSON.stringify({ audience: "kavach" }),
+      }),
     );
-    const token = new URLSearchParams(new URL(launch!.headers.get("location")!).hash.slice(1)).get("sso")!;
+    expect(minted?.status).toBe(201);
+    const { token } = (await minted!.json()) as { token: string };
     const claims = await verifyPlatformToken(token, {
-      kind: "launch",
-      expectedAud: "dopams",
+      kind: "delegation",
+      expectedAud: "kavach",
       jwks: createJwksResolver({ publicKeysJson: jwksBody })!,
       now: NOW,
     });
-    expect(claims.u).toBe("investigating_officer");
+    expect(claims.sub).toBe("investigating_officer");
   });
 
   it("only GET/HEAD", async () => {

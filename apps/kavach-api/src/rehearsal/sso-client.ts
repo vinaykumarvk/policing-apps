@@ -1,8 +1,8 @@
-// Rehearsal sign-in through the REAL platform SSO path (LLD FR-007 §8.3 step 3, D-7.6; AC-015-2 no MFA bypass):
+// Rehearsal sign-in through the REAL platform sign-in path (LLD FR-007 §8.3 step 3, D-7.6; AC-015-2 no MFA bypass;
+// ADR-006 P1-06 platform access tokens):
 //   POST {platform}/api/v1/platform/auth/login {username, password, totp}  → platform session cookie
-//   GET  {platform}/domains/kavach (cookie, redirect: manual)              → 302 Location …#sso=<token>&dlg=<delegation>
-//   POST {base}/api/v1/auth/platform-sso {token, delegationToken}         → kavach session (httpOnly cookie kavach_session)
-// The kavach session is then sent as `Authorization: Bearer` (API clients may; LLD FR-015 D-6). The CLI never holds
+//   POST {platform}/api/v1/platform/auth/token {audience: "kavach"} (cookie) → access token in cookie pp_at_kavach
+// The access token is then sent to kavach-api as `Authorization: Bearer` (D-P1-2). The CLI never holds
 // token-signing material. A 401 mid-run signs in again once and retries the item (§8.3 step 4).
 // TOTP: a time-step is accepted once per user (platform replay protection), so a re-sign-in in the same 30 s window
 // waits for the next window; a 401 on a code generated in the last 5 s of its window is retried once in the next window.
@@ -47,14 +47,10 @@ export function cookiePairs(res: Response): Map<string, string> {
   return out;
 }
 
-/** sso + dlg from a launch Location `…#sso=…&dlg=…`. */
-export function parseLaunchFragment(location: string): { token: string; delegationToken: string } | null {
-  const hash = location.includes("#") ? location.slice(location.indexOf("#") + 1) : "";
-  const p = new URLSearchParams(hash);
-  const token = p.get("sso");
-  const delegationToken = p.get("dlg");
-  return token && delegationToken ? { token, delegationToken } : null;
-}
+/** Audience of the access token the rehearsal requests (D-P1-1). */
+export const KAVACH_AUDIENCE = "kavach";
+/** Cookie the platform token endpoint sets for that audience (D-P1-2: pp_at_<audience>). */
+export const KAVACH_ACCESS_COOKIE = `pp_at_${KAVACH_AUDIENCE}`;
 
 export class SsoClient {
   private session: string | null = null;
@@ -114,28 +110,18 @@ export class SsoClient {
     this.session = null;
     const cookies = await this.platformLogin();
     const cookieHeader = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const launch = await this.fetchFn(`${this.o.platformUrl}/domains/kavach`, {
-      method: "GET",
-      headers: { cookie: cookieHeader },
-      redirect: "manual",
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
-    const location = launch.headers.get("location") ?? "";
-    const frag = launch.status >= 300 && launch.status < 400 ? parseLaunchFragment(location) : null;
-    if (!frag) throw new SignInError(`launch /domains/kavach: HTTP ${launch.status} without #sso/#dlg`);
-    const ex = await this.fetchFn(`${this.o.baseUrl}/api/v1/auth/platform-sso`, {
+    const res = await this.fetchFn(`${this.o.platformUrl}/api/v1/platform/auth/token`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: frag.token, delegationToken: frag.delegationToken }),
+      headers: { "content-type": "application/json", cookie: cookieHeader },
+      body: JSON.stringify({ audience: KAVACH_AUDIENCE }),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!ex.ok) throw new SignInError(`platform-sso exchange: HTTP ${ex.status}`);
-    const session = cookiePairs(ex).get("kavach_session")
-      ?? ((await ex.json().catch(() => ({}))) as { token?: string }).token;
-    if (!session) throw new SignInError("platform-sso exchange: no kavach session");
-    this.session = session;
+    if (!res.ok) throw new SignInError(`platform token (audience kavach): HTTP ${res.status}`);
+    const token = cookiePairs(res).get(KAVACH_ACCESS_COOKIE);
+    if (!token) throw new SignInError("platform token (audience kavach): no access token cookie");
+    this.session = token;
     this.signIns += 1;
-    return session;
+    return token;
   }
 
   /** Authenticated request with one re-sign-in on 401 (§8.3 step 4). Network errors/timeouts → status 0. */

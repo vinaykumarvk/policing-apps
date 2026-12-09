@@ -284,7 +284,7 @@ describe("Case owner validation and idempotency (TC-041/TC-044, LLD FR-001 FX-22
     const send = () => app.inject({
       method: "POST",
       url: "/api/v1/cases",
-      cookies: { forensic_auth: token }, // PPB-003: session cookie only
+      cookies: { pp_at_forensic: token }, // ADR-006 D-P1-2: platform access-token cookie
       headers: { "idempotency-key": key },
       payload: { title: "TC-044 idempotent case" },
     });

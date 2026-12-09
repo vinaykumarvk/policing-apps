@@ -1,26 +1,17 @@
 // App-launch handoff: /domains/<app> validates the platform session, evaluates
 // the tenant-aware entitlement (recording decision evidence), and redirects the
 // browser to the destination application. This is the cloud equivalent of the
-// local stack's nginx /domains/* routes. Domain-local auth remains authoritative
-// inside each destination app (transition contract, auth-entitlements v1.1).
+// local stack's nginx /domains/* routes.
 //
-// FR-015 WP-1 (D-2, D-3, D-5): the launch token is an EdDSA (Ed25519) JWS minted by mintLaunchToken with the
-// platform signing key (PLATFORM_TOKEN_SIGNING_KEY); destination apps verify it against the platform JWKS. There is no
-// shared secret and no HMAC token format. Tokens travel only in URL fragments.
+// ADR-006 P1-07: the redirect carries no token. Before navigating here, the platform shell requests the destination's
+// access token (POST /api/v1/platform/auth/token {audience} sets cookie pp_at_<audience>, D-P1-2); a destination
+// reached without one sends the browser to platform-web /login?return_to=<url>.
 import { randomUUID } from "node:crypto";
 import {
   createAuthorizationDecisionEvidence,
   type AuthorizationDecisionEvidence,
 } from "../../../../packages/audit-ledger/src";
-import {
-  DELEGATION_TOKEN_TTL_SECONDS,
-  evaluateEntitlement,
-  mintDelegationToken,
-  mintLaunchToken,
-  type PlatformClaims,
-  type PlatformSigningKey,
-  type PostingClaim,
-} from "../../../../packages/authz/src";
+import { evaluateEntitlement, type PlatformClaims } from "../../../../packages/authz/src";
 import {
   createPlatformAppRegistry,
   entitlementRequestForTenant,
@@ -31,14 +22,12 @@ import type { AdminEvidenceSink } from "./admin-routes";
 const LAUNCH_PREFIX = "/domains/";
 
 /**
- * FR-015 WP-5 (D-9): the only step-up a launch can carry — app `forensic`, action `report_publish`. Any other
- * `stepup` value or app is ignored (normal launch).
+ * FR-015 WP-5 (D-9): the only step-up launch is app `forensic`, action `report_publish`. Any other `stepup` value or
+ * app is a normal launch. The step-up itself is the access token's stepup_at claim (D-P1-5).
  */
 const STEPUP_APP = "forensic";
 const STEPUP_ACTION = "report_publish";
 /** A step-up launch needs a TOTP verified at most this long ago (else the user re-verifies first). */
-// 240 s, not the LLD WP-5 300 s: the launch token lives 60 s (+5 s skew) and forensic accepts at <= 300 s, so a token
-// minted at <= 240 s is always still inside the forensic window when exchanged (P06 security review F-4).
 export const STEPUP_MAX_MFA_AGE_MS = 240_000;
 
 /** Whether this launch URL requests the (only) supported step-up: `/domains/forensic?stepup=report_publish`. */
@@ -54,94 +43,17 @@ export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   knowledge: "https://puda-kbase.adssoftek.com",
 };
 
-/**
- * How each destination app receives its SSO launch token. The optional third argument is the aud=kavach delegation
- * token (FR-008 §6.2); builders of other apps ignore it.
- */
-const SSO_REDIRECT_BUILDERS: Readonly<Record<string, (target: string, token: string, dlg?: string) => string>> = {
-  // KAVACH (FR-008 §6.2, OI-01a): launch token + aud=kavach delegation token, both in the fragment. kavach-ui's inline
-  // pre-bundle script removes them from the URL; kavach-api keeps the delegation token server-side.
-  kavach: (target, token, dlg) =>
-    `${target.replace(/\/+$/, "")}/#sso=${encodeURIComponent(token)}&dlg=${encodeURIComponent(dlg ?? "")}`,
-  // SPA apps read #sso= and exchange it for a local session via their API
-  // (/api/v1/auth/platform-sso). The URL fragment is never sent to a server, so
-  // the token stays out of access logs, proxies and Referer headers.
-  dopams: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
-  forensic: (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
-  "social-media": (target, token) => `${target}/#sso=${encodeURIComponent(token)}`,
-  // IQW (FR-015 D-11): GET /sso serves a static page whose inline script scrubs
-  // the fragment and POSTs the token to /sso — the token never reaches a query
-  // string, access log or Referer.
-  iqw: (target, token) => `${target}/sso#token=${encodeURIComponent(token)}`,
-};
-
-/**
- * Mints the EdDSA launch token for one destination (LLD FR-015 D-2): u = username (the opaque platform user_id only
- * when no username is known — destination apps map by exact username and refuse unknown subjects), j/postings from the
- * claims (FR-008 fills them; empty until then).
- */
-export async function createSsoLaunchToken(
-  claims: PlatformClaims,
-  audience: string,
-  signingKey: PlatformSigningKey,
-  now: Date,
-  username?: string,
-  stepUp?: { at: number; sa: "report_publish" },
-): Promise<{ token: string; nonce: string; exp: number }> {
-  const extended = claims as PlatformClaims & {
-    postings?: PostingClaim[];
-    jurisdiction: PlatformClaims["jurisdiction"] & { paths?: string[] };
-  };
-  return mintLaunchToken(
-    {
-      u: username ?? claims.subject.user_id,
-      d: claims.subject.display_name,
-      p: claims.subject.persona,
-      t: claims.subject.tenant_id,
-      a: audience,
-      j: extended.jurisdiction.paths ?? [],
-      postings: extended.postings ?? [],
-      ...(stepUp ? { at: stepUp.at, sa: stepUp.sa } : {}),
-    },
-    signingKey,
-    now,
-  );
-}
-
 export interface LaunchRouterOptions {
   apps?: readonly PlatformAppDefinition[];
   targets?: Readonly<Record<string, string>>;
   evidenceSink?: AdminEvidenceSink;
   now?: () => Date;
   /**
-   * Platform Ed25519 signing key (PLATFORM_TOKEN_SIGNING_KEY). Without it no launch token is minted and the browser
-   * is redirected to the destination without one (the destination then sends the user back to platform sign-in).
-   */
-  signingKey?: PlatformSigningKey;
-  /**
    * DEMO MODE ONLY: allow any authenticated session to launch any launch-capable
    * app, bypassing the per-app entitlement decision (still recorded in evidence).
    * Never enable where real data is reachable.
    */
   demoAllowAllLaunches?: boolean;
-  /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS, ≤ 900, default 900). */
-  delegationLaunchTtlSeconds?: number;
-}
-
-/** The only app whose launch also carries a delegation token (FR-008 §6.2). */
-export const DELEGATION_LAUNCH_APP = "kavach";
-
-/** DELEGATION_LAUNCH_TTL_SECONDS → seconds in 1..900 (default 900); anything else falls back to 900. */
-export function delegationLaunchTtl(raw: string | undefined): number {
-  if (!raw || !/^\d+$/.test(raw.trim())) return DELEGATION_TOKEN_TTL_SECONDS;
-  const n = Number(raw);
-  return n >= 1 && n <= DELEGATION_TOKEN_TTL_SECONDS ? n : DELEGATION_TOKEN_TTL_SECONDS;
-}
-
-/** Context the gateway supplies for a launch (lazy: only a kavach launch needs the delegation roles). */
-export interface LaunchContext {
-  /** the user's role-template id plus each active posting's role_template (FR-008 §6.2) */
-  delegationRoles?: () => Promise<string[]>;
 }
 
 export function isLaunchRoute(pathname: string): boolean {
@@ -149,14 +61,8 @@ export function isLaunchRoute(pathname: string): boolean {
 }
 
 export interface LaunchRouter {
-  /** `mfaAtMs`: the session's last TOTP verification (epoch ms; FR-015 WP-5), undefined for pre-release sessions. */
-  handle: (
-    request: Request,
-    claims: PlatformClaims | null,
-    username?: string,
-    mfaAtMs?: number,
-    context?: LaunchContext,
-  ) => Promise<Response | null>;
+  /** `mfaAtMs`: the session's last TOTP verification (epoch ms; FR-015 WP-5), undefined when there is none. */
+  handle: (request: Request, claims: PlatformClaims | null, mfaAtMs?: number) => Promise<Response | null>;
 }
 
 export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRouter {
@@ -164,13 +70,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
   const targets = options.targets ?? DEFAULT_LAUNCH_TARGETS;
   const now = options.now ?? (() => new Date());
 
-  const handle = async (
-    request: Request,
-    claims: PlatformClaims | null,
-    username?: string,
-    mfaAtMs?: number,
-    context?: LaunchContext,
-  ): Promise<Response | null> => {
+  const handle = async (request: Request, claims: PlatformClaims | null, mfaAtMs?: number): Promise<Response | null> => {
     const url = new URL(request.url);
     if (!isLaunchRoute(url.pathname)) {
       return null;
@@ -232,13 +132,7 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
         "This application passed its launch gate but has no destination configured in this environment.",
       );
     }
-    const ssoBuilder = SSO_REDIRECT_BUILDERS[slug];
-    if (!options.signingKey || !ssoBuilder) {
-      return new Response(null, { status: 302, headers: { location: target } });
-    }
-    // FR-015 WP-5 step-up launch: only forensic + report_publish. A TOTP older than 240 s (or a session without `ma`)
-    // goes to the platform's re-verify dialog first; nothing is minted on that path.
-    let stepUp: { at: number; sa: "report_publish" } | undefined;
+    // FR-015 WP-5 step-up launch: a TOTP older than 240 s (or none) goes to the platform's re-verify dialog first.
     if (isStepUpLaunch(url)) {
       const nowMs = now().getTime();
       if (typeof mfaAtMs !== "number" || nowMs - mfaAtMs > STEPUP_MAX_MFA_AGE_MS) {
@@ -248,43 +142,11 @@ export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRou
           headers: { location: `/?reverify=1&next=${encodeURIComponent(next)}`, "cache-control": "no-store" },
         });
       }
-      stepUp = { at: Math.floor(mfaAtMs / 1000), sa: STEPUP_ACTION };
     }
-
-    const mintedAt = now();
-    const { token, nonce } = await createSsoLaunchToken(claims, slug, options.signingKey, mintedAt, username, stepUp);
-    // FR-008 §6.2: a kavach launch also mints the aud=kavach delegation token in the same request (SU-DELEGATION-TOKEN
-    // session mode): sub = the launch `u`, jurisdiction/postings = the launch scope, roles from the gateway.
-    let delegation: { token: string; jti: string } | undefined;
-    if (slug === DELEGATION_LAUNCH_APP) {
-      const extended = claims as PlatformClaims & { postings?: PostingClaim[] };
-      const roles = context?.delegationRoles ? await context.delegationRoles() : [];
-      delegation = await mintDelegationToken(
-        { username: username ?? claims.subject.user_id, postings: extended.postings ?? [], roles },
-        DELEGATION_LAUNCH_APP,
-        options.signingKey.key,
-        options.signingKey.kid,
-        mintedAt,
-        options.delegationLaunchTtlSeconds ?? DELEGATION_TOKEN_TTL_SECONDS,
-      );
-    }
-    // Log the jti only — never the token (INT-PLATFORM-SSO fragment hygiene).
-    console.log(
-      JSON.stringify({
-        event: "platform_launch",
-        app: slug,
-        jti: nonce,
-        ...(stepUp ? { sa: stepUp.sa } : {}),
-        ...(delegation ? { dlg_jti: delegation.jti } : {}),
-      }),
-    );
+    console.log(JSON.stringify({ event: "platform_launch", app: slug }));
     return new Response(null, {
       status: 302,
-      headers: {
-        location: ssoBuilder(target, token, delegation?.token),
-        "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
-      },
+      headers: { location: target, "cache-control": "no-store", "referrer-policy": "no-referrer" },
     });
   };
 

@@ -13,17 +13,16 @@ export interface SlaSchedulerConfig {
 }
 
 export function createSlaScheduler(config: SlaSchedulerConfig) {
+  // config.queryFn is accepted for compatibility; the scheduler no longer purges local auth tables (ADR-006 P1-09
+  // dropped them, D-P1-6), so every query goes through the locked client.
   const {
     lockId,
     taskTableName = "task",
-    queryFn,
     getClientFn,
     executeTransition,
   } = config;
 
-  const AUTH_CLEANUP_INTERVAL = 100;
   let intervalId: ReturnType<typeof setInterval> | null = null;
-  let tickCount = 0;
 
   async function checkOverdueTasks(): Promise<void> {
     let client;
@@ -73,29 +72,11 @@ export function createSlaScheduler(config: SlaSchedulerConfig) {
     }
   }
 
-  async function cleanupExpiredAuthData(): Promise<void> {
-    try {
-      const denylistResult = await queryFn("DELETE FROM auth_token_denylist WHERE expires_at < NOW()");
-      const sessionResult = await queryFn("DELETE FROM auth_session_activity WHERE last_activity_at < NOW() - INTERVAL '1 hour'");
-      const denylistCount = denylistResult.rowCount ?? 0;
-      const sessionCount = sessionResult.rowCount ?? 0;
-      if (denylistCount > 0 || sessionCount > 0) {
-        logInfo("Auth cleanup completed", { expiredTokens: denylistCount, staleSessions: sessionCount });
-      }
-    } catch (err) {
-      logError("Auth cleanup failed", { error: String(err) });
-    }
-  }
-
   function start(intervalMs = 60000): void {
     if (intervalId) return;
     logInfo("SLA scheduler started", { intervalMs });
     intervalId = setInterval(() => {
       checkOverdueTasks().catch((err) => logError("SLA scheduler tick failed", { error: String(err) }));
-      tickCount++;
-      if (tickCount % AUTH_CLEANUP_INTERVAL === 0) {
-        cleanupExpiredAuthData().catch((err) => logError("Auth cleanup tick failed", { error: String(err) }));
-      }
     }, intervalMs);
     checkOverdueTasks().catch((err) => logError("SLA scheduler initial check failed", { error: String(err) }));
   }

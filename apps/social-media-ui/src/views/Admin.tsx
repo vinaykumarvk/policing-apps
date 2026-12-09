@@ -1,22 +1,15 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Button, Field, Input, useToast } from "@puda/shared";
+import { Alert } from "@puda/shared";
 import { apiBaseUrl, UserAccount } from "../types";
 
 type Props = { authHeaders: () => Record<string, string>; isOffline: boolean };
 
 export default function Admin({ authHeaders, isOffline }: Props) {
   const { t } = useTranslation();
-  const { showToast } = useToast();
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [newUsername, setNewUsername] = useState("");
-  const [newFullName, setNewFullName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [creating, setCreating] = useState(false);
 
   const loadUsers = () => {
     fetch(`${apiBaseUrl}/api/v1/users`, authHeaders())
@@ -28,23 +21,6 @@ export default function Admin({ authHeaders, isOffline }: Props) {
 
   useEffect(() => { if (isOffline) { setLoading(false); return; } loadUsers(); }, [authHeaders, isOffline]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isOffline) return;
-    setCreating(true);
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/users`, {
-        ...authHeaders(), method: "POST",
-        body: JSON.stringify({ username: newUsername, full_name: newFullName, email: newEmail, password: newPassword }),
-      });
-      if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      showToast("success", t("admin.user_created_success"));
-      setShowForm(false); setNewUsername(""); setNewFullName(""); setNewEmail(""); setNewPassword("");
-      loadUsers();
-    } catch (err) { showToast("error", err instanceof Error ? err.message : "Failed"); }
-    finally { setCreating(false); }
-  };
-
   return (
     <>
       <div className="page__header"><h1>{t("admin.title")}</h1></div>
@@ -52,19 +28,9 @@ export default function Admin({ authHeaders, isOffline }: Props) {
       <div className="admin-section">
         <div className="admin-section__header">
           <h2>{t("admin.users")}</h2>
-          <Button onClick={() => setShowForm(!showForm)} disabled={isOffline}>{showForm ? t("common.cancel") : t("admin.create_user")}</Button>
         </div>
-        {showForm && (
-          <form onSubmit={handleCreate} className="detail-section" style={{ marginBottom: "var(--space-4)" }}>
-            <div className="detail-grid">
-              <Field label={t("admin.username")} htmlFor="new-username" required><Input id="new-username" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} required /></Field>
-              <Field label={t("admin.full_name")} htmlFor="new-fullname" required><Input id="new-fullname" value={newFullName} onChange={(e) => setNewFullName(e.target.value)} required /></Field>
-              <Field label={t("admin.email")} htmlFor="new-email"><Input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></Field>
-              <Field label={t("login.password")} htmlFor="new-password" required><Input id="new-password" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required /></Field>
-            </div>
-            <div style={{ marginTop: "var(--space-3)" }}><Button type="submit" disabled={creating}>{creating ? t("common.loading") : t("common.create")}</Button></div>
-          </form>
-        )}
+        {/* ADR-006 D-P1-4: accounts and roles live on the platform; this list is the app's actor directory. */}
+        <Alert variant="info">{t("admin.users_on_platform")}</Alert>
         {loading ? <div className="loading-center">{t("common.loading")}</div> : users.length === 0 ? (
           <div className="empty-state"><h3>{t("admin.no_users")}</h3></div>
         ) : (

@@ -312,7 +312,8 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
                 </div>
                 <div className="form-field">
                   <label>{t("llm.api_key")}</label>
-                  <input type="password" value={newProvider.api_key_enc} onChange={(e) => setNewProvider((prev) => ({ ...prev, api_key_enc: e.target.value }))} placeholder={t("llm.api_key_placeholder")} />
+                  {/* An API key, not a sign-in credential: masked by CSS so the app has no password field (ADR-006). */}
+                  <input type="text" className="masked-secret" autoComplete="off" spellCheck={false} value={newProvider.api_key_enc} onChange={(e) => setNewProvider((prev) => ({ ...prev, api_key_enc: e.target.value }))} placeholder={t("llm.api_key_placeholder")} />
                 </div>
                 <div className="form-field">
                   <label>{t("llm.model_id")}</label>

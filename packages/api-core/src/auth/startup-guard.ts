@@ -2,7 +2,19 @@
 // security misconfiguration, before any port is opened. Messages name the variable only, never a value.
 import { createHmac } from "node:crypto";
 import { isDirectLoginEnabled } from "./direct-login";
-import { MAX_SESSION_SECONDS, parseDurationSeconds, DEFAULT_SESSION_DURATION } from "../middleware/auth-middleware";
+
+/** FR-015 D-6 / ADR-K9: no session-style lifetime above 15 minutes. */
+export const MAX_SESSION_SECONDS = 900;
+export const DEFAULT_SESSION_DURATION = "15m";
+
+/** `^\d+(s|m|h)?$` (bare number = seconds) → seconds; anything else → null. */
+export function parseDurationSeconds(value: string): number | null {
+  const m = /^(\d+)(s|m|h)?$/.exec(value.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2] ?? "s";
+  return unit === "h" ? n * 3600 : unit === "m" ? n * 60 : n;
+}
 
 export const FATAL_DIRECT_LOGIN = "FATAL: AUTH_DIRECT_LOGIN=true is only allowed when NODE_ENV is development or test";
 export const FATAL_PLATFORM_LOGIN_URL = "FATAL: PLATFORM_LOGIN_URL is required";

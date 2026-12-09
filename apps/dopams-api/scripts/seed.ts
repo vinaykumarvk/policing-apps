@@ -3,7 +3,6 @@
  * Run: npx tsx scripts/seed.ts (from apps/dopams-api)
  */
 import { query, pool } from "../src/db";
-import { hashPassword } from "../src/auth";
 import { applyHierarchyBackfill } from "@puda/api-core";
 
 async function seed() {
@@ -66,36 +65,32 @@ async function seed() {
   const hqResult = await query(`SELECT unit_id FROM organization_unit WHERE code = 'HQ' LIMIT 1`);
   const hqUnitId = hqResult.rows[0]?.unit_id || null;
 
-  // 3. Users
+  // 3. Actors (ADR-006 P1-05: identity only; users sign in on the platform, D-P1-8 maps them here by username)
   const users = [
-    { username: "admin", password: "password", fullName: "Admin User", userType: "OFFICER", roleMappings: ["ADMINISTRATOR"] },
-    { username: "officer1", password: "password", fullName: "Officer One", userType: "OFFICER", roleMappings: ["INVESTIGATING_OFFICER"] },
-    { username: "supervisor1", password: "password", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISORY_OFFICER"] },
-    { username: "analyst1", password: "password", fullName: "Analyst One", userType: "OFFICER", roleMappings: ["INTELLIGENCE_ANALYST"] },
+    { username: "admin", fullName: "Admin User", userType: "OFFICER", roleMappings: ["ADMINISTRATOR"] },
+    { username: "officer1", fullName: "Officer One", userType: "OFFICER", roleMappings: ["INVESTIGATING_OFFICER"] },
+    { username: "supervisor1", fullName: "Supervisor One", userType: "OFFICER", roleMappings: ["SUPERVISORY_OFFICER"] },
+    { username: "analyst1", fullName: "Analyst One", userType: "OFFICER", roleMappings: ["INTELLIGENCE_ANALYST"] },
   ];
 
-  // Platform SSO landing identity: matches the platform persona username so
-  // /api/v1/auth/platform-sso resolves this user (there is no fallback
-  // account; an unmatched platform user is refused). Shares the demo password of the seed users above.
+  // Platform persona actor: the platform user with this username resolves to this actor (D-P1-8).
   users.push({
     username: "dopams.operator",
-    password: users[0].password,
     fullName: "DOPAMS Operator",
     userType: "OFFICER",
     roleMappings: ["DISTRICT_OPERATOR"],
   });
 
-  // Platform per-state demo admins launch DOPAMS through the state
+  // Platform per-state demo admins use DOPAMS through the state
   // pilot_operator template (case:read, evidence:metadata-read), so they map to
   // the same least-privilege local role — not ADMINISTRATOR. Without these rows
-  // their launch is refused (there is no SSO fallback account).
+  // they would arrive as new actors without local roles.
   for (const [username, fullName] of [
     ["admin-kerala", "Demo Administrator (Kerala)"],
     ["admin-telangana", "Demo Administrator (Telangana)"],
   ] as const) {
     users.push({
       username,
-      password: users[0].password,
       fullName,
       userType: "OFFICER",
       roleMappings: ["DISTRICT_OPERATOR"],
@@ -103,13 +98,12 @@ async function seed() {
   }
 
   for (const u of users) {
-    const hash = await hashPassword(u.password);
     const result = await query(
-      `INSERT INTO user_account (user_id, username, password_hash, full_name, user_type, unit_id, is_active)
-       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, true)
+      `INSERT INTO user_account (user_id, username, full_name, user_type, unit_id, is_active)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, true)
        ON CONFLICT (username) DO NOTHING
        RETURNING user_id`,
-      [u.username, hash, u.fullName, u.userType, hqUnitId],
+      [u.username, u.fullName, u.userType, hqUnitId],
     );
 
     if (result.rows.length > 0) {
