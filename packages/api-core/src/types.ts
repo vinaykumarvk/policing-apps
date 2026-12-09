@@ -13,6 +13,14 @@ export interface AuthPayload {
   postings?: Array<{ path: string; rank: string | null; rank_level: number | null; designation: string | null; additionalCharge?: boolean }>;
   /** Launch-token `t` (tenant). */
   tenant?: string;
+  /** Platform access token (ADR-006 P1-04): preferred_username. */
+  username?: string;
+  /** Platform access token `scope` {tenant, nodes}. */
+  platformScope?: { tenant: string; nodes: string[] };
+  /** Platform session id (`sid`) the access token was minted from. */
+  sid?: string;
+  /** Platform access token `stepup_at` (epoch seconds of the last TOTP re-verification), when present. */
+  stepupAt?: number;
 }
 
 /** User record returned from authentication/creation. */

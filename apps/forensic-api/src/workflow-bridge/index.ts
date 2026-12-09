@@ -9,7 +9,7 @@ export type TransitionResult = { success: boolean; newStateId?: string; error?: 
  * FR-015 WP-5 (PC-001): the single enforcement point for report publishing. Every caller of executeTransition — the
  * report transition route, the generic task-action route, anything added later — reaches PUBLISHED only through this
  * handler (registered by routes/report.routes.ts: step-up check + consumption in one transaction). With no handler
- * registered the transition fails closed with MFA_REQUIRED.
+ * registered the transition fails closed with STEP_UP_REQUIRED.
  */
 type ReportPublishHandler = (
   reportId: string, transitionId: string, actorUserId: string, actorRoles: string[], remarks?: string,
@@ -28,7 +28,7 @@ export async function executeTransition(
   // Outside the publish handler's own transaction (which passes its client), a transition that can reach
   // PUBLISHED is always routed through the step-up handler.
   if (!existingClient && entityType === "forensic_report" && transitionCanReach(entityType, transitionId, "PUBLISHED")) {
-    if (!reportPublishHandler) return { success: false, error: "MFA_REQUIRED", details: { action: "report_publish" } };
+    if (!reportPublishHandler) return { success: false, error: "STEP_UP_REQUIRED", details: { action: "report_publish" } };
     return reportPublishHandler(entityId, transitionId, actorUserId, actorRoles, remarks);
   }
   const engine = getForensicEngine();

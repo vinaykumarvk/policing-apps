@@ -3,12 +3,10 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
-import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID } from "../test-helpers";
+import { buildTestApp, getAuthToken, isDatabaseReady, authInject, NON_EXISTENT_UUID, tokenFor } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
 import { randomUUID } from "node:crypto";
-import { hashPassword } from "@puda/api-core";
 import { query } from "../db";
-import { createStepUpSession } from "../middleware/auth";
 
 let app: FastifyInstance;
 let token: string | null;
@@ -57,21 +55,20 @@ describe("Report Approval & Findings Guard (FR-11)", () => {
   });
 });
 
-/** Test fixture: an active user with the given role and unit (null = no unit); returns a login token. */
+/** Test fixture: an active actor (no local credential) with the given role and unit (null = no unit); returns a token. */
 async function fixtureUserToken(roleKey: string, unitCode: string | null): Promise<string> {
   const username = `fr001-${roleKey.toLowerCase()}-${randomUUID().slice(0, 8)}`;
-  const password = `pw-${randomUUID()}`;
   await query(
     `INSERT INTO role (role_key, display_name, description) VALUES ($1, $1, 'FR-001 test fixture role') ON CONFLICT (role_key) DO NOTHING`,
     [roleKey],
   );
   const u = await query(
-    `INSERT INTO user_account (username, password_hash, full_name, user_type, unit_id, is_active)
-     VALUES ($1, $2, $1, 'OFFICER', (SELECT unit_id FROM organization_unit WHERE code = $3), TRUE) RETURNING user_id`,
-    [username, await hashPassword(password), unitCode],
+    `INSERT INTO user_account (username, full_name, user_type, unit_id, is_active)
+     VALUES ($1, $1, 'OFFICER', (SELECT unit_id FROM organization_unit WHERE code = $2), TRUE) RETURNING user_id`,
+    [username, unitCode],
   );
   await query(`INSERT INTO user_role (user_id, role_id) SELECT $1, role_id FROM role WHERE role_key = $2`, [u.rows[0].user_id, roleKey]);
-  const t = await getAuthToken(app, username, password);
+  const t = await getAuthToken(app, username);
   expect(t).toBeTruthy();
   return t!;
 }
@@ -82,7 +79,10 @@ describe("Report reads (TC-040..TC-040d, LLD FR-001 FX-21)", () => {
   beforeAll(async () => {
     if (!DB_READY) return;
     const examinerToken = (await getAuthToken(app, "examiner1", "password"))!;
-    const supervisorToken = (await getAuthToken(app, "supervisor1", "password"))!;
+    // ADR-006 D-P1-5: PUBLISH needs the platform step-up claim — fixture precondition only (the supervisor's token
+    // carries a fresh stepup_at); TC-040..TC-040d assertions unchanged.
+    const stepupAt = Math.floor(Date.now() / 1000) - 30;
+    const supervisorToken = await tokenFor("supervisor1", { stepupAt, authTime: stepupAt - 60 });
     const me = JSON.parse((await authInject(app, examinerToken, "GET", "/api/v1/auth/me")).payload).user;
     const caseRes = await authInject(app, examinerToken, "POST", "/api/v1/cases", {
       title: "TC-040 case", caseType: "MOBILE_DEVICE", assignedTo: me.userId,
@@ -90,10 +90,6 @@ describe("Report reads (TC-040..TC-040d, LLD FR-001 FX-21)", () => {
     const caseId = JSON.parse(caseRes.payload).case.case_id;
     const reportRes = await authInject(app, examinerToken, "POST", "/api/v1/reports", { caseId, title: "TC-040 report" });
     reportId = JSON.parse(reportRes.payload).report.report_id;
-    // FR-015 WP-5 (PC-001): PUBLISH consumes a platform MFA step-up — fixture precondition only (record #4 in
-    // docs/reviews/fr015-requirement-driven-test-changes.md); TC-040..TC-040d assertions unchanged.
-    const supervisor = JSON.parse((await authInject(app, supervisorToken, "GET", "/api/v1/auth/me")).payload).user;
-    await createStepUpSession(supervisor.userId, "report_publish");
     for (const [tk, transitionId] of [[examinerToken, "SUBMIT"], [supervisorToken, "APPROVE"], [supervisorToken, "PUBLISH"]] as const) {
       const r = await authInject(app, tk, "POST", `/api/v1/reports/${reportId}/transition`, { transitionId });
       if (r.statusCode !== 200) throw new Error(`${transitionId} failed: ${r.payload}`);

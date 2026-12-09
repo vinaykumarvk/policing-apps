@@ -215,7 +215,7 @@ describe("S-7 / S-8 legal mapping confirm and review (API-LEG-007/008)", () => {
     expect([copy.statusCode, body(copy).error], copy.body).toEqual([409, "CONFLICT"]);
     expect((await query(`SELECT count(*)::int AS n FROM legal_mapping WHERE entity_id = $1 AND mapping_source = 'MANUAL'`, [alertId])).rows[0].n).toBe(0);
     const u = await createLocalUser(query, { prefix: "p12sm-s01", roleKeys: ["INTELLIGENCE_ANALYST"], unitId: GUNTUR_DIST_ID });
-    const analystOnly = await ssoSession(env.app, env.pair, { appId: "social-media", cookieName: "sm_auth", username: u.username, postings: [posting(GUNTUR_DIST, 4)] });
+    const analystOnly = await ssoSession(env.app, env.pair, { appId: "social-media", query, username: u.username, postings: [posting(GUNTUR_DIST, 4)] });
     const denied = await inject(env.app, analystOnly, "POST", "/api/v1/legal/mappings", { entityType: "sm_alert", entityId: alertId, statuteId: (await statuteIds(13))[12] });
     expect([denied.statusCode, body(denied).error], denied.body).toEqual([403, "FORBIDDEN"]);
     // once the AI suggestion is rejected through the gate, an officer may add the statute manually

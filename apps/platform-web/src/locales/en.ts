@@ -43,6 +43,10 @@ const en: Record<string, string> = {
   "launcher.entitlement": "Entitlement",
   "launcher.gate": "Gate",
   "launcher.open_app": "Open {{label}}",
+  "launcher.not_entitled": "You do not have access to this application. Ask your administrator to grant it.",
+  "launcher.launch_failed": "The application could not be opened ({{code}}). Try again.",
+  "handoff.signing_in": "Signing you in…",
+  "handoff.failed": "Could not sign you in to the application ({{reason}}). Open it from the list below or ask your administrator.",
 
   // audit (DecisionAuditPanel.tsx)
   "audit.eyebrow": "Decision audit",

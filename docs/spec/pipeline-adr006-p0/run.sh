@@ -114,10 +114,10 @@ while IFS=$'\t' read -r id name prompt exit_cmd gate deps; do
   log="$LOGS/${id}-$(date +%Y%m%d-%H%M%S 2>/dev/null || echo run).log"
   echo "   git snapshot: $snap  (rollback: git reset --hard $snap)"; echo "   running fresh session → $log"
   if [ -n "$TIMEOUT_BIN" ]; then
-    "$TIMEOUT_BIN" "$PHASE_TIMEOUT" $CLAUDE_CMD -p "$(cat "$prompt")" $CLAUDE_FLAGS 2>&1 | tee "$log"
+    "$TIMEOUT_BIN" "$PHASE_TIMEOUT" $CLAUDE_CMD -p "$(cat "$prompt")" $CLAUDE_FLAGS </dev/null 2>&1 | tee "$log"
   else
     echo "   (no timeout binary; running without wall-clock cap — install coreutils for gtimeout)"
-    $CLAUDE_CMD -p "$(cat "$prompt")" $CLAUDE_FLAGS 2>&1 | tee "$log"
+    $CLAUDE_CMD -p "$(cat "$prompt")" $CLAUDE_FLAGS </dev/null 2>&1 | tee "$log"
   fi
 
   echo "   verifying exit_criteria (external oracle)…"

@@ -1,0 +1,30 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000012",
+  "event_key": "9d3c1c52-1111-4222-8333-000000000032:1",
+  "schema": "social.post.flagged.v1",
+  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "producer": "social-media",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "social-media",
+    "kind": "service"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "district:guntur",
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "flag_id": "9d3c1c52-1111-4222-8333-000000000032",
+    "post_id": "9d3c1c52-1111-4222-8333-000000000031",
+    "platform": "x",
+    "category": "narcotics",
+    "severity": "medium",
+    "confidence": 0.66,
+    "author_handle": "@someone",
+    "post_text": "example text"
+  }
+}

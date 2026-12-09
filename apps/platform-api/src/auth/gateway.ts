@@ -13,15 +13,18 @@ import {
 } from "./admin-routes";
 import { createSessionToken, matchTotpStep, reissueSessionToken, verifyPassword, verifySessionToken } from "./crypto";
 import { mintPlatformClaims, type IdentityAdminStore } from "./identity";
-import { createLaunchRouter, isLaunchRoute, isStepUpLaunch } from "./launch-routes";
+import { createLaunchRouter, isLaunchRoute } from "./launch-routes";
 import { handleHierarchyRoute, isHierarchyRoute } from "./hierarchy-routes";
 import { handlePostingRoute, matchPostingRoute } from "./posting-routes";
 import { todayIst, type PostingStore } from "./posting-store";
 import { handleMyScope, MY_SCOPE_PATH } from "./scope-routes";
 import { ROLE_TEMPLATES } from "./role-templates";
+import type { AppRoleStore } from "./app-role-store";
 import { createDelegationTokenRoute, delegationDecisionEvidence, type KavachServiceClient } from "./delegation-routes";
+import { createInMemorySessionStore, isLiveSession, isSessionId, type SessionStore } from "./session-store";
+import { createTokenRouter } from "./token-routes";
 import type { JWK } from "jose";
-import type { PlatformClaims, PlatformSigningKey, PostingClaim } from "../../../../packages/authz/src";
+import { postingClaim, type PlatformClaims, type PlatformSigningKey, type PostingClaim } from "../../../../packages/authz/src";
 
 const SESSION_COOKIE = "platform_session";
 const JWKS_PATH = "/api/v1/platform/.well-known/jwks.json";
@@ -40,7 +43,7 @@ export interface AuthGatewayOptions {
   evidenceReader?: AdminEvidenceReader;
   /** Destination URLs for /domains/<app> launch handoffs, keyed by launch slug. */
   launchTargets?: Readonly<Record<string, string>>;
-  /** Ed25519 signing key for launch tokens (PLATFORM_TOKEN_SIGNING_KEY; FR-015 WP-1). */
+  /** Ed25519 signing key for access and delegation tokens (PLATFORM_TOKEN_SIGNING_KEY). */
   signingKey?: PlatformSigningKey;
   /** Public JWKS served at /api/v1/platform/.well-known/jwks.json (current + at most one previous key). */
   jwks?: { keys: JWK[] };
@@ -51,8 +54,6 @@ export interface AuthGatewayOptions {
    * postings at todayIst(now) (§7.1), and the hierarchy, posting and me/scope routes are served.
    */
   postingStore?: PostingStore;
-  /** TTL of the aud=kavach delegation token minted at a kavach launch (DELEGATION_LAUNCH_TTL_SECONDS; FR-008 §6.2). */
-  delegationLaunchTtlSeconds?: number;
   /**
    * kavach-api service client for the delegation-token exchange (KAVACH_SERVICE_CLIENT_ID +
    * KAVACH_SERVICE_CLIENT_SECRET_HASH, API-PLAT-009). Absent → every exchange is refused (fail closed).
@@ -60,6 +61,20 @@ export interface AuthGatewayOptions {
   kavachServiceClient?: KavachServiceClient | null;
   /** AM-MFA-SWITCH: authenticator (default) or otp with a fixed code for listed users (auth/mfa-policy.ts). */
   mfaPolicy?: MfaPolicy;
+  /**
+   * Platform-held domain roles (ADR-006 D-P1-4, platform.platform_app_role). When set, the aud=kavach delegation roles
+   * are the user's platform_app_role rows for audience 'kavach', and the admin app-role routes are served.
+   */
+  appRoleStore?: AppRoleStore;
+  /**
+   * ADR-006 D-P1-3: the server-side platform session (platform.platform_session; Postgres store in server.ts). Login
+   * creates a row; a cookie whose sid is unknown or revoked is no session. Default: a process-local store.
+   */
+  sessionStore?: SessionStore;
+  /** D-P1-2 / P1-03: exact origins allowed to call the token and logout endpoints with credentials (PLATFORM_APP_ORIGINS). */
+  appOrigins?: readonly string[];
+  /** D-P1-2: Domain attribute of the pp_at_* cookies (PLATFORM_COOKIE_DOMAIN); unset -> host-only cookies. */
+  cookieDomain?: string;
 }
 
 /**
@@ -93,13 +108,14 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   const launchRouter = createLaunchRouter({
     targets: options.launchTargets,
     evidenceSink: options.evidenceSink,
-    signingKey: options.signingKey,
     demoAllowAllLaunches: options.demoAllowAllLaunches,
-    ...(options.delegationLaunchTtlSeconds !== undefined ? { delegationLaunchTtlSeconds: options.delegationLaunchTtlSeconds } : {}),
     now,
   });
 
-  const readSession = async (request: Request) => {
+  const sessionStore = options.sessionStore ?? createInMemorySessionStore();
+
+  /** The signed platform cookie, signature and expiry checked; the session store is NOT consulted. */
+  const readCookieSession = async (request: Request) => {
     const cookie = parseCookie(request.headers.get("cookie"), SESSION_COOKIE);
     if (!cookie) {
       return null;
@@ -107,17 +123,58 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     return verifySessionToken(cookie, options.sessionSecret, now().getTime());
   };
 
-  const sessionUserFor = async (request: Request) => {
-    const session = await readSession(request);
-    if (!session) {
+  /** D-P1-3: a session exists only while its sid is a live platform_session row of the same user. */
+  const readLiveSession = async (request: Request) => {
+    const session = await readCookieSession(request);
+    if (!session || !isSessionId(session.sessionId)) {
       return null;
     }
-    const user = await options.store.getUserById(session.userId);
+    const record = await sessionStore.get(session.sessionId);
+    return isLiveSession(record, session.userId) ? { session, record } : null;
+  };
+
+  const readSession = async (request: Request) => (await readLiveSession(request))?.session ?? null;
+
+  const sessionUserFor = async (request: Request) => {
+    const live = await readLiveSession(request);
+    if (!live) {
+      return null;
+    }
+    const user = await options.store.getUserById(live.session.userId);
     if (!user || user.status !== "active") {
       return null;
     }
-    return { session, user };
+    return { session: live.session, record: live.record, user };
   };
+
+  // P1-03: POST /auth/token (pp_at_<aud> cookies), POST /auth/logout (revoke + clear), GET /auth/login-redirect.
+  const tokenRouter = createTokenRouter({
+    sessionStore,
+    liveSession: async (request) => {
+      const found = await sessionUserFor(request);
+      return found ? { user: found.user, record: found.record } : null;
+    },
+    cookieSessionId: async (request) => (await readCookieSession(request))?.sessionId ?? null,
+    clearPlatformCookie: clearCookieHeader(secure)["set-cookie"],
+    postingsFor: async (user) => {
+      if (!options.postingStore) return [];
+      const rows = await options.postingStore.activePostings(user.userId, todayIst(now()));
+      return rows.map((row) =>
+        postingClaim({
+          path: row.nodePath,
+          role_template: row.roleTemplate,
+          is_additional_charge: row.isAdditionalCharge,
+          level: row.nodeLevel,
+          name_en: row.nodeNameEn,
+        }),
+      );
+    },
+    appRoleStore: options.appRoleStore,
+    signingKey: options.signingKey,
+    appOrigins: options.appOrigins ?? [],
+    cookies: { secure, ...(options.cookieDomain ? { domain: options.cookieDomain } : {}) },
+    now,
+  });
 
   const mintFor = async (found: NonNullable<Awaited<ReturnType<typeof sessionUserFor>>>): Promise<PlatformClaims> => {
     const entitlements = await options.store.getEntitlements(found.user.userId);
@@ -141,6 +198,16 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     return found ? mintFor(found) : null;
   };
 
+  // aud=kavach delegation roles: platform_app_role(audience='kavach') when the store is configured (D-P1-4);
+  // otherwise the role-template id plus active posting role templates (FR-008 §6.2).
+  const kavachRolesFor = async (user: { userId: string; persona: string }): Promise<string[]> => {
+    if (options.appRoleStore) {
+      return options.appRoleStore.listRolesFor(user.userId, "kavach");
+    }
+    const postings = options.postingStore ? await options.postingStore.activePostings(user.userId, todayIst(now())) : [];
+    return delegationRolesFor(user.persona, postings.map((p) => p.roleTemplate));
+  };
+
   // API-PLAT-009: session mode (aud = kavach only) or the kavach-api token exchange (LLD FR-012 §5.1)
   const delegationRoute = createDelegationTokenRoute({
     signingKey: options.signingKey,
@@ -151,12 +218,11 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
       const found = await sessionUserFor(request);
       if (!found) return null;
       const claims = (await mintFor(found)) as PlatformClaims & { postings?: PostingClaim[] };
-      const postings = options.postingStore ? await options.postingStore.activePostings(found.user.userId, todayIst(now())) : [];
       return {
         userId: found.user.userId,
         username: found.user.username,
         postings: claims.postings ?? [],
-        roles: delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate)),
+        roles: await kavachRolesFor(found.user),
       };
     },
     audit: async (e) => {
@@ -218,6 +284,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
         claims,
         evidenceSink: options.evidenceSink,
         evidenceReader: options.evidenceReader,
+        appRoleStore: options.appRoleStore,
         now,
       };
       const postingMatch = options.postingStore ? matchPostingRoute(url.pathname) : null;
@@ -236,6 +303,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     if (!url.pathname.startsWith("/api/v1/platform/auth/")) {
       return null;
     }
+    const tokenResponse = await tokenRouter.handle(request);
+    if (tokenResponse) {
+      return tokenResponse;
+    }
 
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/config") {
       // FR-015 D-10: constant for old clients — platform sign-in always verifies TOTP.
@@ -246,9 +317,6 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     if (request.method === "POST" && url.pathname === REVERIFY_PATH) {
       return reverify(request);
-    }
-    if (request.method === "POST" && url.pathname === "/api/v1/platform/auth/logout") {
-      return json(200, { ok: true }, clearCookieHeader(secure));
     }
     if (request.method === "GET" && url.pathname === "/api/v1/platform/auth/session") {
       const session = await readSession(request);
@@ -307,8 +375,10 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     failures.delete(username);
+    // D-P1-3: every login is a platform_session row; the cookie carries its sid.
+    const sid = await sessionStore.create(user.userId, new Date(nowMs));
     // FR-015 WP-5: the session records when TOTP was last verified (ma = now).
-    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS, "totp", nowMs);
+    const token = await createSessionToken(user.userId, options.sessionSecret, nowMs, SESSION_TTL_SECONDS, "totp", nowMs, sid);
     return json(
       200,
       {
@@ -393,6 +463,8 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
 
     failures.delete(username);
+    // D-P1-5: reverified_at on the server-side session drives the stepup_at claim of access tokens.
+    await sessionStore.markReverified(found.record.sid, new Date(nowMs));
     const token = await reissueSessionToken(found.session, options.sessionSecret, nowMs);
     await audit("allow", "REVERIFIED");
     const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - nowMs) / 1000));
@@ -410,26 +482,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     }
     const found = await sessionUserFor(request).catch(() => null);
     const claims = found ? await mintFor(found).catch(() => null) : null;
-    const response = await launchRouter.handle(request, claims, found?.user.username, found?.session.mfaAtMs, {
-      delegationRoles: async () => {
-        if (!found) return [];
-        const postings = options.postingStore
-          ? await options.postingStore.activePostings(found.user.userId, todayIst(now()))
-          : [];
-        return delegationRolesFor(found.user.persona, postings.map((p) => p.roleTemplate));
-      },
-    });
-    // FR-015 WP-5 (P06 security review F-2): a fresh TOTP buys ONE step-up launch. When a step-up token was minted, the
-    // same session (same s/e) is re-issued without `ma`, so the next step-up launch goes through reverify again.
-    const location = response?.headers.get("location") ?? "";
-    if (found && response && response.status === 302 && isStepUpLaunch(url) && location.includes("#sso=")) {
-      const token = await reissueSessionToken(found.session, options.sessionSecret, undefined);
-      const remainingSeconds = Math.max(1, Math.ceil((found.session.expiresAtMs - now().getTime()) / 1000));
-      const headers = new Headers(response.headers);
-      headers.append("set-cookie", sessionCookieHeader(token, remainingSeconds, secure)["set-cookie"]);
-      return new Response(null, { status: 302, headers });
-    }
-    return response;
+    return launchRouter.handle(request, claims, found?.session.mfaAtMs);
   };
 
   const claimsHeadersFor = async (request: Request): Promise<Record<string, string> | null> => {

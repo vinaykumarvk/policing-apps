@@ -13,9 +13,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { requireDbReady, testConfig, testDb } from "../helpers";
+import { requireDbReady, testConfig, testDb, testJwks } from "../helpers";
 import { buildKavachApp } from "../../app";
-import { createKavachSession } from "../../auth/session";
 import { loadFewShot } from "../../query/kavach-nl-deps";
 import { IMAGES10_MANIFEST, SET_FILES, loadSet } from "../../../scripts/eval";
 import { runIngestCorpus } from "../../../scripts/ingest-corpus";
@@ -150,7 +149,7 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     // still prints the full-answer p95 (reported, not gated); off → the NFR-1 v2 end-to-end metric, asserted as before
     const rowsFirst = /^(true|1|on|yes)$/i.test((process.env.KAVACH_ROWS_FIRST ?? "").trim());
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query, rowsFirst }), {
-      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: await testJwks(), kavachPool: kavach,
     });
     try {
       await app.ready();
@@ -234,7 +233,7 @@ describe("TS-NFR-PERF-01 query-latency (NFR-1)", () => {
     const kavach = new Pool({ connectionString: kdb.apiUrl, max: 6 });
     const store = createObjectStore();
     const app = await buildKavachApp(testConfig({ queryDatabaseUrl: db.query }), {
-      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: null, kavachPool: kavach, objectStore: store, session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+      logger: false, rateLimitNamespace: randomBytes(8).toString("hex"), jwks: await testJwks(), kavachPool: kavach, objectStore: store,
     });
     try {
       await app.ready();

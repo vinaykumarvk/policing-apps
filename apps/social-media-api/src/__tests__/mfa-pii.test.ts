@@ -1,7 +1,6 @@
 /**
  * Integration tests for Social Media API MFA enforcement and PII protection.
- * Covers: MFA enforcement middleware (FR-17),
- *         PII field exclusion from API responses,
+ * Covers: PII field exclusion from API responses (local MFA moved to platform-api, ADR-006 P1-05),
  *         redaction of sensitive data patterns (Aadhaar, PAN, passwords).
  * Prerequisites: Postgres running, migrations applied, seed run.
  */
@@ -68,29 +67,6 @@ describe("Social Media API — MFA & PII Protection", () => {
       expect(body.user.roles).toBeDefined();
       // Non-admin should not see admin-level fields
       expect(body.user.password_hash).toBeUndefined();
-    });
-  });
-
-  // ---------- Login response does not leak sensitive data ----------
-  describe("POST /api/v1/auth/login — sensitive field exclusion", () => {
-    it("login response does not contain password_hash or MFA secrets", async () => {
-      const res = await app.inject({
-        method: "POST",
-        url: "/api/v1/auth/login",
-        payload: {
-          username: SEED_USERS.admin.username,
-          password: SEED_USERS.admin.password,
-        },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = JSON.parse(res.payload);
-      expect(body.user).toBeDefined();
-      expect(body.user.password_hash).toBeUndefined();
-      expect(body.user.password).toBeUndefined();
-      expect(body.user.mfa_secret_enc).toBeUndefined();
-      expect(body.user.mfa_backup_codes_enc).toBeUndefined();
-      expect(body.user.locked_until).toBeUndefined();
-      expect(body.user.failed_login_attempts).toBeUndefined();
     });
   });
 
@@ -172,29 +148,15 @@ describe("Social Media API — MFA & PII Protection", () => {
     });
   });
 
-  // ---------- MFA enforcement middleware ----------
-  describe("MFA enforcement middleware", () => {
-    it("auth routes are exempt from MFA enforcement", async () => {
-      // Auth endpoints should work without MFA — login should succeed
-      const res = await app.inject({
-        method: "POST",
-        url: "/api/v1/auth/login",
-        payload: {
-          username: SEED_USERS.admin.username,
-          password: SEED_USERS.admin.password,
-        },
-      });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it("health endpoint is exempt from MFA enforcement", async () => {
+  // ---------- MFA lives in platform-api (ADR-006 P1-05) ----------
+  describe("no local MFA gate", () => {
+    it("health endpoint is public", async () => {
       const res = await app.inject({ method: "GET", url: "/health" });
       expect(res.statusCode).toBe(200);
       expect(JSON.parse(res.payload).status).toBe("ok");
     });
 
-    it("authenticated request succeeds when MFA is not enforced for user", async () => {
-      // Default seed users have mfa_enforced = false, so normal endpoints should work
+    it("a valid platform access token reaches the API without any local MFA check", async () => {
       const res = await authInject(app, token, "GET", "/api/v1/auth/me");
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.payload);

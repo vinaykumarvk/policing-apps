@@ -8,6 +8,8 @@ import { describeMfaPolicy } from "./auth/mfa-policy";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
 import { createPgPostingStore } from "./auth/pg-posting-store";
+import { createPgAppRoleStore } from "./auth/app-role-store";
+import { createPgSessionStore } from "./auth/session-store";
 import { createCaseProjectionService } from "./services/case-projection";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 
@@ -41,6 +43,10 @@ async function initGateway(): Promise<void> {
         evidenceSink: evidenceStore,
         evidenceReader: evidenceStore,
         postingStore: createPgPostingStore(gatewayPool),
+        // ADR-006 D-P1-4: platform-held domain roles (aud=kavach delegation roles, admin app-role routes).
+        appRoleStore: createPgAppRoleStore(gatewayPool),
+        // ADR-006 D-P1-3: platform-api is the only session holder (platform.platform_session).
+        sessionStore: createPgSessionStore(gatewayPool),
         // LLD FR-008 D-2: the gateway (posting status, claims) uses the same clock as the platform app.
         ...(fixedNow.now ? { now: fixedNow.now } : {}),
       });
@@ -51,7 +57,7 @@ async function initGateway(): Promise<void> {
     console.error(`FATAL: ${variable} missing or invalid`);
     process.exit(1);
   }
-  console.log("platform-api: claims issuer enabled (decision-evidence ledger on; EdDSA launch tokens, TOTP required)");
+  console.log("platform-api: claims issuer enabled (decision-evidence ledger on; EdDSA access tokens, TOTP required)");
 }
 
 // Fixture-backed pilot projections carry a fixed projected_at; against the
@@ -132,6 +138,11 @@ async function writeResponse(
   response: Response,
 ): Promise<void> {
   res.statusCode = response.status;
-  response.headers.forEach((value, key) => res.setHeader(key, value));
+  response.headers.forEach((value, key) => {
+    if (key !== "set-cookie") res.setHeader(key, value);
+  });
+  // P1-03 logout clears several cookies: every Set-Cookie must reach the client as its own header line.
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) res.setHeader("set-cookie", cookies);
   res.end(Buffer.from(await response.arrayBuffer()));
 }

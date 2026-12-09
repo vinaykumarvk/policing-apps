@@ -1,0 +1,35 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000003",
+  "event_key": "9d3c1c52-1111-4222-8333-000000000003:1",
+  "schema": "entity.linked.v1",
+  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "producer": "entity-registry",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "entity-registry",
+    "kind": "service"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "district:guntur",
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "link_id": "9d3c1c52-1111-4222-8333-000000000003",
+    "link_version": 1,
+    "from_entity_id": "9d3c1c52-1111-4222-8333-000000000001",
+    "to_entity_id": "9d3c1c52-1111-4222-8333-000000000004",
+    "link_type": "uses",
+    "status": "active",
+    "confidence": 0.8,
+    "basis_refs": [
+      {
+        "service": "forensic",
+        "record_id": "9d3c1c52-1111-4222-8333-000000000020"
+      }
+    ]
+  }
+}

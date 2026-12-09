@@ -1,0 +1,541 @@
+{
+  "baseline": "adr006.conformance-baseline",
+  "conformance": "packages/api-integrations/src/platform-catalogue/conformance.json",
+  "generated_by": "node scripts/check-platform-conformance.mjs --baseline",
+  "mode": "report",
+  "not_assessed": [
+    {
+      "reason": "No deployable backend directory among its origins (packages/ai-signoff, apps/dopams-api/src/ai-signoff-registry.ts, apps/forensic-api/src/ai-signoff-registry.ts, apps/social-media-api/src/ai-signoff-registry.ts, packages/nl-assistant); assessed once it becomes a service (phase 3).",
+      "service_id": "ai-gateway"
+    },
+    {
+      "reason": "No deployable backend directory among its origins (packages/audit-ledger); assessed once it becomes a service (phase 4).",
+      "service_id": "audit-ledger"
+    },
+    {
+      "reason": "No deployable backend directory among its origins (packages/case-core, packages/api-integrations/src/connectors/cctns-connector.ts, packages/api-integrations/src/connectors/cctns-poller.ts); assessed once it becomes a service (phase 4).",
+      "service_id": "case-fir"
+    },
+    {
+      "reason": "New service with no code yet (introduced in phase 4).",
+      "service_id": "documents-ocr"
+    },
+    {
+      "reason": "New service with no code yet (introduced in phase 5).",
+      "service_id": "entity-registry"
+    },
+    {
+      "reason": "No deployable backend directory among its origins (packages/evidence-core); assessed once it becomes a service (phase 4).",
+      "service_id": "evidence"
+    },
+    {
+      "reason": "New service with no code yet (introduced in phase 4).",
+      "service_id": "notifications"
+    },
+    {
+      "reason": "No deployable backend directory among its origins (apps/platform-api/src/services/case-projection.ts); assessed once it becomes a service (phase 5).",
+      "service_id": "read-models"
+    },
+    {
+      "reason": "New service with no code yet (introduced in phase 5).",
+      "service_id": "search"
+    }
+  ],
+  "services": [
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/dopams-api/src/app.ts:248",
+            "apps/dopams-api/src/app.ts:250"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [
+            "apps/dopams-api/src/migrate-runner.ts:12 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migrate-runner.ts:12 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migrate-runner.ts:20 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migrate-runner.ts:21 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migrate-runner.ts:21 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)"
+          ],
+          "reason": "Every owned database URL env var it references belongs to this service."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "apps/dopams-api/migrations/025_token_revocation.sql:1",
+            "apps/dopams-api/migrations/027_session_activity.sql:1"
+          ],
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/dopams-api/src/ai-signoff-audit.ts:14",
+            "apps/dopams-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/dopams-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "pass",
+        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "dopams"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/forensic-api/src/app.ts:210",
+            "apps/forensic-api/src/app.ts:212"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [
+            "apps/forensic-api/src/migrate-runner.ts:12 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migrate-runner.ts:12 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migrate-runner.ts:20 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migrate-runner.ts:21 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migrate-runner.ts:21 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)"
+          ],
+          "reason": "Every owned database URL env var it references belongs to this service."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "apps/forensic-api/migrations/024_token_revocation.sql:1",
+            "apps/forensic-api/migrations/026_session_activity.sql:1",
+            "apps/forensic-api/migrations/036_sub_ac_gaps.sql:19"
+          ],
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/forensic-api/src/ai-signoff-audit.ts:14",
+            "apps/forensic-api/src/middleware/auth.ts:3",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/forensic-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "pass",
+        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "forensic"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/platform-api/src/routes/platform.routes.ts:82",
+            "apps/platform-api/src/routes/platform.routes.ts:83"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer"
+          ],
+          "reason": "not_applicable_when holds."
+        },
+        "CF-SCOPE": {
+          "evidence": [
+            "apps/platform-api/src/services/case-projection.ts:2",
+            "apps/platform-api/src/services/evidence-projection.ts:3"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/platform-api/src/auth/delegation-routes.ts:17",
+            "apps/platform-api/src/auth/gateway-env.ts:8",
+            "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
+            "packages/authz/src/access-token.ts:258",
+            "packages/authz/src/access-token.ts:264"
+          ],
+          "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/platform-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "n/a",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "identity-postings"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "External repository: Emit audit.event.v1 for every security-relevant action, with actor, scope and correlation id."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "External repository: Publish only enveloped events that validate against schemas/platform.event-envelope.v1.json and the topic payload schema."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "External repository: Serve GET /health and GET /ready with the platform health contract."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "External repository: Use only the service's own database credentials; obtain other services' data through APIs or events."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "External repository: Expose no login, session or user-credential endpoints and keep no user/session tables; every request is authenticated by a platform token."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "External repository: Enforce the token's scope.nodes on every query with a middleware equivalent to the authz scope helpers."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "External repository: Verify platform tokens against the published JWKS with alg pinned to EdDSA, issuer platform-api, own audience and explicit typ; reject every other token (domains/iqw-api/src/middleware/platform_auth.py is the reference adapter)."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "External repository: Accept and forward W3C traceparent / tracestate and the correlation id; export spans with OpenTelemetry."
+        }
+      },
+      "kind": "external",
+      "path": "external-repo:compliant-parser",
+      "results": {
+        "CF-AUDIT": "unknown",
+        "CF-EVENT-ENVELOPE": "unknown",
+        "CF-HEALTH": "unknown",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "unknown",
+        "CF-TOKEN": "unknown",
+        "CF-TRACE": "unknown"
+      },
+      "service_id": "iqw"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/kavach-api/src/app.ts:6",
+            "apps/kavach-api/src/worker/health-server.ts:31",
+            "apps/kavach-api/src/worker/health-server.ts:32",
+            "packages/api-core/src/app-builder.ts:196",
+            "packages/api-core/src/app-builder.ts:198"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [
+            "apps/kavach-api/src/config.ts:105 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
+            "apps/kavach-api/src/config.ts:106 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
+            "apps/kavach-api/src/config.ts:17 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
+            "apps/kavach-api/src/config.ts:2 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
+            "apps/kavach-api/src/geo/crime-heads.ts:2 CCTNS_QUERY_DATABASE_URL (owner case-fir)"
+          ],
+          "reason": "References a database URL env var owned by another catalogue service (database_env_owners)."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14"
+          ],
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+        },
+        "CF-SCOPE": {
+          "evidence": [
+            "apps/kavach-api/src/auth/principal.ts:7",
+            "apps/kavach-api/src/routes/alert-rules.routes.ts:9",
+            "apps/kavach-api/src/routes/alerts.routes.ts:8",
+            "apps/kavach-api/src/routes/recommendations.routes.ts:12"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/kavach-api/src/auth/session.ts:20",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258",
+            "packages/authz/src/access-token.ts:264"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/kavach-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "fail",
+        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "kavach"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "External repository: Emit audit.event.v1 for every security-relevant action, with actor, scope and correlation id."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "External repository: Publish only enveloped events that validate against schemas/platform.event-envelope.v1.json and the topic payload schema."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "External repository: Serve GET /health and GET /ready with the platform health contract."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "External repository: Use only the service's own database credentials; obtain other services' data through APIs or events."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "External repository: Expose no login, session or user-credential endpoints and keep no user/session tables; every request is authenticated by a platform token."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "External repository: Enforce the token's scope.nodes on every query with a middleware equivalent to the authz scope helpers."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "External repository: Verify platform tokens against the published JWKS with alg pinned to EdDSA, issuer platform-api, own audience and explicit typ; reject every other token (domains/iqw-api/src/middleware/platform_auth.py is the reference adapter)."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "External repository: Accept and forward W3C traceparent / tracestate and the correlation id; export spans with OpenTelemetry."
+        }
+      },
+      "kind": "external",
+      "path": "external-repo:Generic-RAG-app",
+      "results": {
+        "CF-AUDIT": "unknown",
+        "CF-EVENT-ENVELOPE": "unknown",
+        "CF-HEALTH": "unknown",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "unknown",
+        "CF-TOKEN": "unknown",
+        "CF-TRACE": "unknown"
+      },
+      "service_id": "knowledge"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/social-media-api/src/app.ts:219",
+            "apps/social-media-api/src/app.ts:221"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [
+            "apps/social-media-api/src/migrate-runner.ts:12 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migrate-runner.ts:12 SM_MIGRATOR_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migrate-runner.ts:20 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migrate-runner.ts:21 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migrate-runner.ts:21 SM_MIGRATOR_DATABASE_URL (owner social-media)"
+          ],
+          "reason": "Every owned database URL env var it references belongs to this service."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "apps/social-media-api/migrations/024_token_revocation.sql:1",
+            "apps/social-media-api/migrations/026_session_activity.sql:1"
+          ],
+          "reason": "Mints its own session tokens or migrates a session / token-revocation table."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/social-media-api/src/ai-signoff-audit.ts:14",
+            "apps/social-media-api/src/middleware/auth.ts:2",
+            "packages/api-core/src/auth/platform-token-auth.ts:17",
+            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/authz/src/access-token.ts:258"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/social-media-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "pass",
+        "CF-NO-LOCAL-LOGIN": "fail",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "social-media"
+    }
+  ],
+  "summary": {
+    "CF-AUDIT": {
+      "fail": 5,
+      "hard_gate_phase": 4,
+      "n/a": 0,
+      "pass": 0,
+      "unknown": 2
+    },
+    "CF-EVENT-ENVELOPE": {
+      "fail": 5,
+      "hard_gate_phase": 4,
+      "n/a": 0,
+      "pass": 0,
+      "unknown": 2
+    },
+    "CF-HEALTH": {
+      "fail": 0,
+      "hard_gate_phase": 3,
+      "n/a": 0,
+      "pass": 5,
+      "unknown": 2
+    },
+    "CF-NO-CROSS-DB": {
+      "fail": 1,
+      "hard_gate_phase": 4,
+      "n/a": 0,
+      "pass": 3,
+      "unknown": 3
+    },
+    "CF-NO-LOCAL-LOGIN": {
+      "fail": 4,
+      "hard_gate_phase": 1,
+      "n/a": 1,
+      "pass": 0,
+      "unknown": 2
+    },
+    "CF-SCOPE": {
+      "fail": 3,
+      "hard_gate_phase": 1,
+      "n/a": 0,
+      "pass": 2,
+      "unknown": 2
+    },
+    "CF-TOKEN": {
+      "fail": 0,
+      "hard_gate_phase": 1,
+      "n/a": 0,
+      "pass": 5,
+      "unknown": 2
+    },
+    "CF-TRACE": {
+      "fail": 5,
+      "hard_gate_phase": 7,
+      "n/a": 0,
+      "pass": 0,
+      "unknown": 2
+    }
+  }
+}

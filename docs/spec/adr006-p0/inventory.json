@@ -1,0 +1,3022 @@
+{
+  "adr": "docs/adr/006-unified-police-platform-microservices.md",
+  "adr_fact_checks": [
+    {
+      "claim": "KAVACH runs its own sessions; DOPAMS, Social Media and Forensic each keep an auth.ts; jurisdiction scope is enforced per app",
+      "evidence": [
+        "apps/kavach-api/src/auth/session.ts:1 auth-module verifies-platform-token,revocation",
+        "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql:14 session-table kavach.session_revocation",
+        "scope modules: cctns-simulator(1), dopams-api(3), forensic-api(1), kavach-api(1), knowledge(1), platform-api(1), social-media-api(2); distinct implementations: 8"
+      ],
+      "holds": false,
+      "item": 1
+    },
+    {
+      "claim": "One UI per app; platform-web launches the other apps rather than hosting them",
+      "evidence": [
+        "apps/dopams-ui (ui)",
+        "apps/forensic-ui (ui)",
+        "apps/kavach-ui (ui)",
+        "apps/platform-web (ui)",
+        "apps/social-media-ui (ui)",
+        "apps/platform-api/src/app-registry.ts:110 dopams -> /domains/dopams",
+        "apps/platform-api/src/app-registry.ts:249 forensic -> /domains/forensic",
+        "apps/platform-api/src/app-registry.ts:145 iqw -> /domains/iqw",
+        "apps/platform-api/src/app-registry.ts:286 kavach -> /domains/kavach",
+        "apps/platform-api/src/app-registry.ts:214 knowledge -> /domains/knowledge",
+        "apps/platform-api/src/app-registry.ts:180 social-media -> /domains/social-media"
+      ],
+      "holds": true,
+      "item": 2
+    },
+    {
+      "claim": "Forensic pushes to DOPAMS over HTTP via DOPAMS_API_URL; Kafka is used only inside KAVACH",
+      "evidence": [
+        "apps/forensic-api/src/services/dopams-sync.ts:4 DOPAMS_API_URL",
+        "kafkajs code owners: api-integrations, kavach-api",
+        "deployables running kafkajs code: kavach-api"
+      ],
+      "holds": true,
+      "item": 3
+    },
+    {
+      "claim": "Persons, phones, FIRs and evidence are modelled separately in several apps, with no shared identifier",
+      "evidence": [
+        "person: cctns-simulator, dopams-api, kavach-api",
+        "phone: dopams-api",
+        "fir: cctns-simulator, dopams-api, kavach-api",
+        "evidence: dopams-api, forensic-api, platform-api, social-media-api",
+        "case: dopams-api, forensic-api, platform-api, social-media-api",
+        "extracted_entity: dopams-api, forensic-api, social-media-api",
+        "cross-app person/entity id columns in migrations: 0"
+      ],
+      "holds": true,
+      "item": 4
+    },
+    {
+      "claim": "logger.ts, redact.ts, auth.ts byte-identical across the 3 domain APIs; migrate-runner.ts and ai-signoff-registry.ts diverged",
+      "evidence": [
+        "src/logger.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
+        "src/redact.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
+        "src/migrate-runner.ts: dopams-api,forensic-api,kavach-api,platform-api,social-media-api identical=false variants=5",
+        "src/ai-signoff-registry.ts: dopams-api,forensic-api,social-media-api identical=false variants=3"
+      ],
+      "holds": false,
+      "item": 5
+    },
+    {
+      "claim": "Case360 reads fixtures/platform/cases.json, not the domain services",
+      "evidence": [
+        "apps/platform-api/src/services/case-projection.ts:1 -> fixtures/platform/cases.json"
+      ],
+      "holds": true,
+      "item": 6
+    },
+    {
+      "claim": "packages/case-core and packages/evidence-core are compiled into several apps",
+      "evidence": [
+        "@policing-platform/case-core importers: apps/platform-api",
+        "@policing-platform/evidence-core importers: apps/platform-api",
+        "distinct importing apps: 1"
+      ],
+      "holds": false,
+      "item": 7
+    }
+  ],
+  "app_registry": [
+    {
+      "app_id": "dopams",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/dopams",
+      "line": 110
+    },
+    {
+      "app_id": "forensic",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/forensic",
+      "line": 249
+    },
+    {
+      "app_id": "iqw",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/iqw",
+      "line": 145
+    },
+    {
+      "app_id": "kavach",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/kavach",
+      "line": 286
+    },
+    {
+      "app_id": "knowledge",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/knowledge",
+      "line": 214
+    },
+    {
+      "app_id": "platform-admin",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/platform/admin",
+      "line": 77
+    },
+    {
+      "app_id": "social-media",
+      "file": "apps/platform-api/src/app-registry.ts",
+      "hosted_in_platform_web": false,
+      "launch_url": "/domains/social-media",
+      "line": 180
+    }
+  ],
+  "auth_surfaces": [
+    {
+      "detail": "verifies-platform-token",
+      "file": "apps/dopams-api/src/middleware/auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "apps/dopams-api/src/middleware/platform-auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/dopams-api/src/routes/auth.routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "auth_token_denylist",
+      "file": "apps/dopams-api/migrations/025_token_revocation.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "auth_session_activity",
+      "file": "apps/dopams-api/migrations/027_session_activity.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "sso_launch_nonce",
+      "file": "apps/dopams-api/migrations/064_sso_launch_nonce.sql",
+      "kind": "session-table",
+      "line": 4,
+      "service": "dopams-api"
+    },
+    {
+      "detail": "verifies-platform-token,mfa-otp",
+      "file": "apps/forensic-api/src/middleware/auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "apps/forensic-api/src/middleware/platform-auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/forensic-api/src/routes/auth.routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "auth_token_denylist",
+      "file": "apps/forensic-api/migrations/024_token_revocation.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "auth_session_activity",
+      "file": "apps/forensic-api/migrations/026_session_activity.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "stepup_session",
+      "file": "apps/forensic-api/migrations/036_sub_ac_gaps.sql",
+      "kind": "session-table",
+      "line": 19,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "sso_launch_nonce",
+      "file": "apps/forensic-api/migrations/048_sso_launch_nonce.sql",
+      "kind": "session-table",
+      "line": 4,
+      "service": "forensic-api"
+    },
+    {
+      "detail": "mfa-otp,revocation",
+      "file": "domains/iqw-api/src/middleware/platform_auth.py",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "iqw-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/kavach-api/src/auth/delegation-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "kavach-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/kavach-api/src/auth/principal.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "kavach-api"
+    },
+    {
+      "detail": "verifies-platform-token,revocation",
+      "file": "apps/kavach-api/src/auth/session.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "kavach-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/kavach-api/src/routes/auth.routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "kavach-api"
+    },
+    {
+      "detail": "kavach.session_revocation",
+      "file": "apps/kavach-api/migrations/015_shared_auth_state_ppb002.sql",
+      "kind": "session-table",
+      "line": 14,
+      "service": "kavach-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "domains/knowledge/api/src/platform-auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "knowledge"
+    },
+    {
+      "detail": "checks-password,mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/admin-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/ap-roles.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "apps/platform-api/src/auth/app-role-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "checks-password,mfa-otp",
+      "file": "apps/platform-api/src/auth/crypto.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "verifies-platform-token,checks-password",
+      "file": "apps/platform-api/src/auth/delegation-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "verifies-platform-token,mfa-otp",
+      "file": "apps/platform-api/src/auth/gateway-env.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "verifies-platform-token,sets-cookie,checks-password,mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/gateway.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/hierarchy-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "checks-password,mfa-otp",
+      "file": "apps/platform-api/src/auth/identity.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "mfa-otp",
+      "file": "apps/platform-api/src/auth/launch-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/pg-evidence-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "checks-password",
+      "file": "apps/platform-api/src/auth/pg-identity-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/pg-posting-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/posting-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/posting-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/role-templates.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/platform-api/src/auth/scope-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/session-store.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "sets-cookie,mfa-otp,revocation",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/login",
+      "file": "apps/platform-api/src/auth/gateway.ts",
+      "kind": "route",
+      "line": 312,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/reverify",
+      "file": "apps/platform-api/src/auth/gateway.ts",
+      "kind": "route",
+      "line": 30,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/session",
+      "file": "apps/platform-api/src/auth/gateway.ts",
+      "kind": "route",
+      "line": 318,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/login-redirect",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "route",
+      "line": 37,
+      "service": "platform-api"
+    },
+    {
+      "detail": "/api/v1/platform/auth/logout",
+      "file": "apps/platform-api/src/auth/token-routes.ts",
+      "kind": "route",
+      "line": 36,
+      "service": "platform-api"
+    },
+    {
+      "detail": "platform.platform_session",
+      "file": "apps/platform-api/src/migrations/008_platform_session.sql",
+      "kind": "session-table",
+      "line": 5,
+      "service": "platform-api"
+    },
+    {
+      "detail": "verifies-platform-token,mfa-otp",
+      "file": "apps/social-media-api/src/middleware/auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "social-media-api"
+    },
+    {
+      "detail": "revocation",
+      "file": "apps/social-media-api/src/middleware/platform-auth.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "social-media-api"
+    },
+    {
+      "detail": "auth-module",
+      "file": "apps/social-media-api/src/routes/auth.routes.ts",
+      "kind": "auth-module",
+      "line": 1,
+      "service": "social-media-api"
+    },
+    {
+      "detail": "auth_token_denylist",
+      "file": "apps/social-media-api/migrations/024_token_revocation.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "social-media-api"
+    },
+    {
+      "detail": "auth_session_activity",
+      "file": "apps/social-media-api/migrations/026_session_activity.sql",
+      "kind": "session-table",
+      "line": 1,
+      "service": "social-media-api"
+    },
+    {
+      "detail": "sso_launch_nonce",
+      "file": "apps/social-media-api/migrations/067_sso_launch_nonce.sql",
+      "kind": "session-table",
+      "line": 4,
+      "service": "social-media-api"
+    }
+  ],
+  "context_map": {
+    "1-one-login-per-app": [
+      "auth_surfaces",
+      "scope_enforcement"
+    ],
+    "2-one-ui-per-app": [
+      "services[kind=ui]",
+      "app_registry"
+    ],
+    "3-point-to-point-coupling": [
+      "http_calls",
+      "topics",
+      "messaging"
+    ],
+    "4-duplicated-core-data": [
+      "core_entities",
+      "databases",
+      "database_servers"
+    ],
+    "5-copied-service-plumbing": [
+      "duplicates"
+    ],
+    "6-no-live-cross-app-view": [
+      "fixture_reads"
+    ],
+    "7-shared-domain-libraries": [
+      "shared_libs"
+    ]
+  },
+  "core_entities": [
+    {
+      "entity": "case",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 79,
+      "service": "dopams-api",
+      "table": "case_subject"
+    },
+    {
+      "entity": "case",
+      "file": "apps/dopams-api/migrations/031_external_integrations.sql",
+      "line": 5,
+      "service": "dopams-api",
+      "table": "court_case"
+    },
+    {
+      "entity": "case",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 60,
+      "service": "dopams-api",
+      "table": "dopams_case"
+    },
+    {
+      "entity": "case",
+      "file": "apps/forensic-api/migrations/001_init.sql",
+      "line": 37,
+      "service": "forensic-api",
+      "table": "forensic_case"
+    },
+    {
+      "entity": "case",
+      "file": "apps/platform-api/src/migrations/002_platform_case_projection.sql",
+      "line": 3,
+      "service": "platform-api",
+      "table": "platform.platform_case"
+    },
+    {
+      "entity": "case",
+      "file": "apps/platform-api/src/migrations/002_platform_case_projection.sql",
+      "line": 59,
+      "service": "platform-api",
+      "table": "platform.platform_case_link"
+    },
+    {
+      "entity": "case",
+      "file": "apps/social-media-api/migrations/001_init.sql",
+      "line": 160,
+      "service": "social-media-api",
+      "table": "case_record"
+    },
+    {
+      "entity": "case",
+      "file": "apps/social-media-api/migrations/001_init.sql",
+      "line": 179,
+      "service": "social-media-api",
+      "table": "case_task"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/dopams-api/migrations/006_custody.sql",
+      "line": 1,
+      "service": "dopams-api",
+      "table": "custody_event"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/dopams-api/migrations/040_evidence_coc.sql",
+      "line": 24,
+      "service": "dopams-api",
+      "table": "custody_event"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/dopams-api/migrations/040_evidence_coc.sql",
+      "line": 2,
+      "service": "dopams-api",
+      "table": "evidence_item"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/dopams-api/migrations/054_feature_port_tables.sql",
+      "line": 11,
+      "service": "dopams-api",
+      "table": "evidence_legal_hold"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/forensic-api/migrations/006_custody.sql",
+      "line": 1,
+      "service": "forensic-api",
+      "table": "custody_event"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/forensic-api/migrations/001_init.sql",
+      "line": 57,
+      "service": "forensic-api",
+      "table": "evidence_source"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/platform-api/src/migrations/001_platform_foundation.sql",
+      "line": 59,
+      "service": "platform-api",
+      "table": "platform.authorization_decision_evidence"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/platform-api/src/migrations/003_platform_evidence_projection.sql",
+      "line": 3,
+      "service": "platform-api",
+      "table": "platform.platform_evidence"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/platform-api/src/migrations/003_platform_evidence_projection.sql",
+      "line": 68,
+      "service": "platform-api",
+      "table": "platform.platform_evidence_link"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/social-media-api/migrations/006_custody.sql",
+      "line": 1,
+      "service": "social-media-api",
+      "table": "custody_event"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/social-media-api/migrations/001_init.sql",
+      "line": 139,
+      "service": "social-media-api",
+      "table": "evidence_item"
+    },
+    {
+      "entity": "evidence",
+      "file": "apps/social-media-api/migrations/050_evidence_integrity.sql",
+      "line": 14,
+      "service": "social-media-api",
+      "table": "evidence_legal_hold"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 82,
+      "service": "dopams-api",
+      "table": "document_entity_link"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/dopams-api/migrations/004_notes.sql",
+      "line": 1,
+      "service": "dopams-api",
+      "table": "entity_note"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/dopams-api/migrations/010_entity_extraction.sql",
+      "line": 17,
+      "service": "dopams-api",
+      "table": "entity_relationship"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/dopams-api/migrations/010_entity_extraction.sql",
+      "line": 3,
+      "service": "dopams-api",
+      "table": "extracted_entity"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/forensic-api/migrations/004_notes.sql",
+      "line": 1,
+      "service": "forensic-api",
+      "table": "entity_note"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/forensic-api/migrations/010_entity_extraction.sql",
+      "line": 22,
+      "service": "forensic-api",
+      "table": "entity_relationship"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/forensic-api/migrations/030_entity_merge_split.sql",
+      "line": 7,
+      "service": "forensic-api",
+      "table": "entity_timeline"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/forensic-api/migrations/001_init.sql",
+      "line": 115,
+      "service": "forensic-api",
+      "table": "extracted_entity"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/social-media-api/migrations/004_notes.sql",
+      "line": 1,
+      "service": "social-media-api",
+      "table": "entity_note"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/social-media-api/migrations/010_entity_extraction.sql",
+      "line": 17,
+      "service": "social-media-api",
+      "table": "entity_relationship"
+    },
+    {
+      "entity": "extracted_entity",
+      "file": "apps/social-media-api/migrations/010_entity_extraction.sql",
+      "line": 3,
+      "service": "social-media-api",
+      "table": "extracted_entity"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 90,
+      "service": "cctns-simulator",
+      "table": "cctns.t_fir_act_section"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 105,
+      "service": "cctns-simulator",
+      "table": "cctns.t_fir_person"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 69,
+      "service": "cctns-simulator",
+      "table": "cctns.t_fir_registration"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 154,
+      "service": "cctns-simulator",
+      "table": "cctns_outbox.fir_change"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/dopams-api/migrations/062_comprehensive_entity_enrichment.sql",
+      "line": 229,
+      "service": "dopams-api",
+      "table": "fir_record"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/kavach-api/migrations/001_kavach_schema.sql",
+      "line": 391,
+      "service": "kavach-api",
+      "table": "analytics.fir_accused_event"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/kavach-api/migrations/010_analytics_fr010.sql",
+      "line": 8,
+      "service": "kavach-api",
+      "table": "analytics.fir_accused_event"
+    },
+    {
+      "entity": "fir",
+      "file": "apps/kavach-api/migrations/001_kavach_schema.sql",
+      "line": 116,
+      "service": "kavach-api",
+      "table": "analytics.fir_event"
+    },
+    {
+      "entity": "person",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 105,
+      "service": "cctns-simulator",
+      "table": "cctns.t_fir_person"
+    },
+    {
+      "entity": "person",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 56,
+      "service": "cctns-simulator",
+      "table": "cctns.t_person"
+    },
+    {
+      "entity": "person",
+      "file": "apps/cctns-simulator/migrations/001_cctns_schema.sql",
+      "line": 207,
+      "service": "cctns-simulator",
+      "table": "cctns_truth.repeat_offender"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 79,
+      "service": "dopams-api",
+      "table": "case_subject"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/057_entity_layer_extended.sql",
+      "line": 74,
+      "service": "dopams-api",
+      "table": "subject_account_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/057_entity_layer_extended.sql",
+      "line": 122,
+      "service": "dopams-api",
+      "table": "subject_address_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/055_assertion_layer.sql",
+      "line": 27,
+      "service": "dopams-api",
+      "table": "subject_assertion"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/062_comprehensive_entity_enrichment.sql",
+      "line": 430,
+      "service": "dopams-api",
+      "table": "subject_crypto_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/057_entity_layer_extended.sql",
+      "line": 90,
+      "service": "dopams-api",
+      "table": "subject_device_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/062_comprehensive_entity_enrichment.sql",
+      "line": 204,
+      "service": "dopams-api",
+      "table": "subject_family_member"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 50,
+      "service": "dopams-api",
+      "table": "subject_identity_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 32,
+      "service": "dopams-api",
+      "table": "subject_phone_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 38,
+      "service": "dopams-api",
+      "table": "subject_profile"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/057_entity_layer_extended.sql",
+      "line": 138,
+      "service": "dopams-api",
+      "table": "subject_social_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 64,
+      "service": "dopams-api",
+      "table": "subject_subject_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/062_comprehensive_entity_enrichment.sql",
+      "line": 404,
+      "service": "dopams-api",
+      "table": "subject_upi_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/057_entity_layer_extended.sql",
+      "line": 106,
+      "service": "dopams-api",
+      "table": "subject_vehicle_link"
+    },
+    {
+      "entity": "person",
+      "file": "apps/dopams-api/migrations/036_jurisdiction_watchlist.sql",
+      "line": 33,
+      "service": "dopams-api",
+      "table": "watchlist_subject"
+    },
+    {
+      "entity": "person",
+      "file": "apps/kavach-api/migrations/001_kavach_schema.sql",
+      "line": 391,
+      "service": "kavach-api",
+      "table": "analytics.fir_accused_event"
+    },
+    {
+      "entity": "person",
+      "file": "apps/kavach-api/migrations/010_analytics_fr010.sql",
+      "line": 8,
+      "service": "kavach-api",
+      "table": "analytics.fir_accused_event"
+    },
+    {
+      "entity": "phone",
+      "file": "apps/dopams-api/migrations/037_cdr_analysis.sql",
+      "line": 16,
+      "service": "dopams-api",
+      "table": "cdr_record"
+    },
+    {
+      "entity": "phone",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 6,
+      "service": "dopams-api",
+      "table": "phone_number"
+    },
+    {
+      "entity": "phone",
+      "file": "apps/dopams-api/migrations/056_entity_layer_core.sql",
+      "line": 32,
+      "service": "dopams-api",
+      "table": "subject_phone_link"
+    },
+    {
+      "entity": "posting",
+      "file": "apps/platform-api/src/migrations/005_hierarchy_postings.sql",
+      "line": 40,
+      "service": "platform-api",
+      "table": "platform.user_posting"
+    },
+    {
+      "entity": "user",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 8,
+      "service": "dopams-api",
+      "table": "user_account"
+    },
+    {
+      "entity": "user",
+      "file": "apps/dopams-api/migrations/001_init.sql",
+      "line": 29,
+      "service": "dopams-api",
+      "table": "user_role"
+    },
+    {
+      "entity": "user",
+      "file": "apps/forensic-api/migrations/001_init.sql",
+      "line": 7,
+      "service": "forensic-api",
+      "table": "user_account"
+    },
+    {
+      "entity": "user",
+      "file": "apps/forensic-api/migrations/001_init.sql",
+      "line": 28,
+      "service": "forensic-api",
+      "table": "user_role"
+    },
+    {
+      "entity": "user",
+      "file": "apps/platform-api/src/migrations/004_platform_identity.sql",
+      "line": 1,
+      "service": "platform-api",
+      "table": "platform.platform_user"
+    },
+    {
+      "entity": "user",
+      "file": "apps/platform-api/src/migrations/004_platform_identity.sql",
+      "line": 23,
+      "service": "platform-api",
+      "table": "platform.platform_user_entitlement"
+    },
+    {
+      "entity": "user",
+      "file": "apps/platform-api/src/migrations/005_hierarchy_postings.sql",
+      "line": 40,
+      "service": "platform-api",
+      "table": "platform.user_posting"
+    },
+    {
+      "entity": "user",
+      "file": "apps/social-media-api/migrations/001_init.sql",
+      "line": 16,
+      "service": "social-media-api",
+      "table": "user_account"
+    },
+    {
+      "entity": "user",
+      "file": "apps/social-media-api/migrations/001_init.sql",
+      "line": 38,
+      "service": "social-media-api",
+      "table": "user_role"
+    }
+  ],
+  "database_servers": [
+    {
+      "build": null,
+      "compose_service": "postgres",
+      "dockerfile": null,
+      "image": "pgvector/pgvector:pg16",
+      "source": "deploy/docker-compose/policing-platform.yml:24"
+    },
+    {
+      "build": "deploy/kavach-db",
+      "compose_service": "kavach-db",
+      "dockerfile": "deploy/kavach-db/Dockerfile",
+      "image": "kavach-db:dev",
+      "source": "deploy/kavach-demo/docker-compose.test.yml:11"
+    },
+    {
+      "build": "deploy/kavach-db",
+      "compose_service": "kavach-db",
+      "dockerfile": "deploy/kavach-db/Dockerfile",
+      "image": "kavach-db:demo",
+      "source": "deploy/kavach-demo/docker-compose.yml:31"
+    },
+    {
+      "build": null,
+      "compose_service": "dopams-db",
+      "dockerfile": null,
+      "image": "postgres:15-alpine",
+      "source": "docker-compose.yml:169"
+    },
+    {
+      "build": null,
+      "compose_service": "forensic-db",
+      "dockerfile": null,
+      "image": "postgres:15-alpine",
+      "source": "docker-compose.yml:236"
+    },
+    {
+      "build": null,
+      "compose_service": "postgres",
+      "dockerfile": null,
+      "image": "postgres:15-alpine",
+      "source": "docker-compose.yml:3"
+    },
+    {
+      "build": null,
+      "compose_service": "social-media-db",
+      "dockerfile": null,
+      "image": "postgres:15-alpine",
+      "source": "docker-compose.yml:87"
+    }
+  ],
+  "databases": [
+    {
+      "compose_service": "analytics",
+      "env": "CCTNS_TRUTH_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:45",
+      "role": "client",
+      "service": "analytics",
+      "source": "deploy/kavach-demo/docker-compose.yml:244"
+    },
+    {
+      "compose_service": "analytics",
+      "env": "ANALYTICS_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:48",
+      "role": "client",
+      "service": "analytics",
+      "source": "deploy/kavach-demo/docker-compose.yml:243"
+    },
+    {
+      "compose_service": "api",
+      "env": "DATABASE_URL",
+      "name": "puda",
+      "role": "client",
+      "service": "api",
+      "source": "docker-compose.yml:40"
+    },
+    {
+      "compose_service": "cctns-simulator",
+      "env": "CCTNS_SIM_DATABASE_URL",
+      "name": "cctns_sim",
+      "role": "client",
+      "service": "cctns-simulator",
+      "source": "deploy/kavach-demo/docker-compose.test.yml:59"
+    },
+    {
+      "compose_service": "cctns-simulator",
+      "env": "CCTNS_SIM_MIGRATOR_DATABASE_URL",
+      "name": "cctns_sim",
+      "role": "migrator",
+      "service": "cctns-simulator",
+      "source": "deploy/kavach-demo/docker-compose.test.yml:60"
+    },
+    {
+      "compose_service": "cctns-simulator",
+      "env": "CCTNS_SIM_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:43",
+      "role": "client",
+      "service": "cctns-simulator",
+      "source": "deploy/kavach-demo/docker-compose.yml:127"
+    },
+    {
+      "compose_service": "dopams-api",
+      "env": "DOPAMS_DATABASE_URL",
+      "name": "dopams",
+      "role": "client",
+      "service": "dopams-api",
+      "source": "deploy/docker-compose/policing-platform.yml:147"
+    },
+    {
+      "compose_service": "dopams-api",
+      "env": "DOPAMS_DATABASE_URL",
+      "name": "dopams",
+      "role": "client",
+      "service": "dopams-api",
+      "source": "docker-compose.yml:205"
+    },
+    {
+      "compose_service": "dopams-db",
+      "env": "POSTGRES_DB",
+      "name": "dopams",
+      "role": "database-container",
+      "service": "dopams-db",
+      "source": "docker-compose.yml:174"
+    },
+    {
+      "compose_service": "forensic-api",
+      "env": "FORENSIC_DATABASE_URL",
+      "name": "forensic",
+      "role": "client",
+      "service": "forensic-api",
+      "source": "deploy/docker-compose/policing-platform.yml:210"
+    },
+    {
+      "compose_service": "forensic-api",
+      "env": "FORENSIC_DATABASE_URL",
+      "name": "forensic",
+      "role": "client",
+      "service": "forensic-api",
+      "source": "docker-compose.yml:272"
+    },
+    {
+      "compose_service": "forensic-db",
+      "env": "POSTGRES_DB",
+      "name": "forensic",
+      "role": "database-container",
+      "service": "forensic-db",
+      "source": "docker-compose.yml:241"
+    },
+    {
+      "compose_service": "kavach-api",
+      "env": "CCTNS_QUERY_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:44",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:152"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "CCTNS_SIM_MIGRATOR_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:41",
+      "role": "migrator",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:350"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "CCTNS_SIM_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:43",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:352"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "CCTNS_QUERY_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:44",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:353"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "CCTNS_TRUTH_DATABASE_URL",
+      "name": "cctns_sim",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:45",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:354"
+    },
+    {
+      "compose_service": "kavach-api",
+      "env": "KAVACH_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:46",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:151"
+    },
+    {
+      "compose_service": "kavach-worker",
+      "env": "KAVACH_WORKER_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:47",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:201"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "KAVACH_MIGRATOR_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:42",
+      "role": "migrator",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:349"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "KAVACH_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:46",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:355"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "KAVACH_WORKER_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:47",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:356"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "ANALYTICS_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:48",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:357"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "MARTIN_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:49",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:358"
+    },
+    {
+      "compose_service": "rehearsal",
+      "env": "KAVACH_DATABASE_URL",
+      "name": "kavach",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:46",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:374"
+    },
+    {
+      "compose_service": "bundle-init",
+      "env": "DATABASE_URL",
+      "name": "policing_platform",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:50",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:351"
+    },
+    {
+      "compose_service": "officer-api",
+      "env": "DATABASE_URL",
+      "name": "officer",
+      "role": "client",
+      "service": "officer-api",
+      "source": "deploy/docker-compose/policing-platform.yml:484"
+    },
+    {
+      "compose_service": "platform-api",
+      "env": "DATABASE_URL",
+      "name": "policing_platform",
+      "role": "client",
+      "service": "platform-api",
+      "source": "deploy/docker-compose/policing-platform.yml:69"
+    },
+    {
+      "compose_service": "platform-api",
+      "env": "DATABASE_URL",
+      "name": "policing_platform",
+      "resolved_from": "deploy/kavach-demo/gen-env.sh:50",
+      "role": "client",
+      "service": "platform-api",
+      "source": "deploy/kavach-demo/docker-compose.yml:282"
+    },
+    {
+      "compose_service": "postgres",
+      "env": "POSTGRES_DB",
+      "name": "policing_platform",
+      "role": "database-container",
+      "service": "postgres",
+      "source": "deploy/docker-compose/policing-platform.yml:27"
+    },
+    {
+      "compose_service": "postgres",
+      "env": "POSTGRES_DB",
+      "name": "puda",
+      "role": "database-container",
+      "service": "postgres",
+      "source": "docker-compose.yml:8"
+    },
+    {
+      "compose_service": "social-media-api",
+      "env": "SM_DATABASE_URL",
+      "name": "social_media",
+      "role": "client",
+      "service": "social-media-api",
+      "source": "deploy/docker-compose/policing-platform.yml:273"
+    },
+    {
+      "compose_service": "social-media-api",
+      "env": "SM_DATABASE_URL",
+      "name": "social_media",
+      "role": "client",
+      "service": "social-media-api",
+      "source": "docker-compose.yml:124"
+    },
+    {
+      "compose_service": "social-media-db",
+      "env": "POSTGRES_DB",
+      "name": "social_media",
+      "role": "database-container",
+      "service": "social-media-db",
+      "source": "docker-compose.yml:92"
+    }
+  ],
+  "duplicates": [
+    {
+      "file_name": "access-justification.ts",
+      "identical": true,
+      "path": "src/services/access-justification.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "action-handlers.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/action-handlers.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "admin.routes.ts",
+      "identical": false,
+      "path": "src/routes/admin.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "ai-signoff-audit.ts",
+      "identical": false,
+      "path": "src/ai-signoff-audit.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "ai-signoff-registry.ts",
+      "identical": false,
+      "path": "src/ai-signoff-registry.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "alert.routes.ts",
+      "identical": false,
+      "path": "src/routes/alert.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "app.ts",
+      "identical": false,
+      "path": "src/app.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "platform-api",
+        "social-media-api"
+      ],
+      "variants": 5
+    },
+    {
+      "file_name": "audit-logger.ts",
+      "identical": false,
+      "path": "src/middleware/audit-logger.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "audit-writer.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/audit-writer.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "auth.routes.ts",
+      "identical": false,
+      "path": "src/routes/auth.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "social-media-api"
+      ],
+      "variants": 4
+    },
+    {
+      "file_name": "auth.ts",
+      "identical": false,
+      "path": "src/middleware/auth.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "case.routes.ts",
+      "identical": false,
+      "path": "src/routes/case.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "classifier.ts",
+      "identical": false,
+      "path": "src/services/classifier.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "classify.routes.ts",
+      "identical": false,
+      "path": "src/routes/classify.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "config.routes.ts",
+      "identical": false,
+      "path": "src/routes/config.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "config.ts",
+      "identical": false,
+      "path": "src/config.ts",
+      "services": [
+        "cctns-simulator",
+        "kavach-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "connector-scheduler.ts",
+      "identical": false,
+      "path": "src/connector-scheduler.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "dashboard.routes.ts",
+      "identical": false,
+      "path": "src/routes/dashboard.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "db.ts",
+      "identical": false,
+      "path": "src/db.ts",
+      "services": [
+        "cctns-simulator",
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "social-media-api"
+      ],
+      "variants": 5
+    },
+    {
+      "file_name": "drug-classifier.ts",
+      "identical": true,
+      "path": "src/services/drug-classifier.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "drug-classify.routes.ts",
+      "identical": false,
+      "path": "src/routes/drug-classify.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "early-warning.routes.ts",
+      "identical": false,
+      "path": "src/routes/early-warning.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "emoji-drug-decoder.ts",
+      "identical": false,
+      "path": "src/services/emoji-drug-decoder.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "engine-factory.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/engine-factory.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "entity-extractor.ts",
+      "identical": false,
+      "path": "src/services/entity-extractor.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "errors.ts",
+      "identical": false,
+      "path": "src/errors.ts",
+      "services": [
+        "cctns-simulator",
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "escalation.routes.ts",
+      "identical": false,
+      "path": "src/routes/escalation.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "evidence.routes.ts",
+      "identical": false,
+      "path": "src/routes/evidence.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "extract.routes.ts",
+      "identical": false,
+      "path": "src/routes/extract.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "geofence.routes.ts",
+      "identical": false,
+      "path": "src/routes/geofence.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "geofence.ts",
+      "identical": false,
+      "path": "src/services/geofence.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "graph-analysis.ts",
+      "identical": false,
+      "path": "src/services/graph-analysis.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "graph.routes.ts",
+      "identical": false,
+      "path": "src/routes/graph.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "index.ts",
+      "identical": false,
+      "path": "src/index.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "platform-api",
+        "social-media-api"
+      ],
+      "variants": 5
+    },
+    {
+      "file_name": "index.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/index.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "ingestion-pipeline.ts",
+      "identical": false,
+      "path": "src/connectors/ingestion-pipeline.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "language-detector.ts",
+      "identical": true,
+      "path": "src/services/language-detector.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "legal-manual-mapping.ts",
+      "identical": false,
+      "path": "src/services/legal-manual-mapping.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "legal-mapper.ts",
+      "identical": false,
+      "path": "src/services/legal-mapper.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "legal-rule-evaluator.ts",
+      "identical": false,
+      "path": "src/services/legal-rule-evaluator.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "legal.routes.ts",
+      "identical": false,
+      "path": "src/routes/legal.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "llm-provider.ts",
+      "identical": false,
+      "path": "src/services/llm-provider.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "log-context.ts",
+      "identical": true,
+      "path": "src/log-context.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "logger.ts",
+      "identical": true,
+      "path": "src/logger.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "markdown-to-template.ts",
+      "identical": false,
+      "path": "src/services/markdown-to-template.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "migrate-runner.ts",
+      "identical": false,
+      "path": "src/migrate-runner.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "kavach-api",
+        "platform-api",
+        "social-media-api"
+      ],
+      "variants": 5
+    },
+    {
+      "file_name": "model-governance.ts",
+      "identical": false,
+      "path": "src/services/model-governance.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "model.routes.ts",
+      "identical": false,
+      "path": "src/routes/model.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "narcotics-scorer.ts",
+      "identical": false,
+      "path": "src/services/narcotics-scorer.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "nl-query.routes.ts",
+      "identical": false,
+      "path": "src/routes/nl-query.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "nl-query.ts",
+      "identical": false,
+      "path": "src/services/nl-query.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "notes.routes.ts",
+      "identical": false,
+      "path": "src/routes/notes.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "notification.routes.ts",
+      "identical": false,
+      "path": "src/routes/notification.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "ocr-processor.ts",
+      "identical": false,
+      "path": "src/services/ocr-processor.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "ocr.routes.ts",
+      "identical": false,
+      "path": "src/routes/ocr.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "osint-report-generator.ts",
+      "identical": false,
+      "path": "src/services/osint-report-generator.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "pii-crypto.ts",
+      "identical": false,
+      "path": "src/services/pii-crypto.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "pii-minimizer.ts",
+      "identical": false,
+      "path": "src/services/pii-minimizer.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "platform-auth.ts",
+      "identical": false,
+      "path": "src/middleware/platform-auth.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "privacy.routes.ts",
+      "identical": false,
+      "path": "src/routes/privacy.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "queue-routing.routes.ts",
+      "identical": false,
+      "path": "src/routes/queue-routing.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "redact.ts",
+      "identical": true,
+      "path": "src/redact.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "report-generate.routes.ts",
+      "identical": false,
+      "path": "src/routes/report-generate.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "report-pdf-gate.ts",
+      "identical": false,
+      "path": "src/services/report-pdf-gate.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "report-template.routes.ts",
+      "identical": false,
+      "path": "src/routes/report-template.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "report.routes.ts",
+      "identical": false,
+      "path": "src/routes/report.routes.ts",
+      "services": [
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "saved-search.routes.ts",
+      "identical": false,
+      "path": "src/routes/saved-search.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "scope-filter.ts",
+      "identical": true,
+      "path": "src/scope-filter.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "search.routes.ts",
+      "identical": false,
+      "path": "src/routes/search.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "search.ts",
+      "identical": false,
+      "path": "src/services/search.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "server.ts",
+      "identical": false,
+      "path": "src/server.ts",
+      "services": [
+        "cctns-simulator",
+        "platform-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "sla-scheduler.ts",
+      "identical": false,
+      "path": "src/sla-scheduler.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "slang-normalizer.ts",
+      "identical": false,
+      "path": "src/services/slang-normalizer.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "slang.routes.ts",
+      "identical": false,
+      "path": "src/routes/slang.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "storage-adapter.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/storage-adapter.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "task-manager.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/task-manager.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "task.routes.ts",
+      "identical": false,
+      "path": "src/routes/task.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "taxonomy.routes.ts",
+      "identical": false,
+      "path": "src/routes/taxonomy.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "template-interpolator.ts",
+      "identical": true,
+      "path": "src/services/template-interpolator.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "text-normalizer.ts",
+      "identical": false,
+      "path": "src/services/text-normalizer.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "transaction-signal-detector.ts",
+      "identical": false,
+      "path": "src/services/transaction-signal-detector.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "transitions.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/transitions.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "translate.routes.ts",
+      "identical": false,
+      "path": "src/routes/translate.routes.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "translator.ts",
+      "identical": false,
+      "path": "src/services/translator.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "trend-analyzer.ts",
+      "identical": true,
+      "path": "src/services/trend-analyzer.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "trend-sharing.ts",
+      "identical": true,
+      "path": "src/services/trend-sharing.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    },
+    {
+      "file_name": "txn-manager.ts",
+      "identical": false,
+      "path": "src/workflow-bridge/txn-manager.ts",
+      "services": [
+        "dopams-api",
+        "forensic-api",
+        "social-media-api"
+      ],
+      "variants": 3
+    },
+    {
+      "file_name": "types.ts",
+      "identical": false,
+      "path": "src/connectors/types.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "watchlist.routes.ts",
+      "identical": false,
+      "path": "src/routes/watchlist.routes.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 2
+    },
+    {
+      "file_name": "watermark.ts",
+      "identical": true,
+      "path": "src/services/watermark.ts",
+      "services": [
+        "dopams-api",
+        "social-media-api"
+      ],
+      "variants": 1
+    }
+  ],
+  "fixture_reads": [
+    {
+      "file": "apps/platform-api/src/services/case-projection.ts",
+      "fixture": "fixtures/platform/cases.json",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "file": "apps/platform-api/src/services/evidence-projection.ts",
+      "fixture": "fixtures/platform/cases.json",
+      "line": 1,
+      "service": "platform-api"
+    },
+    {
+      "file": "apps/platform-api/src/services/evidence-projection.ts",
+      "fixture": "fixtures/platform/evidence.json",
+      "line": 2,
+      "service": "platform-api"
+    }
+  ],
+  "generator": "scripts/adr006-inventory.mjs",
+  "http_calls": [
+    {
+      "env": "ANALYTICS_URL",
+      "file": "apps/kavach-api/src/analytics/client.ts",
+      "kind": "service",
+      "line": 101,
+      "service": "kavach-api",
+      "target": "analytics"
+    },
+    {
+      "env": "CCTNS_ENDPOINT_URL",
+      "file": "apps/dopams-api/src/connectors/cctns-adapter.ts",
+      "kind": "external",
+      "line": 19,
+      "service": "dopams-api",
+      "target": null
+    },
+    {
+      "env": "CCTNS_SIM_BASE_URL",
+      "file": "apps/kavach-api/src/worker.ts",
+      "kind": "service",
+      "line": 58,
+      "service": "kavach-api",
+      "target": "cctns-simulator"
+    },
+    {
+      "env": "DOPAMS_API_URL",
+      "file": "apps/forensic-api/src/services/dopams-sync.ts",
+      "kind": "service",
+      "line": 4,
+      "service": "forensic-api",
+      "target": "dopams-api"
+    },
+    {
+      "env": "DOPAMS_API_URL",
+      "file": "apps/kavach-api/src/config.ts",
+      "kind": "service",
+      "line": 131,
+      "service": "kavach-api",
+      "target": "dopams-api"
+    },
+    {
+      "env": "ECOURTS_ENDPOINT_URL",
+      "file": "apps/dopams-api/src/connectors/ecourts-adapter.ts",
+      "kind": "external",
+      "line": 18,
+      "service": "dopams-api",
+      "target": null
+    },
+    {
+      "env": "FORENSIC_API_URL",
+      "file": "apps/kavach-api/src/config.ts",
+      "kind": "service",
+      "line": 132,
+      "service": "kavach-api",
+      "target": "forensic-api"
+    },
+    {
+      "env": "MINIO_ENDPOINT",
+      "file": "apps/kavach-api/src/storage/object-store.ts",
+      "kind": "infrastructure",
+      "line": 36,
+      "service": "kavach-api",
+      "target": null
+    },
+    {
+      "env": "NDPS_ENDPOINT_URL",
+      "file": "apps/dopams-api/src/connectors/ndps-adapter.ts",
+      "kind": "external",
+      "line": 18,
+      "service": "dopams-api",
+      "target": null
+    },
+    {
+      "env": "NIDAAN_API_URL",
+      "file": "apps/social-media-api/src/connectors/nidaan-connector.ts",
+      "kind": "external",
+      "line": 63,
+      "service": "social-media-api",
+      "target": null
+    },
+    {
+      "env": "PLATFORM_API_URL",
+      "file": "apps/kavach-api/src/config.ts",
+      "kind": "service",
+      "line": 130,
+      "service": "kavach-api",
+      "target": "platform-api"
+    },
+    {
+      "env": "PLATFORM_TOKEN_JWKS_URL",
+      "file": "apps/dopams-api/src/ai-signoff-audit.ts",
+      "kind": "identity",
+      "line": 123,
+      "service": "dopams-api",
+      "target": "platform-api"
+    },
+    {
+      "env": "PLATFORM_TOKEN_JWKS_URL",
+      "file": "apps/forensic-api/src/ai-signoff-audit.ts",
+      "kind": "identity",
+      "line": 123,
+      "service": "forensic-api",
+      "target": "platform-api"
+    },
+    {
+      "env": "PLATFORM_TOKEN_JWKS_URL",
+      "file": "apps/kavach-api/src/config.ts",
+      "kind": "identity",
+      "line": 127,
+      "service": "kavach-api",
+      "target": "platform-api"
+    },
+    {
+      "env": "PLATFORM_TOKEN_JWKS_URL",
+      "file": "apps/social-media-api/src/ai-signoff-audit.ts",
+      "kind": "identity",
+      "line": 139,
+      "service": "social-media-api",
+      "target": "platform-api"
+    },
+    {
+      "env": "SIEM_ENDPOINT",
+      "file": "apps/social-media-api/src/services/siem-forwarder.ts",
+      "kind": "infrastructure",
+      "line": 16,
+      "service": "social-media-api",
+      "target": null
+    },
+    {
+      "env": "SOCIAL_MEDIA_API_URL",
+      "file": "apps/kavach-api/src/config.ts",
+      "kind": "service",
+      "line": 133,
+      "service": "kavach-api",
+      "target": "social-media-api"
+    }
+  ],
+  "messaging": [
+    {
+      "file": "packages/api-integrations/src/connectors/cctns-event.ts",
+      "library": "kafkajs",
+      "owner": "api-integrations",
+      "used_by": [
+        "kavach-api"
+      ]
+    },
+    {
+      "file": "packages/api-integrations/src/connectors/cctns-poller.ts",
+      "library": "kafkajs",
+      "owner": "api-integrations",
+      "used_by": [
+        "kavach-api"
+      ]
+    },
+    {
+      "file": "packages/api-integrations/src/connectors/kafka.ts",
+      "library": "kafkajs",
+      "owner": "api-integrations",
+      "used_by": [
+        "kavach-api"
+      ]
+    },
+    {
+      "file": "apps/kavach-api/scripts/replay-dlq.ts",
+      "library": "kafkajs",
+      "owner": "kavach-api"
+    },
+    {
+      "file": "apps/kavach-api/src/events/dlq.ts",
+      "library": "kafkajs",
+      "owner": "kavach-api"
+    },
+    {
+      "file": "apps/kavach-api/src/events/fir-consumer.ts",
+      "library": "kafkajs",
+      "owner": "kavach-api"
+    },
+    {
+      "file": "apps/kavach-api/src/health/readiness.ts",
+      "library": "kafkajs",
+      "owner": "kavach-api"
+    },
+    {
+      "file": "apps/kavach-api/src/worker.ts",
+      "library": "kafkajs",
+      "owner": "kavach-api"
+    }
+  ],
+  "scope": {
+    "excluded": [
+      {
+        "path": "apps/api",
+        "reason": "PUDA workflow-engine API (citizen/officer product), not part of the policing estate"
+      },
+      {
+        "path": "apps/citizen",
+        "reason": "PUDA citizen UI, not part of the policing estate"
+      },
+      {
+        "path": "apps/officer",
+        "reason": "PUDA officer UI, not part of the policing estate"
+      }
+    ],
+    "included": [
+      "apps/*-api",
+      "apps/platform-api",
+      "apps/*-ui",
+      "apps/platform-web",
+      "apps/cctns-simulator",
+      "domains/*",
+      "services/*",
+      "docker-compose.yml",
+      "deploy/**",
+      "packages/case-core",
+      "packages/evidence-core",
+      "packages/api-integrations/src/connectors",
+      "ADR-006 Context table (external repos)"
+    ],
+    "test_paths_ignored": "(^|\\/)(__tests__|__fixtures__|tests?|e2e|eval|fixtures|dist|build|node_modules|coverage)\\/|\\.(test|spec)\\.[cm]?[jt]sx?$|(^|\\/)test[-_][^/]*$|(^|\\/)test_[^/]*\\.py$"
+  },
+  "scope_enforcement": [
+    {
+      "file": "apps/cctns-simulator/src/oauth/require-scope.ts",
+      "mechanism": "other",
+      "service": "cctns-simulator",
+      "sha256": "8d76ae92ca1bce4b"
+    },
+    {
+      "file": "apps/dopams-api/src/routes/jurisdiction.routes.ts",
+      "mechanism": "sql-filter",
+      "service": "dopams-api",
+      "sha256": "84325e7dbcd368a6"
+    },
+    {
+      "file": "apps/dopams-api/src/scope-filter.ts",
+      "mechanism": "token-scope,sql-filter",
+      "service": "dopams-api",
+      "sha256": "23d73cb6f3d09d71"
+    },
+    {
+      "file": "apps/dopams-api/src/services/jurisdiction.ts",
+      "mechanism": "sql-filter",
+      "service": "dopams-api",
+      "sha256": "fab8c23d9c9a56d4"
+    },
+    {
+      "file": "apps/forensic-api/src/scope-filter.ts",
+      "mechanism": "token-scope,sql-filter",
+      "service": "forensic-api",
+      "sha256": "23d73cb6f3d09d71"
+    },
+    {
+      "file": "apps/kavach-api/src/query/scope-binder.ts",
+      "mechanism": "token-scope,sql-filter",
+      "service": "kavach-api",
+      "sha256": "ab503344923a3e36"
+    },
+    {
+      "file": "domains/knowledge/api/src/platform-scope.ts",
+      "mechanism": "other",
+      "service": "knowledge",
+      "sha256": "aa7025df898e2cae"
+    },
+    {
+      "file": "apps/platform-api/src/auth/scope-routes.ts",
+      "mechanism": "token-scope",
+      "service": "platform-api",
+      "sha256": "10054f497b0d984f"
+    },
+    {
+      "file": "apps/social-media-api/src/scope-filter.ts",
+      "mechanism": "token-scope,sql-filter",
+      "service": "social-media-api",
+      "sha256": "23d73cb6f3d09d71"
+    },
+    {
+      "file": "apps/social-media-api/src/services/jurisdiction-filter.ts",
+      "mechanism": "other",
+      "service": "social-media-api",
+      "sha256": "508d15d112a66c94"
+    }
+  ],
+  "services": [
+    {
+      "application": "Knowledge Hub / Case History",
+      "corroborated_by": [],
+      "deployed_as": "police-cases-kb",
+      "id": "Generic-RAG-app",
+      "in_repo_adapters": [
+        "domains/knowledge"
+      ],
+      "kind": "external",
+      "languages": [
+        "python"
+      ],
+      "path": "Generic-RAG-app",
+      "repo": "Generic-RAG-app",
+      "source": "docs/adr/006-unified-police-platform-microservices.md:18"
+    },
+    {
+      "dockerfile": "Dockerfile.cctns-simulator",
+      "frameworks": [
+        "fastify",
+        "pg"
+      ],
+      "id": "cctns-simulator",
+      "kind": "simulator",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/cctns-simulator",
+      "workspaces": [
+        "apps/cctns-simulator"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.dopams-api",
+      "frameworks": [
+        "@puda/api-core",
+        "fastify",
+        "pg"
+      ],
+      "id": "dopams-api",
+      "kind": "api",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/dopams-api",
+      "workspaces": [
+        "apps/dopams-api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.dopams-ui",
+      "frameworks": [
+        "react",
+        "vite"
+      ],
+      "id": "dopams-ui",
+      "kind": "ui",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/dopams-ui",
+      "workspaces": [
+        "apps/dopams-ui"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.forensic-api",
+      "frameworks": [
+        "@puda/api-core",
+        "fastify",
+        "pg"
+      ],
+      "id": "forensic-api",
+      "kind": "api",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/forensic-api",
+      "workspaces": [
+        "apps/forensic-api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.forensic-ui",
+      "frameworks": [
+        "react",
+        "vite"
+      ],
+      "id": "forensic-ui",
+      "kind": "ui",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/forensic-ui",
+      "workspaces": [
+        "apps/forensic-ui"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.kavach-api",
+      "frameworks": [
+        "@puda/api-core",
+        "fastify",
+        "kafkajs",
+        "pg"
+      ],
+      "id": "kavach-api",
+      "kind": "api",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/kavach-api",
+      "workspaces": [
+        "apps/kavach-api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.kavach-ui",
+      "frameworks": [
+        "react",
+        "vite"
+      ],
+      "id": "kavach-ui",
+      "kind": "ui",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/kavach-ui",
+      "workspaces": [
+        "apps/kavach-ui"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.platform-api",
+      "frameworks": [
+        "pg"
+      ],
+      "id": "platform-api",
+      "kind": "platform",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/platform-api",
+      "workspaces": [
+        "apps/platform-api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.platform-web",
+      "frameworks": [
+        "react",
+        "vite"
+      ],
+      "id": "platform-web",
+      "kind": "ui",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/platform-web",
+      "workspaces": [
+        "apps/platform-web"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.social-media-api",
+      "frameworks": [
+        "@puda/api-core",
+        "fastify",
+        "pg"
+      ],
+      "id": "social-media-api",
+      "kind": "api",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/social-media-api",
+      "workspaces": [
+        "apps/social-media-api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.social-media-ui",
+      "frameworks": [
+        "react",
+        "vite"
+      ],
+      "id": "social-media-ui",
+      "kind": "ui",
+      "languages": [
+        "ts"
+      ],
+      "path": "apps/social-media-ui",
+      "workspaces": [
+        "apps/social-media-ui"
+      ]
+    },
+    {
+      "application": "IQW",
+      "corroborated_by": [
+        "docs/discovery/policing-platform/assumption-ledger.md",
+        "docs/discovery/policing-platform/decision-memo.md",
+        "docs/discovery/policing-platform/holistic-architecture.md",
+        "docs/discovery/policing-platform/problem-brief.md",
+        "docs/discovery/policing-platform/reference-scan.md",
+        "docs/discovery/policing-platform/repo-inventory.md"
+      ],
+      "deployed_as": null,
+      "id": "compliant-parser",
+      "in_repo_adapters": [
+        "domains/iqw-api"
+      ],
+      "kind": "external",
+      "languages": [
+        "python"
+      ],
+      "path": "compliant-parser",
+      "repo": "compliant-parser",
+      "source": "docs/adr/006-unified-police-platform-microservices.md:17"
+    },
+    {
+      "dockerfile": null,
+      "frameworks": [],
+      "id": "iqw-api",
+      "kind": "domain-adapter",
+      "languages": [
+        "python"
+      ],
+      "path": "domains/iqw-api",
+      "stub": true,
+      "workspaces": []
+    },
+    {
+      "dockerfile": null,
+      "frameworks": [],
+      "id": "knowledge",
+      "kind": "domain-adapter",
+      "languages": [
+        "ts"
+      ],
+      "path": "domains/knowledge",
+      "stub": true,
+      "workspaces": [
+        "domains/knowledge/api"
+      ]
+    },
+    {
+      "dockerfile": "Dockerfile.analytics",
+      "frameworks": [
+        "fastapi",
+        "psycopg",
+        "uvicorn"
+      ],
+      "id": "analytics",
+      "kind": "sidecar",
+      "languages": [
+        "python",
+        "ts"
+      ],
+      "path": "services/analytics",
+      "workspaces": []
+    }
+  ],
+  "shared_identifiers": [],
+  "shared_libs": [
+    {
+      "copied_by_dockerfiles": [
+        "Dockerfile.platform-api"
+      ],
+      "declared_in": [],
+      "import_sites": [
+        "apps/platform-api/src/services/case-projection.ts",
+        "apps/platform-api/src/services/evidence-projection.ts"
+      ],
+      "importers": [
+        "apps/platform-api"
+      ],
+      "package": "@policing-platform/case-core",
+      "path": "packages/case-core"
+    },
+    {
+      "copied_by_dockerfiles": [
+        "Dockerfile.platform-api"
+      ],
+      "declared_in": [],
+      "import_sites": [
+        "apps/platform-api/src/services/evidence-projection.ts"
+      ],
+      "importers": [
+        "apps/platform-api"
+      ],
+      "package": "@policing-platform/evidence-core",
+      "path": "packages/evidence-core"
+    }
+  ],
+  "topics": [
+    {
+      "constant": "FIR_TOPIC",
+      "dlq": false,
+      "file": "packages/api-integrations/src/connectors/cctns-event.ts",
+      "line": 13,
+      "references": [
+        {
+          "file": "apps/kavach-api/scripts/replay-dlq.ts",
+          "owner": "kavach-api",
+          "role": "consumer,producer,admin"
+        },
+        {
+          "file": "apps/kavach-api/src/events/dlq.ts",
+          "owner": "kavach-api",
+          "role": "producer"
+        },
+        {
+          "file": "apps/kavach-api/src/events/fir-consumer.ts",
+          "owner": "kavach-api",
+          "role": "consumer,admin"
+        },
+        {
+          "file": "apps/kavach-api/src/health/readiness.ts",
+          "owner": "kavach-api",
+          "role": "admin"
+        },
+        {
+          "file": "packages/api-integrations/src/connectors/cctns-poller.ts",
+          "owner": "api-integrations",
+          "role": "producer"
+        },
+        {
+          "file": "packages/api-integrations/src/connectors/kafka.ts",
+          "owner": "api-integrations",
+          "role": "admin"
+        },
+        {
+          "file": "packages/api-integrations/src/index.ts",
+          "owner": "api-integrations",
+          "role": "reference"
+        }
+      ],
+      "topic": "cctns.fir.v1"
+    },
+    {
+      "constant": "FIR_DLQ_TOPIC",
+      "dlq": true,
+      "file": "packages/api-integrations/src/connectors/cctns-event.ts",
+      "line": 14,
+      "references": [
+        {
+          "file": "apps/kavach-api/scripts/replay-dlq.ts",
+          "owner": "kavach-api",
+          "role": "consumer,producer,admin"
+        },
+        {
+          "file": "apps/kavach-api/src/events/dlq.ts",
+          "owner": "kavach-api",
+          "role": "producer"
+        },
+        {
+          "file": "apps/kavach-api/src/health/readiness.ts",
+          "owner": "kavach-api",
+          "role": "admin"
+        },
+        {
+          "file": "packages/api-integrations/src/connectors/kafka.ts",
+          "owner": "api-integrations",
+          "role": "admin"
+        },
+        {
+          "file": "packages/api-integrations/src/index.ts",
+          "owner": "api-integrations",
+          "role": "reference"
+        }
+      ],
+      "topic": "cctns.fir.v1.dlq"
+    }
+  ]
+}

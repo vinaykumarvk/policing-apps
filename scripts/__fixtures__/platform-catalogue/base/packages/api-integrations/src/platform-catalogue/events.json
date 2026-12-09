@@ -1,0 +1,4 @@
+{
+  "catalogue": "adr006.events",
+  "topics": [{ "topic": "demo.thing.v1", "dlq": "demo.thing.v1.dlq", "producers": ["demo"], "consumers": ["demo"] }]
+}

@@ -1,0 +1,120 @@
+/* ── Platform sign-in gate (SignInGate.tsx) — mobile-first ── */
+.signin-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(var(--space-5), env(safe-area-inset-top)) var(--space-5) max(var(--space-5), env(safe-area-inset-bottom));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-brand) 8%, var(--color-bg)) 0%, var(--color-bg) 100%);
+}
+
+.signin-gate__card {
+  width: min(100%, 26rem);
+  min-width: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-6) var(--space-5);
+  text-align: center;
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  overflow-wrap: break-word;
+}
+
+.signin-gate__card h1 {
+  font-size: clamp(1.125rem, 1rem + 0.6vw, 1.25rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.signin-gate__card p {
+  margin: 0;
+  max-width: 65ch;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.signin-gate__spinner {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 3px solid var(--color-brand-soft);
+  border-top-color: var(--color-brand);
+  animation: signin-gate-spin 0.8s linear infinite;
+}
+
+@keyframes signin-gate-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signin-gate__spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+.signin-gate__error-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.signin-gate__action {
+  width: 100%;
+  min-height: 3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-5);
+  border: none;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--color-text-on-brand);
+  background: var(--color-brand);
+  cursor: pointer;
+}
+
+.signin-gate__action:hover {
+  background: var(--color-brand-hover);
+}
+
+.signin-gate__action:active {
+  background: var(--color-brand-hover);
+  transform: translateY(1px);
+}
+
+.signin-gate__action--secondary {
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  background: var(--color-surface);
+}
+
+.signin-gate__action--secondary:hover {
+  background: var(--color-bg-elevated);
+}
+
+.signin-gate__action--secondary:active {
+  background: var(--color-brand-soft);
+}
+
+@media (min-width: 48rem) {
+  .signin-gate__card {
+    padding: var(--space-7);
+  }
+
+  .signin-gate__action {
+    min-height: 2.75rem;
+  }
+}

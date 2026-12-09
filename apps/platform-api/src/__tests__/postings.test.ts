@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { decodeJwt } from "jose";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPgAppRoleStore } from "../auth/app-role-store";
 import { cloneDb, createUser, fakeClock, harness, insertPosting, NODES, type Harness, type Persona } from "./fr008-helpers";
 
 const REPO = resolve(__dirname, "../../../..");
@@ -390,34 +391,46 @@ describe("Status, listing and claims", () => {
   });
 });
 
-describe("Launch claims (TC-055, TC-063 platform side)", () => {
-  const launch = async (userId: string) => {
-    const r = await h.get("/domains/dopams", userId);
-    expect(r.status).toBe(302);
-    const location = new URL(r.headers.get("location")!);
-    return decodeJwt(new URLSearchParams(location.hash.slice(1)).get("sso")!) as { j: string[]; postings: unknown[]; t: string };
+// ADR-006 P1-07: scope reaches a domain through the access token (the launch no longer carries one). Same TC-055 /
+// TC-063 expectations, read from the pp_at_dopams token the platform token endpoint mints.
+describe("Access-token scope (TC-055, TC-063 platform side)", () => {
+  let th: Harness;
+  beforeAll(async () => {
+    th = await harness(pool, clock, { dopams: "https://d.test" }, { appRoleStore: createPgAppRoleStore(pool) });
+  });
+  const accessClaims = async (userId: string) => {
+    const r = await th.send("POST", "/api/v1/platform/auth/token", { audience: "dopams" }, userId);
+    expect(r.status).toBe(200);
+    const line = (r.headers.getSetCookie?.() ?? [r.headers.get("set-cookie") ?? ""]).find((c) => c.startsWith("pp_at_dopams="))!;
+    return decodeJwt(line.split(";")[0].slice("pp_at_dopams=".length)) as {
+      scope: { tenant: string; nodes: string[] };
+      postings: unknown[];
+    };
   };
   const dopamsEntitlement = [{ module: "dopams", domain: "dopams", permissions: ["case:read", "evidence:metadata-read"] }];
+  const grantDopams = (userId: string) => createPgAppRoleStore(pool).grant(userId, "dopams", "SUPERVISOR", null);
 
-  it("TC-055 the dopams launch token carries j and postings", async () => {
+  it("TC-055 the dopams access token carries the tenant, scope nodes and postings", async () => {
     const sp = await createUser(pool, "p-sp-gnt-launch", "ap_officer", dopamsEntitlement);
+    await grantDopams(sp.userId);
     await insertPosting(pool, { userId: sp.userId, nodeId: NODES.GUNTUR, role: "sp", from: clock.day(-30) });
-    const claims = await launch(sp.userId);
-    expect(claims.t).toBe("ap-police");
-    expect(claims.j).toEqual(["ap.rng_guntur.dst_2814"]);
+    const claims = await accessClaims(sp.userId);
+    expect(claims.scope.tenant).toBe("ap-police");
+    expect(claims.scope.nodes).toEqual(["ap.rng_guntur.dst_2814"]);
     expect(claims.postings).toEqual([
       { path: "ap.rng_guntur.dst_2814", rank: "SP", rank_level: 4, designation: "Superintendent of Police, Guntur", additionalCharge: false },
     ]);
   });
 
-  it("TC-063 ending the only posting removes the scope on the next launch (AT-FR008-12)", async () => {
+  it("TC-063 ending the only posting removes the scope from the next token (AT-FR008-12)", async () => {
     const u = await createUser(pool, "p-ended", "ap_officer", dopamsEntitlement);
+    await grantDopams(u.userId);
     const id = await insertPosting(pool, { userId: u.userId, nodeId: NODES.GUNTUR, role: "sp", from: clock.day(-30) });
-    expect((await launch(u.userId)).j).toEqual(["ap.rng_guntur.dst_2814"]);
+    expect((await accessClaims(u.userId)).scope.nodes).toEqual(["ap.rng_guntur.dst_2814"]);
     const ended = await patch(u.userId, id, { effectiveTo: clock.day(-1) });
     expect(ended.status).toBe(200);
-    const after = await launch(u.userId);
-    expect(after.j).toEqual([]);
+    const after = await accessClaims(u.userId);
+    expect(after.scope.nodes).toEqual([]);
     expect(after.postings).toEqual([]);
   });
 });

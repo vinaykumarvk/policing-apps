@@ -1,0 +1,29 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000015",
+  "event_key": "9d3c1c52-1111-4222-8333-000000000050",
+  "schema": "audit.event.v1",
+  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "producer": "kavach",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "officer:1042",
+    "kind": "user"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "district:guntur",
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "audit_id": "9d3c1c52-1111-4222-8333-000000000050",
+    "action": "risk_score.view",
+    "outcome": "success",
+    "resource": {
+      "type": "risk_score",
+      "id": "9d3c1c52-1111-4222-8333-000000000051"
+    }
+  }
+}

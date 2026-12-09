@@ -1,6 +1,6 @@
 /**
  * Shared fixtures of the Social Media FR-012 suites (signoff, legacy-gate, delegation, legal-mappings-read,
- * subject-signoff). Officers sign through real platform-SSO sessions (launch-token j + postings); keys and passwords
+ * subject-signoff). Officers sign with platform access tokens (scope nodes + postings); keys and passwords
  * are generated per run (packages/ai-signoff/src/testing/domain-fixtures.ts).
  */
 import { vi } from "vitest";
@@ -51,7 +51,7 @@ export async function smEnv(): Promise<SmEnv> {
   const app = await buildTestApp();
   const mk = async (prefix: string, roles: string[], p: ReturnType<typeof posting>): Promise<Officer> => {
     const u = await createLocalUser(query, { prefix, roleKeys: roles, unitId: GUNTUR_DIST_ID });
-    const session = await ssoSession(app, pair, { appId: "social-media", cookieName: "sm_auth", username: u.username, postings: [p] });
+    const session = await ssoSession(app, pair, { appId: "social-media", query, username: u.username, postings: [p] });
     return { ...u, session };
   };
   return {

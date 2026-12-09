@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { FastifyInstance } from "fastify";
-import { buildTestApp, getAuthToken, authInject, isDatabaseReady } from "../test-helpers";
+import { buildTestApp, getAuthToken, authInject, isDatabaseReady, tokenFor } from "../test-helpers";
 import { DB_READY } from "../test-db-ready";
-import { createStepUpSession } from "../middleware/auth";
 
 let app: FastifyInstance;
 let token: string;
@@ -106,7 +105,10 @@ describe("Report publish validation — FR-11 AC-04", () => {
 describe("Report transitions are not blocked by MFA (TC-039, LLD FR-001 FX-16)", () => {
   it.skipIf(!DB_READY)("SUBMIT (examiner1) -> APPROVE (supervisor1) -> PUBLISH (supervisor1) all return 200", async () => {
     const examinerToken = (await getAuthToken(app, "examiner1", "password"))!;
-    const supervisorToken = (await getAuthToken(app, "supervisor1", "password"))!;
+    // ADR-006 D-P1-5: PUBLISH needs the platform step-up claim. Precondition only — the supervisor's token carries a
+    // fresh stepup_at (what platform-api mints after a TOTP re-verification); every assertion is unchanged.
+    const stepupAt = Math.floor(Date.now() / 1000) - 30;
+    const supervisorToken = await tokenFor("supervisor1", { stepupAt, authTime: stepupAt - 60 });
     const me = JSON.parse((await authInject(app, examinerToken, "GET", "/api/v1/auth/me")).payload).user;
     const caseRes = await authInject(app, examinerToken, "POST", "/api/v1/cases", {
       title: "TC-039 case", caseType: "MOBILE_DEVICE", assignedTo: me.userId,
@@ -116,11 +118,6 @@ describe("Report transitions are not blocked by MFA (TC-039, LLD FR-001 FX-16)",
     const reportRes = await authInject(app, examinerToken, "POST", "/api/v1/reports", { caseId, title: "TC-039 report" });
     expect(reportRes.statusCode).toBe(201);
     const reportId = JSON.parse(reportRes.payload).report.report_id;
-    // FR-001 R-5 ended with FR-015 WP-5 (PC-001): PUBLISH now consumes a platform MFA step-up. Precondition only —
-    // the supervisor holds a fresh step-up (what a stepup=report_publish launch creates); every assertion is unchanged.
-    // Recorded in docs/reviews/fr015-requirement-driven-test-changes.md (#4).
-    const supervisor = JSON.parse((await authInject(app, supervisorToken, "GET", "/api/v1/auth/me")).payload).user;
-    await createStepUpSession(supervisor.userId, "report_publish");
 
     for (const [tk, transitionId, state] of [
       [examinerToken, "SUBMIT", "PENDING_APPROVAL"],

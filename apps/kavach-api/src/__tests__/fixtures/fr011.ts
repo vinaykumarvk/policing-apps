@@ -11,12 +11,11 @@ import pg from "pg";
 import { vi } from "vitest";
 import type { PostingClaim } from "@policing-platform/authz";
 import { buildKavachApp, type KavachAppOverrides } from "../../app";
-import { createKavachSession } from "../../auth/session";
 import { loadHierarchyRef } from "../../geo/area";
 import type { CrimeHead } from "../../geo/crime-heads";
 import { loadStationScope } from "../../../scripts/load-station-scope";
 import { REPO } from "../db-env";
-import { testConfig, testDb } from "../helpers";
+import { accessCookie, testConfig, testDb, testJwks, type TokenUser } from "../helpers";
 
 export const GNT = "ap.rng_guntur.dst_2814";
 export const GNT1 = `${GNT}.sdv_281401`;
@@ -153,16 +152,30 @@ export const crimeHeadSource = async (): Promise<CrimeHead[]> => {
   return CRIME_HEADS;
 };
 
+// Platform access tokens live 300 s and are checked against the app clock; several suites drive that clock (fake far-
+// future slots, TTL jumps). Each app's clock is recorded here, and `as()` re-mints a fixture cookie at the app's current
+// time from the claims it was issued with, as the UI's silent refresh would (D-P1-3).
+const appClocks = new WeakMap<FastifyInstance, () => Date>();
+const cookieClaims = new Map<string, TokenUser>();
+const clockOf = (app: FastifyInstance) => appClocks.get(app) ?? (() => new Date());
+
+/** A pp_at_kavach cookie for `user` minted at the app's clock; `as()` refreshes it on every call. */
+export async function tokenCookie(app: FastifyInstance, user: TokenUser): Promise<string> {
+  const cookie = await accessCookie(user, clockOf(app)());
+  cookieClaims.set(cookie, user);
+  return cookie;
+}
+
 export async function buildFr011App(over: KavachAppOverrides["fr011"] = {}, extra: Partial<KavachAppOverrides> = {}): Promise<FastifyInstance> {
   vi.stubEnv("RATE_LIMIT_MAX", "1000000");
   const app = await buildKavachApp(testConfig(), {
     logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
-    jwks: null,
-    session: createKavachSession({ secret: randomBytes(32), secureCookies: false }),
+    jwks: await testJwks(),
     ...extra,
     fr011: { analytics: null, crimeHeadSource, consumerLag: null, ...over },
   });
   await app.ready();
+  appClocks.set(app, extra.now ?? (() => new Date()));
   return app;
 }
 
@@ -173,27 +186,29 @@ export interface Officer {
   cookie: string;
 }
 
-/** A kavach session cookie for an officer posted at `path` with role `role` (scope = posting paths). */
+/** A platform access-token cookie for an officer posted at `path` with role `role` (scope = posting paths). */
 export async function officer(app: FastifyInstance, role: string, path: string, username = `${role}_${randomBytes(3).toString("hex")}`): Promise<Officer> {
   const postings: PostingClaim[] = RANK[role]
     ? [{ path, rank: role.toUpperCase(), rank_level: RANK[role], designation: `${role.toUpperCase()} ${path}` }]
     : [{ path, rank: null, rank_level: null, designation: null }];
   const roles = [role === "analyst" ? "ap_analyst" : "ap_officer", role];
-  const token = await app.kavach.session.generateToken({
+  const cookie = await tokenCookie(app, {
     user_id: username,
     user_type: "PLATFORM_USER",
     roles,
     scopePaths: role === "platform_administrator" ? [] : [path],
     postings: role === "platform_administrator" ? [] : postings,
   });
-  return { username, roles, postings, cookie: `kavach_session=${token}` };
+  return { username, roles, postings, cookie };
 }
 
 let ipSeq = 1;
 export async function as(app: FastifyInstance, who: Officer | null, method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) {
   // a fresh client address per call: the createApp mutation limit (30/min/IP) is asserted elsewhere, not by these suites
   const remoteAddress = `10.${(ipSeq >> 16) & 255}.${(ipSeq >> 8) & 255}.${ipSeq++ & 255}`;
-  return app.inject({ method, url, remoteAddress, headers: who ? { cookie: who.cookie } : {}, ...(payload !== undefined ? { payload: payload as object } : {}) });
+  const claims = who ? cookieClaims.get(who.cookie) : undefined;
+  const cookie = who ? (claims ? await accessCookie(claims, clockOf(app)()) : who.cookie) : undefined;
+  return app.inject({ method, url, remoteAddress, headers: cookie ? { cookie } : {}, ...(payload !== undefined ? { payload: payload as object } : {}) });
 }
 
 /** Audit rows are written by the onResponse hook, which may finish after inject() resolves: poll for the row. */

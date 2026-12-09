@@ -1,0 +1,35 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000007",
+  "event_key": "9d3c1c52-1111-4222-8333-000000000010:2",
+  "schema": "evidence.custody.v1",
+  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "producer": "evidence",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "officer:1042",
+    "kind": "user"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "district:guntur",
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "custody_event_id": "9d3c1c52-1111-4222-8333-000000000012",
+    "evidence_id": "9d3c1c52-1111-4222-8333-000000000010",
+    "custody_seq": 2,
+    "prev_custody_event_id": "9d3c1c52-1111-4222-8333-000000000013",
+    "action": "sent_for_analysis",
+    "from_holder": {
+      "kind": "unit",
+      "id": "ps:PS0412"
+    },
+    "to_holder": {
+      "kind": "unit",
+      "id": "fsl:guntur"
+    }
+  }
+}

@@ -9,8 +9,7 @@ import {
   parseHash, buildHash, pushHash, replaceHash, isSuppressed, validateView,
 } from "@puda/shared";
 import { useAuth } from "./useAuth";
-import Login from "./Login";
-import SsoGate from "./SsoGate";
+import SignInGate from "./SignInGate";
 import { useTheme } from "./theme";
 import { clearCachedState } from "./cache";
 import { apiBaseUrl } from "./types";
@@ -132,7 +131,7 @@ function resolveHash(hash: string): { view: View; resourceId: string | null; red
 }
 
 export default function App() {
-  const { auth, login, logout, authHeaders, roles, ssoStatus, ssoErrorCode, clearSsoStatus } = useAuth();
+  const { auth, status: signInStatus, logout, authHeaders, roles } = useAuth();
   const { theme, setTheme } = useTheme("sm_theme");
   const { showToast } = useToast();
   const { t } = useTranslation();
@@ -263,8 +262,7 @@ export default function App() {
     navigate(entityTypeToView(entityType), entityId);
   };
 
-  if (!auth && ssoStatus) return <SsoGate status={ssoStatus} errorCode={ssoErrorCode} onContinueToLogin={clearSsoStatus} />;
-  if (!auth) return <SecondaryLanguageProvider><Login onLogin={login} /></SecondaryLanguageProvider>;
+  if (!auth) return <SignInGate status={signInStatus === "signed-in" ? "checking" : signInStatus} />;
 
   const userName = auth.user.full_name || auth.user.username;
   const initial = userName.charAt(0).toUpperCase();

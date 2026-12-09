@@ -45,18 +45,18 @@ describe("Authentication enforcement", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("returns 401 with an invalid session token (session cookie, PPB-003)", async () => {
+  it("returns 401 with an invalid platform access token (pp_at_dopams cookie)", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/alerts",
-      cookies: { dopams_auth: "invalid.token.value" },
+      cookies: { pp_at_dopams: "invalid.token.value" },
     });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.body);
-    expect(body.error).toBe("INVALID_TOKEN");
+    expect(body.error.code).toBe("TOKEN_INVALID");
   });
 
-  it("public routes do not require auth", async () => {
+  it("health is public; the retired login route is not", async () => {
     const health = await app.inject({ method: "GET", url: "/health" });
     expect(health.statusCode).toBe(200);
 
@@ -65,7 +65,6 @@ describe("Authentication enforcement", () => {
       url: "/api/v1/auth/login",
       payload: { username: "fake", password: "fake" },
     });
-    // Should get 401 (invalid creds) or 500 (no DB) — not a middleware 403 rejection
-    expect([200, 401, 500]).toContain(login.statusCode);
+    expect(login.statusCode).toBe(401);
   });
 });

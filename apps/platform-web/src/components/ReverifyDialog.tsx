@@ -5,7 +5,7 @@
 // Bottom sheet below 48rem, centred modal above (CLAUDE.md §8); the footer respects the safe-area inset.
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { platformReverify } from "../platform-api";
+import { continueAfterReverify, platformReverify } from "../platform-api";
 
 /** The only continuation targets a re-verification may follow (LLD WP-5 allow-list). */
 export const REVERIFY_NEXT_RE = /^\/domains\/[a-z-]+\?stepup=[a-z_]+$/;
@@ -35,7 +35,8 @@ function isOffline(): boolean {
 export function ReverifyDialog({
   next,
   onCancel,
-  onVerified = (target) => window.location.assign(target),
+  // D-P1-5: mint the app's access token (now carrying stepup_at) before continuing to the step-up launch.
+  onVerified = (target) => void continueAfterReverify(target),
 }: {
   /** Already allow-listed continuation (safeReverifyNext). */
   next: string;

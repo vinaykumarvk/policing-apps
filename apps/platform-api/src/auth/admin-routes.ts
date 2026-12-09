@@ -11,6 +11,7 @@ import { generateTotpSecret, hashPassword } from "./crypto";
 import type { IdentityAdminStore, PlatformUser } from "./identity";
 import { postingRolesView } from "./ap-roles";
 import { findRoleTemplate, ROLE_TEMPLATES } from "./role-templates";
+import { AppRoleInputError, type AppRoleStore } from "./app-role-store";
 
 const ADMIN_ROOT = "/api/v1/platform/admin";
 const ADMIN_PREFIX = `${ADMIN_ROOT}/users`;
@@ -31,6 +32,8 @@ export interface AdminRouteContext {
   claims: PlatformClaims;
   evidenceSink?: AdminEvidenceSink;
   evidenceReader?: AdminEvidenceReader;
+  /** Platform-held domain roles (ADR-006 D-P1-4); absent → the app-role routes answer 501. */
+  appRoleStore?: AppRoleStore;
   now?: () => Date;
 }
 
@@ -147,6 +150,12 @@ export async function handleAdminRoute(
   }
   if (request.method === "POST" && segments.length === 0) {
     return createUser(request, context);
+  }
+  if (segments.length >= 2 && segments[1] === "app-roles") {
+    const response = await handleAppRoles(request, context, segments);
+    if (response) {
+      return response;
+    }
   }
   if (request.method === "POST" && segments.length === 2) {
     const [userId, action] = segments;
@@ -282,6 +291,56 @@ async function resetTotp(
     totp_secret: totpSecret,
     otpauth_uri: otpauthUri(user.username, totpSecret),
   });
+}
+
+/**
+ * Platform-held domain roles (ADR-006 D-P1-4):
+ *   GET    users/:id/app-roles                       → { grants }
+ *   POST   users/:id/app-roles { audience, role_key } → 201 granted | 200 already granted
+ *   DELETE users/:id/app-roles/:audience/:role_key   → 200 | 404 APP_ROLE_NOT_FOUND
+ */
+async function handleAppRoles(
+  request: Request,
+  context: AdminRouteContext,
+  segments: string[],
+): Promise<Response | null> {
+  const store = context.appRoleStore;
+  if (!store) {
+    return json(501, { error: { code: "APP_ROLES_NOT_CONFIGURED" } });
+  }
+  const userId = decodeURIComponent(segments[0]);
+  try {
+    if (request.method === "GET" && segments.length === 2) {
+      return json(200, { grants: await store.listGrants(userId) });
+    }
+    if (request.method === "POST" && segments.length === 2) {
+      const body = await readBody(request);
+      const audience = body ? readString(body, "audience") : "";
+      const roleKey = body ? readString(body, "role_key").trim() : "";
+      const result = await store.grant(userId, audience, roleKey, context.claims.subject.user_id);
+      if (result === "USER_NOT_FOUND") {
+        return json(404, { error: { code: "USER_NOT_FOUND" } });
+      }
+      await audit(context, request, "platform.admin.app-role:grant", userId, { audience, role_key: roleKey });
+      return json(result === "GRANTED" ? 201 : 200, { ok: true, audience, role_key: roleKey, result });
+    }
+    if (request.method === "DELETE" && segments.length === 4) {
+      const audience = decodeURIComponent(segments[2]);
+      const roleKey = decodeURIComponent(segments[3]);
+      const removed = await store.revoke(userId, audience, roleKey);
+      if (!removed) {
+        return json(404, { error: { code: "APP_ROLE_NOT_FOUND" } });
+      }
+      await audit(context, request, "platform.admin.app-role:revoke", userId, { audience, role_key: roleKey });
+      return json(200, { ok: true });
+    }
+  } catch (error) {
+    if (error instanceof AppRoleInputError) {
+      return json(400, { error: { code: error.code } });
+    }
+    throw error;
+  }
+  return null;
 }
 
 function otpauthUri(username: string, secret: string): string {

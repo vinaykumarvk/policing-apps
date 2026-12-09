@@ -1,14 +1,13 @@
 // KAVACH registry entry and launch (LLD FR-008 §6, §16 step 6; AP KAVACH P09) — FR-008-tests TC-051, TC-052, TC-053,
-// TC-054; TS-FR012-INT-02 "launch for kavach delivers launch token + aud=kavach token (900 s) in the fragment"; TC-018
+// TC-054 (launch part rewritten by ADR-006 P1-07: no token in the launch URL); TC-018
 // kavach row (registry mirrored in platform.app_registry). Real Postgres (TH-DB-READY), per-run Ed25519 key, fake clock.
 import { decodeJwt, decodeProtectedHeader } from "jose";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createJwksResolver, verifyDelegationToken, verifyPlatformToken } from "../../../../packages/authz/src";
+import { createJwksResolver, verifyDelegationToken } from "../../../../packages/authz/src";
 import { publicKeysJson } from "../../../../packages/authz/src/__tests__/helpers";
 import { createPlatformAppRegistry } from "../app-registry";
 import { delegationRolesFor } from "../auth/gateway";
-import { delegationLaunchTtl } from "../auth/launch-routes";
 import { cloneDb, createUser, fakeClock, harness, insertPosting, NODES, type Harness, type Persona } from "./fr008-helpers";
 
 const KAVACH_TARGET = "https://k.test";
@@ -47,10 +46,6 @@ async function appsFor(userId: string): Promise<AppView[]> {
   return ((await r.json()) as { apps: AppView[] }).apps;
 }
 
-function fragmentOf(location: string): URLSearchParams {
-  return new URLSearchParams(new URL(location).hash.slice(1));
-}
-
 describe("TC-051 kavach registry entry (AT-FR008-16)", () => {
   it("validated registry contains kavach (pilot, /domains/kavach, platform claim gate P15-)", () => {
     const kavach = createPlatformAppRegistry().find((a) => a.id === "kavach");
@@ -82,52 +77,51 @@ describe("TC-051 kavach registry entry (AT-FR008-16)", () => {
   });
 });
 
-describe("TC-052 kavach launch fragment (TS-FR012-INT-02 launch part)", () => {
-  it("302 to https://k.test/#sso=<launch>&dlg=<delegation>; no query; launch a=kavach, j, postings; dlg aud=kavach, exp−iat = 900, sub = u", async () => {
+// ADR-006 P1-07: the kavach launch carries no token (it used to put a launch token and a dlg+jwt in the fragment).
+// The aud=kavach delegation token's content is still minted in session mode, asserted here with the same expectations.
+async function sessionDelegation(userId: string): Promise<string> {
+  const r = await withTarget.send("POST", "/api/v1/platform/delegation-tokens", { audience: "kavach" }, userId);
+  expect(r.status).toBe(201);
+  return ((await r.json()) as { token: string }).token;
+}
+
+describe("TC-052 kavach launch (ADR-006 P1-07: no token in the URL)", () => {
+  it("302 to https://k.test with no fragment and no query", async () => {
     const r = await withTarget.get("/domains/kavach", spGnt.userId);
     expect(r.status).toBe(302);
     const location = r.headers.get("location")!;
-    expect(location.startsWith(`${KAVACH_TARGET}/#sso=`)).toBe(true);
-    expect(new URL(location).search).toBe("");
+    expect(location).toBe(KAVACH_TARGET);
+    expect(new URL(location).hash).toBe("");
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.headers.get("referrer-policy")).toBe("no-referrer");
-    const frag = fragmentOf(location);
-    const launch = frag.get("sso")!;
-    const dlg = frag.get("dlg")!;
-    expect(decodeProtectedHeader(launch)).toMatchObject({ alg: "EdDSA", kid: withTarget.pair.kid, typ: "launch+jwt" });
+  });
+
+  it("session-mode aud=kavach delegation token: exp−iat = 900, sub = username, jurisdiction + postings + roles", async () => {
+    const dlg = await sessionDelegation(spGnt.userId);
     expect(decodeProtectedHeader(dlg)).toMatchObject({ alg: "EdDSA", kid: withTarget.pair.kid, typ: "dlg+jwt" });
-
-    const jwks = createJwksResolver({ publicKeysJson: publicKeysJson(withTarget.pair) })!;
-    const claims = await verifyPlatformToken(launch, { kind: "launch", expectedAud: "kavach", jwks, now: clock.now() });
-    expect(claims.a).toBe("kavach");
-    expect(claims.u).toBe("p-sp-gnt-kavach");
-    expect(claims.j).toEqual(["ap.rng_guntur.dst_2814"]);
-    expect(claims.postings).toEqual([
-      { path: "ap.rng_guntur.dst_2814", rank: "SP", rank_level: 4, designation: "Superintendent of Police, Guntur", additionalCharge: false },
-    ]);
-
     const p = decodeJwt(dlg) as { iat: number; exp: number; aud: string; sub: string; roles: string[]; jurisdiction: string[] };
     expect(p.aud).toBe("kavach");
     expect(p.exp - p.iat).toBe(900);
-    expect(p.sub).toBe(claims.u);
-    expect(p.jurisdiction).toEqual(claims.j);
+    expect(p.sub).toBe("p-sp-gnt-kavach");
+    expect(p.jurisdiction).toEqual(["ap.rng_guntur.dst_2814"]);
+    const jwks = createJwksResolver({ publicKeysJson: publicKeysJson(withTarget.pair) })!;
     const principal = await verifyDelegationToken(dlg, "kavach", jwks, clock.now());
-    expect(principal.username).toBe(claims.u);
-    expect(principal.postings).toEqual(claims.postings);
+    expect(principal.username).toBe("p-sp-gnt-kavach");
+    expect(principal.postings).toEqual([
+      { path: "ap.rng_guntur.dst_2814", rank: "SP", rank_level: 4, designation: "Superintendent of Police, Guntur", additionalCharge: false },
+    ]);
     // the user's role-template id plus each active posting's role_template (FR-008 §6.2)
     expect(principal.roles).toEqual(["ap_officer", "sp"]);
   });
 
-  it("other apps keep their single-token fragment (no dlg)", async () => {
+  it("other apps are plain redirects too", async () => {
     const dopams = await createUser(pool, "p-sp-gnt-dopams", "ap_officer", [
       { module: "dopams", domain: "dopams", permissions: ["case:read", "evidence:metadata-read"] },
     ]);
     await insertPosting(pool, { userId: dopams.userId, nodeId: NODES.GUNTUR, role: "sp", from: clock.day(-30) });
     const r = await (await harness(pool, clock, { dopams: "https://d.test" })).get("/domains/dopams", dopams.userId);
     expect(r.status).toBe(302);
-    const frag = fragmentOf(r.headers.get("location")!);
-    expect(frag.get("sso")).toBeTruthy();
-    expect(frag.has("dlg")).toBe(false);
+    expect(r.headers.get("location")).toBe("https://d.test");
   });
 });
 
@@ -145,32 +139,21 @@ describe("TC-053 kavach launch without a configured target", () => {
 });
 
 describe("TC-054 kavach launch, AP user without postings", () => {
-  it("launch allowed (state-level module launch, D-11) → 302 with j = [] and a delegation token without jurisdiction", async () => {
+  it("launch allowed (state-level module launch, D-11) → 302; its delegation token has no jurisdiction", async () => {
     const r = await withTarget.get("/domains/kavach", noPost.userId);
     expect(r.status).toBe(302);
-    const frag = fragmentOf(r.headers.get("location")!);
-    const launch = decodeJwt(frag.get("sso")!) as { j: string[]; postings: unknown[] };
-    expect(launch.j).toEqual([]);
-    expect(launch.postings).toEqual([]);
-    const dlg = decodeJwt(frag.get("dlg")!) as { jurisdiction: string[]; roles: string[] };
+    expect(r.headers.get("location")).toBe(KAVACH_TARGET);
+    const dlg = decodeJwt(await sessionDelegation(noPost.userId)) as { jurisdiction: string[]; postings: unknown[]; roles: string[] };
     expect(dlg.jurisdiction).toEqual([]);
+    expect(dlg.postings).toEqual([]);
     expect(dlg.roles).toEqual(["ap_officer"]);
-    // the kavach-api exchange then answers 403 SCOPE_NOT_RESOLVED (apps/kavach-api platform-sso.test.ts TC-030a/TC-060)
   });
 });
 
-describe("delegation launch helpers", () => {
+describe("delegation role helper", () => {
   it("roles: template id from the persona plus posting role templates, de-duplicated", () => {
     expect(delegationRolesFor("platform_admin", [])).toEqual(["platform_administrator"]);
     expect(delegationRolesFor("ap_officer", ["sp", "sp", "sdpo"])).toEqual(["ap_officer", "sp", "sdpo"]);
     expect(delegationRolesFor("not_a_template_persona", ["sho"])).toEqual(["sho"]); // unknown persona signs no role
-  });
-
-  it("DELEGATION_LAUNCH_TTL_SECONDS: 1..900, default and anything else 900", () => {
-    expect(delegationLaunchTtl(undefined)).toBe(900);
-    expect(delegationLaunchTtl("300")).toBe(300);
-    expect(delegationLaunchTtl("901")).toBe(900);
-    expect(delegationLaunchTtl("0")).toBe(900);
-    expect(delegationLaunchTtl("5m")).toBe(900);
   });
 });

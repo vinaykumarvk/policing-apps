@@ -33,7 +33,7 @@ describe("Social Media API — Permissions", () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/alerts" });
     expect(res.statusCode).toBe(401);
     const body = JSON.parse(res.payload);
-    expect(body.error).toBe("AUTHENTICATION_REQUIRED");
+    expect(body.error.code).toBe("TOKEN_MISSING"); // ADR-006 P1-04 refusal shape
   });
 
   it("GET /api/v1/cases without token returns 401", async () => {
@@ -51,14 +51,14 @@ describe("Social Media API — Permissions", () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it("request with invalid session token (session cookie, PPB-003) returns 401", async () => {
+  it("request with an invalid platform access token (pp_at_social-media cookie) returns 401", async () => {
     const res = await app.inject({
       method: "GET",
       url: "/api/v1/alerts",
-      cookies: { sm_auth: "invalid.jwt.token" },
+      cookies: { "pp_at_social-media": "invalid.jwt.token" },
     });
     expect(res.statusCode).toBe(401);
-    expect(JSON.parse(res.payload).error).toBe("INVALID_TOKEN");
+    expect(JSON.parse(res.payload).error.code).toBe("TOKEN_INVALID");
   });
 
   it("GET /api/v1/tasks/inbox with analyst token returns tasks (possibly empty) scoped to user roles", async () => {

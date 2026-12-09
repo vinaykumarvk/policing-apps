@@ -1,7 +1,7 @@
 // AM-P07-NL (AP KAVACH P13): the dopams NL query (POST /api/v1/query) is hierarchy-scoped in FR-008 path mode.
 // `npm run test:dopams -- nl-query-scope`
 //
-// Sessions are real platform-SSO exchanges (per-run Ed25519 key, only the public JWK reaches the app), as in
+// Credentials are platform access tokens (per-run Ed25519 key, only the public JWK reaches the app), as in
 // packages/api-core/src/__tests__/fr008-scope-suite.ts. Fixture units: two Guntur stations (in SP Guntur's scope), one
 // Krishna station and one unmapped unit (out of scope; unmapped = `ap`, D-9). Every fixture row carries the run marker
 // and is removed in afterAll. The LLM provider is stubbed (no network call can happen): it reports "available" and
@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { generateTestKeyPair, launchClaims, publicKeysJson, signLaunch, type TestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
+import { generateTestKeyPair, publicKeysJson, ssoSession, type TestKeyPair } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { buildApp } from "../app";
 import { query } from "../db";
 import { DB_READY } from "../test-db-ready";
@@ -27,7 +27,6 @@ vi.mock("../services/llm-provider", async (importOriginal) => {
   };
 });
 
-const SSO = "/api/v1/auth/platform-sso";
 const UNITS = {
   GNT1: "ap.rng_guntur.dst_2814.sdv_281401.cir_28140101.ps_28140001",
   GNT2: "ap.rng_guntur.dst_2814.sdv_281402.cir_28140201.ps_28140002",
@@ -52,22 +51,13 @@ const ids: Partial<Record<K, Row>> = {};
 let orphanMemo = "";
 const links: string[] = [];
 
+/** Platform access token for admin with scope {tenant, nodes: paths} (ADR-006 D-P1-1). */
 async function session(paths: string[], tenant = "ap-police"): Promise<string> {
-  const token = await signLaunch(launchClaims({ a: "dopams", u: "admin", t: tenant, j: paths, postings: [] }), {
-    key: keys.privateKey,
-    kid: keys.kid,
-  });
-  const res = await app.inject({ method: "POST", url: SSO, payload: { token } });
-  expect(res.statusCode, res.body).toBe(200);
-  // AM-P05-M2 (P12): the session JWT travels only in the HttpOnly cookie (no token in the JSON body).
-  const cookie = String(res.headers["set-cookie"] ?? "").split(";")[0];
-  const eq = cookie.indexOf("=");
-  expect(eq, "platform-sso set no session cookie").toBeGreaterThan(0);
-  return decodeURIComponent(cookie.slice(eq + 1));
+  return ssoSession(app, keys, { appId: "dopams", query, username: "admin", postings: [], nodes: paths, tenant });
 }
 
 async function ask(token: string, question: string) {
-  const res = await app.inject({ method: "POST", url: "/api/v1/query", cookies: { dopams_auth: token }, payload: { question } });
+  const res = await app.inject({ method: "POST", url: "/api/v1/query", cookies: { pp_at_dopams: token }, payload: { question } });
   return { status: res.statusCode, body: JSON.parse(res.body) };
 }
 
@@ -279,9 +269,9 @@ describe("dopams: AM-P07-NL NL query is hierarchy-scoped (FR-008 path mode)", ()
     expect(body.error).toBe("SCOPE_NOT_RESOLVED");
   });
 
-  it.skipIf(!DB_READY)("legacy mode (direct login) is unchanged: the LLM path still runs first (stubbed, no network)", async () => {
+  it.skipIf(!DB_READY)("legacy unit mode (non-AP tenant, no nodes) is unchanged: the LLM path still runs first (stubbed, no network)", async () => {
     vi.mocked(llm.llmCompleteJson).mockClear();
-    const direct = await getAuthToken(app, "admin", "password");
+    const direct = await getAuthToken(app, "admin");
     const { status, body } = await ask(direct, "show recent alerts");
     expect(status).toBe(200);
     expect(body.source).toBe("llm");

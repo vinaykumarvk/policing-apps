@@ -1,0 +1,5 @@
+{
+  "catalogue": "adr006.http-allowlist",
+  "current_phase": 0,
+  "entries": [{ "env": "PEER_API_URL", "kind": "service-to-service", "expires_in_phase": 4 }]
+}

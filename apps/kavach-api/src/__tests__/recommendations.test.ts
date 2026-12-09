@@ -17,7 +17,7 @@ import { stationStrengthRows } from "../../scripts/load-station-strength";
 import { startAnalyticsStub, type AnalyticsStub } from "./helpers/analytics-stub";
 import { BASIS } from "./helpers/signoff";
 import {
-  CI_GNT1A, PS1, PS9, as, auditRow, buildFr011App, loadReference, officer, owner as ownerPool, workerPool, type Officer,
+  CI_GNT1A, PS1, PS9, as, auditRow, buildFr011App, loadReference, officer, owner as ownerPool, tokenCookie, workerPool, type Officer,
 } from "./fixtures/fr011";
 import {
   GNT, GNT1, KRS, PS1_CD, PS17_CD, PS9_CD, RANGE, SCHEDULER, an005, approvedKde, atIst, directPlan, fr014Violations, freshDate, loadStrength,
@@ -194,11 +194,11 @@ describe("TC-013 / AT-FR014-02 / AT-FR014-10 who may request", () => {
     const subAnalyst = await officer(app, "analyst", GNT1, "an_gnt1");
     expect((await create(subAnalyst, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
     // an account holding both the analyst and the SP role is an SP: refused
-    const token = await app.kavach.session.generateToken({ user_id: "an_sp", user_type: "PLATFORM_USER", roles: ["analyst", "sp"], scopePaths: [GNT], postings: [{ path: GNT, rank: "SP", rank_level: 4, designation: "SP" }] });
-    expect((await create({ ...analyst, username: "an_sp", cookie: `kavach_session=${token}` }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
+    const token = await tokenCookie(app, { user_id: "an_sp", user_type: "PLATFORM_USER", roles: ["analyst", "sp"], scopePaths: [GNT], postings: [{ path: GNT, rank: "SP", rank_level: 4, designation: "SP" }] });
+    expect((await create({ ...analyst, username: "an_sp", cookie: token }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
     // … and so is one holding the analyst and a below-district officer role (review finding 5)
-    const t2 = await app.kavach.session.generateToken({ user_id: "an_sdpo", user_type: "PLATFORM_USER", roles: ["analyst", "sdpo"], scopePaths: [GNT], postings: [{ path: GNT, rank: null, rank_level: null, designation: null }] });
-    expect((await create({ ...analyst, username: "an_sdpo", cookie: `kavach_session=${t2}` }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
+    const t2 = await tokenCookie(app, { user_id: "an_sdpo", user_type: "PLATFORM_USER", roles: ["analyst", "sdpo"], scopePaths: [GNT], postings: [{ path: GNT, rank: null, rank_level: null, designation: null }] });
+    expect((await create({ ...analyst, username: "an_sdpo", cookie: t2 }, { districtPath: GNT, shiftDate: d, shift: "EVENING" })).statusCode).toBe(403);
     expect(await plansFor(d)).toBe(0);
   });
 

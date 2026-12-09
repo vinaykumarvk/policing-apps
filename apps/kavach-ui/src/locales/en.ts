@@ -49,6 +49,8 @@ const en: Record<string, string> = {
   "common.session_expired_title": "Your session has ended",
   "common.session_expired_body": "Open KAVACH again from the platform to continue.",
   "common.return_to_platform": "Return to the platform",
+  "auth.signing_in_body": "Checking your AP Police platform sign-in.",
+  "auth.no_access": "Your platform account has no access to AP KAVACH. Ask your administrator to grant it on the platform.",
   "common.network_error": "Could not reach the server. Check your connection and try again.",
   "common.sign_out": "Sign out",
 

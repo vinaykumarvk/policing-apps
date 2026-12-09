@@ -21,21 +21,21 @@ export class ForensicAuditWriter implements AuditWriter {
   }
 }
 
-/** Audit actions for the report-publish step-up (FR-015 WP-5), named like the audit catalogue (`<domain>.<entity>:<verb>`). */
-export const STEPUP_AUDIT_CREATE = "forensic.stepup:create";
-export const STEPUP_AUDIT_CONSUME = "forensic.stepup:consume";
+/** Audit action for a report publish authorised by the platform step-up claim (ADR-006 D-P1-5). */
+export const STEPUP_AUDIT_USE = "forensic.stepup:use";
 
 /**
- * Appends one hash-chained audit_event row for a step-up event (entity = the stepup_session row). `detail` carries ids
- * only (action, jti, report id) — never a token or code. Pass `client` to write inside the caller's transaction.
+ * Appends one hash-chained audit_event row for a step-up use (entity = the platform session `sid` whose token carried
+ * stepup_at). `detail` carries ids and times only (action, report id, stepup_at) — never a token or code. Pass the
+ * caller's client to write inside its transaction.
  */
 export async function writeStepUpAudit(
   run: { query: (sql: string, params: unknown[]) => Promise<unknown> },
-  entry: { action: typeof STEPUP_AUDIT_CREATE | typeof STEPUP_AUDIT_CONSUME; stepupSessionId: string; actorUserId: string; detail: Record<string, unknown> },
+  entry: { action: typeof STEPUP_AUDIT_USE; platformSessionId: string; actorUserId: string; detail: Record<string, unknown> },
 ): Promise<void> {
   await run.query(
     `INSERT INTO audit_event (audit_event_id, entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, created_at)
-     VALUES ($1, 'stepup_session', $2, $3, 'OFFICER', $4, $5, NOW())`,
-    [uuidv4(), entry.stepupSessionId, entry.action, entry.actorUserId, JSON.stringify({ outcome: "ALLOWED", ...entry.detail })],
+     VALUES ($1, 'platform_session', $2, $3, 'OFFICER', $4, $5, NOW())`,
+    [uuidv4(), entry.platformSessionId, entry.action, entry.actorUserId, JSON.stringify({ outcome: "ALLOWED", ...entry.detail })],
   );
 }

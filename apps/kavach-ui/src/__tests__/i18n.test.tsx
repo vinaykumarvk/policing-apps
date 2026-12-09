@@ -111,7 +111,7 @@ describe("kavach-ui i18n initialisation (FR-016 D-4)", () => {
 });
 
 describe("TC-024 (kavach) shell components render in Telugu without missing keys", () => {
-  it("SsoGate, notices and the language switcher: no missing-key events, no raw keys", async () => {
+  it("SignInGate, notices and the language switcher: no missing-key events, no raw keys", async () => {
     const { i18n } = await loadI18n(memoryStorage({ kavach_lang: "te" }));
     const missing: string[] = [];
     i18n.options.fallbackLng = false;
@@ -119,13 +119,13 @@ describe("TC-024 (kavach) shell components render in Telugu without missing keys
     i18n.options.missingKeyHandler = (_l, _n, key) => {
       missing.push(key);
     };
-    const SsoGate = (await import("../SsoGate")).default;
+    const SignInGate = (await import("../SignInGate")).default;
     const { SessionExpired, PermissionNotice, OfflineBanner, NetworkProblem } = await import("../components/Notices");
     const { LanguageSwitcher } = await import("../components/LanguageSwitcher");
     const markup = [
-      renderToStaticMarkup(<SsoGate status="exchanging" />),
-      renderToStaticMarkup(<SsoGate status="failed" errorCode="PLATFORM_SSO_TOKEN_REPLAYED" />),
-      renderToStaticMarkup(<SsoGate status="failed" errorCode="DELEGATION_SUBJECT_MISMATCH" />),
+      renderToStaticMarkup(<SignInGate status="checking" />),
+      renderToStaticMarkup(<SignInGate status="refused" errorCode="SCOPE_NOT_RESOLVED" />),
+      renderToStaticMarkup(<SignInGate status="refused" errorCode="DELEGATION_SUBJECT_MISMATCH" />),
       renderToStaticMarkup(<SessionExpired />),
       renderToStaticMarkup(<NetworkProblem onRetry={() => undefined} />),
       renderToStaticMarkup(<PermissionNotice kind="no_access" onGoHome={() => undefined} />),
@@ -178,23 +178,5 @@ describe("role navigation (UX §3 matrix; AT-FR008-E04)", () => {
     expect(routeFromHash("#/")).toBeNull();
     expect(routeFromHash("#/nope")).toBeNull();
     expect(routeFromHash("#sso=abc&dlg=def")).toBeNull();
-  });
-});
-
-describe("fragment capture (FR-015 §2.5)", () => {
-  it("takes window.__kavachSso once, deletes it and scrubs any sso/dlg left in the hash", async () => {
-    const replaceState = vi.fn();
-    const win: Record<string, unknown> = {
-      __kavachSso: { sso: "launch.jws.value", dlg: "dlg.jws.value" },
-      location: { hash: "#sso=x&dlg=y&keep=1", pathname: "/kavach/", search: "" },
-      history: { replaceState },
-    };
-    vi.stubGlobal("window", win);
-    vi.resetModules();
-    const { takeCapturedSso } = await import("../auth/sso");
-    expect(takeCapturedSso()).toEqual({ sso: "launch.jws.value", dlg: "dlg.jws.value" });
-    expect(win.__kavachSso).toBeUndefined();
-    expect(replaceState).toHaveBeenCalledWith(null, "", "/kavach/#keep=1");
-    expect(takeCapturedSso()).toEqual({ sso: "x", dlg: "y" }); // fallback read from the (stubbed, unchanged) hash
   });
 });
