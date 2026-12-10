@@ -419,3 +419,12 @@ Open:
 - `PLATFORM_APP_ORIGINS` does not list the IQW / Knowledge origins (already so before this window), so an absolute
   `return_to` from those apps is refused; follow-ups in the Phase 2 runbook section 6 (alias removal, origin trims,
   old host mappings, policing-deploy skill update) remain.
+
+### Follow-up 2026-12-11 — Phase 2 clean-up (runbook section 6)
+
+| Item | Result |
+|---|---|
+| `/kavach/api/` alias retired | 7-day platform-web log: only curl probes. Edge now answers it 404 `NOT_FOUND` (commits `a061e8d` oracle amendment, `78cc074` config). platform-web-00018-geb (image `sha256:5e4e4ac5…`), tag-probed then `--to-latest`; mounts 200, tiles 206, alias 404. |
+| Origin lists trimmed | `PLATFORM_APP_ORIGINS` = `https://police-case-history.adssoftek.com` only (platform-api-00021-lug); `ALLOWED_ORIGINS` = the same on dopams-api-00051-bir, forensic-api-00030-sin, social-media-api-00035-tan (old hosts, run.app UI origins and the second project-number URLs removed). Deviation from the runbook: IQW / Knowledge origins **not** added — they never call the token endpoint, and listing them would grant them credentialed CORS there. Token-endpoint preflight: edge origin allowed, police-dopams refused. |
+| Old host mappings | **Kept.** police-dopams / -forensic / -smmt still 301 to the mounts; retire after their 301 traffic stops (check `gcloud logging read 'resource.labels.service_name=~"(dopams|forensic|social-media)-ui" AND httpRequest.status=301' --freshness=7d`). |
+| policing-deploy skill | §5 rewritten for the edge, §6 Phase 2 note, §7 api-core migration driver + named-revision traffic + proxy port 15436, §8 edge probes. |
