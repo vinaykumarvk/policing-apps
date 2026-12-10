@@ -233,3 +233,6 @@ export {
   RATE_LIMIT_MAX_KEY_LENGTH,
 } from "./security/pg-rate-limit-store";
 export type { PgRateLimitStoreOptions } from "./security/pg-rate-limit-store";
+
+// ADR-006 D-P4-1: the platform event chassis (the only outbox / relay / consumer implementation)
+export * from "./events";

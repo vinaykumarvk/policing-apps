@@ -1,0 +1,193 @@
+// ADR-006 D-P4-1: idempotent consumer base (generalises kavach's consumed_event + DLQ semantics) and the Kafka runner.
+import type { Pool, PoolClient } from "pg";
+import type { PlatformEventEnvelope } from "./catalogue";
+import { dlqTopic, envelopeHeaders, EventContractError, isEventContractError, orderingKeyOf, validatePlatformEvent } from "./envelope";
+import { defaultEventLogger, schemaIdent, type EventLogger } from "./outbox";
+import { createKafkaClient, type EventTransport } from "./transports";
+
+export type ConsumeOutcome = "processed" | "duplicate" | "dead-lettered";
+
+export interface EventConsumerOptions {
+  /** Consumer name; the idempotency key is (consumer, topic, event_key). */
+  consumer: string;
+  pool: Pick<Pool, "connect">;
+  schema: string;
+  /** Runs inside the transaction that marks the event consumed; a throw rolls both back. */
+  handle(envelope: PlatformEventEnvelope, client: PoolClient): Promise<void>;
+  /** Handler attempts before the event is dead-lettered (default 5). */
+  maxAttempts?: number;
+  /** Where <topic>.dlq messages are published. */
+  dlq: EventTransport;
+  /** Delay before retry n is n * retryDelayMs (default 50). */
+  retryDelayMs?: number;
+  logger?: EventLogger;
+}
+
+export interface HandleMessageMeta {
+  /** Topic the message arrived on (Kafka) or the schema attribute (Pub/Sub); the envelope must match it. */
+  topic?: string;
+}
+
+export interface EventConsumer {
+  readonly name: string;
+  handleMessage(input: Buffer | string | object, meta?: HandleMessageMeta): Promise<ConsumeOutcome>;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Marks a failure that happened before the handler ran (database), so it is not dead-lettered. */
+class InfraError extends Error {
+  constructor(readonly inner: unknown) {
+    super(String((inner as Error)?.message ?? inner));
+  }
+}
+
+export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
+  const s = schemaIdent(opts.schema);
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 5);
+  const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 50);
+  const log = opts.logger ?? defaultEventLogger;
+
+  async function deadLetter(topic: string, raw: Buffer, env: Partial<PlatformEventEnvelope> | undefined, error: string, attempts: number): Promise<ConsumeOutcome> {
+    let key = "";
+    try {
+      key = env ? orderingKeyOf(topic, env) : "";
+    } catch {
+      key = typeof env?.event_key === "string" ? env.event_key : "";
+    }
+    const headers: Record<string, string> = {};
+    for (const h of ["schema", "producer", "event_id", "correlation_id"] as const) {
+      const v = env?.[h];
+      if (typeof v === "string") headers[h] = v;
+    }
+    headers.error = error.slice(0, 2000);
+    headers.attempts = String(attempts);
+    headers.consumer = opts.consumer;
+    // A DLQ publish failure propagates: the message is not acknowledged and is redelivered.
+    await opts.dlq.publish(dlqTopic(topic), [{ key, orderingKey: key, value: raw, headers }]);
+    log.warn("event.consumer.dead_lettered", { consumer: opts.consumer, topic, event_key: env?.event_key, attempts, error: headers.error });
+    return "dead-lettered";
+  }
+
+  async function attempt(topic: string, envelope: PlatformEventEnvelope): Promise<ConsumeOutcome> {
+    let client: PoolClient;
+    try {
+      client = (await opts.pool.connect()) as PoolClient;
+    } catch (e) {
+      throw new InfraError(e);
+    }
+    try {
+      try {
+        await client.query("BEGIN");
+        const r = await client.query(
+          `INSERT INTO ${s}.event_consumed (consumer, topic, event_key, event_id) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (consumer, topic, event_key) DO NOTHING`,
+          [opts.consumer, topic, envelope.event_key, envelope.event_id],
+        );
+        if ((r.rowCount ?? 0) === 0) {
+          await client.query("ROLLBACK");
+          return "duplicate";
+        }
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw new InfraError(e);
+      }
+      try {
+        await opts.handle(envelope, client);
+        await client.query("COMMIT");
+        return "processed";
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw e;
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  async function handleMessage(input: Buffer | string | object, meta: HandleMessageMeta = {}): Promise<ConsumeOutcome> {
+    const raw = Buffer.isBuffer(input) ? input : Buffer.from(typeof input === "string" ? input : JSON.stringify(input));
+    let parsed: unknown;
+    let parseError: string | undefined;
+    if (Buffer.isBuffer(input) || typeof input === "string") {
+      try {
+        parsed = JSON.parse(raw.toString("utf8"));
+      } catch (e) {
+        parseError = `not JSON: ${(e as Error).message}`;
+      }
+    } else {
+      parsed = input;
+    }
+    const env = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Partial<PlatformEventEnvelope>) : undefined;
+    const topic = meta.topic ?? (typeof env?.schema === "string" ? env.schema : undefined);
+    if (!topic) throw new EventContractError(undefined, parseError ?? "message carries no topic (schema)");
+    if (parseError || !env) return deadLetter(topic, raw, undefined, parseError ?? "envelope is not an object", 0);
+
+    let envelope: PlatformEventEnvelope;
+    try {
+      envelope = validatePlatformEvent(topic, env);
+    } catch (e) {
+      if (!isEventContractError(e)) throw e;
+      return deadLetter(topic, raw, env, (e as Error).message, 0);
+    }
+
+    let lastError: unknown;
+    for (let n = 1; n <= maxAttempts; n++) {
+      try {
+        return await attempt(topic, envelope);
+      } catch (e) {
+        if (e instanceof InfraError) throw e.inner;
+        lastError = e;
+        log.warn("event.consumer.handler_failed", { consumer: opts.consumer, topic, event_key: envelope.event_key, attempt: n, error: String((e as Error)?.message ?? e) });
+        if (n < maxAttempts && retryDelayMs > 0) await sleep(n * retryDelayMs);
+      }
+    }
+    return deadLetter(topic, raw, envelope, String((lastError as Error)?.message ?? lastError), maxAttempts);
+  }
+
+  return { name: opts.consumer, handleMessage };
+}
+
+export interface RunKafkaConsumerOptions {
+  brokers: string[];
+  groupId: string;
+  topics: string[];
+  clientId?: string;
+  /** A new consumer group starts at the earliest offset (default true). */
+  fromBeginning?: boolean;
+  logger?: EventLogger;
+}
+
+/**
+ * Runs `consumer` on a Kafka consumer group. Auto-commit is off: a message's offset is committed only after
+ * handleMessage resolves (processed / duplicate / dead-lettered); a throw leaves it uncommitted for redelivery.
+ */
+export async function runKafkaConsumer(consumer: EventConsumer, opts: RunKafkaConsumerOptions): Promise<{ stop(): Promise<void> }> {
+  const log = opts.logger ?? defaultEventLogger;
+  const kafka = createKafkaClient({ brokers: opts.brokers, clientId: opts.clientId ?? `${opts.groupId}-consumer` });
+  const kc = kafka.consumer({ groupId: opts.groupId });
+  await kc.connect();
+  try {
+    for (const topic of opts.topics) await kc.subscribe({ topic, fromBeginning: opts.fromBeginning ?? true });
+    await kc.run({
+      autoCommit: false,
+      eachMessage: async ({ topic, partition, message }) => {
+        try {
+          await consumer.handleMessage(message.value ?? Buffer.alloc(0), { topic });
+        } catch (e) {
+          log.error("event.consumer.message_failed", { consumer: consumer.name, topic, partition, offset: message.offset, error: String((e as Error)?.message ?? e) });
+          throw e;
+        }
+        await kc.commitOffsets([{ topic, partition, offset: (BigInt(message.offset) + 1n).toString() }]);
+      },
+    });
+  } catch (e) {
+    await kc.disconnect().catch(() => undefined);
+    throw e;
+  }
+  return {
+    async stop() {
+      await kc.disconnect();
+    },
+  };
+}
