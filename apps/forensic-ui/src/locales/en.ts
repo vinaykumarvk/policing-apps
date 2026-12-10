@@ -8,6 +8,7 @@ const en: Record<string, string> = {
   "app.page_settings": "Settings",
   "app.page_admin": "Administration",
 
+  "nav.allApps": "All apps",
   "nav.dashboard": "Dashboard",
   "nav.cases": "Cases",
   "nav.imports": "Imports",

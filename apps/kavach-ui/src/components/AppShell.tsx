@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { NAV_GROUPS, hashOf, type Navigation, type RouteDef, type RouteId } from "../routes";
 import type { SessionUser } from "../auth/session";
+import { AllAppsLink } from "./AllAppsLink";
 
 function Icon({ d }: { d: string }): JSX.Element {
   return (
@@ -128,6 +129,7 @@ export function AppShell({ user, nav, current, onNavigate, onSignOut, children }
             {t("app.brand")}
           </a>
           <div className="kv-appbar__actions">
+            <AllAppsLink />
             <LanguageSwitcher />
             <div className="kv-avatar" ref={menuRef}>
               {/* disclosure pattern (button + panel), not an ARIA menu: the panel holds text and one action */}

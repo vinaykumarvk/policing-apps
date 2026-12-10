@@ -8,6 +8,7 @@ const hi: Record<string, string> = {
   "app.page_settings": "सेटिंग्स",
   "app.page_admin": "प्रशासन",
 
+  "nav.allApps": "सभी ऐप्स",
   "nav.dashboard": "डैशबोर्ड",
   "nav.cases": "केस",
   "nav.imports": "आयात",

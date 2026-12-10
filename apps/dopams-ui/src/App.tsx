@@ -13,6 +13,7 @@ import SignInGate from "./SignInGate";
 import { useTheme } from "./theme";
 import { clearCachedState } from "./cache";
 import { apiBaseUrl } from "./types";
+import { AllAppsLink } from "./components/AllAppsLink";
 
 const Dashboard = lazy(() => import("./views/Dashboard"));
 const DashboardHub = lazy(() => import("./views/DashboardHub"));
@@ -723,6 +724,7 @@ export default function App() {
       {/* App Bar */}
       <header className="app-bar">
         <div className="app-bar__inner">
+          <AllAppsLink />
           <div className="app-bar__brand">
             <span className="app-bar__brand-name">{t("app.brand")}</span>
           </div>

@@ -10,6 +10,7 @@ const te: Record<string, string> = {
   "app.page_settings": "సెట్టింగ్‌లు",
   "app.page_admin": "నిర్వహణ",
 
+  "nav.allApps": "అన్ని యాప్‌లు",
   "nav.dashboard": "డాష్‌బోర్డ్",
   "nav.alerts": "హెచ్చరికలు",
   "nav.cases": "కేసులు",
