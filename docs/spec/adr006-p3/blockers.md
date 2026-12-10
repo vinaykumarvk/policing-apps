@@ -31,3 +31,10 @@ suite (`npm --workspace apps/kavach-api run -s test`, same commit 307942e): Test
 
 P3-02 work itself is committed (registerPlatformAuth, api-core step-up module + tests, app.ts wiring, three
 middleware/auth.ts deleted).
+
+**Resolved 2026-12-10** by operator option 1 (commit 0eca328, probe registers literal /health,/ready). Re-run on
+HEAD 0eca328: `bash docs/spec/pipeline-adr006-p3/checks/p3-02.sh` → `== GREEN — P3-02 exit-criteria met ==` (59 ok).
+Two earlier re-runs in the same session went RED only on known load flakes, each green when re-run:
+social-media `crud.test.ts:55` (500 on GET /api/v1/cases; file alone 14/14, full suite 672/672 via testdb.sh) and
+kavach `events.connector.test.ts > TC-009-50` (60 s timeout under a 565 s full suite; file alone 9/9, 12.8 s).
+Neither app's code is changed by P3-02. The kavach connector suite is flaky under load and should be tracked outside P3-02.
