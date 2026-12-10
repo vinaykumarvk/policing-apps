@@ -31,20 +31,20 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
   const [translating, setTranslating] = useState(false);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/leads/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/leads/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/leads/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/leads/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/leads/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/leads/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -53,7 +53,7 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/leads/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/leads/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -66,7 +66,7 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/leads/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/leads/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setLead(data.lead || data); fetchTransitions(); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load lead"))
@@ -75,7 +75,7 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/classify/lead/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/lead/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
@@ -84,7 +84,7 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
   const handleClassify = async () => {
     setClassifyLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/lead/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/lead/${id}`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({}),
@@ -100,7 +100,7 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
   const handleTranslate = async (sourceText: string) => {
     setTranslating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/translate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/translate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ text: sourceText, target_language: targetLang }),
@@ -117,13 +117,13 @@ export default function LeadDetail({ id, authHeaders, isOffline, onBack }: Props
     if (!selectedTransition || isOffline) return;
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/leads/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/leads/${id}/transition`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ transitionId: selectedTransition, remarks }),
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/leads/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/leads/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setLead(d.lead || d); }
       setSelectedTransition("");
       setRemarks("");

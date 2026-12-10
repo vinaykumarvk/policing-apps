@@ -26,28 +26,28 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
   const [exporting, setExporting] = useState(false);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/reports/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/reports/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/reports/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/reports/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/reports/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/reports/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/reports/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setReport(data.report || data); fetchTransitions(); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -55,13 +55,13 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
   }, [id, authHeaders]);
 
   const postTransition = (signoff?: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/reports/${id}/transition`, {
+    fetch(`${apiBaseUrl}/v1/reports/${id}/transition`, {
       ...authHeaders(), method: "POST",
       body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
     });
 
   const afterTransition = async () => {
-    const entityRes = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders());
+    const entityRes = await fetch(`${apiBaseUrl}/v1/reports/${id}`, authHeaders());
     if (entityRes.ok) { const d = await entityRes.json(); setReport(d.report || d); }
     setSelectedTransition(""); setRemarks("");
     fetchTransitions();
@@ -85,7 +85,7 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -100,7 +100,7 @@ export default function ReportDetail({ id, authHeaders, isOffline, onBack }: Pro
   const handleExportPdf = async () => {
     setExporting(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/export`, { ...authHeaders(), method: "POST" });
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/export`, { ...authHeaders(), method: "POST" });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);

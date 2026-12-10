@@ -68,7 +68,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const fetchProviders = async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/providers`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/llm/providers`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setProviders(data.providers || []);
@@ -78,7 +78,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const fetchModels = async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/models`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/models`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setModels(data.models || data || []);
@@ -88,7 +88,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const fetchPrompts = async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/prompts`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/llm/prompts`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setPrompts(data.prompts || []);
@@ -101,7 +101,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
     if (predFilter.use_case) params.set("use_case", predFilter.use_case);
     if (predFilter.provider) params.set("provider", predFilter.provider);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/predictions?${params}`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/llm/predictions?${params}`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setPredictions(data.predictions || []);
@@ -125,7 +125,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const handleAddProvider = async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/providers`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/providers`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify(newProvider),
@@ -144,7 +144,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
   const handleTestConnection = async (id: string) => {
     setTestingId(id);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/providers/${id}/test`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/providers/${id}/test`, {
         ...authHeaders(),
         method: "POST",
       });
@@ -160,7 +160,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const handleSetDefault = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/providers/${id}/activate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/providers/${id}/activate`, {
         ...authHeaders(),
         method: "POST",
       });
@@ -173,7 +173,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const handleDeleteProvider = async (id: string) => {
     try {
-      await fetch(`${apiBaseUrl}/api/v1/llm/providers/${id}`, {
+      await fetch(`${apiBaseUrl}/v1/llm/providers/${id}`, {
         ...authHeaders(),
         method: "DELETE",
       });
@@ -186,7 +186,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const handleStatusChange = async (modelId: string, newStatus: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/models/${modelId}/status`, {
+      const res = await fetch(`${apiBaseUrl}/v1/models/${modelId}/status`, {
         ...authHeaders(),
         method: "PATCH",
         body: JSON.stringify({ status: newStatus }),
@@ -203,7 +203,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
   const handleSavePrompt = async () => {
     if (!editingPrompt) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/prompts/${editingPrompt.prompt_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/prompts/${editingPrompt.prompt_id}`, {
         ...authHeaders(),
         method: "PATCH",
         body: JSON.stringify({ prompt_text: editingPrompt.prompt_text }),
@@ -218,7 +218,7 @@ export default function ModelAdmin({ authHeaders, isOffline }: Props) {
 
   const handleNewVersion = async (p: LlmSystemPrompt) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/prompts`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/prompts`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ use_case: p.use_case, prompt_text: p.prompt_text, is_active: true }),

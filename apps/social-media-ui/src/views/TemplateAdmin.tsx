@@ -57,7 +57,7 @@ export default function TemplateAdmin({ authHeaders, isOffline }: Props) {
 
   const fetchTemplates = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/report-templates?active_only=false`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/report-templates?active_only=false`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setTemplates(data.templates || []);
@@ -89,7 +89,7 @@ export default function TemplateAdmin({ authHeaders, isOffline }: Props) {
 
   const openEdit = async (tmpl: TemplateRecord) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/report-templates/${tmpl.template_id}`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/report-templates/${tmpl.template_id}`, authHeaders());
       if (!res.ok) throw new Error();
       const data = await res.json();
       const full = data.template as TemplateRecord;
@@ -152,8 +152,8 @@ export default function TemplateAdmin({ authHeaders, isOffline }: Props) {
       };
 
       const url = editId
-        ? `${apiBaseUrl}/api/v1/report-templates/${editId}`
-        : `${apiBaseUrl}/api/v1/report-templates`;
+        ? `${apiBaseUrl}/v1/report-templates/${editId}`
+        : `${apiBaseUrl}/v1/report-templates`;
       const method = editId ? "PATCH" : "POST";
 
       const res = await fetch(url, {

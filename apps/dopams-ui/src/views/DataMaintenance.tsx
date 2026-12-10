@@ -34,7 +34,7 @@ export default function DataMaintenance({ authHeaders, isOffline }: Props) {
     setError(null);
     setStats(null);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/admin/sync-entities`, {
+      const res = await fetch(`${apiBaseUrl}/v1/admin/sync-entities`, {
         method: "POST",
         ...authHeaders(),
       });

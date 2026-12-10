@@ -1,4 +1,4 @@
-// SCR-012 data (LLD FR-013 §6.1, §8; API-KAV-EVAL-001..006). Same-origin /kavach/api, cookie session only.
+// SCR-012 data (LLD FR-013 §6.1, §8; API-KAV-EVAL-001..006). Same-origin /api/kavach (D-P2-5), cookie session only.
 // Start/cancel are admin-only on the server (auth-matrix); the UI hides them for other roles but the server decides.
 // Offline cache (CLAUDE.md §15): the per-user sessionStorage helpers of api/signoff.ts.
 import { API_BASE, ApiError, NetworkError } from "../auth/session";

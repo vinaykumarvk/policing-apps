@@ -29,7 +29,7 @@ export default function NetworkGraph({ authHeaders, isOffline, onNavigate }: Pro
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/graph/analyze`, {
+      const res = await fetch(`${apiBaseUrl}/v1/graph/analyze`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ entity_id: entityId.trim(), depth: 2 }),
       });

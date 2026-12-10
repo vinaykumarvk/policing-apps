@@ -37,7 +37,7 @@ export default function WatchlistManager({ authHeaders, isOffline, isAdmin = fal
     params.set("offset", String((page - 1) * LIMIT));
     if (activeFilter) params.set("is_active", activeFilter);
 
-    fetch(`${apiBaseUrl}/api/v1/watchlists?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/watchlists?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         setWatchlists(data.watchlists || data || []);
@@ -54,7 +54,7 @@ export default function WatchlistManager({ authHeaders, isOffline, isAdmin = fal
     if (isOffline) return;
     setCreating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/watchlists`, {
+      const res = await fetch(`${apiBaseUrl}/v1/watchlists`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ name: newName, description: newDesc, keywords: newKeywords.split(",").map((k) => k.trim()).filter(Boolean), platforms: [], is_active: true }),
       });
@@ -78,7 +78,7 @@ export default function WatchlistManager({ authHeaders, isOffline, isAdmin = fal
     if (!editWatchlist) return;
     setSaving(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/watchlists/${editWatchlist.watchlist_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/watchlists/${editWatchlist.watchlist_id}`, {
         ...authHeaders(), method: "PUT",
         body: JSON.stringify({ name: editName, description: editDesc, keywords: editKeywords.split(",").map((k) => k.trim()).filter(Boolean), is_active: editActive }),
       });

@@ -99,7 +99,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     const fetchCount = (termType?: string) => {
       const p = new URLSearchParams(); p.set("limit", "1"); p.set("offset", "0");
       if (termType) p.set("termType", termType);
-      return fetch(`${apiBaseUrl}/api/v1/slang?${p}`, authHeaders())
+      return fetch(`${apiBaseUrl}/v1/slang?${p}`, authHeaders())
         .then((r) => r.ok ? r.json() : { total: 0 })
         .then((d) => d.total || 0)
         .catch(() => 0);
@@ -108,7 +108,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
       fetchCount(),
       fetchCount("KEYWORD"),
       fetchCount("SLANG"),
-      fetch(`${apiBaseUrl}/api/v1/emoji-codes`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/emoji-codes`, authHeaders())
         .then((r) => r.ok ? r.json() : { entries: [] })
         .then((d) => (d.entries || []).length)
         .catch(() => 0),
@@ -117,7 +117,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
 
   useEffect(() => {
     if (isOffline) return;
-    fetch(`${apiBaseUrl}/api/v1/slang/facets`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/slang/facets`, authHeaders())
       .then((r) => r.ok ? r.json() : { categories: [], languages: [] })
       .then((data) => { setFacetCategories(data.categories || []); setFacetLanguages(data.languages || []); })
       .catch(() => {});
@@ -140,7 +140,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (tab === "keywords") params.set("termType", "KEYWORD");
     else if (tab === "slang") params.set("termType", "SLANG");
 
-    fetch(`${apiBaseUrl}/api/v1/slang?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/slang?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setEntries(data.entries || []); setTotal(data.total || 0); setSelected(new Set()); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -151,7 +151,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (isOffline) { setLoading(false); return; }
     setLoading(true);
     setError(null);
-    fetch(`${apiBaseUrl}/api/v1/emoji-codes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/emoji-codes`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => setEmojiCodes(data.entries || []))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -185,7 +185,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (selected.size === 0) return;
     setBatchAction(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/slang/batch`, { ...authHeaders(), method: "POST", body: JSON.stringify({ ids: Array.from(selected), action }) });
+      const res = await fetch(`${apiBaseUrl}/v1/slang/batch`, { ...authHeaders(), method: "POST", body: JSON.stringify({ ids: Array.from(selected), action }) });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       const data = await res.json();
       showToast("success", t("slang.batch_success", { count: data.affected }));
@@ -202,7 +202,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     setCreating(true);
     try {
       if (formTermType === "EMOJI") {
-        const res = await fetch(`${apiBaseUrl}/api/v1/emoji-codes`, {
+        const res = await fetch(`${apiBaseUrl}/v1/emoji-codes`, {
           ...authHeaders(), method: "POST",
           body: JSON.stringify({ emoji: formEmoji, drugCategory: formDrugCategory, riskWeight: parseFloat(formRiskWeight) || 1.0, signalType: formSignalType, description: formDescription }),
         });
@@ -212,7 +212,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
         setFormEmoji(""); setFormDrugCategory(""); setFormSignalType("SUBSTANCE"); setFormDescription(""); setFormRiskWeight("1.0");
         loadEmojiCodes(); loadTabCounts();
       } else {
-        const res = await fetch(`${apiBaseUrl}/api/v1/slang`, {
+        const res = await fetch(`${apiBaseUrl}/v1/slang`, {
           ...authHeaders(), method: "POST",
           body: JSON.stringify({ term: formTerm, normalizedForm: formNormalized, category: formCategory, language: formLanguage, riskWeight: parseFloat(formRiskWeight) || 1.0, termType: formTermType }),
         });
@@ -236,7 +236,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (!editEntry) return;
     setSaving(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/slang/${editEntry.slang_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/slang/${editEntry.slang_id}`, {
         ...authHeaders(), method: "PATCH",
         body: JSON.stringify({ term: editTerm, normalizedForm: editNormalized, category: editCategory, language: editLanguage, riskWeight: parseFloat(editRiskWeight) || 1.0 }),
       });
@@ -258,7 +258,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (!editEmoji) return;
     setSavingEmoji(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/emoji-codes/${editEmoji.emoji_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/emoji-codes/${editEmoji.emoji_id}`, {
         ...authHeaders(), method: "PATCH",
         body: JSON.stringify({ emoji: editEmojiChar, drugCategory: editEmojiDrugCat, riskWeight: parseFloat(editEmojiWeight) || 1.0, signalType: editEmojiSignal, description: editEmojiDesc }),
       });
@@ -273,7 +273,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
   // Approve / Reject
   const handleApprove = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/slang/${id}/approve`, { ...authHeaders(), method: "POST", body: "{}" });
+      const res = await fetch(`${apiBaseUrl}/v1/slang/${id}/approve`, { ...authHeaders(), method: "POST", body: "{}" });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       showToast("success", t("slang.approved_success"));
       loadEntries();
@@ -281,7 +281,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
   };
   const handleReject = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/slang/${id}/reject`, { ...authHeaders(), method: "POST", body: "{}" });
+      const res = await fetch(`${apiBaseUrl}/v1/slang/${id}/reject`, { ...authHeaders(), method: "POST", body: "{}" });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       showToast("success", t("slang.rejected_success"));
       loadEntries();
@@ -293,7 +293,7 @@ export default function DetectionDictionary({ authHeaders, isOffline, isAdmin }:
     if (!deleteId) return;
     setDeleting(true);
     try {
-      const url = deleteType === "emoji" ? `${apiBaseUrl}/api/v1/emoji-codes/${deleteId}` : `${apiBaseUrl}/api/v1/slang/${deleteId}`;
+      const url = deleteType === "emoji" ? `${apiBaseUrl}/v1/emoji-codes/${deleteId}` : `${apiBaseUrl}/v1/slang/${deleteId}`;
       const res = await fetch(url, { ...authHeaders(), method: "DELETE" });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       showToast("success", t("slang.deleted_success"));

@@ -16,8 +16,8 @@ export default function SlaDashboard({ authHeaders, isOffline }: Props) {
 
   useEffect(() => {
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/dashboard/sla`, authHeaders()).then((r) => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/sla/rules`, authHeaders()).then((r) => r.ok ? r.json() : { rules: [] }),
+      fetch(`${apiBaseUrl}/v1/dashboard/sla`, authHeaders()).then((r) => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/sla/rules`, authHeaders()).then((r) => r.ok ? r.json() : { rules: [] }),
     ])
       .then(([slaData, rulesData]) => {
         if (slaData?.sla) setStats(slaData.sla);

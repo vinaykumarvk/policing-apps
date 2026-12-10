@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLATFORM_AUDIENCE, kavachFetch, platformSession } from "../auth/session";
 
 const HERE = "https://police.example.org/kavach/#/alerts";
-const API = "/kavach/api/v1/alerts";
+const API = "/api/kavach/v1/alerts";
 const TOKEN_URL = "/api/v1/platform/auth/token";
 
 const unauthorized = (code: string) =>

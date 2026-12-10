@@ -75,7 +75,7 @@ export default function LegalRuleAdmin({ authHeaders, isOffline }: Props) {
     const params = new URLSearchParams();
     if (filterStatus) params.set("status", filterStatus);
     if (filterLaw) params.set("law_name", filterLaw);
-    fetch(`${apiBaseUrl}/api/v1/legal/rules?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/rules?${params}`, authHeaders())
       .then((r) => r.ok ? r.json() : { rules: [] })
       .then((data) => setRules(data.rules || []))
       .catch(() => setRules([]))
@@ -138,8 +138,8 @@ export default function LegalRuleAdmin({ authHeaders, isOffline }: Props) {
     };
     try {
       const url = editing
-        ? `${apiBaseUrl}/api/v1/legal/rules/${editing.rule_id}`
-        : `${apiBaseUrl}/api/v1/legal/rules`;
+        ? `${apiBaseUrl}/v1/legal/rules/${editing.rule_id}`
+        : `${apiBaseUrl}/v1/legal/rules`;
       const res = await fetch(url, {
         ...authHeaders(),
         method: editing ? "PUT" : "POST",
@@ -155,7 +155,7 @@ export default function LegalRuleAdmin({ authHeaders, isOffline }: Props) {
 
   const handleLifecycle = async (ruleId: string, action: string, method = "PATCH") => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/legal/rules/${ruleId}/${action}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/legal/rules/${ruleId}/${action}`, {
         ...authHeaders(), method,
         body: JSON.stringify({}),
       });
@@ -169,7 +169,7 @@ export default function LegalRuleAdmin({ authHeaders, isOffline }: Props) {
     if (!testRuleId) return;
     setTesting(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/legal/rules/${testRuleId}/test`, {
+      const res = await fetch(`${apiBaseUrl}/v1/legal/rules/${testRuleId}/test`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({
           context: {

@@ -10,24 +10,23 @@ import { apiBaseUrl } from "./types";
 
 /** This app's service id (the token audience, cookie pp_at_social-media). */
 export const PLATFORM_AUDIENCE = "social-media";
-/** Local stack default for platform-web and platform-api (one origin behind the local proxy). */
-export const DEFAULT_PLATFORM_URL = "http://localhost:8088";
 
+/** platform-web and platform-api share the edge's origin with this UI (D-P2-5): "" = same origin. */
 export const platformSession: PlatformSessionConfig = {
   audience: PLATFORM_AUDIENCE,
-  platformWebUrl: import.meta.env.VITE_PLATFORM_WEB_URL ?? DEFAULT_PLATFORM_URL,
-  platformApiUrl: import.meta.env.VITE_PLATFORM_API_URL ?? DEFAULT_PLATFORM_URL,
+  platformWebUrl: "",
+  platformApiUrl: "",
 };
 
-/** Requests to this app's own API (same origin as apiBaseUrl, path under /api/). */
+/** Requests to this app's own API: same origin as apiBaseUrl, path under apiBaseUrl (/api/social-media/, D-P2-5). */
 export function isAppApi(url: URL): boolean {
   let base: URL;
   try {
-    base = new URL(apiBaseUrl || window.location.origin, window.location.href);
+    base = new URL(`${apiBaseUrl.replace(/\/+$/, "")}/`, window.location.href);
   } catch {
     return false;
   }
-  return url.origin === base.origin && url.pathname.startsWith("/api/");
+  return url.origin === base.origin && url.pathname.startsWith(base.pathname);
 }
 
 /** fetch with the refresh-once behaviour (overrides are for tests). */

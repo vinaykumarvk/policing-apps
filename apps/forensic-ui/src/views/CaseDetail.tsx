@@ -55,7 +55,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const [focusMappingId, setFocusMappingId] = useState<string | null>(null);
 
   const fetchLegalMappings = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/case/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/mappings/case/${id}`, authHeaders())
       .then((r) => (r.ok ? r.json() : { mappings: [] }))
       .then((data) => setLegalMappings(data.mappings || []))
       .catch(() => {});
@@ -69,28 +69,28 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
 
   /** F-2 / F-3 (API-LEG-009 / -010): approve (CONCUR / MODIFY) or reject a mapping — a sign-off, never rank/node/time. */
   const submitMappingDecision = (m: LegalMappingRow) => (body: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId(m)}/${body.decision === "REJECT" ? "reject" : "approve"}`, {
+    fetch(`${apiBaseUrl}/v1/legal/mappings/${mappingId(m)}/${body.decision === "REJECT" ? "reject" : "approve"}`, {
       ...authHeaders(),
       method: "POST",
       body: JSON.stringify(body),
     });
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -100,7 +100,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -115,10 +115,10 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   useEffect(() => {
     const h = authHeaders();
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/cases/${id}`, h).then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); }),
-      fetch(`${apiBaseUrl}/api/v1/cases/${id}/evidence`, h).then((r) => r.ok ? r.json() : { evidence: [] }).catch(() => ({ evidence: [] })),
-      fetch(`${apiBaseUrl}/api/v1/cases/${id}/findings`, h).then((r) => r.ok ? r.json() : { findings: [] }).catch(() => ({ findings: [] })),
-      fetch(`${apiBaseUrl}/api/v1/cases/${id}/reports`, h).then((r) => r.ok ? r.json() : { reports: [] }).catch(() => ({ reports: [] })),
+      fetch(`${apiBaseUrl}/v1/cases/${id}`, h).then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); }),
+      fetch(`${apiBaseUrl}/v1/cases/${id}/evidence`, h).then((r) => r.ok ? r.json() : { evidence: [] }).catch(() => ({ evidence: [] })),
+      fetch(`${apiBaseUrl}/v1/cases/${id}/findings`, h).then((r) => r.ok ? r.json() : { findings: [] }).catch(() => ({ findings: [] })),
+      fetch(`${apiBaseUrl}/v1/cases/${id}/reports`, h).then((r) => r.ok ? r.json() : { reports: [] }).catch(() => ({ reports: [] })),
     ])
       .then(([caseRes, evRes, findRes, repRes]) => {
         setCaseData(caseRes.case || caseRes);
@@ -135,7 +135,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/classify/case/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/case/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
@@ -145,7 +145,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const handleClassify = async () => {
     setClassifyLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/case/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/case/${id}`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({}),
       });
@@ -161,11 +161,11 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
     if (!selectedTransition || isOffline) return;
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/transition`, {
         ...authHeaders(), method: "POST", body: JSON.stringify({ transitionId: selectedTransition, remarks }),
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/cases/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/cases/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setCaseData(d.case || d); }
       setSelectedTransition(""); setRemarks("");
       fetchTransitions();

@@ -1,4 +1,4 @@
-// SCR-009 / SCR-010 data (LLD FR-012 §9.1; API-KAV-SIGN-001..003). Same-origin /kavach/api, cookie session only.
+// SCR-009 / SCR-010 data (LLD FR-012 §9.1; API-KAV-SIGN-001..003). Same-origin /api/kavach (D-P2-5), cookie session only.
 // submitSignoff ALWAYS posts to /api/v1/signoff/queue/:app/:id/signoff and sends only {decision, basis,
 // modifiedPayload?} — never signedAt, a rank, a designation or a node (AC-012-3; the server takes them from the
 // verified session). Offline cache (CLAUDE.md §15): sessionStorage, per user, cleared with the tab; failures ignored.

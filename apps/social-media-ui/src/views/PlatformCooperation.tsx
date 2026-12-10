@@ -30,8 +30,8 @@ export default function PlatformCooperation({ authHeaders, isOffline }: Props) {
 
   const fetchData = () => {
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/platform-cooperation/requests`, authHeaders()).then((r) => r.ok ? r.json() : { requests: [] }),
-      fetch(`${apiBaseUrl}/api/v1/platform-cooperation/templates`, authHeaders()).then((r) => r.ok ? r.json() : { templates: [] }),
+      fetch(`${apiBaseUrl}/v1/platform-cooperation/requests`, authHeaders()).then((r) => r.ok ? r.json() : { requests: [] }),
+      fetch(`${apiBaseUrl}/v1/platform-cooperation/templates`, authHeaders()).then((r) => r.ok ? r.json() : { templates: [] }),
     ])
       .then(([reqData, tplData]) => { setRequests(reqData.requests || []); setTemplates(tplData.templates || []); })
       .catch(() => {})
@@ -43,7 +43,7 @@ export default function PlatformCooperation({ authHeaders, isOffline }: Props) {
   const handleCreate = async () => {
     try {
       const accounts = targetAccounts.split(",").map((s) => s.trim()).filter(Boolean);
-      const res = await fetch(`${apiBaseUrl}/api/v1/platform-cooperation/requests`, {
+      const res = await fetch(`${apiBaseUrl}/v1/platform-cooperation/requests`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ platform, requestType, legalAuthority, targetAccounts: accounts }),
       });

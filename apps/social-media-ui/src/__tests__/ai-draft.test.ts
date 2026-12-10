@@ -29,7 +29,7 @@ describe("aiDraftView / alertActionsAllowed", () => {
     expect(alertActionsAllowed(undefined)).toBe(true);
   });
   it("the sign-off goes to the alert's wrapper route", () => {
-    expect(aiDraftSignoffUrl("https://sm.example", "a1")).toBe("https://sm.example/api/v1/alerts/a1/ai-draft/signoff");
+    expect(aiDraftSignoffUrl("/api/social-media", "a1")).toBe("/api/social-media/v1/alerts/a1/ai-draft/signoff");
   });
 });
 

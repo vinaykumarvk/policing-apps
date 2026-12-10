@@ -58,8 +58,8 @@ export default function LeadershipDashboard({ authHeaders, isOffline, onNavigate
     const params = new URLSearchParams({ dateFrom: filters.dateFrom, dateTo: filters.dateTo, granularity: filters.granularity });
 
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/dashboard/analytics?${params}`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/heatmap?dateFrom=${filters.dateFrom}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/analytics?${params}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/heatmap?dateFrom=${filters.dateFrom}`, authHeaders()).then(r => r.ok ? r.json() : null),
     ])
       .then(([analyticsData, heatmapData]) => {
         if (analyticsData) setAnalytics(analyticsData);

@@ -31,9 +31,9 @@ export default function SupervisorDashboard({ authHeaders, isOffline, onNavigate
     setLoading(true);
     setError(null);
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/escalation/queue`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/pendency?entityType=cases`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/analytics`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/escalation/queue`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/pendency?entityType=cases`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/analytics`, authHeaders()).then(r => r.ok ? r.json() : null),
     ])
       .then(([escData, pendData, analyticsData]) => {
         if (escData) setQueue(escData.queue || escData.escalations || []);

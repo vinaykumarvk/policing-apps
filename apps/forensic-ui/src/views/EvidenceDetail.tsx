@@ -22,14 +22,14 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   const [ocrLoading, setOcrLoading] = useState(false);
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -39,7 +39,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -54,14 +54,14 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   const handleRunOcr = async () => {
     setOcrLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/ocr/submit`, {
+      const res = await fetch(`${apiBaseUrl}/v1/ocr/submit`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ evidence_id: id }),
       });
       const data = await res.json();
       setOcrJobId(data.job_id);
       const pollInterval = setInterval(async () => {
-        const pollRes = await fetch(`${apiBaseUrl}/api/v1/ocr/${data.job_id}`, authHeaders());
+        const pollRes = await fetch(`${apiBaseUrl}/v1/ocr/${data.job_id}`, authHeaders());
         const pollData = await pollRes.json();
         if (pollData.status === "COMPLETED") {
           setOcrResult(pollData.extracted_text);
@@ -86,7 +86,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
       const formData = new FormData();
       formData.append("file", uploadFile);
       formData.append("evidence_id", id);
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/upload`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/upload`, {
         method: "POST", credentials: "include", body: formData,
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
@@ -97,7 +97,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setEvidence(data.evidence || data); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load evidence"))

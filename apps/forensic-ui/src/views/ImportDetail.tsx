@@ -17,14 +17,14 @@ export default function ImportDetail({ id, authHeaders, isOffline, onBack }: Pro
   const [submittingNote, setSubmittingNote] = useState(false);
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/imports/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/imports/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/imports/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/imports/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -34,7 +34,7 @@ export default function ImportDetail({ id, authHeaders, isOffline, onBack }: Pro
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/imports/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/imports/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -47,7 +47,7 @@ export default function ImportDetail({ id, authHeaders, isOffline, onBack }: Pro
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/imports/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/imports/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setJob(data.import || data); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load import job"))

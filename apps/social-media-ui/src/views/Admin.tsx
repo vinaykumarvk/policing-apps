@@ -12,7 +12,7 @@ export default function Admin({ authHeaders, isOffline }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const loadUsers = () => {
-    fetch(`${apiBaseUrl}/api/v1/users`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/users`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => setUsers(data.users || data || []))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))

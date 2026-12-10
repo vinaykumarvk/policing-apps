@@ -79,7 +79,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const loadHealth = useCallback(() => {
     setHealthLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/connectors/health`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/connectors/health`, authHeaders())
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => setHealth(d.connectors || []))
       .catch(() => setError(t("common.something_went_wrong")))
@@ -88,7 +88,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const loadConnectors = useCallback(() => {
     setConnLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/connectors?limit=${PAGE_SIZE}&offset=${connPage * PAGE_SIZE}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/connectors?limit=${PAGE_SIZE}&offset=${connPage * PAGE_SIZE}`, authHeaders())
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => { setConnectors(d.connectors || []); setConnTotal(d.total || 0); })
       .catch(() => setError(t("common.something_went_wrong")))
@@ -97,7 +97,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const loadDeadLetters = useCallback(() => {
     setDlLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/connectors/dead-letter?limit=${PAGE_SIZE}&offset=${dlPage * PAGE_SIZE}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/connectors/dead-letter?limit=${PAGE_SIZE}&offset=${dlPage * PAGE_SIZE}`, authHeaders())
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => { setDeadLetters(d.items || []); setDlTotal(d.total || 0); })
       .catch(() => setError(t("common.something_went_wrong")))
@@ -106,7 +106,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const loadRetention = useCallback(() => {
     setRetLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/connectors/retention-flagged?limit=${PAGE_SIZE}&offset=${retPage * PAGE_SIZE}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/connectors/retention-flagged?limit=${PAGE_SIZE}&offset=${retPage * PAGE_SIZE}`, authHeaders())
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => { setRetention(d.content || []); setRetTotal(d.total || 0); })
       .catch(() => setError(t("common.something_went_wrong")))
@@ -122,7 +122,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const resetHealth = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/connectors/${id}/reset-health`, { method: "POST", ...authHeaders() });
+      const res = await fetch(`${apiBaseUrl}/v1/connectors/${id}/reset-health`, { method: "POST", ...authHeaders() });
       if (!res.ok) throw new Error();
       showToast("success", t("connectors.reset_success"));
       loadHealth();
@@ -131,7 +131,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const retryDeadLetter = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/connectors/dead-letter/${id}/retry`, { method: "POST", ...authHeaders() });
+      const res = await fetch(`${apiBaseUrl}/v1/connectors/dead-letter/${id}/retry`, { method: "POST", ...authHeaders() });
       if (!res.ok) throw new Error();
       showToast("success", t("connectors.retry_success"));
       loadDeadLetters();
@@ -140,7 +140,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
 
   const flagExpired = async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/connectors/flag-expired`, { method: "POST", ...authHeaders() });
+      const res = await fetch(`${apiBaseUrl}/v1/connectors/flag-expired`, { method: "POST", ...authHeaders() });
       if (!res.ok) throw new Error();
       const d = await res.json();
       showToast("success", t("connectors.flag_expired_success", { count: d.flaggedCount }));
@@ -176,7 +176,7 @@ export default function PlatformConnectors({ authHeaders, isOffline }: Props) {
         body.defaultRetentionDays = parseInt(form.defaultRetentionDays, 10) || 365;
       }
 
-      const url = editId ? `${apiBaseUrl}/api/v1/connectors/${editId}` : `${apiBaseUrl}/api/v1/connectors`;
+      const url = editId ? `${apiBaseUrl}/v1/connectors/${editId}` : `${apiBaseUrl}/v1/connectors`;
       const method = editId ? "PUT" : "POST";
       const res = await fetch(url, {
         ...authHeaders(),

@@ -25,7 +25,7 @@ export default function EscalationQueue({ authHeaders, isOffline }: Props) {
   const [loading, setLoading] = useState(true);
 
   const fetchQueue = () => {
-    fetch(`${apiBaseUrl}/api/v1/escalation/queue`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/escalation/queue`, authHeaders())
       .then((r) => r.ok ? r.json() : { queue: [] })
       .then((data) => setQueue(data.queue || []))
       .catch(() => setQueue([]))
@@ -38,7 +38,7 @@ export default function EscalationQueue({ authHeaders, isOffline }: Props) {
   const [deciding, setDeciding] = useState<{ item: EscalationItem; decision: SignoffDecision } | null>(null);
 
   const submitDecision = (alertId: string) => (body: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/alerts/${alertId}/escalation/${body.decision === "REJECT" ? "reject" : "approve"}`, {
+    fetch(`${apiBaseUrl}/v1/alerts/${alertId}/escalation/${body.decision === "REJECT" ? "reject" : "approve"}`, {
       ...authHeaders(),
       method: "POST",
       body: JSON.stringify(body),

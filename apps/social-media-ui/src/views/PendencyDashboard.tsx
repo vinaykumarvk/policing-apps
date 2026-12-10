@@ -32,8 +32,8 @@ export default function PendencyDashboard({ authHeaders, isOffline, onNavigate }
     setError(null);
     const dateFrom = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/dashboard/pendency?entityType=${entityType}`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/trends?metric=${entityType}&dateFrom=${dateFrom}&granularity=daily`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/pendency?entityType=${entityType}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/trends?metric=${entityType}&dateFrom=${dateFrom}&granularity=daily`, authHeaders()).then(r => r.ok ? r.json() : null),
     ])
       .then(([pendData, trendData]) => {
         if (pendData) setStages(pendData.stages || []);

@@ -118,7 +118,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
 
   const loadConnectors = useCallback(() => {
     setConnLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/ingestion/connectors`, { credentials: "include", ...authHeaders() })
+    fetch(`${apiBaseUrl}/v1/ingestion/connectors`, { credentials: "include", ...authHeaders() })
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => setConnectors(d.connectors || []))
       .catch(() => setError(t("common.something_went_wrong")))
@@ -129,7 +129,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
     setJobsLoading(true);
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(jobsPage * PAGE_SIZE) });
     if (jobFilter) params.set("state_id", jobFilter);
-    fetch(`${apiBaseUrl}/api/v1/ingestion/jobs?${params}`, { credentials: "include", ...authHeaders() })
+    fetch(`${apiBaseUrl}/v1/ingestion/jobs?${params}`, { credentials: "include", ...authHeaders() })
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => { setJobs(d.jobs || []); setJobsTotal(d.total || 0); })
       .catch(() => setError(t("common.something_went_wrong")))
@@ -138,7 +138,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
 
   const loadDlq = useCallback(() => {
     setDlqLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/ingestion/dead-letter?limit=${PAGE_SIZE}&offset=${dlqPage * PAGE_SIZE}`, { credentials: "include", ...authHeaders() })
+    fetch(`${apiBaseUrl}/v1/ingestion/dead-letter?limit=${PAGE_SIZE}&offset=${dlqPage * PAGE_SIZE}`, { credentials: "include", ...authHeaders() })
       .then((r) => r.ok ? r.json() : Promise.reject())
       .then((d) => { setDlq(d.items || []); setDlqTotal(d.total || 0); })
       .catch(() => setError(t("common.something_went_wrong")))
@@ -157,7 +157,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
   /* ── Actions ── */
   const retryJob = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/ingestion/jobs/${id}/retry`, { method: "POST", credentials: "include", ...authHeaders() });
+      const res = await fetch(`${apiBaseUrl}/v1/ingestion/jobs/${id}/retry`, { method: "POST", credentials: "include", ...authHeaders() });
       if (!res.ok) throw new Error();
       showToast("success", t("ingestion.job_retried"));
       loadJobs();
@@ -166,7 +166,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
 
   const retryDlq = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/ingestion/dead-letter/${id}/retry`, { method: "POST", credentials: "include", ...authHeaders() });
+      const res = await fetch(`${apiBaseUrl}/v1/ingestion/dead-letter/${id}/retry`, { method: "POST", credentials: "include", ...authHeaders() });
       if (!res.ok) throw new Error();
       showToast("success", t("ingestion.dlq_retried"));
       loadDlq();
@@ -194,7 +194,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
         pollIntervalSeconds: parseInt(connForm.pollInterval, 10) || 3600,
         isActive: true,
       };
-      const res = await fetch(`${apiBaseUrl}/api/v1/ingestion/connectors`, {
+      const res = await fetch(`${apiBaseUrl}/v1/ingestion/connectors`, {
         method: "POST", credentials: "include",
         ...authHeaders(),
         body: JSON.stringify(body),
@@ -222,7 +222,7 @@ export default function IngestionHub({ authHeaders, isOffline }: Props) {
         if (k.toLowerCase() !== "content-type") fetchHeaders[k] = v;
       }
 
-      const res = await fetch(`${apiBaseUrl}/api/v1/ingestion/upload`, {
+      const res = await fetch(`${apiBaseUrl}/v1/ingestion/upload`, {
         method: "POST", credentials: "include", headers: fetchHeaders, body: formData,
       });
       if (!res.ok) throw new Error();

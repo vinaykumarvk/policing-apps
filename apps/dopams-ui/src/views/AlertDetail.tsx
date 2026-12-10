@@ -35,20 +35,20 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const [translating, setTranslating] = useState(false);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -57,7 +57,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/alerts/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -70,7 +70,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setAlert(data.alert || data); fetchTransitions(); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alert"))
@@ -79,11 +79,11 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/classify/alert/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/alert/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/alert/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/mappings/alert/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : { mappings: [] })
       .then(data => setLegalMappings(data.mappings || []))
       .catch(() => {});
@@ -92,7 +92,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleClassify = async () => {
     setClassifyLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/alert/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/alert/${id}`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({}),
@@ -108,7 +108,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleTranslate = async (sourceText: string) => {
     setTranslating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/translate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/translate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ text: sourceText, target_language: targetLang }),
@@ -122,13 +122,13 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   };
 
   const postTransition = (signoff?: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/transition`, {
       ...authHeaders(), method: "POST",
       body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
     });
 
   const afterTransition = async () => {
-    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    const entityRes = await fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders());
     if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
     setSelectedTransition(""); setRemarks("");
     fetchTransitions();

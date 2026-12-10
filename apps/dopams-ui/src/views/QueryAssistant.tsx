@@ -35,7 +35,7 @@ export default function QueryAssistant({ authHeaders, isOffline, onNavigate }: P
     setMessages(prev => [...prev, { role: "user", text: question }]);
     setLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/query`, {
+      const res = await fetch(`${apiBaseUrl}/v1/query`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ question }),

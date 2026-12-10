@@ -100,27 +100,27 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const [summaryProvider, setSummaryProvider] = useState<string | null>(null);
 
   const fetchCase = useCallback(() => {
-    return fetch(`${apiBaseUrl}/api/v1/cases/${id}`, authHeaders())
+    return fetch(`${apiBaseUrl}/v1/cases/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => setCaseData(data.case || data));
   }, [id, authHeaders]);
 
   const fetchTransitions = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   }, [id, authHeaders]);
 
   const fetchNotes = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   }, [id, authHeaders]);
 
   const fetchTimeline = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/timeline`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/timeline`, authHeaders())
       .then((r) => r.ok ? r.json() : { timeline: [] })
       .then((data) => setTimeline(data.timeline || []))
       .catch(() => setTimeline([]));
@@ -128,7 +128,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
 
   const fetchLinkedPosts = useCallback(() => {
     setPostsLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/linked-posts`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/linked-posts`, authHeaders())
       .then((r) => r.ok ? r.json() : { posts: [] })
       .then((data) => setLinkedPosts(data.posts || []))
       .catch(() => setLinkedPosts([]))
@@ -145,11 +145,11 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/classify/sm_case/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/sm_case/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/sm_case/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/mappings/sm_case/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : { mappings: [] })
       .then(data => setLegalMappings(data.mappings || []))
       .catch(() => {});
@@ -158,7 +158,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const handleClassify = async () => {
     setClassifyLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/sm_case/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/sm_case/${id}`, {
         ...authHeaders(), method: "POST", body: JSON.stringify({}),
       });
       if (res.ok) setClassification(await res.json());
@@ -169,7 +169,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
   const handleGenerateSummary = async () => {
     setGeneratingSummary(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/investigation-summary`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/investigation-summary`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ entity_type: "sm_case", entity_id: id, text: caseData?.description || "" }),
       });
@@ -185,7 +185,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
 
   const fetchOfficers = useCallback(() => {
     setOfficersLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/cases/assignable-officers`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/assignable-officers`, authHeaders())
       .then((r) => r.ok ? r.json() : { officers: [] })
       .then((data) => setOfficers(data.officers || []))
       .catch(() => setOfficers([]))
@@ -207,7 +207,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
     try {
       const body: Record<string, string | undefined> = { transitionId, remarks: remarks || undefined };
       if (transitionId === "ASSIGN" && selectedOfficer) body.assignedTo = selectedOfficer;
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/transition`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify(body),
       });
@@ -227,7 +227,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack, onNavig
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });

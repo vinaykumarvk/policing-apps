@@ -41,8 +41,8 @@ export default function ControlRoomDashboard({ authHeaders, isOffline, onNavigat
     if (isOffline) { setLoading(false); return; }
     setLoading(true);
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/dashboard/control-room?limit=50`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/analytics`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/control-room?limit=50`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/analytics`, authHeaders()).then(r => r.ok ? r.json() : null),
     ])
       .then(([crData, analyticsData]) => {
         if (crData) setQueue(crData.queue || []);

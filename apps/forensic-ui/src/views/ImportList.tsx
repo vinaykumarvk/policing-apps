@@ -29,7 +29,7 @@ export default function ImportList({ authHeaders, isOffline, onSelect }: Props) 
 
   useEffect(() => {
     if (isOffline) return;
-    fetch(`${apiBaseUrl}/api/v1/imports/facets`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/imports/facets`, authHeaders())
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data) setFacets(data.facets || {}); })
       .catch(() => {});
@@ -43,7 +43,7 @@ export default function ImportList({ authHeaders, isOffline, onSelect }: Props) 
     params.set("offset", String((page - 1) * LIMIT));
     if (stateFilter) params.set("state_id", stateFilter);
 
-    fetch(`${apiBaseUrl}/api/v1/imports?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/imports?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         setImports(data.imports || data || []);

@@ -36,8 +36,8 @@ export default function EarlyWarningDashboard({ authHeaders, isOffline }: Props)
 
   const fetchData = () => {
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/early-warning/spikes`, authHeaders()).then((r) => r.ok ? r.json() : { spikes: [] }),
-      fetch(`${apiBaseUrl}/api/v1/early-warning/nps`, authHeaders()).then((r) => r.ok ? r.json() : { candidates: [] }),
+      fetch(`${apiBaseUrl}/v1/early-warning/spikes`, authHeaders()).then((r) => r.ok ? r.json() : { spikes: [] }),
+      fetch(`${apiBaseUrl}/v1/early-warning/nps`, authHeaders()).then((r) => r.ok ? r.json() : { candidates: [] }),
     ])
       .then(([spData, npsData]) => { setSpikes(spData.spikes || []); setNps(npsData.candidates || []); })
       .catch(() => {})
@@ -48,7 +48,7 @@ export default function EarlyWarningDashboard({ authHeaders, isOffline }: Props)
 
   const handleAckSpike = async (spikeId: string) => {
     try {
-      await fetch(`${apiBaseUrl}/api/v1/early-warning/spikes/${spikeId}/acknowledge`, { ...authHeaders(), method: "POST" });
+      await fetch(`${apiBaseUrl}/v1/early-warning/spikes/${spikeId}/acknowledge`, { ...authHeaders(), method: "POST" });
       showToast("success", t("ewa.spike_acknowledged"));
       fetchData();
     } catch { showToast("error", t("common.error")); }
@@ -56,7 +56,7 @@ export default function EarlyWarningDashboard({ authHeaders, isOffline }: Props)
 
   const handleReviewNps = async (npsId: string, status: string) => {
     try {
-      await fetch(`${apiBaseUrl}/api/v1/early-warning/nps/${npsId}`, {
+      await fetch(`${apiBaseUrl}/v1/early-warning/nps/${npsId}`, {
         ...authHeaders(), method: "PATCH", body: JSON.stringify({ status }),
       });
       showToast("success", t("ewa.nps_reviewed"));
