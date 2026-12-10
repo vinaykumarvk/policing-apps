@@ -38,7 +38,7 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerStepUpEnforcement, type StepUpRule } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerStepUpEnforcement, registerHealthRoutes, type StepUpRule } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -224,18 +224,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
-
-  app.get("/ready", async (_request, reply) => {
-    try {
-      const { query: dbQuery } = await import("./db");
-      await dbQuery("SELECT 1");
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (DB check) from api-core
+  registerHealthRoutes(app, { dbQuery: () => query("SELECT 1") });
 
   await registerAuthRoutes(app);
   await registerCaseRoutes(app);

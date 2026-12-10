@@ -103,6 +103,8 @@ export { createSlaScheduler } from "./scheduler/sla-scheduler";
 export type { SlaScheduler, SlaSchedulerConfig } from "./scheduler/sla-scheduler";
 
 // Routes
+export { registerHealthRoutes, PROBE_RATE_LIMIT_CONFIG } from "./routes/health-routes";
+export type { HealthRouteOptions, ReadinessResult } from "./routes/health-routes";
 export { createAdminRoutes } from "./routes/admin-routes";
 export type { AdminRouteDeps } from "./routes/admin-routes";
 export { createConfigRoutes } from "./routes/config-routes";

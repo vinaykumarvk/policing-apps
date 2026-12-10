@@ -4,7 +4,9 @@
 //   node scripts/check-platform-conformance.mjs                    human report; exits 0 whatever the gaps (REPORT mode)
 //   node scripts/check-platform-conformance.mjs --baseline         baseline JSON to stdout (2-space indent, trailing newline)
 //   node scripts/check-platform-conformance.mjs --baseline --check exit 0 when docs/spec/adr006-p0/conformance-baseline.json
-//                                                                  equals fresh output, else 1
+//                                                                  equals fresh output apart from evidence locations
+//                                                                  (every service, result, reason and the summary are
+//                                                                  compared; P3-03), else 1
 //   node scripts/check-platform-conformance.mjs --enforce <rule,...> --services <id,...>
 //                                                                  ENFORCE mode (ADR-006 Phase 1, P1-08): exit 1 when any
 //                                                                  listed service fails any listed rule, else 0
@@ -332,6 +334,24 @@ function sortKeys(v) {
 }
 export const render = (baseline) => `${JSON.stringify(sortKeys(baseline), null, 2)}\n`;
 
+/**
+ * ADR-006 P3-03 (D-P3-3): the baseline without its evidence locations (file:line pointers move with every edit).
+ * Everything else — the service set, kind/path, every result and reason, the summary — is kept, so a --check against
+ * the committed file still catches any changed result.
+ */
+export function withoutEvidence(baseline) {
+  return {
+    ...baseline,
+    services: baseline.services.map((r) => ({
+      ...r,
+      details: Object.fromEntries(Object.entries(r.details ?? {}).map(([id, d]) => {
+        const { evidence: _evidence, ...rest } = d;
+        return [id, rest];
+      })),
+    })),
+  };
+}
+
 export function renderReport(b) {
   const ids = Object.keys(b.summary);
   const lines = ["ADR-006 platform conformance (REPORT mode — Phase 0 records gaps, it does not fail on them)", ""];
@@ -405,7 +425,15 @@ export function main(argv) {
   const out = render(b);
   if (!check) return { code: 0, out };
   const committed = path.join(root, BASELINE_PATH);
-  const same = existsSync(committed) && readFileSync(committed, "utf8") === out;
+  // P3-03: compared without evidence locations (see withoutEvidence); a committed file that is not JSON is stale.
+  let same = false;
+  if (existsSync(committed)) {
+    try {
+      same = render(withoutEvidence(JSON.parse(readFileSync(committed, "utf8")))) === render(withoutEvidence(b));
+    } catch {
+      same = false;
+    }
+  }
   return { code: same ? 0 : 1, out: "", err: same ? "" : `${BASELINE_PATH} is stale; regenerate with --baseline\n` };
 }
 

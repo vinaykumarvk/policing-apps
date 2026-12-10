@@ -55,7 +55,7 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
@@ -247,18 +247,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
-
-  app.get("/ready", async (_request, reply) => {
-    try {
-      const { query: dbQuery } = await import("./db");
-      await dbQuery("SELECT 1");
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (DB check) from api-core
+  registerHealthRoutes(app, { dbQuery: () => query("SELECT 1") });
 
   await registerAuthRoutes(app);
   await registerAlertRoutes(app);

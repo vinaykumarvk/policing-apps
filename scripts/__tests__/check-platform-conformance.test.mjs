@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
-import { BASELINE_PATH, CAT, CONFORMANCE_PATH, SCHEMA_PATH, buildBaseline, render } from "../check-platform-conformance.mjs";
+import { BASELINE_PATH, CAT, CONFORMANCE_PATH, SCHEMA_PATH, buildBaseline, render, withoutEvidence } from "../check-platform-conformance.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = join(REPO, "scripts/check-platform-conformance.mjs");
@@ -40,13 +40,34 @@ test("hard gates follow the ADR migration table (identity in phase 1)", () => {
 });
 
 // ---------------------------------------------------------------- CLI contract + determinism
-test("--baseline prints sorted 2-space JSON with a trailing newline, byte-identical across runs and to the committed file", () => {
+// P3-03 (D-P3-3): evidence file:line pointers drift with every edit, so the committed P0 file is compared without them;
+// every service, kind/path, result, reason and the summary must still match it exactly.
+test("--baseline prints sorted 2-space JSON with a trailing newline, byte-identical across runs; the committed file matches apart from evidence locations", () => {
   assert.equal(first.status, 0, first.stderr);
   assert.ok(first.stdout.endsWith("}\n"));
   assert.equal(run(["--baseline"]).stdout, first.stdout);
   assert.equal(render(buildBaseline(REPO)), first.stdout);
-  assert.equal(readFileSync(join(REPO, BASELINE_PATH), "utf8"), first.stdout);
+  const committed = JSON.parse(readFileSync(join(REPO, BASELINE_PATH), "utf8"));
+  assert.deepEqual(committed.services.map((r) => r.service_id), base.services.map((r) => r.service_id));
+  for (const r of base.services) assert.deepEqual(row(committed, r.service_id).results, r.results, r.service_id);
+  assert.equal(render(withoutEvidence(committed)), render(withoutEvidence(base)));
   assert.equal(run(["--baseline", "--check"]).status, 0);
+});
+
+test("withoutEvidence drops only the evidence arrays", () => {
+  const stripped = withoutEvidence(base);
+  assert.equal(stripped.services.length, base.services.length);
+  for (const r of base.services) {
+    const s = row(stripped, r.service_id);
+    assert.deepEqual(s.results, r.results);
+    assert.equal(s.kind, r.kind);
+    assert.equal(s.path, r.path);
+    for (const [id, d] of Object.entries(r.details)) {
+      assert.ok(!("evidence" in s.details[id]), `${r.service_id} ${id}`);
+      assert.equal(s.details[id].reason, d.reason);
+    }
+  }
+  assert.deepEqual(stripped.summary, base.summary);
 });
 
 test("baseline has no absolute paths or timestamps", () => {
@@ -251,6 +272,29 @@ test("--baseline --check exits 1 on a stale committed baseline", () => {
   try {
     mkdirSync(dirname(join(root, BASELINE_PATH)), { recursive: true });
     writeFileSync(join(root, BASELINE_PATH), "{}\n");
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 1);
+    writeFileSync(join(root, BASELINE_PATH), "not json\n");
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 1);
+    // fresh output passes; moving only evidence still passes; any changed result, reason or summary count fails
+    const fresh = JSON.parse(run(["--baseline", "--root", root]).stdout);
+    writeFileSync(join(root, BASELINE_PATH), render(fresh));
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 0);
+    const moved = structuredClone(fresh);
+    for (const r of moved.services) for (const d of Object.values(r.details)) d.evidence = ["elsewhere.ts:1"];
+    writeFileSync(join(root, BASELINE_PATH), render(moved));
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 0);
+    const k = row(fresh, "kavach");
+    const flipped = structuredClone(fresh);
+    row(flipped, "kavach").results["CF-TOKEN"] = k.results["CF-TOKEN"] === "pass" ? "fail" : "pass";
+    writeFileSync(join(root, BASELINE_PATH), render(flipped));
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 1);
+    const reworded = structuredClone(fresh);
+    row(reworded, "kavach").details["CF-TOKEN"].reason += " (edited)";
+    writeFileSync(join(root, BASELINE_PATH), render(reworded));
+    assert.equal(run(["--baseline", "--check", "--root", root]).status, 1);
+    const recounted = structuredClone(fresh);
+    recounted.summary["CF-TOKEN"].pass += 1;
+    writeFileSync(join(root, BASELINE_PATH), render(recounted));
     assert.equal(run(["--baseline", "--check", "--root", root]).status, 1);
   } finally {
     rmSync(root, { recursive: true, force: true });
