@@ -21,7 +21,7 @@ const check = (cond, m) => (cond ? ok(m) : red(m));
 const exp = (names) => { for (const n of names) check(typeof core[n] === "function", `api-core exports function ${n}`); return names.every((n) => typeof core[n] === "function"); };
 
 async function auth() {
-  if (!exp(["registerPlatformAuth", "registerStepUpEnforcement", "isStepUpFresh", "requireStepUp", "sendStepUpRequired", "currentStepUp", "registerHealthRoutes"])) return;
+  if (!exp(["registerPlatformAuth", "registerStepUpEnforcement", "isStepUpFresh", "requireStepUp", "sendStepUpRequired", "currentStepUp"])) return;
   const now = new Date("2026-12-10T10:00:00Z");
   const s = now.getTime() / 1000;
   check(core.isStepUpFresh(s - 60, now) === true, "isStepUpFresh: 60 s old step-up is fresh");
@@ -33,7 +33,9 @@ async function auth() {
   // registerPlatformAuth: health paths public, everything else needs a platform token (null JWKS outside production).
   const sql = [];
   const app = Fastify();
-  core.registerHealthRoutes(app, { dbQuery: async () => undefined });
+  // Literal probe routes: registerHealthRoutes belongs to P3-03 (operator amendment B-P3-02-1).
+  app.get("/health", async () => ({ status: "ok" }));
+  app.get("/ready", async () => ({ status: "ok" }));
   core.registerPlatformAuth(app, { audience: "dopams", queryFn: async (t) => { sql.push(t); return { rows: [] }; } });
   app.get("/api/v1/x", async () => ({ hit: true }));
   await app.ready();
