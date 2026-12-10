@@ -54,6 +54,8 @@ export type { StartupGuardOptions } from "./auth/startup-guard";
 // ADR-006 P1-04: shared domain verifier (platform access tokens only)
 export {
   createPlatformTokenAuth,
+  registerPlatformAuth,
+  PLATFORM_PUBLIC_ROUTES,
   registerPlatformAuthMeRoute,
   platformJwksFromEnv,
   defaultUpsertActor,
@@ -74,7 +76,19 @@ export type {
   PlatformActor,
   PlatformActorRecord,
   UpsertActorFn,
+  RegisterPlatformAuthOptions,
 } from "./auth/platform-token-auth";
+// ADR-006 D-P3-2 (D-P1-5): step-up enforcement; the privileged-route rules are the service's configuration
+export {
+  isStepUpFresh,
+  requireStepUp,
+  sendStepUpRequired,
+  currentStepUp,
+  registerStepUpEnforcement,
+  STEPUP_VALIDITY_SECONDS,
+  STEPUP_FUTURE_TOLERANCE_SECONDS,
+} from "./auth/step-up";
+export type { StepUpContext, StepUpRule } from "./auth/step-up";
 
 // Middleware
 export { createAuditLogger } from "./middleware/audit-logger";

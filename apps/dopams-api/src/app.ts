@@ -6,7 +6,6 @@ import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { registerAuthMiddleware } from "./middleware/auth";
 import { registerDopamsPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
 import { registerAuthRoutes } from "./routes/auth.routes";
@@ -56,7 +55,7 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
@@ -225,7 +224,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only (before the
   // platform access-token middleware, which then skips requests it has authenticated).
   registerDopamsDelegationAuth(app);
-  registerAuthMiddleware(app);
+  // ADR-006 D-P3-2: platform access tokens only (aud "dopams", pp_at_dopams cookie or Bearer); /health and /ready
+  // public; D-P1-8 username-mapped actors. Sessions, refresh, logout and step-up live in platform-api.
+  registerPlatformAuth(app, { audience: "dopams", queryFn: query });
   registerDopamsPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 

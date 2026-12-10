@@ -6,7 +6,6 @@ import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { registerAuthMiddleware } from "./middleware/auth";
 import { registerSocialMediaPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
 import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff-audit";
@@ -49,7 +48,7 @@ import { registerPlatformCooperationRoutes } from "./routes/platform-cooperation
 import { registerLlmRoutes } from "./routes/llm.routes";
 import { registerPipelineRoutes } from "./routes/pipeline.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -196,7 +195,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only, BEFORE the
   // access-token middleware (FR-012 §4.10).
   registerSmDelegationAuth(app);
-  registerAuthMiddleware(app);
+  // ADR-006 D-P3-2: platform access tokens only (aud "social-media", pp_at_social-media cookie or Bearer); /health and
+  // /ready public; D-P1-8 username-mapped actors. Sessions, refresh, logout and MFA live in platform-api.
+  registerPlatformAuth(app, { audience: "social-media", queryFn: query });
   registerSocialMediaPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 

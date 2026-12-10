@@ -303,6 +303,38 @@ export function createPlatformTokenAuth(config: PlatformTokenAuthConfig) {
 
 export type PlatformTokenAuth = ReturnType<typeof createPlatformTokenAuth>;
 
+/** Chassis health probe paths; public by default under registerPlatformAuth (ADR-006 D-P1-1, D-P3-2). */
+export const PLATFORM_PUBLIC_ROUTES: readonly string[] = Object.freeze(["/health", "/ready"]);
+
+export interface RegisterPlatformAuthOptions {
+  /** This domain's service id (D-P1-1). */
+  audience: string;
+  queryFn: QueryFn;
+  /** Exact request paths (query string ignored) that bypass authentication; default PLATFORM_PUBLIC_ROUTES. */
+  publicRoutes?: string[];
+  /** Actor directory upsert; default usernameMappedUpsertActor (D-P1-8). */
+  upsertActor?: UpsertActorFn;
+  /** Platform JWKS; default platformJwksFromEnv() read when the app is built. */
+  jwks?: JwksResolver | null;
+}
+
+/**
+ * ADR-006 D-P3-2: a domain API's platform-token auth in one call. Accepts only platform access tokens (at+jwt for this
+ * audience) from the pp_at_<audience> cookie or Authorization: Bearer; the health probes stay public. Sessions,
+ * refresh, logout and step-up verification live in platform-api.
+ */
+export function registerPlatformAuth(app: FastifyInstance, options: RegisterPlatformAuthOptions): PlatformTokenAuth {
+  const auth = createPlatformTokenAuth({
+    audience: options.audience,
+    jwks: options.jwks !== undefined ? options.jwks : platformJwksFromEnv(),
+    queryFn: options.queryFn,
+    publicRoutes: options.publicRoutes ?? [...PLATFORM_PUBLIC_ROUTES],
+    upsertActor: options.upsertActor ?? usernameMappedUpsertActor,
+  });
+  auth.register(app);
+  return auth;
+}
+
 /**
  * GET /api/v1/auth/me for a domain behind createPlatformTokenAuth: returns the identity carried by the verified
  * token (request.authUser); no database or credential lookup.
