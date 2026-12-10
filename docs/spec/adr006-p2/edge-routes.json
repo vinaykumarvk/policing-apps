@@ -53,13 +53,8 @@
     { "path": "/domains/", "upstream_env": "PLATFORM_API_HOST" },
     { "path": "/tiles/", "upstream_env": "KAVACH_UI_HOST" }
   ],
-  "aliases": [
-    {
-      "path": "/kavach/api/",
-      "audience": "kavach",
-      "upstream_api_path": "/api/",
-      "deprecated": true,
-      "remove_after": "first release after the Phase 2 cutover (D-P2-8)"
-    }
+  "aliases": [],
+  "retired_aliases": [
+    { "path": "/kavach/api/", "audience": "kavach", "retired": "2026-12-11, after the Phase 2 cutover (D-P2-8)", "answer": "404 NOT_FOUND JSON" }
   ]
 }

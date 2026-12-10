@@ -101,11 +101,9 @@ async function full() {
   r = await req("/domains/dopams");
   check(stubbed(r) && r.json.host.startsWith("platform-api") && r.json.url === "/domains/dopams", "/domains/dopams proxied to platform-api");
 
-  // kavach legacy alias and tiles
+  // kavach: the legacy /kavach/api/ alias is retired (operator amendment 2026-12-11) and must not reach kavach-api or the SPA
   r = await req("/kavach/api/v1/alerts?z=1", { headers: { cookie: "pp_at_kavach=t" } });
-  check(stubbed(r) && r.json.host.startsWith("kavach-api") && r.json.url === "/api/v1/alerts?z=1", "/kavach/api/ alias -> kavach-api /api/", `host ${r.json?.host} url ${r.json?.url}`);
-  r = await req("/kavach/api/v1/alerts");
-  check(r.status === 401 && errCode(r) === "TOKEN_MISSING", "/kavach/api/ alias applies the token presence rule", `status ${r.status}`);
+  check(r.status === 404 && errCode(r) === "NOT_FOUND" && !stubbed(r), "retired /kavach/api/ alias -> 404 JSON NOT_FOUND", `status ${r.status} code ${errCode(r)}`);
   r = await req("/tiles/ap.pmtiles");
   check(stubbed(r) && r.json.host.startsWith("kavach-ui") && r.json.url === "/tiles/ap.pmtiles", "/tiles/ -> kavach-ui");
 

@@ -47,8 +47,9 @@ function routesTable() {
   }
   const plat = (t.platform ?? []).map((x) => x.path);
   for (const p2 of ["/api/v1/platform/", "/domains/"]) check(plat.includes(p2), `platform route ${p2} listed`);
-  const al = (t.aliases ?? []).find((x) => x.path === "/kavach/api/");
-  check(al && al.audience === "kavach" && al.deprecated === true, "alias /kavach/api/ (kavach, deprecated)");
+  // The /kavach/api/ alias was retired after the Phase 2 cutover (operator amendment 2026-12-11).
+  check(!(t.aliases ?? []).some((x) => x.path === "/kavach/api/"), "alias /kavach/api/ no longer routed");
+  check((t.retired_aliases ?? []).some((x) => x.path === "/kavach/api/"), "alias /kavach/api/ recorded as retired");
 }
 
 function decisions() {
