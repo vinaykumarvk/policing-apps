@@ -488,7 +488,7 @@ describe("runtime login probes (CAV-B05, §10 last row)", () => {
 
 describe("security repair P12-R3: sign-off audit failures are never silent", () => {
   it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
-    const { auditSignoff } = await import("../ai-signoff-audit");
+    const { auditSignoff } = await import("../ai-signoff");
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;
@@ -506,7 +506,7 @@ describe("security repair P12-R3: sign-off audit failures are never silent", () 
 
 describe("security repair P12-R3: AI_OUTPUT_RAISE audit of a report save is written in the save transaction", () => {
   it.skipIf(!DB_READY)("auditRaiseInTx: a rolled-back raise leaves no audit row; a committed one leaves exactly one; a failing audit write does not abort the caller's transaction", async () => {
-    const { auditRaiseInTx } = await import("../ai-signoff-audit");
+    const { auditRaiseInTx } = await import("../ai-signoff");
     const { randomUUID } = await import("node:crypto");
     const ids = [randomUUID(), randomUUID()]; // fresh ids: the suite may run twice on one test DB (P12-X2 then P12-X6)
     const entry = (outputId: string) => ({ outputId, outputType: "DRAFTED_DOCUMENT", subjectRef: "report_instance:probe", requestedBy: "probe", requestId: "p12-r3" });

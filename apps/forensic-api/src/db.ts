@@ -1,7 +1,6 @@
 import dotenv from "dotenv";
 import path from "path";
-import { createPool } from "@puda/api-core";
-import { logWarn } from "./logger";
+import { createPool, logWarn } from "@puda/api-core";
 
 dotenv.config({ path: path.resolve(__dirname, "..", "..", "..", ".env") });
 

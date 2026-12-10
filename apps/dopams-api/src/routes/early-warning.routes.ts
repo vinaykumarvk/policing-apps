@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireAnalyst = createRoleGuard(["INTELLIGENCE_ANALYST", "SUPERVISORY_OFFICER", "ADMINISTRATOR"]);

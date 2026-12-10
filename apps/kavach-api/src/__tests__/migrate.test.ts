@@ -7,7 +7,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { KAVACH_SHARED_ALLOW_LIST, runKavachMigrations } from "../migrate-runner";
+import { runMigrationManifest } from "@puda/api-core";
+import { KAVACH_SHARED_ALLOW_LIST, migrationManifest as kavachMigrations } from "../migration-manifest";
+
+// The kavach migration order now lives in data (src/migration-manifest.ts) run by the api-core driver (ADR-006 P3 D-P3-4).
+const runKavachMigrations = (pool: Parameters<typeof runMigrationManifest>[0], log: (m: string) => void) =>
+  runMigrationManifest(pool, kavachMigrations, { log });
 import { CONTAINER, PORT, poolFor, provisionEmptyKavachDb, REPO, type KavachTestDb } from "./db-env";
 import { testDb } from "./helpers";
 

@@ -1,9 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { legacySignoffBodySchema, raiseAndLink, resolveSignoffPrincipal, runLegacySignoff, sendOutcome, type SignoffBody } from "@puda/ai-signoff";
-import { auditRaise, legacyDeps } from "../ai-signoff-audit";
-import { unocrossNodePath, unocrossPayload } from "../ai-signoff-registry";
+import { auditRaise, legacyDeps } from "../ai-signoff";
+import { unocrossNodePath, unocrossPayload } from "../ai-signoff-handlers";
 import { getClient, query } from "../db";
-import { send404, sendError } from "../errors";
+import { send404, sendError } from "@puda/api-core";
 import {
   generateFinancialAnalysis,
   evaluateRules,

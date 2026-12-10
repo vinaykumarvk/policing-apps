@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { executeNlQuery, getQueryHistory } from "../services/nl-query";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 import { dataScope } from "../scope-filter";
 
 export async function registerNlQueryRoutes(app: FastifyInstance): Promise<void> {

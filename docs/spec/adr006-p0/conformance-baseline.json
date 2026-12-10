@@ -5,7 +5,7 @@
   "mode": "report",
   "not_assessed": [
     {
-      "reason": "No deployable backend directory among its origins (packages/ai-signoff, apps/dopams-api/src/ai-signoff-registry.ts, apps/forensic-api/src/ai-signoff-registry.ts, apps/social-media-api/src/ai-signoff-registry.ts, packages/nl-assistant); assessed once it becomes a service (phase 3).",
+      "reason": "No deployable backend directory among its origins (packages/ai-signoff, apps/dopams-api/src/ai-signoff-handlers.ts, apps/forensic-api/src/ai-signoff-handlers.ts, apps/social-media-api/src/ai-signoff-handlers.ts, packages/nl-assistant); assessed once it becomes a service (phase 3).",
       "service_id": "ai-gateway"
     },
     {
@@ -54,27 +54,30 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/dopams-api/src/app.ts:248",
-            "apps/dopams-api/src/app.ts:250"
+            "apps/dopams-api/src/app.ts:251",
+            "apps/dopams-api/src/app.ts:58",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [
-            "apps/dopams-api/src/migrate-runner.ts:12 DOPAMS_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migrate-runner.ts:12 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migrate-runner.ts:20 DOPAMS_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migrate-runner.ts:21 DOPAMS_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migrate-runner.ts:21 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)"
+            "apps/dopams-api/src/migration-manifest.ts:11 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:11 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:26 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:28 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:28 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/dopams-api/src/ai-signoff-audit.ts:14",
-            "apps/dopams-api/src/middleware/auth.ts:2",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244"
+            "apps/dopams-api/src/ai-signoff.ts:7",
+            "apps/dopams-api/src/app.ts:58",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
@@ -84,11 +87,11 @@
         },
         "CF-TOKEN": {
           "evidence": [
-            "apps/dopams-api/src/ai-signoff-audit.ts:14",
-            "apps/dopams-api/src/middleware/auth.ts:2",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244",
-            "packages/authz/src/access-token.ts:258"
+            "apps/dopams-api/src/ai-signoff.ts:7",
+            "apps/dopams-api/src/app.ts:58",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -123,27 +126,30 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/forensic-api/src/app.ts:210",
-            "apps/forensic-api/src/app.ts:212"
+            "apps/forensic-api/src/app.ts:228",
+            "apps/forensic-api/src/app.ts:41",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [
-            "apps/forensic-api/src/migrate-runner.ts:12 FORENSIC_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migrate-runner.ts:12 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migrate-runner.ts:20 FORENSIC_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migrate-runner.ts:21 FORENSIC_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migrate-runner.ts:21 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)"
+            "apps/forensic-api/src/migration-manifest.ts:11 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:11 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:26 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:28 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:28 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/forensic-api/src/ai-signoff-audit.ts:14",
-            "apps/forensic-api/src/middleware/auth.ts:3",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244"
+            "apps/forensic-api/src/ai-signoff.ts:7",
+            "apps/forensic-api/src/app.ts:41",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
@@ -153,11 +159,11 @@
         },
         "CF-TOKEN": {
           "evidence": [
-            "apps/forensic-api/src/ai-signoff-audit.ts:14",
-            "apps/forensic-api/src/middleware/auth.ts:3",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244",
-            "packages/authz/src/access-token.ts:258"
+            "apps/forensic-api/src/ai-signoff.ts:7",
+            "apps/forensic-api/src/app.ts:41",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -217,7 +223,7 @@
         "CF-TOKEN": {
           "evidence": [
             "apps/platform-api/src/auth/delegation-routes.ts:17",
-            "apps/platform-api/src/auth/gateway-env.ts:8",
+            "apps/platform-api/src/auth/gateway-env.ts:9",
             "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
             "packages/authz/src/access-token.ts:258",
             "packages/authz/src/access-token.ts:264"
@@ -307,8 +313,8 @@
             "apps/kavach-api/src/app.ts:6",
             "apps/kavach-api/src/worker/health-server.ts:31",
             "apps/kavach-api/src/worker/health-server.ts:32",
-            "packages/api-core/src/app-builder.ts:196",
-            "packages/api-core/src/app-builder.ts:198"
+            "packages/api-core/src/app-builder.ts:199",
+            "packages/api-core/src/routes/health-routes.ts:32"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -325,8 +331,8 @@
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
             "apps/kavach-api/src/auth/session.ts:20",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244"
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267"
           ],
           "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
@@ -342,8 +348,8 @@
         "CF-TOKEN": {
           "evidence": [
             "apps/kavach-api/src/auth/session.ts:20",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
             "packages/authz/src/access-token.ts:258",
             "packages/authz/src/access-token.ts:264"
           ],
@@ -429,27 +435,30 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/social-media-api/src/app.ts:219",
-            "apps/social-media-api/src/app.ts:221"
+            "apps/social-media-api/src/app.ts:222",
+            "apps/social-media-api/src/app.ts:51",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [
-            "apps/social-media-api/src/migrate-runner.ts:12 SM_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migrate-runner.ts:12 SM_MIGRATOR_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migrate-runner.ts:20 SM_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migrate-runner.ts:21 SM_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migrate-runner.ts:21 SM_MIGRATOR_DATABASE_URL (owner social-media)"
+            "apps/social-media-api/src/migration-manifest.ts:11 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:11 SM_MIGRATOR_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:26 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:28 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:28 SM_MIGRATOR_DATABASE_URL (owner social-media)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
-            "apps/social-media-api/src/ai-signoff-audit.ts:14",
-            "apps/social-media-api/src/middleware/auth.ts:2",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244"
+            "apps/social-media-api/src/ai-signoff.ts:7",
+            "apps/social-media-api/src/app.ts:51",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
@@ -459,11 +468,11 @@
         },
         "CF-TOKEN": {
           "evidence": [
-            "apps/social-media-api/src/ai-signoff-audit.ts:14",
-            "apps/social-media-api/src/middleware/auth.ts:2",
-            "packages/api-core/src/auth/platform-token-auth.ts:17",
-            "packages/api-core/src/auth/platform-token-auth.ts:244",
-            "packages/authz/src/access-token.ts:258"
+            "apps/social-media-api/src/ai-signoff.ts:7",
+            "apps/social-media-api/src/app.ts:51",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/api-core/src/auth/platform-token-auth.ts:326"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },

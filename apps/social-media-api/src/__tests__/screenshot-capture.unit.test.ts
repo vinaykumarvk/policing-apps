@@ -32,7 +32,8 @@ vi.mock("../db", () => ({
   query: (...args: unknown[]) => mockQuery(...args),
 }));
 
-vi.mock("../logger", () => ({
+vi.mock("@puda/api-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@puda/api-core")>()),
   logInfo: vi.fn(),
   logError: vi.fn(),
 }));

@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError } from "../errors";
-import { logInfo, logError } from "../logger";
+import { sendError, logInfo, logError } from "@puda/api-core";
 import { ingestItems } from "../connectors/ingestion-pipeline";
 import { classifyContentWithLlm, normalizeCategoryToTaxonomy } from "../services/classifier";
 import type { FetchedItem } from "../connectors/types";

@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { classifyEntity, getClassification, overrideClassification } from "../services/classifier";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 
 export async function registerClassifyRoutes(app: FastifyInstance): Promise<void> {
   // Classify an entity

@@ -6,10 +6,8 @@ import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { registerAuthMiddleware } from "./middleware/auth";
 import { registerDopamsPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { setLogContext } from "./log-context";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerAlertRoutes } from "./routes/alert.routes";
 import { registerLeadRoutes } from "./routes/lead.routes";
@@ -57,10 +55,10 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
-import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
+import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff";
 
 
 export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
@@ -226,7 +224,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only (before the
   // platform access-token middleware, which then skips requests it has authenticated).
   registerDopamsDelegationAuth(app);
-  registerAuthMiddleware(app);
+  // ADR-006 D-P3-2: platform access tokens only (aud "dopams", pp_at_dopams cookie or Bearer); /health and /ready
+  // public; D-P1-8 username-mapped actors. Sessions, refresh, logout and step-up live in platform-api.
+  registerPlatformAuth(app, { audience: "dopams", queryFn: query });
   registerDopamsPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -242,23 +242,13 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
     if (duration > 1000) {
-      const { logWarn } = await import("./logger");
+      const { logWarn } = await import("@puda/api-core");
       logWarn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
-
-  app.get("/ready", async (_request, reply) => {
-    try {
-      const { query: dbQuery } = await import("./db");
-      await dbQuery("SELECT 1");
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (DB check) from api-core
+  registerHealthRoutes(app, { dbQuery: () => query("SELECT 1") });
 
   await registerAuthRoutes(app);
   await registerAlertRoutes(app);

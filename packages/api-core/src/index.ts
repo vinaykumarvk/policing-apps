@@ -54,6 +54,8 @@ export type { StartupGuardOptions } from "./auth/startup-guard";
 // ADR-006 P1-04: shared domain verifier (platform access tokens only)
 export {
   createPlatformTokenAuth,
+  registerPlatformAuth,
+  PLATFORM_PUBLIC_ROUTES,
   registerPlatformAuthMeRoute,
   platformJwksFromEnv,
   defaultUpsertActor,
@@ -74,7 +76,19 @@ export type {
   PlatformActor,
   PlatformActorRecord,
   UpsertActorFn,
+  RegisterPlatformAuthOptions,
 } from "./auth/platform-token-auth";
+// ADR-006 D-P3-2 (D-P1-5): step-up enforcement; the privileged-route rules are the service's configuration
+export {
+  isStepUpFresh,
+  requireStepUp,
+  sendStepUpRequired,
+  currentStepUp,
+  registerStepUpEnforcement,
+  STEPUP_VALIDITY_SECONDS,
+  STEPUP_FUTURE_TOLERANCE_SECONDS,
+} from "./auth/step-up";
+export type { StepUpContext, StepUpRule } from "./auth/step-up";
 
 // Middleware
 export { createAuditLogger } from "./middleware/audit-logger";
@@ -89,6 +103,8 @@ export { createSlaScheduler } from "./scheduler/sla-scheduler";
 export type { SlaScheduler, SlaSchedulerConfig } from "./scheduler/sla-scheduler";
 
 // Routes
+export { registerHealthRoutes, PROBE_RATE_LIMIT_CONFIG } from "./routes/health-routes";
+export type { HealthRouteOptions, ReadinessResult } from "./routes/health-routes";
 export { createAdminRoutes } from "./routes/admin-routes";
 export type { AdminRouteDeps } from "./routes/admin-routes";
 export { createConfigRoutes } from "./routes/config-routes";
@@ -163,8 +179,27 @@ export { ensureTestPlatformKey, mintTestAccessToken, refusedTestTokens, TEST_TOK
 export type { TestPlatformKey, TestAccessTokenInput } from "./testing/platform-token";
 
 // Migrations (LLD FR-001 D-1)
-export { runMigrations, SHARED_MIGRATIONS_DIR } from "./migrations/runner";
-export type { MigrationSource, RunMigrationsOptions } from "./migrations/runner";
+export { runMigrations, SHARED_MIGRATIONS_DIR, DEFAULT_LEDGER } from "./migrations/runner";
+export type { MigrationSource, RunMigrationsOptions, RunMigrationsResult, MigrationLedger } from "./migrations/runner";
+// ADR-006 Phase 3 D-P3-4: the one migration driver; services declare a MigrationManifest and run migrations/cli
+export {
+  runMigrationManifest,
+  migrateFromManifest,
+  manifestSources,
+  resolveMigratorUrl,
+  waitForDatabase,
+  isDatabaseStarting,
+  MIGRATE_WAIT_MS,
+} from "./migrations/manifest";
+export type {
+  MigrationManifest,
+  ManifestSource,
+  MigrationDatabase,
+  MigrationHook,
+  MigrationHookContext,
+  RunManifestOptions,
+  RunManifestResult,
+} from "./migrations/manifest";
 
 // FR-008 (AP KAVACH P07): domain data scoping by hierarchy paths, and the organization_unit.hierarchy_path backfill
 export {

@@ -1,4 +1,4 @@
-import { logError, logWarn } from "../logger";
+import { logError, logWarn } from "@puda/api-core";
 import type { FetchedItem, PlatformConnector } from "./types";
 
 const GRAPH_API_BASE = "https://graph.facebook.com/v19.0";

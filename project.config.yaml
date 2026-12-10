@@ -89,7 +89,7 @@ services:
     cpu: 1
     min_instances: 0
     max_instances: 10
-    migrations: on-startup       # CMD runs dist/migrate-runner.js before the server
+    migrations: on-startup       # CMD runs the api-core entry point (packages/api-core/dist/migrations/cli.js + app manifest) before the server
     login_field: username        # POST /api/v1/auth/login {username,password}
     secrets:
       DATABASE_URL: dopams-database-url
@@ -249,7 +249,7 @@ services:
     cpu: 1
     min_instances: 0
     max_instances: 3
-    migrations: on-startup                     # migrate-runner.js then server.js
+    migrations: on-startup                     # api-core migrations/cli.js (platform manifest) then server.js
     login_endpoint: /api/v1/platform/auth/login   # username + password + TOTP (always; FR-015 AC-015-2)
     secrets:
       DATABASE_URL: platform-database-url
@@ -387,7 +387,7 @@ commands:
     dopams: npm --workspace apps/dopams-api run migrate
     forensic: npm --workspace apps/forensic-api run migrate
     social-media: npm --workspace apps/social-media-api run migrate
-    platform: npx tsx apps/platform-api/src/migrate-runner.ts
+    platform: npm --workspace apps/platform-api run migrate
     puda: npm --workspace apps/api run migrate
   seed:
     dopams: npm --workspace apps/dopams-api run seed

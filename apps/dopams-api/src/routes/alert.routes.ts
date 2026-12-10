@@ -1,11 +1,10 @@
 import { FastifyInstance } from "fastify";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision, type SignoffBody } from "@puda/ai-signoff";
-import { legacyDeps } from "../ai-signoff-audit";
+import { legacyDeps } from "../ai-signoff";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 
 /** Officer workflow transitions that enter ESCALATED and therefore need a sign-off (D-5). */

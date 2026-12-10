@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import { findDuplicates, mergeSubjects, rejectCandidate, unmergeSubjects } from "../services/deduplication";
 
 export async function registerDedupRoutes(app: FastifyInstance): Promise<void> {

@@ -97,7 +97,7 @@ COPY --from=build /app/packages/authz/dist/ packages/authz/dist/
 # Copy migration scripts (needed for database setup)
 COPY apps/forensic-api/migrations/ apps/forensic-api/migrations/
 
-# Shared migrations (applied after the app folder by migrate-runner; tsc does not copy .sql into dist)
+# Shared migrations (applied after the app folder by the api-core migration entry point; tsc does not copy .sql into dist)
 COPY packages/api-core/src/migrations/shared/ packages/api-core/src/migrations/shared/
 
 # Gate migrations (ai-signoff 001/003, after shared) and the per-service runtime grants re-applied on every run
@@ -117,4 +117,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||8080)+'/ready').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"
 
 # Start the API server
-CMD ["sh", "-c", "node apps/forensic-api/dist/migrate-runner.js && node apps/forensic-api/dist/index.js"]
+CMD ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/forensic-api/dist/migration-manifest.js && node apps/forensic-api/dist/index.js"]

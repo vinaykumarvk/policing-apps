@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo, logWarn } from "../logger";
+import { logInfo, logWarn } from "@puda/api-core";
 
 /** Record a detection event into the hourly trend bucket */
 export async function recordDetection(

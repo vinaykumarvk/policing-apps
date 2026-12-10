@@ -7,8 +7,8 @@ import { readdirSync, readFileSync, statSync } from "fs";
 import path from "path";
 import { query } from "../db";
 import { DB_READY } from "../test-db-ready";
-import { startupRegistryCheck } from "../ai-signoff-audit";
-import { SM_LEGACY_REGISTRY } from "../ai-signoff-registry";
+import { startupRegistryCheck } from "../ai-signoff";
+import { SM_LEGACY_REGISTRY } from "../ai-signoff-handlers";
 import {
   GOOD_BASIS,
   GUNTUR_DIST,
@@ -59,7 +59,7 @@ describe("legacy approve path records through the gate", () => {
         // generic route by output id: the row is first raised + linked (pattern A) by the map path's helper
         void id;
         const id2 = await unlinkedAutoMapping(await newAlert());
-        const { raiseLegalSuggestion } = await import("../ai-signoff-registry");
+        const { raiseLegalSuggestion } = await import("../ai-signoff-handlers");
         const { pool } = await import("../db");
         const c = await pool.connect();
         let outId: string;

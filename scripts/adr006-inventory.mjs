@@ -605,7 +605,11 @@ function factChecks(inv) {
     {
       item: 5, claim: "logger.ts, redact.ts, auth.ts byte-identical across the 3 domain APIs; migrate-runner.ts and ai-signoff-registry.ts diverged",
       holds: plumbing.every((d) => has3(d) && d.identical) && diverged.every((d) => has3(d) && !d.identical),
-      evidence: [...plumbing, ...diverged].filter(Boolean).map((d) => `${d.path}: ${d.services.join(",")} identical=${d.identical} variants=${d.variants}`),
+      // A path with no per-app copies left (moved into a shared package by ADR-006 Phase 1/3) is still evidence.
+      evidence: ["src/logger.ts", "src/redact.ts", "src/auth.ts", "src/migrate-runner.ts", "src/ai-signoff-registry.ts"].map((p, i) => {
+        const d = [...plumbing, ...diverged][i];
+        return d ? `${d.path}: ${d.services.join(",")} identical=${d.identical} variants=${d.variants}` : `${p}: no per-app copies`;
+      }),
     },
     {
       item: 6, claim: "Case360 reads fixtures/platform/cases.json, not the domain services",

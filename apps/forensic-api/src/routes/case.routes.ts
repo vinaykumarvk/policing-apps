@@ -1,9 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 
 const requireCaseCreate = createRoleGuard(["FORENSIC_ANALYST", "SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);

@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { globalSearch } from "../services/search";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 
 export async function registerSearchRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/v1/search", async (request, reply) => {

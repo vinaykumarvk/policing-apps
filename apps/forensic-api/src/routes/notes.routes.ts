@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 
 export async function registerNotesRoutes(app: FastifyInstance): Promise<void> {
   // GET notes for any entity — filtered by visibility

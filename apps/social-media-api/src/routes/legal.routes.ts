@@ -5,11 +5,11 @@ import {
   suggestStatutes, autoMapEntity, getMappings,
   getStatutes, getPendingMappings,
 } from "../services/legal-mapper";
-import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, type SignoffBody } from "@puda/ai-signoff";
-import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, type SignoffBody, sendGateError } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff";
 import { evaluateRulesForEntity, testRuleExpression } from "../services/legal-rule-evaluator";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
+import { sendError, send404 } from "@puda/api-core";
 
 /** Roles allowed to add an officer-authored (MANUAL) legal mapping (security review S-01). */
 const MANUAL_MAPPING_ROLES: readonly string[] = ["SUPERVISOR", "INVESTIGATOR", "LEGAL_REVIEWER", "PLATFORM_ADMINISTRATOR"];

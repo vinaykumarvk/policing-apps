@@ -10,7 +10,7 @@ import pg from "pg";
 import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, forceExpireOutput, gateRows, inject, posting, ssoSession } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { getClient, pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
-import { raiseLegalMappingOutput, raiseReportOutput } from "../ai-signoff-registry";
+import { raiseLegalMappingOutput, raiseReportOutput } from "../ai-signoff-handlers";
 import {
   GNT_DISTRICT,
   expectError,
@@ -484,7 +484,7 @@ describe("TS-FR012-INT-03 cross-cutting", () => {
 
 describe("security repair P12-R3: sign-off audit failures are never silent", () => {
   it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
-    const { auditSignoff } = await import("../ai-signoff-audit");
+    const { auditSignoff } = await import("../ai-signoff");
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;

@@ -4,9 +4,9 @@ import { dataScope } from "../scope-filter";
 import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffRateLimit, type SignoffBody } from "@puda/ai-signoff";
 import { suggestStatutes, autoMapEntity, getMappings, getStatutes } from "../services/legal-mapper";
 import { getClient, query } from "../db";
-import { sendError, send404 } from "../errors";
-import { auditRaise, legacyDeps } from "../ai-signoff-audit";
-import { raiseLegalMappingOutput } from "../ai-signoff-registry";
+import { sendError, send404 } from "@puda/api-core";
+import { auditRaise, legacyDeps } from "../ai-signoff";
+import { raiseLegalMappingOutput } from "../ai-signoff-handlers";
 
 const MAPPING_PARAMS = {
   type: "object",

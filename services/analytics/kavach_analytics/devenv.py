@@ -4,7 +4,7 @@ Used only when ANALYTICS_DATABASE_URL / CCTNS_TRUTH_DATABASE_URL are not set and
 Two fresh kavach-db:pg15 containers on 127.0.0.1 (names `p15-analytics-<tag>-kavach|cctns`, ports 575xx):
   kavach    database `kavach`, built the deployed way — superuser extensions + schemas, DBA bootstrap
             (deploy/db-roles/bootstrap.sql: kavach_migrator owns; logins kavach_api / kavach_worker / kavach_analytics),
-            then the real migrate runner (apps/kavach-api/scripts/migrate.ts) as kavach_migrator and, optionally, the
+            then the real migrate runner (api-core entry point + apps/kavach-api/src/migration-manifest.ts) as kavach_migrator and, optionally, the
             station scope (apps/kavach-api/scripts/load-station-scope.ts) as kavach_worker;
   cctns     database `cctns_sim` — apps/cctns-simulator/scripts/bootstrap-roles.sql, migrate as cctns_sim_migrator,
             then the FR-002 generator (seed 42, train profile) as the owner.
@@ -178,8 +178,8 @@ def provision(tag: str = "dev", firs: int = 20000, seed: int = 42, station_scope
     host_k = f"127.0.0.1:{kport}/kavach"
     migrator_url = f"postgresql://kavach_migrator:{pw['migrator']}@{host_k}"
     worker_url = f"postgresql://kavach_worker:{pw['login']}@{host_k}"
-    _say("kavach migrations (apps/kavach-api/scripts/migrate.ts as kavach_migrator)")
-    _run(["npx", "tsx", "apps/kavach-api/scripts/migrate.ts"], env=_child_env({"KAVACH_MIGRATOR_DATABASE_URL": migrator_url}))
+    _say("kavach migrations (npm --workspace apps/kavach-api run migrate: api-core entry point + kavach manifest, as kavach_migrator)")
+    _run(["npm", "--workspace", "apps/kavach-api", "run", "-s", "migrate"], env=_child_env({"KAVACH_MIGRATOR_DATABASE_URL": migrator_url}))
     if station_scope:
         _run(["npx", "tsx", "apps/kavach-api/scripts/load-station-scope.ts", "--file", "apps/cctns-simulator/data/ap-hierarchy.json"],
              env=_child_env({"KAVACH_WORKER_DATABASE_URL": worker_url}))

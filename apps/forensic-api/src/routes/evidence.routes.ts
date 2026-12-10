@@ -2,8 +2,7 @@ import { FastifyInstance } from "fastify";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { query } from "../db";
-import { sendError, send403, send404 } from "../errors";
-import { validateFilePath, createRoleGuard } from "@puda/api-core";
+import { validateFilePath, createRoleGuard, sendError, send403, send404 } from "@puda/api-core";
 import { createEvidencePackager, createPdfGenerator } from "@puda/api-integrations";
 import { dataScope, scopeSlot } from "../scope-filter";
 

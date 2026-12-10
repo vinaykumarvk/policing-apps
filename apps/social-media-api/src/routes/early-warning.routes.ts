@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
+import { sendError, send404 } from "@puda/api-core";
 import { getTrendData } from "../services/trend-analyzer";
 import { getSharedTrends } from "../services/trend-sharing";
 

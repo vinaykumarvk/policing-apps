@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send400, send404 } from "../errors";
+import { sendError, send400, send404 } from "@puda/api-core";
 
 export async function registerTaxonomyRoutes(app: FastifyInstance): Promise<void> {
   // GET /api/v1/taxonomy/versions — List taxonomy versions

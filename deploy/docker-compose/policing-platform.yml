@@ -81,7 +81,7 @@ services:
       - sh
       - -lc
       - |
-        npx tsx apps/platform-api/src/migrate-runner.ts
+        npx tsx packages/api-core/src/migrations/cli.ts apps/platform-api/src/migration-manifest.ts
         exec npx tsx apps/platform-api/src/server.ts
     volumes:
       - ../..:/workspace

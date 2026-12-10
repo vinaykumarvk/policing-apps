@@ -6,11 +6,9 @@ import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { registerAuthMiddleware } from "./middleware/auth";
 import { registerSocialMediaPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff-audit";
-import { setLogContext } from "./log-context";
+import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerAlertRoutes } from "./routes/alert.routes";
 import { registerContentRoutes } from "./routes/content.routes";
@@ -50,7 +48,7 @@ import { registerPlatformCooperationRoutes } from "./routes/platform-cooperation
 import { registerLlmRoutes } from "./routes/llm.routes";
 import { registerPipelineRoutes } from "./routes/pipeline.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -197,7 +195,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // SU-DELEGATION-TOKEN createDelegationAuth: platform delegation tokens on /api/v1/ai-outputs* only, BEFORE the
   // access-token middleware (FR-012 §4.10).
   registerSmDelegationAuth(app);
-  registerAuthMiddleware(app);
+  // ADR-006 D-P3-2: platform access tokens only (aud "social-media", pp_at_social-media cookie or Bearer); /health and
+  // /ready public; D-P1-8 username-mapped actors. Sessions, refresh, logout and MFA live in platform-api.
+  registerPlatformAuth(app, { audience: "social-media", queryFn: query });
   registerSocialMediaPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -213,23 +213,13 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
     if (duration > 1000) {
-      const { logWarn } = await import("./logger");
+      const { logWarn } = await import("@puda/api-core");
       logWarn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
-
-  app.get("/ready", async (_request, reply) => {
-    try {
-      const { query: dbQuery } = await import("./db");
-      await dbQuery("SELECT 1");
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (DB check) from api-core
+  registerHealthRoutes(app, { dbQuery: () => query("SELECT 1") });
 
   await registerAuthRoutes(app);
   await registerAlertRoutes(app);

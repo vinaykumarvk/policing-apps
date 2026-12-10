@@ -12,6 +12,7 @@ export interface AuthMiddleware {
 }
 import type { AuditLogger } from "./middleware/audit-logger";
 import { isAuthStateUnavailable, sendAuthStateUnavailable } from "./security/pg-rate-limit-store";
+import { registerHealthRoutes } from "./routes/health-routes";
 
 export interface SwaggerTag {
   name: string;
@@ -194,29 +195,8 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     }
   });
 
-  // PPB-002: probes keep an in-process limiter (same limits) so they never depend on the shared rate-limit store
-  const probeLimit = { config: { rateLimit: { localStore: true } } };
-  app.get("/health", probeLimit, async () => ({ status: "ok" }));
-
-  app.get("/ready", probeLimit, async (_request, reply) => {
-    if (readiness) {
-      try {
-        const r = await readiness();
-        reply.code(r.httpStatus);
-        return r.body;
-      } catch {
-        reply.code(503);
-        return { status: "down", reason: "readiness_check_failed" };
-      }
-    }
-    try {
-      await dbQueryFn();
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (PPB-002 in-process probe limiter) from registerHealthRoutes
+  registerHealthRoutes(app, { dbQuery: dbQueryFn, readiness });
 
   await domainRoutes(app);
 

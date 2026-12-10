@@ -1,12 +1,11 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
-import { legacyDeps } from "../ai-signoff-audit";
-import { FINDING_APPROVE_TRANSITIONS, FINDING_REJECT_TRANSITIONS } from "../ai-signoff-registry";
+import { legacyDeps } from "../ai-signoff";
+import { FINDING_APPROVE_TRANSITIONS, FINDING_REJECT_TRANSITIONS } from "../ai-signoff-handlers";
 
 const requireFindingWrite = createRoleGuard(["FORENSIC_ANALYST", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 

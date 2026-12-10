@@ -1,6 +1,6 @@
 import { query } from "../db";
 import { insertAiLegalMapping } from "./legal-ai-raise";
-import { logInfo, logError } from "../logger";
+import { logInfo, logError } from "@puda/api-core";
 
 // ── DSL Types ──────────────────────────────────────────────────────────
 

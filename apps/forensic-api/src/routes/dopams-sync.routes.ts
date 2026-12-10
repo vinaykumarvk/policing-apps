@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send404, sendError } from "../errors";
+import { send404, sendError } from "@puda/api-core";
 import { syncToDopams, retryFailedSyncs } from "../services/dopams-sync";
 
 export async function registerDopamsSyncRoutes(app: FastifyInstance): Promise<void> {

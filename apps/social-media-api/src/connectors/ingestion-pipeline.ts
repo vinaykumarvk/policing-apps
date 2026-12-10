@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo, logError } from "../logger";
+import { logInfo, logError } from "@puda/api-core";
 import { classifyContentWithLlm, normalizeCategoryToTaxonomy } from "../services/classifier";
 import { translateText } from "../services/translator";
 import { extractAndStore } from "../services/entity-extractor";

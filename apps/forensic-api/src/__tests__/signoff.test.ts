@@ -10,8 +10,8 @@ import { signOffAndApply, type LegacyStateRegistry, type VerifiedPrincipal } fro
 import { GOOD_BASIS, delegationToken, gateRows, inject, posting } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { getClient, pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
-import { FORENSIC_LEGACY_REGISTRY, raiseLegalMappingOutput } from "../ai-signoff-registry";
-import { startupRegistryCheck } from "../ai-signoff-audit";
+import { FORENSIC_LEGACY_REGISTRY, raiseLegalMappingOutput } from "../ai-signoff-handlers";
+import { startupRegistryCheck } from "../ai-signoff";
 import { GNT_DISTRICT, json, newCase, newMapping, setupFr012, sqlError, type Fr012Ctx } from "./fr012-helpers";
 
 let ctx: Fr012Ctx;

@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send404, sendError } from "../errors";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, send404, sendError } from "@puda/api-core";
 
 export async function registerAssertionConflictRoutes(app: FastifyInstance): Promise<void> {
   const requireAnalyst = createRoleGuard(["INTELLIGENCE_ANALYST", "SUPERVISORY_OFFICER", "ADMINISTRATOR"]);

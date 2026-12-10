@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { globalSearch, getSearchFacets } from "../services/search";
 import { query } from "../db";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 import { dataScope, pathPredicate } from "../scope-filter";
 
 export async function registerSearchRoutes(app: FastifyInstance): Promise<void> {

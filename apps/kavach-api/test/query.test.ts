@@ -12,7 +12,8 @@ import { Pool } from "pg";
 import { createLlmProvider } from "@puda/api-core";
 import { CONTAINER, REPO, poolFor, provisionEmptyKavachDb } from "../src/__tests__/db-env";
 import { requireDbReady, testDb } from "../src/__tests__/helpers";
-import { runKavachMigrations } from "../src/migrate-runner";
+import { runMigrationManifest } from "@puda/api-core";
+import { migrationManifest as kavachMigrations } from "../src/migration-manifest";
 import { withBoundScope } from "../src/query/scope-binder";
 import { createScopedExecutor } from "../src/query/executor";
 import { rowsMatch } from "../src/evaluation/row-compare";
@@ -550,7 +551,7 @@ describe("TC-004-12 / TC-004-13 sync-prompts (fresh kavach DB)", () => {
     const mig = poolFor(scratch.migratorUrl, 2);
     const dir = mkdtempSync(path.join(tmpdir(), "p13-prompts-"));
     try {
-      await runKavachMigrations(mig, () => undefined);
+      await runMigrationManifest(mig, kavachMigrations, { log: () => undefined });
       cpSync(path.join(REPO, "apps/kavach-api/prompts"), dir, { recursive: true });
       const first = await syncPrompts(mig, { dir, log: () => undefined });
       expect(first.inserted.sort()).toEqual(["ANSWER_RATIONALE@1", "DOCS_ANSWER@1", "DOCS_ANSWER@2", "HYBRID_ROUTER@1", "NL_TO_SQL@1", "VISION_ANALYSIS@1"]); // + FR-005/006 prompts (P14); DOCS_ANSWER@2 (AM-RBP17)

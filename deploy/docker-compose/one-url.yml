@@ -18,7 +18,7 @@
 #   that need the DBA bootstrap and an https JWKS URL, neither of which the journey exercises. platform-api,
 #   platform-web and the UIs run their production images unchanged (Secure cookies, static bundles).
 # - PLATFORM_DEMO_ALLOW_ALL_LAUNCHES=true: the per-app ABAC org check is an exact match, so no single officer passes
-#   every app's launch entitlement (see apps/platform-api/src/migrate-runner.ts ensureDemoScopedUsers). The journey
+#   every app's launch entitlement (see apps/platform-api/src/seed/admin-bootstrap.ts ensureDemoScopedUsers). The journey
 #   needs one officer on all four mounts; the override is still recorded as DEMO_LAUNCH_OVERRIDE evidence. Access to
 #   each domain API stays gated by platform_app_role (the token endpoint refuses an audience without a role).
 name: policing-one-url

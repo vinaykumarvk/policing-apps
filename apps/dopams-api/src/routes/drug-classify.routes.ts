@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { classifyAndStore, getClassification, reviewClassification, getRoleDistribution, getRecidivists } from "../services/drug-classifier";
 import { query } from "../db";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 import { resolveEntityTable } from "../services/entity-resolver";
 
 export async function registerDrugClassifyRoutes(app: FastifyInstance): Promise<void> {

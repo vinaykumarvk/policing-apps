@@ -10,13 +10,16 @@
  */
 import type { PoolClient } from "pg";
 import {
-  SIGNOFF_HTTP,
+  TRANSITION_FAILURE_POLICIES,
   dbContentHash,
   lazyRaiseRequester,
+  localUserId,
   nodePathForUnit,
   parentNodePathForUnit,
   raiseOutput,
+  refuseIfAlreadySigned,
   signoffError,
+  transitionOrThrow,
   type LegacyStateHandler,
   type LegacyStateRegistry,
 } from "@puda/ai-signoff";
@@ -31,12 +34,6 @@ type Ctx = Parameters<LegacyStateHandler["apply"]>[3];
 function pkOrNotFound(pk: string): string {
   if (!UUID_RE.test(pk)) throw signoffError("NOT_FOUND");
   return pk;
-}
-
-/** Local account of the signer's platform username (approved_by / confirmed_by are uuid FKs to user_account). */
-export async function localUserId(client: Pick<PoolClient, "query">, username: string): Promise<string | null> {
-  const r = await client.query(`SELECT user_id FROM user_account WHERE username = $1 LIMIT 1`, [username]);
-  return (r.rows[0]?.user_id as string | undefined) ?? null;
 }
 
 /** Node of a polymorphic entity (legal_mapping / classification_result) — same resolution as trg_gate (R2). */
@@ -63,42 +60,6 @@ export async function unocrossNodePath(client: Pick<PoolClient, "query">, draftI
   // lca() of a single path returns its parent; a single unit is covered by its own path
   if (Number(row.n) === 1) return row.one as string;
   return (row.anc as string | null) || "ap";
-}
-
-/**
- * Workflow transition on the sign-off client. The engine swallows DB errors into {success:false, error: message};
- * a gate refusal (P0001 'AI_GATE_*: …') is turned back into its taxonomy code so the sign-off rolls back with it.
- */
-export async function transitionOrThrow(
-  client: PoolClient,
-  entityId: string,
-  entityType: string,
-  transitionId: string,
-  actorUserId: string,
-  actorRoles: string[],
-  remarks?: string,
-): Promise<string> {
-  const res = await executeTransition(entityId, entityType, transitionId, actorUserId, "OFFICER", actorRoles, remarks, undefined, client);
-  if (res.success) return res.newStateId ?? "";
-  const err = res.error ?? "";
-  if (err === "ENTITY_NOT_FOUND") throw signoffError("NOT_FOUND");
-  if (err === "TRANSITION_NOT_FOUND" || err === "INVALID_STATE") throw signoffError(err);
-  if (err === "UNAUTHORIZED_ROLE" || err === "UNAUTHORIZED_ACTOR_TYPE" || err === "INVALID_TRIGGER") throw signoffError("FORBIDDEN");
-  const code = err.split(":")[0].trim();
-  if (/^[A-Z_]+$/.test(code) && SIGNOFF_HTTP[code] !== undefined) throw signoffError(code);
-  throw signoffError("INTERNAL_ERROR");
-}
-
-/**
- * A row that is approved AND linked to an output that was already signed has had its gated approval: there is nothing
- * pending to sign (a concurrent or repeated approve gets 409 AI_SIGNOFF_NOT_PENDING instead of a second approval).
- * Rows approved before migration 002 (link NULL) may still be signed retroactively (lazy raise without linking).
- */
-async function refuseIfAlreadySigned(client: Pick<PoolClient, "query">, approved: boolean, linkId: string | null | undefined): Promise<void> {
-  if (!approved || !linkId) return;
-  const r = await client.query(`SELECT status FROM ai_output WHERE output_id = $1::uuid`, [linkId]);
-  const st = r.rows[0]?.status as string | undefined;
-  if (st === "SIGNED_CONCUR" || st === "SIGNED_MODIFIED") throw signoffError("AI_SIGNOFF_NOT_PENDING");
 }
 
 async function signerLocalId(client: PoolClient, ctx: Ctx): Promise<string> {
@@ -155,7 +116,14 @@ export const alertHandler: LegacyStateHandler = {
       // D-5: link (row not approved yet), then the workflow ESCALATE on the same client — the transition's state entry
       // is the gated approval event that consumes the output.
       await client.query(`UPDATE alert SET ai_output_id = $1::uuid WHERE alert_id = $2::uuid`, [ctx.outputId, pk]);
-      const newStateId = await transitionOrThrow(client, pk, "dopams_alert", String(extra.transitionId), uid, extra.actorRoles ?? [], extra.remarks);
+      // the gated transition on the sign-off client; a gate refusal (P0001 'AI_GATE_*: …') keeps its taxonomy code
+      const newStateId =
+        (await transitionOrThrow(
+          executeTransition,
+          client,
+          { entityId: pk, entityType: "dopams_alert", transitionId: String(extra.transitionId), actor: { userId: uid, roles: extra.actorRoles ?? [] }, remarks: extra.remarks },
+          TRANSITION_FAILURE_POLICIES.taxonomy,
+        )) ?? "";
       return { state_id: newStateId };
     }
     if (extra.mode === "action") {

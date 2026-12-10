@@ -117,7 +117,8 @@ step 6 "generate D-SIM-100K (seed 42, 100000 FIRs, profile train)" "${DCRUN[@]}"
 # ── step 7: kavach migrations, prompts, reference data, eval sets — as the migration owner ──
 kv(){ "${DCRUN[@]}" --no-deps -e KAVACH_MIGRATOR_DATABASE_URL="$KAVACH_MIGRATOR_DATABASE_URL" -e KAVACH_DATABASE_URL="$KAVACH_MIGRATOR_DATABASE_URL" \
   -v "$BUNDLE_DIR/boundaries:/boundaries:ro" --entrypoint node kavach-api "apps/kavach-api/dist/scripts/$1" "${@:2}"; }
-step 7a "kavach migrate" kv migrate.js
+step 7a "kavach migrate" "${DCRUN[@]}" --no-deps -e KAVACH_MIGRATOR_DATABASE_URL="$KAVACH_MIGRATOR_DATABASE_URL" -e KAVACH_DATABASE_URL="$KAVACH_MIGRATOR_DATABASE_URL" \
+  --entrypoint node kavach-api packages/api-core/dist/migrations/cli.js apps/kavach-api/dist/src/migration-manifest.js
 step 7b "bundle-init --phase logins" "${DCRUN_USER[@]}" bundle-init --phase logins
 step 7c "sync-prompts" kv sync-prompts.js
 step 7d "load-hierarchy-ref" kv load-hierarchy-ref.js --file apps/cctns-simulator/data/ap-hierarchy.json

@@ -5,7 +5,7 @@ import { SmTransactionManager } from "./txn-manager";
 import { SmAuditWriter } from "./audit-writer";
 import { SmTaskManager } from "./task-manager";
 import { SmAssignTaskHandler, SmNotifyHandler } from "./action-handlers";
-import { logError, logInfo, logWarn } from "../logger";
+import { logError, logInfo, logWarn } from "@puda/api-core";
 
 const logger: EngineLogger = {
   info: (msg, ctx) => logInfo(msg, ctx),

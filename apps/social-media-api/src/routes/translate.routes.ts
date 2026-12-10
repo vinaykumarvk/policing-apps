@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { translateText, getTranslations } from "../services/translator";
 import { query } from "../db";
-import { sendError, send400, send404 } from "../errors";
+import { sendError, send400, send404 } from "@puda/api-core";
 
 export async function registerTranslateRoutes(app: FastifyInstance): Promise<void> {
   // ── Translation Glossary CRUD ──

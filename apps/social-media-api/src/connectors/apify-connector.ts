@@ -1,4 +1,4 @@
-import { logInfo, logError, logWarn } from "../logger";
+import { logInfo, logError, logWarn } from "@puda/api-core";
 import type { FetchedItem } from "./types";
 
 const APIFY_BASE_URL = "https://api.apify.com/v2";

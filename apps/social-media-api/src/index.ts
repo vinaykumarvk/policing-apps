@@ -10,7 +10,7 @@ async function main() {
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
   // FR-012-legacy §4.2 startup check: every trg_gate table needs a LegacyStateHandler, else exit 1 before listening.
-  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff-audit");
+  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff");
   if (!(await startupRegistryCheck(undefined, undefined, undefined, app.log))) return;
   let expirySweep: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.SM_API_PORT || 3004);

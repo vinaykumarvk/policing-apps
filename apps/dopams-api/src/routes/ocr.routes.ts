@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { submitOcrJob, getOcrJob, getOcrJobsByEvidence } from "../services/ocr-processor";
-import { sendError, send400, send404 } from "../errors";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send400, send404 } from "@puda/api-core";
 import { query } from "../db";
 
 export async function registerOcrRoutes(app: FastifyInstance): Promise<void> {

@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send400, send404 } from "../errors";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send400, send404 } from "@puda/api-core";
 
 const requireReportAccess = createRoleGuard(["ADMINISTRATOR", "SUPERVISORY_OFFICER", "INTELLIGENCE_ANALYST"]);
 

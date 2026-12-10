@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed": "npx tsx scripts/seed.ts",
-    "migrate": "npx tsx scripts/migrate.ts"
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts --dev"
   },
   "dependencies": {
     "@fastify/compress": "^8.3.1",

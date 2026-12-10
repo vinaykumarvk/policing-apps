@@ -5,8 +5,7 @@ import {
   addEvaluation, getEvaluations,
   logPrediction, getModelPerformanceStats, getVersionHistory
 } from "../services/model-governance";
-import { sendError } from "../errors";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError } from "@puda/api-core";
 
 const requireAdmin = createRoleGuard(["ADMINISTRATOR"]);
 

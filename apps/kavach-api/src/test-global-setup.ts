@@ -1,7 +1,7 @@
 /**
  * vitest globalSetup (TH-DB-READY, testing-contract "New Node services (kavach-api …) copy the pattern"): a FRESH local
  * kavach-db:pg15 container per test run (`kv-kavach-api-test-<worktree hash>`, per-worktree 127.0.0.1 port, AM-004-4), database `kavach` built the CAV-B05
- * way — DBA bootstrap as superuser, then the real migrate runner (src/migrate-runner.ts) as kavach_migrator — and the
+ * way — DBA bootstrap as superuser, then the real migrate driver (api-core runMigrationManifest + src/migration-manifest.ts) as kavach_migrator — and the
  * runtime logins kavach_api / kavach_worker for the tests. No database variable is read; passwords are generated per
  * run. DB tests FAIL (never skip) when DB_READY is false. The container is removed (with its volume) at teardown.
  *
@@ -35,10 +35,11 @@ export default async function setup({ provide }: GlobalSetupContext): Promise<()
     const pw = env.newPasswords();
     const adminBase = await env.startContainer(pw);
     const db = await env.provisionEmptyKavachDb(adminBase, "kavach", pw);
-    const { runKavachMigrations } = await import("./migrate-runner");
+    const { runMigrationManifest } = await import("@puda/api-core");
+    const { migrationManifest } = await import("./migration-manifest");
     const pool = env.poolFor(db.migratorUrl, 2);
     try {
-      await runKavachMigrations(pool, () => undefined);
+      await runMigrationManifest(pool, migrationManifest, { log: () => undefined });
     } finally {
       await pool.end();
     }

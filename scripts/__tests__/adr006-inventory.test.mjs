@@ -111,28 +111,22 @@ test("topics: cctns.fir.v1 constant found, consumed by kavach-api", () => {
   assert.ok(inv.topics.some((x) => x.topic === "cctns.fir.v1.dlq" && x.dlq === true));
 });
 
-// ADR-006 Phase 1 (B-P1-08-1 decision c): inventory.json is regenerated from today's tree. The identical per-app
-// src/auth.ts was removed by P1-05 (domains verify platform tokens through api-core createPlatformTokenAuth).
-test("duplicates: logger.ts and redact.ts are identical across the three domain APIs; the per-app src/auth.ts is gone", () => {
-  for (const p of ["src/logger.ts", "src/redact.ts"]) {
-    const d = dup(p);
-    assert.ok(d, p);
-    assert.equal(d.identical, true, p);
-    assert.deepEqual(d.services, [...THREE].sort(), p);
-    assert.equal(d.variants, 1);
+// ADR-006 Phase 1 (B-P1-08-1 decision c) and Phase 3 (chassis): inventory.json is regenerated from today's tree. The
+// identical per-app src/auth.ts went in P1-05; logger.ts/redact.ts (P3-01), migrate-runner.ts (P3-04) and
+// ai-signoff-registry.ts (P3-05) now live in @puda/api-core and @puda/ai-signoff, so no per-app copy is left.
+test("duplicates: the chassis copies (logger, redact, auth, migrate-runner, ai-signoff-registry) are gone from every API", () => {
+  const SERVICES = ["dopams-api", "forensic-api", "social-media-api", "kavach-api", "platform-api"];
+  for (const p of ["src/logger.ts", "src/redact.ts", "src/auth.ts", "src/migrate-runner.ts", "src/ai-signoff-registry.ts"]) {
+    assert.equal(dup(p), undefined, p);
+    for (const s of SERVICES) assert.ok(!existsSync(join(REPO, "apps", s, p)), `${s}/${p}`);
   }
-  assert.equal(dup("src/auth.ts"), undefined);
-  for (const s of THREE) assert.ok(!existsSync(join(REPO, "apps", s, "src/auth.ts")), s);
 });
 
-test("duplicates: migrate-runner.ts and ai-signoff-registry.ts are recorded as diverged", () => {
-  for (const p of ["src/migrate-runner.ts", "src/ai-signoff-registry.ts"]) {
-    const d = dup(p);
-    assert.ok(d, p);
-    assert.equal(d.identical, false, p);
-    assert.ok(THREE.every((s) => d.services.includes(s)), p);
-    assert.ok(d.variants >= 2);
-  }
+test("duplicates: the domain AI sign-off modules remain per-app (table handlers only) and are recorded as diverged", () => {
+  const d = dup("src/ai-signoff-handlers.ts");
+  assert.ok(d);
+  assert.equal(d.identical, false);
+  assert.deepEqual(d.services, [...THREE].sort());
 });
 
 // Phase 1: kavach (P1-06) and the three domains (P1-05) no longer mint tokens or mount api-core login routes; only
@@ -154,7 +148,8 @@ test("databases: each domain API has its own Postgres; kavach resolved through t
   assert.ok(dbOf("dopams-api").has("dopams"));
   assert.ok(dbOf("social-media-api").has("social_media"));
   assert.ok(dbOf("forensic-api").has("forensic"));
-  const kav = inv.databases.find((d) => d.service === "kavach-api" && d.env === "KAVACH_DATABASE_URL");
+  // Phase 2's one-URL compose also declares KAVACH_DATABASE_URL (a literal, no generator); pick the bundle's.
+  const kav = inv.databases.find((d) => d.service === "kavach-api" && d.env === "KAVACH_DATABASE_URL" && d.source.startsWith("deploy/kavach-demo/"));
   assert.equal(kav?.name, "kavach");
   assert.match(kav.resolved_from, /^deploy\/kavach-demo\/gen-env\.sh:\d+$/);
   assert.ok(dbOf("platform-api").has("policing_platform"));
@@ -226,4 +221,6 @@ test("every ADR-006 Context item 1-7 maps to non-empty inventory fields and has 
   // Items 1 (per-app sessions / auth.ts) and 5 (identical auth.ts) described the pre-SSO state that ADR-006 Phase 1
   // removed; the generator now reports them as no longer holding.
   for (const i of [1, 5]) assert.equal(inv.adr_fact_checks[i - 1].holds, false, `ADR Context item ${i} resolved by Phase 1`);
+  // Item 5's per-app plumbing copies were removed by Phase 3; the evidence says so for every path.
+  assert.ok(inv.adr_fact_checks[4].evidence.every((e) => / no per-app copies$/.test(e)), inv.adr_fact_checks[4].evidence.join("; "));
 });

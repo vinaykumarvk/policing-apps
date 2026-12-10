@@ -95,4 +95,4 @@ EXPOSE 8086
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||8086)+'/ready').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "node apps/kavach-api/dist/scripts/migrate.js && exec node apps/kavach-api/dist/src/index.js"]
+CMD ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/kavach-api/dist/src/migration-manifest.js && exec node apps/kavach-api/dist/src/index.js"]

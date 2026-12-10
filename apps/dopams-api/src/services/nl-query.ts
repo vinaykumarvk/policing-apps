@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo, logWarn, logError } from "../logger";
+import { logInfo, logWarn, logError } from "@puda/api-core";
 import { resolveEntityTable } from "./entity-resolver";
 import { isLlmAvailable, llmCompleteJson, type LlmMessage } from "./llm-provider";
 import { pathPredicate, type DataScope } from "../scope-filter";

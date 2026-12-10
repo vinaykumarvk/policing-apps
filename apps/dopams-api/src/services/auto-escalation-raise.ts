@@ -7,7 +7,7 @@
  */
 import { parentNodePathForUnit, raiseAndLink } from "@puda/ai-signoff";
 import { getClient } from "../db";
-import { auditRaise } from "../ai-signoff-audit";
+import { auditRaise } from "../ai-signoff";
 
 export const SLA_REQUESTER = "system:dopams:sla-scheduler";
 

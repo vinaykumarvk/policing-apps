@@ -1,5 +1,5 @@
 import { FastifyInstance } from "fastify";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import {
   listDossiers,
   getDossier,

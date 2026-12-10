@@ -5,7 +5,7 @@ import { ForensicTransactionManager } from "./txn-manager";
 import { ForensicAuditWriter } from "./audit-writer";
 import { ForensicTaskManager } from "./task-manager";
 import { ForensicAssignTaskHandler, ForensicNotifyHandler } from "./action-handlers";
-import { logError, logInfo, logWarn } from "../logger";
+import { logError, logInfo, logWarn } from "@puda/api-core";
 
 const logger: EngineLogger = {
   info: (msg, ctx) => logInfo(msg, ctx),

@@ -6,11 +6,9 @@ import compress from "@fastify/compress";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { registerAuthMiddleware, registerMfaEnforcement } from "./middleware/auth";
 import { registerForensicPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff-audit";
-import { setLogContext } from "./log-context";
+import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerCaseRoutes } from "./routes/case.routes";
 import { registerEvidenceRoutes } from "./routes/evidence.routes";
@@ -40,9 +38,24 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerStepUpEnforcement, registerHealthRoutes, type StepUpRule } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
+
+/**
+ * Forensic routes that require a step-up (ADR-006 D-P1-5) before execution: DELETE evidence, admin endpoints,
+ * redaction-profile deletion, data-lifecycle actions. Enforced by api-core registerStepUpEnforcement (D-P3-2).
+ */
+const MFA_REQUIRED_PATTERNS: StepUpRule[] = [
+  { method: "DELETE", pattern: /^\/api\/v1\/evidence\//, actionType: "evidence_delete" },
+  // Report PUBLISH is checked inside the publish transaction (routes/report.routes.ts publishWithStepUp).
+  { method: "POST", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
+  { method: "PUT", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
+  { method: "PATCH", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
+  { method: "DELETE", pattern: /^\/api\/v1\/admin\//, actionType: "admin_action" },
+  { method: "DELETE", pattern: /^\/api\/v1\/redaction-profiles\//, actionType: "config_change" },
+  { method: "POST", pattern: /^\/api\/v1\/data-lifecycle\//, actionType: "purge_approve" },
+];
 
 export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
@@ -188,8 +201,10 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // SU-DELEGATION-TOKEN createDelegationAuth (FR-012 §4.10): a platform delegation token is a credential on
   // /api/v1/ai-outputs* only and is verified BEFORE the access-token middleware (which then skips that request).
   registerForensicDelegationAuth(app);
-  registerAuthMiddleware(app);
-  registerMfaEnforcement(app);
+  // ADR-006 D-P3-2: platform access tokens only (aud "forensic", pp_at_forensic cookie or Bearer); /health and /ready
+  // public; D-P1-8 username-mapped actors. Then step-up (D-P1-5) on the forensic privileged routes.
+  registerPlatformAuth(app, { audience: "forensic", queryFn: query });
+  registerStepUpEnforcement(app, MFA_REQUIRED_PATTERNS);
   registerForensicPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -204,23 +219,13 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
     if (duration > 1000) {
-      const { logWarn } = await import("./logger");
+      const { logWarn } = await import("@puda/api-core");
       logWarn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });
 
-  app.get("/health", async () => ({ status: "ok" }));
-
-  app.get("/ready", async (_request, reply) => {
-    try {
-      const { query: dbQuery } = await import("./db");
-      await dbQuery("SELECT 1");
-      return { status: "ok" };
-    } catch {
-      reply.code(503);
-      return { status: "degraded", reason: "database_unreachable" };
-    }
-  });
+  // ADR-006 D-P3-3: /health and /ready (DB check) from api-core
+  registerHealthRoutes(app, { dbQuery: () => query("SELECT 1") });
 
   await registerAuthRoutes(app);
   await registerCaseRoutes(app);

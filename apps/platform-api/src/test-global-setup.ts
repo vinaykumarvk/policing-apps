@@ -1,6 +1,6 @@
 /**
  * vitest globalSetup (TH-DB-READY pattern, LLD FR-008-tests "Setup"): a FRESH local kavach-db:pg15 container per test
- * run, database `policing_platform` built by runPlatformMigrations (001-006, seedHierarchy, syncAppRegistry) and used
+ * run, database `policing_platform` built by the api-core driver with src/migration-manifest.ts (migrations, seedHierarchy, syncAppRegistry) and used
  * as a TEMPLATE — every DB test file clones its own database from it (CREATE DATABASE … TEMPLATE), so files never
  * share rows. The container is removed at teardown.
  *
@@ -76,8 +76,9 @@ export default async function setup({ provide }: GlobalSetupContext): Promise<()
     await c.end();
     const pool = new Pool({ connectionString: admin(TEMPLATE_DB), max: 2 });
     try {
-      const { runPlatformMigrations } = await import("./migrate-runner");
-      await runPlatformMigrations(pool, { log: () => undefined });
+      const { runMigrationManifest } = await import("../../../packages/api-core/src/migrations/manifest");
+      const { migrationManifest } = await import("./migration-manifest");
+      await runMigrationManifest(pool, migrationManifest, { log: () => undefined });
     } finally {
       await pool.end();
     }

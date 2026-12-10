@@ -236,8 +236,9 @@ jobs:
         run: node --test scripts/__tests__/check-platform-conformance.test.mjs
 
       # ADR-006 P1-08 identity gate: a domain that regains a local login, session or token fails the build.
-      - name: ADR-006 conformance enforce (single sign-on, no local login or token)
-        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN --services dopams,forensic,social-media,kavach
+      # ADR-006 P3-03 (D-P3-3): CF-HEALTH joins the gate — probes come from api-core registerHealthRoutes.
+      - name: ADR-006 conformance enforce (single sign-on, no local login or token, chassis health)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN,CF-HEALTH --services dopams,forensic,social-media,kavach,identity-postings
 
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs

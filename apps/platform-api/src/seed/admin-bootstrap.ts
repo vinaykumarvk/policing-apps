@@ -1,98 +1,18 @@
-// Applies platform migrations in order, then seeds the AP hierarchy (LLD FR-008 §4) and synchronises
-// platform.app_registry from code (§6.4), then bootstraps the initial admin user when the user table is empty.
-// Bootstrap credentials arrive via environment (Secret Manager in cloud) and are never logged.
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+// Platform admin bootstrap and demo users: the bootstrap hooks of the platform-api migration manifest
+// (src/migration-manifest.ts; ADR-006 Phase 3 D-P3-4 — formerly the tail of src/migrate-runner.ts). The api-core
+// migration entry point runs them after the migrations and seeds, in this order: bootstrapAdmin, ensureDemoAdmin,
+// ensureDemoScopedUsers. Bootstrap credentials arrive via environment (Secret Manager in cloud) and are never logged.
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
-import { generateTotpSecret, hashPassword } from "./auth/crypto";
-import { findRoleTemplate } from "./auth/role-templates";
-import { seedHierarchy, type SeedHierarchyOptions } from "./seed/hierarchy-seed";
-import { syncAppRegistry } from "./seed/app-registry-sync";
-
-function migrationsDir(): string {
-  // Compiled layout: dist/apps/platform-api/src/migrate-runner.js with SQL at
-  // dist/apps/platform-api/src/migrations (copied by the Docker build).
-  return process.env.MIGRATIONS_DIR ?? join(__dirname, "migrations");
-}
-
-export interface PlatformMigrationOptions {
-  migrationsDir?: string;
-  seed?: SeedHierarchyOptions;
-  log?: (m: string) => void;
-}
-
-/**
- * Migrations 001…006 (each once, one transaction per file), then seedHierarchy and syncAppRegistry (both idempotent,
- * one transaction each). Any failure throws: the CLI exits non-zero. Returns the files applied in this run.
- */
-export async function runPlatformMigrations(pool: Pool, options: PlatformMigrationOptions = {}): Promise<string[]> {
-  const log = options.log ?? ((m: string) => console.log(m));
-  const applied: string[] = [];
-  await pool.query("CREATE SCHEMA IF NOT EXISTS platform");
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS platform.schema_migrations (
-      filename TEXT PRIMARY KEY,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `);
-
-  const dir = options.migrationsDir ?? migrationsDir();
-  const files = readdirSync(dir)
-    .filter((file) => file.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    const done = await pool.query("SELECT 1 FROM platform.schema_migrations WHERE filename = $1", [
-      file,
-    ]);
-    if (done.rowCount) {
-      continue;
-    }
-    const sql = readFileSync(join(dir, file), "utf8");
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query(sql);
-      await client.query("INSERT INTO platform.schema_migrations (filename) VALUES ($1)", [file]);
-      await client.query("COMMIT");
-      applied.push(file);
-      log(`migrate-runner: applied ${file}`);
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  await seedHierarchy(pool, { log, ...options.seed });
-  await syncAppRegistry(pool, { log });
-  return applied;
-}
-
-async function main(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.log("migrate-runner: DATABASE_URL not set, skipping migrations");
-    return;
-  }
-  const pool = new Pool({ connectionString: databaseUrl, max: 2 });
-  try {
-    await runPlatformMigrations(pool);
-    await bootstrapAdmin(pool);
-    await ensureDemoAdmin(pool);
-    await ensureDemoScopedUsers(pool);
-  } finally {
-    await pool.end();
-  }
-}
+import type { Pool } from "pg";
+import { generateTotpSecret, hashPassword } from "../auth/crypto";
+import { findRoleTemplate } from "../auth/role-templates";
 
 // DEMO MODE ONLY: one properly-scoped user per domain persona, built verbatim
 // from the role templates so each PASSES the real (un-overridden) per-app launch
 // entitlement check. Because the ABAC org check is an exact match, no single user
 // can launch every app — this is the correct security model: a forensic analyst
 // launches Forensic, an intelligence analyst launches Social Media, etc.
-async function ensureDemoScopedUsers(pool: Pool): Promise<void> {
+export async function ensureDemoScopedUsers(pool: Pool): Promise<void> {
   const password = process.env.PLATFORM_DEMO_ADMIN_PASSWORD;
   if (!password) {
     return;
@@ -167,7 +87,7 @@ async function ensureScopedUser(
   }
 }
 
-async function ensureDemoAdmin(pool: Pool): Promise<void> {
+export async function ensureDemoAdmin(pool: Pool): Promise<void> {
   // DEMO MODE ONLY: creates a well-known "admin" account with the password
   // from PLATFORM_DEMO_ADMIN_PASSWORD (state pilot profile + user:manage).
   // One admin per state: admin (Punjab), admin-kerala, admin-telangana.
@@ -267,7 +187,7 @@ async function ensureDemoAdminUser(
   }
 }
 
-async function bootstrapAdmin(pool: Pool): Promise<void> {
+export async function bootstrapAdmin(pool: Pool): Promise<void> {
   const password = process.env.PLATFORM_ADMIN_BOOTSTRAP_PASSWORD;
   const totpSecret = process.env.PLATFORM_ADMIN_TOTP_SECRET;
   if (!password || !totpSecret) {
@@ -363,11 +283,4 @@ async function ensureAdminUserManage(pool: Pool): Promise<void> {
   if (result.rowCount) {
     console.log("migrate-runner: granted user:manage to bootstrap admin");
   }
-}
-
-if (require.main === module) {
-  main().catch((error) => {
-    console.error("migrate-runner: failed", error instanceof Error ? error.message : error);
-    process.exit(1);
-  });
 }

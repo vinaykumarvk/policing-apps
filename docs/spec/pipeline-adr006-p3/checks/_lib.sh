@@ -25,7 +25,14 @@ assert(){ node "$PIPE/checks/_assert.mjs" "$@" || fail=1; }
 # A workspace keeps typecheck and its full vitest suite green (G-P3-004).
 ws_green(){ local w; for w in "$@"; do
   run "$w typecheck" npm --workspace "$w" run -s typecheck
-  run "$w vitest (full suite)" npm --workspace "$w" run -s test
+  # One re-run of a RED full suite (operator amendment: load flakes after image builds / other suites, seen in P2 and
+  # P3-02 — each green alone). A retry pass is printed with the first run's failing tests; a second RED stays RED.
+  if npm --workspace "$w" run -s test >"$TMPD/out" 2>&1; then grn "$w vitest (full suite)"
+  else
+    local first; first="$(grep -E '^ *(FAIL|×) ' "$TMPD/out" | head -4 | tr -s ' ' | tr '\n' ';')"
+    if npm --workspace "$w" run -s test >"$TMPD/out" 2>&1; then grn "$w vitest (full suite) GREEN on retry — FLAKY first run: ${first:-see log}"
+    else red "$w vitest (full suite)"; tail -20 "$TMPD/out" | sed 's/^/       /'; fi
+  fi
   if grep -q "DB-backed tests will skip" "$TMPD/out" 2>/dev/null; then red "$w ran without its test database (DB-backed tests skipped)"; fi
 done; return $fail; }
 ws_build(){ local w; for w in "$@"; do run "$w build" npm --workspace "$w" run -s build; done; }

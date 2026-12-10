@@ -9,7 +9,7 @@
  */
 
 import { query } from "../db";
-import { logInfo, logWarn, logError } from "../logger";
+import { logInfo, logWarn, logError } from "@puda/api-core";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 

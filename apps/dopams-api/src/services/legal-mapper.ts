@@ -1,6 +1,6 @@
 import { raiseAndLink } from "@puda/ai-signoff";
 import { getClient, query } from "../db";
-import { entityNodePath, legalSuggestionPayload } from "../ai-signoff-registry";
+import { entityNodePath, legalSuggestionPayload } from "../ai-signoff-handlers";
 import { legalEntityType, lockLegalMappingKey } from "./legal-manual-mapping";
 
 /** Every stored alias of a legal-mapping entity type (rows written before P12-R2 may carry any of them). */
