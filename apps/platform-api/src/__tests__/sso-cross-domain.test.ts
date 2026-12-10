@@ -18,6 +18,7 @@ import {
   type AccessTokenClaims,
   type JwksResolver,
 } from "../../../../packages/authz/src";
+import { platformSubToActorId } from "../../../../packages/api-core/src/auth/platform-token-auth";
 import { generateTestKeyPair, publicKeysJson, type TestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
 import type { AppRoleStore } from "../auth/app-role-store";
 import { createAuthGateway, type AuthGateway } from "../auth/gateway";
@@ -74,6 +75,8 @@ type Domain = (typeof DOMAINS)[number];
 
 const USERNAME = "forensic_analyst";
 const USER_ID = `user-${USERNAME}`;
+/** The domain actor id the username-mapped upsert inserts for USER_ID (api-core platformSubToActorId). */
+const ACTOR_ID = platformSubToActorId(USER_ID);
 
 /** Platform-held roles (D-P1-4): the officer holds a role in each of the four domains. */
 const ROLES: Record<Domain, string[]> = {
@@ -234,8 +237,10 @@ describe("one platform sign-in reaches dopams, forensic, social-media and kavach
         expect(body.username).toBe(claims.kavach.preferred_username);
         expect(body.roles).toEqual(ROLES.kavach);
       } else {
-        // D-P1-8 on an empty actor directory: the actor is inserted with user_id = sub.
-        expect(body.user).toMatchObject({ userId: USER_ID, username: USERNAME, sid: claims[audience].sid, roles: ROLES[audience] });
+        // D-P1-8 on an empty actor directory: the actor is inserted with user_id = platformSubToActorId(sub) (hotfix
+        // 3617062: user_account.user_id is a UUID column; a non-UUID sub maps to a stable v5 UUID).
+        expect(body.user).toMatchObject({ userId: ACTOR_ID, username: USERNAME, sid: claims[audience].sid, roles: ROLES[audience] });
+        expect(ACTOR_ID).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       }
       expect(claims[audience].preferred_username).toBe(USERNAME);
     }

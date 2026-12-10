@@ -75,3 +75,11 @@ deleted migrate-runner/scripts/migrate copies; the test mocks every domain `db` 
 3. Accept P3-04 as GREEN on the remaining evidence and fix the test before P3-06 (whose aggregate re-runs p3-04).
 
 P3-04 work itself is committed with this entry.
+
+**Resolved 2026-12-10** within P3-04 (files_expected lists "kavach/platform tests"), option 1. The expectation in
+`apps/platform-api/src/__tests__/sso-cross-domain.test.ts` now asserts the hotfix contract exactly:
+`userId = platformSubToActorId(sub)` (ACTOR_ID, also asserted to be a UUID); the sub is still asserted on every token
+(`[...subs]` = [USER_ID]). The failing audience was the first domain in the loop (all three domains use
+usernameMappedUpsertActor). File alone: Tests 1 passed (1). Re-run of `bash docs/spec/pipeline-adr006-p3/checks/p3-04.sh`:
+`== GREEN — P3-04 exit-criteria met ==` (schema parity verify GREEN, image GREEN; platform-api full suite ok;
+social-media GREEN on retry, the known crud.test.ts GET /api/v1/cases load flake from B-P3-02-1).
