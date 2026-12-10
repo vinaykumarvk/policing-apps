@@ -39,7 +39,14 @@ if [ -n "$EDGE_URL" ]; then
     grn "Playwright one-URL journey green"
   else red "Playwright one-URL journey failed"; tail -30 "$TMPD/pw.log" | sed 's/^/       /'; fi
   for c in $(docker ps --format '{{.Names}}' | grep -E 'one-url.*(dopams|forensic|social|kavach|platform)-api' ); do
-    docker logs "$c" 2>&1 | grep -qE "migrate-runner|scripts/migrate" && red "$c log mentions a per-app migration runner" || grn "$c started without a per-app migration runner"
+    # Capture first: `docker logs | grep -q` under pipefail turns a match into SIGPIPE (141) and so into a false GREEN.
+    # The api-core driver keeps the "migrate-runner: " log prefix for platform-api, so match the old files, not the label.
+    cmd="$(docker inspect --format '{{json .Config.Cmd}}' "$c" 2>/dev/null || true)"
+    lg="$(docker logs "$c" 2>&1 || true)"
+    if [[ "$cmd" != *"api-core/"*"migrations/cli.js"* ]]; then red "$c command does not run the api-core migration driver: $cmd"
+    elif [[ "$cmd" == *migrate-runner.js* || "$cmd" == *scripts/migrate* ]]; then red "$c command runs a per-app migration runner: $cmd"
+    elif grep -qE "migrate-runner\.(js|ts)|scripts/migrate\.(js|ts)" <<<"$lg"; then red "$c log mentions a per-app migration runner file"
+    else grn "$c started through the api-core migration driver (no per-app runner)"; fi
   done
 fi
 teardown
