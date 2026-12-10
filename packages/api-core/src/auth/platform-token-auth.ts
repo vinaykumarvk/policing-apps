@@ -13,6 +13,7 @@
 //                 result is cached per process for 5 minutes. Upsert failure -> 503 AUTH_STATE_UNAVAILABLE.
 //   JWKS          createJwksResolver (PLATFORM_TOKEN_PUBLIC_KEYS or PLATFORM_TOKEN_JWKS_URL); with NODE_ENV=production
 //                 a missing JWKS throws at creation (the service refuses to start).
+import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   accessTokenCookieName,
@@ -103,6 +104,27 @@ export const ACTOR_RENAME_SQL =
 
 const UNIQUE_VIOLATION = "23505";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** RFC 4122 namespace for platform subs that carry no UUID (fixed; changing it would re-map every such actor). */
+const PLATFORM_SUB_NAMESPACE = "6f1c2a7e-0d4b-5c3e-9a61-2b8f4d7e9c10";
+
+/**
+ * Local user_account.user_id (a UUID column) for a platform sub. The platform issues subs as `user-<uuid>`, which
+ * Postgres refuses as a UUID (22P02 → 503 AUTH_STATE_UNAVAILABLE on first sight). A bare UUID is kept, `user-<uuid>`
+ * becomes its UUID, and any other sub maps to a stable name-based UUID v5, so the same sub always yields the same id.
+ */
+export function platformSubToActorId(sub: string): string {
+  if (UUID_RE.test(sub)) return sub.toLowerCase();
+  const m = /^user-(.+)$/i.exec(sub);
+  if (m && UUID_RE.test(m[1])) return m[1].toLowerCase();
+  const ns = Buffer.from(PLATFORM_SUB_NAMESPACE.replace(/-/g, ""), "hex");
+  const h = createHash("sha1").update(ns).update(sub, "utf8").digest();
+  h[6] = (h[6] & 0x0f) | 0x50;
+  h[8] = (h[8] & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+}
+
 function actorRecord(row: { user_id: string; user_type?: string | null; unit_id?: string | null }): PlatformActorRecord {
   return { userId: row.user_id, userType: row.user_type ?? null, unitId: row.unit_id ?? null };
 }
@@ -119,14 +141,15 @@ export const usernameMappedUpsertActor: UpsertActorFn = async (actor, queryFn) =
   const existing = await byName();
   if (existing) return actorRecord(existing);
 
-  const inserted = (await queryFn(ACTOR_INSERT_SQL, [actor.userId, actor.username])).rows?.[0];
+  const localId = platformSubToActorId(actor.userId);
+  const inserted = (await queryFn(ACTOR_INSERT_SQL, [localId, actor.username])).rows?.[0];
   if (inserted) return actorRecord(inserted);
 
   // Nothing inserted: either another request inserted the username first, or the sub's row has another username.
   const raced = await byName();
   if (raced) return actorRecord(raced);
   try {
-    const renamed = (await queryFn(ACTOR_RENAME_SQL, [actor.userId, actor.username])).rows?.[0];
+    const renamed = (await queryFn(ACTOR_RENAME_SQL, [localId, actor.username])).rows?.[0];
     if (renamed) return actorRecord(renamed);
   } catch (err) {
     if ((err as { code?: string })?.code !== UNIQUE_VIOLATION) throw err;

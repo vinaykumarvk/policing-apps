@@ -48,6 +48,7 @@ export {
   platformJwksFromEnv,
   defaultUpsertActor,
   usernameMappedUpsertActor,
+  platformSubToActorId,
   DEFAULT_ACTOR_UPSERT_SQL,
   ACTOR_BY_USERNAME_SQL,
   ACTOR_INSERT_SQL,

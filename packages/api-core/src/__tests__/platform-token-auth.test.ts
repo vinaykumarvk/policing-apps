@@ -481,6 +481,25 @@ describe("usernameMappedUpsertActor (D-P1-8)", () => {
     expect(rec).toMatchObject({ userId: LOCAL_ID });
   });
 
+  it("a platform sub of the form user-<uuid> inserts its UUID (user_account.user_id is a UUID column)", async () => {
+    const d = fakeDirectory([]);
+    const uuid = "22222222-2222-4222-8222-222222222222";
+    const rec = await core.usernameMappedUpsertActor({ userId: `user-${uuid}`, username: "fresh.officer" }, d.queryFn);
+    expect(rec).toMatchObject({ userId: uuid });
+    expect(d.rows).toEqual([{ user_id: uuid, username: "fresh.officer", user_type: null, unit_id: null }]);
+  });
+
+  it("platformSubToActorId: UUID kept, user-<uuid> stripped, anything else a stable v5 UUID", () => {
+    const re = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(core.platformSubToActorId(SUB)).toBe(SUB);
+    expect(core.platformSubToActorId("user-ABCDEF01-2345-4678-9abc-def012345678")).toBe("abcdef01-2345-4678-9abc-def012345678");
+    const a = core.platformSubToActorId("legacy-admin");
+    expect(a).toMatch(re);
+    expect(core.platformSubToActorId("legacy-admin")).toBe(a);
+    expect(core.platformSubToActorId("legacy-admin2")).not.toBe(a);
+    expect(core.platformSubToActorId("user-not-a-uuid")).toMatch(re);
+  });
+
   it("request.authUser.userId is the mapped local actor; username and roles still come from the token", async () => {
     const d = fakeDirectory([{ user_id: LOCAL_ID, username: "test.officer", user_type: "OFFICER", unit_id: null }]);
     const { app } = await build({ queryFn: d.queryFn as never, upsertActor: core.usernameMappedUpsertActor });
