@@ -10,11 +10,15 @@
 import type { PoolClient } from "pg";
 import {
   SignoffError,
+  TRANSITION_FAILURE_POLICIES,
   dbContentHash,
   lazyRaiseRequester,
+  localActor,
   nodePathForUnit,
   raiseOutput,
   signoffError,
+  transitionOrThrow,
+  type LocalActor,
   type LegacyStateHandler,
   type LegacyStateRegistry,
 } from "@puda/ai-signoff";
@@ -25,32 +29,14 @@ const APP = "social-media" as const;
 const MODEL_REF = "legacy:social-media";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface LocalActor {
-  userId: string;
-  roles: string[];
-}
-
-/** The signer's local account (by platform username, LLD FR-012 D-1) and its role keys (workflow guards). */
-export async function localActor(client: Pick<PoolClient, "query">, username: string): Promise<LocalActor> {
-  const r = await client.query(
-    `SELECT u.user_id, COALESCE(array_agg(r.role_key) FILTER (WHERE r.role_key IS NOT NULL), '{}') AS roles
-       FROM user_account u LEFT JOIN user_role ur ON ur.user_id = u.user_id LEFT JOIN role r ON r.role_id = ur.role_id
-      WHERE lower(u.username) = lower($1) AND u.is_active IS NOT FALSE
-      GROUP BY u.user_id LIMIT 1`,
-    [username],
-  );
-  if (!r.rows[0]) throw signoffError("FORBIDDEN", "No local account for the signer");
-  return { userId: r.rows[0].user_id, roles: r.rows[0].roles as string[] };
-}
-
-const P0001_PREFIX = /^(AI_GATE_[A-Z_]+|AI_SIGNOFF_[A-Z_]+|AUDIT_APPEND_ONLY)\b/;
+/** The signer's local account (by platform username, case-insensitive, LLD FR-012 D-1) and its role keys. */
+const signerActor = (client: Pick<PoolClient, "query">, username: string): Promise<LocalActor> => localActor(client, username, { caseInsensitive: true });
 
 /**
- * executeTransition on the sign-off client (one transaction with the sign-off). The engine reports failures as
- * results: gate / sign-off trigger messages are re-thrown as P0001 (mapped by SU-DB-ERROR-MAPPER), engine codes as
- * their taxonomy codes; the caller's transaction then rolls back.
+ * executeTransition on the sign-off client (one transaction with the sign-off); gate / sign-off trigger messages are
+ * re-thrown as P0001, engine codes as their taxonomy codes (gate-aware failure policy).
  */
-export async function transitionOrThrow(
+async function smTransition(
   client: PoolClient,
   entityId: string,
   entityType: "sm_alert" | "sm_report",
@@ -58,14 +44,7 @@ export async function transitionOrThrow(
   actor: LocalActor,
   remarks?: string,
 ): Promise<string> {
-  const res = await executeTransition(entityId, entityType, transitionId, actor.userId, "OFFICER", actor.roles, remarks, undefined, client);
-  if (res.success) return res.newStateId as string;
-  const err = res.error ?? "TRANSITION_FAILED";
-  if (P0001_PREFIX.test(err)) throw Object.assign(new Error(err), { code: "P0001" });
-  if (err === "ENTITY_NOT_FOUND") throw signoffError("NOT_FOUND");
-  if (err === "TRANSITION_NOT_FOUND" || err === "INVALID_STATE") throw signoffError(err);
-  if (/GUARD|ROLE|ACTOR/.test(err)) throw signoffError("FORBIDDEN", "Your role may not perform this transition");
-  throw new SignoffError("CONFLICT", 409, "The transition could not be applied");
+  return (await transitionOrThrow(executeTransition, client, { entityId, entityType, transitionId, actor, remarks }, TRANSITION_FAILURE_POLICIES.gateAware)) as string;
 }
 
 /** Node of an entity of the polymorphic legal_mapping / classification_result rows (gate ai_gate_entity_unit). */
@@ -157,7 +136,7 @@ const legalMappingHandler: LegacyStateHandler = {
     return raiseLegalSuggestion(client, pk, await lazyRaiseRequester(client, APP, `legal_mapping:${pk}`));
   },
   async apply(client, pk, outcome, ctx) {
-    const actor = await localActor(client, ctx.signer.userId);
+    const actor = await signerActor(client, ctx.signer.userId);
     if (outcome === "REJECTED") {
       const r = await client.query(
         `UPDATE legal_mapping SET reviewer_status = 'REJECTED', reviewed_by = $2::uuid, reviewed_at = NOW(),
@@ -238,11 +217,11 @@ const classificationHandler: LegacyStateHandler = {
         [pk],
       );
       if (!open.rows[0]) return {};
-      const rejector = await localActor(client, ctx.signer.userId);
+      const rejector = await signerActor(client, ctx.signer.userId);
       const dismissed = await resolveDraftAlerts(client, pk, "REJECTED", rejector.userId, ctx.basis);
       return { classification_id: pk, dismissedAlertIds: dismissed };
     }
-    const actor = await localActor(client, ctx.signer.userId);
+    const actor = await signerActor(client, ctx.signer.userId);
     const r = await client.query(
       `UPDATE classification_result SET ai_output_id = $2::uuid, review_status = 'REVIEWED', reviewed_by = $3::uuid, reviewed_at = NOW(),
               updated_at = NOW()
@@ -309,10 +288,10 @@ const reportInstanceHandler: LegacyStateHandler = {
     return outputId;
   },
   async apply(client, pk, outcome, ctx) {
-    const actor = await localActor(client, ctx.signer.userId);
+    const actor = await signerActor(client, ctx.signer.userId);
     const remarks = typeof ctx.extra?.remarks === "string" ? ctx.extra.remarks : undefined;
     if (outcome === "REJECTED") {
-      const newState = await transitionOrThrow(client, pk, "sm_report", "REJECT", actor, remarks);
+      const newState = await smTransition(client, pk, "sm_report", "REJECT", actor, remarks);
       return { report_id: pk, state_id: newState };
     }
     // one statement: the gated approval stamp that also (re)binds the link (§4.3)
@@ -321,7 +300,7 @@ const reportInstanceHandler: LegacyStateHandler = {
       ctx.outputId,
       actor.userId,
     ]);
-    const newState = await transitionOrThrow(client, pk, "sm_report", "APPROVE", actor, remarks);
+    const newState = await smTransition(client, pk, "sm_report", "APPROVE", actor, remarks);
     return { report_id: pk, state_id: newState, approved_by: actor.userId, ai_output_id: ctx.outputId };
   },
 };
@@ -371,7 +350,7 @@ const smAlertHandler: LegacyStateHandler = {
     return raiseAlertEscalation(client, pk, await lazyRaiseRequester(client, APP, `sm_alert:${pk}`), row.escalation_reason ?? null);
   },
   async apply(client, pk, outcome, ctx) {
-    const actor = await localActor(client, ctx.signer.userId);
+    const actor = await signerActor(client, ctx.signer.userId);
     const transitionId = typeof ctx.extra?.transitionId === "string" ? ctx.extra.transitionId : null;
     const remarks = typeof ctx.extra?.remarks === "string" ? ctx.extra.remarks : undefined;
     if (outcome === "REJECTED") {
@@ -395,7 +374,7 @@ const smAlertHandler: LegacyStateHandler = {
           WHERE alert_id = $1::uuid`,
         [pk, ctx.outputId, actor.userId],
       );
-      const newState = await transitionOrThrow(client, pk, "sm_alert", transitionId, actor, remarks);
+      const newState = await smTransition(client, pk, "sm_alert", transitionId, actor, remarks);
       return { alert_id: pk, state_id: newState, ai_output_id: ctx.outputId };
     }
     // S-3 approve: unit moves to the parent, level + 1, ESCALATED — and the link (re)binds in the same statement

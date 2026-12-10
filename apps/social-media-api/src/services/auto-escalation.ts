@@ -1,6 +1,6 @@
 import { pool, query } from "../db";
 import { logInfo, logWarn } from "@puda/api-core";
-import { raiseAlertEscalation } from "../ai-signoff-registry";
+import { raiseAlertEscalation } from "../ai-signoff-handlers";
 
 /**
  * Escalation sources (FR-012-legacy §5 S-1/S-2/S-5, §11 decision 4, CAV-C03a; sm_alert.escalation_source, one-way while

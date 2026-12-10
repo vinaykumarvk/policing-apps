@@ -9,10 +9,13 @@
  */
 import type { PoolClient } from "pg";
 import {
+  TRANSITION_FAILURE_POLICIES,
   dbContentHash,
   lazyRaiseRequester,
+  localActor,
   raiseAndLink,
   signoffError,
+  transitionOrThrow,
   type LegacyStateHandler,
   type LegacyStateRegistry,
 } from "@puda/ai-signoff";
@@ -38,37 +41,7 @@ export function findingOutputType(findingType: string | null | undefined): "SUSP
   return SUSPECT_LINK_FINDING_TYPES.includes(String(findingType ?? "").toUpperCase()) ? "SUSPECT_LINK" : "RISK_FLAG";
 }
 
-/** Local account (id + role keys) of the signer's platform username — the workflow guards and stamps use local ids. */
-export async function localActor(client: Pick<PoolClient, "query">, username: string): Promise<{ userId: string; roles: string[] }> {
-  const r = await client.query(
-    `SELECT u.user_id, COALESCE(array_agg(r.role_key) FILTER (WHERE r.role_key IS NOT NULL), '{}') AS roles
-       FROM user_account u LEFT JOIN user_role ur ON ur.user_id = u.user_id LEFT JOIN role r ON r.role_id = ur.role_id
-      WHERE u.username = $1 AND u.is_active IS NOT FALSE GROUP BY u.user_id LIMIT 1`,
-    [username],
-  );
-  if (!r.rows[0]) throw signoffError("FORBIDDEN", "No local account for the signer");
-  return { userId: r.rows[0].user_id, roles: r.rows[0].roles as string[] };
-}
-
-/** Workflow result → taxonomy error (thrown inside the sign-off transaction, so everything rolls back). */
-function transitionFailure(error: string | undefined): Error {
-  switch (error) {
-    case "TRANSITION_NOT_FOUND":
-      return signoffError("TRANSITION_NOT_FOUND", "Transition not found");
-    case "INVALID_STATE":
-      return signoffError("INVALID_STATE", "Transition is not allowed from the current state");
-    case "ENTITY_NOT_FOUND":
-      return signoffError("NOT_FOUND", "Not found");
-    case "GUARD_FAILED":
-    case "UNAUTHORIZED_ROLE":
-    case "UNAUTHORIZED_ACTOR_TYPE":
-    case "FORBIDDEN":
-      return signoffError("FORBIDDEN", "Your role may not perform this transition");
-    default:
-      return signoffError("CONFLICT", "Transition failed");
-  }
-}
-
+/** Workflow transition on the sign-off client, as the signer's local account (fixed-message failure policy). */
 async function transition(
   client: PoolClient,
   entityId: string,
@@ -79,9 +52,7 @@ async function transition(
 ): Promise<string | undefined> {
   if (typeof transitionId !== "string" || transitionId.length === 0) throw signoffError("VALIDATION_ERROR", "transitionId is required");
   const actor = await localActor(client, signerUsername);
-  const res = await executeTransition(entityId, entityType, transitionId, actor.userId, "OFFICER", actor.roles, remarks, undefined, client);
-  if (!res.success) throw transitionFailure(res.error);
-  return res.newStateId;
+  return transitionOrThrow(executeTransition, client, { entityId, entityType, transitionId, actor, remarks }, TRANSITION_FAILURE_POLICIES.fixedMessages);
 }
 
 const unitPathSql = (unitExpr: string) => `COALESCE(ai_gate_unit_path(${unitExpr})::text, 'ap')`;

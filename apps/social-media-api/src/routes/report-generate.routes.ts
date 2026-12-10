@@ -5,12 +5,12 @@
  * POST /api/v1/reports/generate/pdf  — convert markdown to PDF
  */
 import { FastifyInstance } from "fastify";
+import { sendGateError } from "@puda/ai-signoff";
 import { query } from "../db";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";
 import { raiseGeneratedDraft } from "../services/report-ai-draft";
-import { sendGateError } from "../ai-signoff-audit";
 import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { REPORT_PDF_MAX_MARKDOWN, REPORT_PDF_ROLES, renderGatedReportPdf, reportPdfRateLimit } from "../services/report-pdf-gate";
 

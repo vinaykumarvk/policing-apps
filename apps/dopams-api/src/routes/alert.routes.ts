@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision, type SignoffBody } from "@puda/ai-signoff";
-import { legacyDeps } from "../ai-signoff-audit";
+import { legacyDeps } from "../ai-signoff";
 import { query } from "../db";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";

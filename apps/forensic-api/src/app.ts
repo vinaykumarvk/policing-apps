@@ -8,7 +8,7 @@ import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import { registerForensicPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff-audit";
+import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerCaseRoutes } from "./routes/case.routes";
 import { registerEvidenceRoutes } from "./routes/evidence.routes";

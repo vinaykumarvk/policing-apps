@@ -5,8 +5,8 @@ import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffRateLimi
 import { suggestStatutes, autoMapEntity, getMappings, getStatutes } from "../services/legal-mapper";
 import { getClient, query } from "../db";
 import { sendError, send404 } from "@puda/api-core";
-import { auditRaise, legacyDeps } from "../ai-signoff-audit";
-import { raiseLegalMappingOutput } from "../ai-signoff-registry";
+import { auditRaise, legacyDeps } from "../ai-signoff";
+import { raiseLegalMappingOutput } from "../ai-signoff-handlers";
 
 const MAPPING_PARAMS = {
   type: "object",

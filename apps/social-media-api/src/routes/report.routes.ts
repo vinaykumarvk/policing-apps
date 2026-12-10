@@ -10,8 +10,8 @@ import { interpolateTemplate } from "../services/template-interpolator";
 import { getMappings } from "../services/legal-mapper";
 import { dataScope, scopeSlot } from "../scope-filter";
 import { pool } from "../db";
-import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
-import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, signoffError, type SignoffBody, sendGateError } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff";
 import { linkGeneratedDraft } from "../services/report-ai-draft";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);

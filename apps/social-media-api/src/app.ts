@@ -8,7 +8,7 @@ import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import { registerSocialMediaPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff-audit";
+import { registerSmAiSignoff, registerSmDelegationAuth } from "./ai-signoff";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerAlertRoutes } from "./routes/alert.routes";
 import { registerContentRoutes } from "./routes/content.routes";

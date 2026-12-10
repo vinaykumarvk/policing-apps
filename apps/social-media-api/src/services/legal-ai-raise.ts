@@ -4,7 +4,7 @@
  * link run in ONE transaction (pattern A).
  */
 import { pool } from "../db";
-import { raiseLegalSuggestion } from "../ai-signoff-registry";
+import { raiseLegalSuggestion } from "../ai-signoff-handlers";
 import { lockLegalMappingKey } from "./legal-manual-mapping";
 
 export const LEGAL_MAPPER_REQUESTER = "system:social-media:legal-mapper";

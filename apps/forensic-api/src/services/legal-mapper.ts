@@ -83,7 +83,7 @@ export async function getMappings(entityType: string, entityId: string): Promise
 }
 
 // confirmMapping was removed in P12 (FR-012-legacy §5 F-1): confirming is a sign-off — PATCH /legal/mappings/:id/confirm
-// is a thin wrapper over signOffAndApply and the registry (ai-signoff-registry.ts) writes the confirmed state.
+// is a thin wrapper over signOffAndApply and the registry (ai-signoff-handlers.ts) writes the confirmed state.
 
 // addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).
 

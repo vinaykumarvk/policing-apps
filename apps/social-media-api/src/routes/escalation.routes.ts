@@ -1,9 +1,9 @@
 import { FastifyInstance, FastifyRequest } from "fastify";
 import { query } from "../db";
 import { createRoleGuard, sendError, send404 } from "@puda/api-core";
-import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
+import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody, sendGateError } from "@puda/ai-signoff";
 import { requestEscalationApproval, approveEscalation, rejectEscalation, escalationStateOf } from "../services/auto-escalation";
-import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { legacyDeps } from "../ai-signoff";
 import { refuseIfAiDraft } from "../services/ai-draft-alert";
 
 const requireSupervisor = createRoleGuard(["SUPERVISOR", "PLATFORM_ADMINISTRATOR"]);

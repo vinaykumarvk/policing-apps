@@ -8,7 +8,7 @@ import { FastifyInstance } from "fastify";
 import { createHash } from "node:crypto";
 import { nodePathForUnit, raiseOutput, resolveSignoffPrincipal } from "@puda/ai-signoff";
 import { getClient, query } from "../db";
-import { auditRaise, legacyDeps } from "../ai-signoff-audit";
+import { auditRaise, legacyDeps } from "../ai-signoff";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";

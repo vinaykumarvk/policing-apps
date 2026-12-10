@@ -10,7 +10,7 @@ async function main() {
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
   // FR-012-legacy §4.2 startup check: every trg_gate table needs a registry handler, else exit 1 before listening.
-  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff-audit");
+  const { startupRegistryCheck, auditExpired } = await import("./ai-signoff");
   await startupRegistryCheck();
   let sweep: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.DOPAMS_API_PORT || 8080);

@@ -15,8 +15,8 @@ import type { FastifyRequest } from "fastify";
 import type { PoolClient } from "pg";
 import { raiseOutput, resolveSignoffPrincipal, signoffError } from "@puda/ai-signoff";
 import { pool } from "../db";
-import { reportNode, reportPayload } from "../ai-signoff-registry";
-import { auditRaise, auditRaiseInTx } from "../ai-signoff-audit";
+import { reportNode, reportPayload } from "../ai-signoff-handlers";
+import { auditRaise, auditRaiseInTx } from "../ai-signoff";
 
 const APP = "social-media" as const;
 const MODEL_REF_DEFAULT = "llm:report-generate";

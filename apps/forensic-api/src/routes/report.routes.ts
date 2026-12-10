@@ -7,8 +7,8 @@ import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations"
 import { createRoleGuard, sendError, send404, currentStepUp, isStepUpFresh, sendStepUpRequired } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
-import { auditRaise, legacyDeps } from "../ai-signoff-audit";
-import { raiseReportOutput } from "../ai-signoff-registry";
+import { auditRaise, legacyDeps } from "../ai-signoff";
+import { raiseReportOutput } from "../ai-signoff-handlers";
 
 /** F-7: transitions of an ai_assisted report that are sign-offs (APPROVE ⇔ CONCUR, REJECT ⇔ REJECT). */
 const REPORT_SIGNOFF_TRANSITIONS: Record<string, "approve" | "reject"> = { APPROVE: "approve", REJECT: "reject" };

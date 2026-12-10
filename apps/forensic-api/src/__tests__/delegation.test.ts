@@ -17,7 +17,7 @@ import {
 } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { getClient, query } from "../db";
 import { DB_READY } from "../test-db-ready";
-import { raiseLegalMappingOutput } from "../ai-signoff-registry";
+import { raiseLegalMappingOutput } from "../ai-signoff-handlers";
 import { GNT_DISTRICT, KRS_DISTRICT, expectError, json, newCase, newMapping, setupFr012, type Fr012Ctx } from "./fr012-helpers";
 
 let ctx: Fr012Ctx;

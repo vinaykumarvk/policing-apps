@@ -83,3 +83,26 @@ P3-04 work itself is committed with this entry.
 usernameMappedUpsertActor). File alone: Tests 1 passed (1). Re-run of `bash docs/spec/pipeline-adr006-p3/checks/p3-04.sh`:
 `== GREEN — P3-04 exit-criteria met ==` (schema parity verify GREEN, image GREEN; platform-api full suite ok;
 social-media GREEN on retry, the known crud.test.ts GET /api/v1/cases load flake from B-P3-02-1).
+
+## B-P3-05-1 — frozen catalogue still lists the deleted ai-signoff-registry.ts files (2026-12-10; non-blocking for the P3-05 oracle)
+
+**Conflict in the plan:** D-P3-6 and the P3-05 oracle (`_chassis.mjs copies signoff`, CATS.signoff = `ai-signoff-registry.ts`)
+require that no `apps/*-api/src/ai-signoff-registry.ts` exists. G-P3-001 freezes
+`packages/api-integrations/src/platform-catalogue/**`, and `services.json:55-57` (service `ai-gateway`,
+`origin.refs`) still lists `apps/{dopams,forensic,social-media}-api/src/ai-signoff-registry.ts`.
+
+**Effect:** `packages/api-integrations/src/__tests__/platform-catalogue.services.test.ts:58` ("repo-path origins exist on
+disk") fails: `AssertionError: ai-gateway apps/dopams-api/src/ai-signoff-registry.ts: expected false to be true`
+(`npx vitest run src/__tests__/platform-catalogue.services.test.ts` → Tests 1 failed | 8 passed). No P3 oracle runs the
+api-integrations suite (`grep -rn api-integrations docs/spec/pipeline-adr006-p3/checks/` → only `_lib.sh:8` CAT path).
+`node scripts/check-platform-catalogue.mjs` (frozen_guard) stays OK. The test was neither edited nor skipped (G-P3-004).
+The handlers now live in `apps/*-api/src/ai-signoff-handlers.ts`; the plumbing in `packages/ai-signoff/src/domain.ts`.
+
+Pre-existing, same class: `node --test scripts/__tests__/adr006-inventory.test.mjs` was already RED (5 failing, incl.
+"migrate-runner.ts and ai-signoff-registry.ts are recorded as diverged") after P3-01/P3-04 deleted logger.ts /
+migrate-runner.ts; it re-scans the live tree against the committed Phase 0 inventory.
+
+**Operator options**
+1. A catalogue amendment (operator only) replacing the three refs with `apps/*-api/src/ai-signoff-handlers.ts` (or
+   dropping them in favour of `packages/ai-signoff`), with the catalogue lock re-pinned; or
+2. Record it in the P3-06 exit report as a known catalogue drift and amend in Phase 4.

@@ -8,8 +8,8 @@ import { signOffAndApply, raiseOutput, type LegacyStateRegistry, type VerifiedPr
 import { GOOD_BASIS, PUNCT_BASIS, SHORT_BASIS, createLocalUser, forceExpireOutput, gateRows } from "../../../../packages/ai-signoff/src/testing/domain-fixtures";
 import { pool, query } from "../db";
 import { DB_READY } from "../test-db-ready";
-import { DOPAMS_LEGACY_REGISTRY, legalMappingHandler } from "../ai-signoff-registry";
-import { startupRegistryCheck } from "../ai-signoff-audit";
+import { DOPAMS_LEGACY_REGISTRY, legalMappingHandler } from "../ai-signoff-handlers";
+import { startupRegistryCheck } from "../ai-signoff";
 import { slaExecuteTransition } from "../sla-scheduler";
 import {
   DISTRICT,
@@ -430,7 +430,7 @@ describe("§10 gate probes as the runtime login (CAV-B05)", () => {
 
 describe("security repair P12-R3: sign-off audit failures are never silent", () => {
   it("auditSignoff: a failed audit_event write is logged as a structured error with metric audit_write_failed_total (never thrown, never silent)", async () => {
-    const { auditSignoff } = await import("../ai-signoff-audit");
+    const { auditSignoff } = await import("../ai-signoff");
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const failing = { query: async () => { throw new Error("audit store unavailable"); } } as never;

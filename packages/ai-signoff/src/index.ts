@@ -70,4 +70,28 @@ export {
   lazyRaiseRequester,
 } from "./legacy";
 export type { LegacySignoffDeps, RaiseAndLinkInput } from "./legacy";
+export {
+  createDomainSignoff,
+  localUserId,
+  localActor,
+  transitionOrThrow,
+  TRANSITION_FAILURE_POLICIES,
+  refuseIfAlreadySigned,
+  sendGateError,
+  DOMAIN_AUDIT_TABLES,
+  ZERO_UUID,
+} from "./domain";
+export type {
+  DomainAppId,
+  DomainAuditTable,
+  DomainSignoff,
+  DomainSignoffConfig,
+  DelegationAuthFactories,
+  ExecuteTransition,
+  LocalActor,
+  RaiseAudit,
+  TransitionFailurePolicy,
+  TransitionOnClient,
+  TransitionResult,
+} from "./domain";
 export { signoffRequestSchema, parseLimit, UUID_PATTERN, LTREE_PATTERN, OUTPUT_TYPE_PATTERN, APP_PATTERN } from "./schemas";

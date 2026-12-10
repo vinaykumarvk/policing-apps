@@ -58,7 +58,7 @@ import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
 import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
-import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
+import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff";
 
 
 export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {

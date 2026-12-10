@@ -118,7 +118,7 @@ export async function getMappings(entityType: string, entityId: string): Promise
   }));
 }
 
-// confirm / review (S-7, S-8) are sign-offs: the legal_mapping LegacyStateHandler (ai-signoff-registry.ts) is the only
+// confirm / review (S-7, S-8) are sign-offs: the legal_mapping LegacyStateHandler (ai-signoff-handlers.ts) is the only
 // writer of the confirmed / reviewer_status state; legal.routes.ts wraps signOffAndApply.
 
 // addManualMapping was replaced by services/legal-manual-mapping.ts addManualMappingGuarded (security repair P12-R2).

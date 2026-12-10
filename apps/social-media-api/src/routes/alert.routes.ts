@@ -6,8 +6,8 @@ import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { generateAndLogWatermark } from "../services/watermark";
 import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
 import { pool } from "../db";
-import { LEGACY_SIGNOFF_PROPERTIES, legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody } from "@puda/ai-signoff";
-import { legacyDeps, sendGateError } from "../ai-signoff-audit";
+import { LEGACY_SIGNOFF_PROPERTIES, legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody, sendGateError } from "@puda/ai-signoff";
+import { legacyDeps } from "../ai-signoff";
 import { aiDraftStateOf, refuseIfAiDraft } from "../services/ai-draft-alert";
 
 /** sm_alert workflow escalations (S-6): entering ESCALATED_* is an approval event of the legacy gate. */
