@@ -56,10 +56,11 @@
     {
       "claim": "logger.ts, redact.ts, auth.ts byte-identical across the 3 domain APIs; migrate-runner.ts and ai-signoff-registry.ts diverged",
       "evidence": [
-        "src/logger.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
-        "src/redact.ts: dopams-api,forensic-api,social-media-api identical=true variants=1",
-        "src/migrate-runner.ts: dopams-api,forensic-api,kavach-api,platform-api,social-media-api identical=false variants=5",
-        "src/ai-signoff-registry.ts: dopams-api,forensic-api,social-media-api identical=false variants=3"
+        "src/logger.ts: no per-app copies",
+        "src/redact.ts: no per-app copies",
+        "src/auth.ts: no per-app copies",
+        "src/migrate-runner.ts: no per-app copies",
+        "src/ai-signoff-registry.ts: no per-app copies"
       ],
       "holds": false,
       "item": 5
@@ -136,13 +137,6 @@
   ],
   "auth_surfaces": [
     {
-      "detail": "verifies-platform-token",
-      "file": "apps/dopams-api/src/middleware/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "dopams-api"
-    },
-    {
       "detail": "revocation",
       "file": "apps/dopams-api/src/middleware/platform-auth.ts",
       "kind": "auth-module",
@@ -176,13 +170,6 @@
       "kind": "session-table",
       "line": 4,
       "service": "dopams-api"
-    },
-    {
-      "detail": "verifies-platform-token,mfa-otp",
-      "file": "apps/forensic-api/src/middleware/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "forensic-api"
     },
     {
       "detail": "revocation",
@@ -419,7 +406,7 @@
       "detail": "/api/v1/platform/auth/login",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "route",
-      "line": 315,
+      "line": 317,
       "service": "platform-api"
     },
     {
@@ -433,21 +420,21 @@
       "detail": "/api/v1/platform/auth/session",
       "file": "apps/platform-api/src/auth/gateway.ts",
       "kind": "route",
-      "line": 321,
+      "line": 323,
       "service": "platform-api"
     },
     {
       "detail": "/api/v1/platform/auth/login-redirect",
       "file": "apps/platform-api/src/auth/token-routes.ts",
       "kind": "route",
-      "line": 37,
+      "line": 38,
       "service": "platform-api"
     },
     {
       "detail": "/api/v1/platform/auth/logout",
       "file": "apps/platform-api/src/auth/token-routes.ts",
       "kind": "route",
-      "line": 36,
+      "line": 37,
       "service": "platform-api"
     },
     {
@@ -456,13 +443,6 @@
       "kind": "session-table",
       "line": 5,
       "service": "platform-api"
-    },
-    {
-      "detail": "verifies-platform-token,mfa-otp",
-      "file": "apps/social-media-api/src/middleware/auth.ts",
-      "kind": "auth-module",
-      "line": 1,
-      "service": "social-media-api"
     },
     {
       "detail": "revocation",
@@ -1040,6 +1020,13 @@
       "build": null,
       "compose_service": "postgres",
       "dockerfile": null,
+      "image": "policing-one-url/postgres:local",
+      "source": "deploy/docker-compose/one-url.yml:48"
+    },
+    {
+      "build": null,
+      "compose_service": "postgres",
+      "dockerfile": null,
       "image": "pgvector/pgvector:pg16",
       "source": "deploy/docker-compose/policing-platform.yml:24"
     },
@@ -1144,6 +1131,14 @@
       "name": "dopams",
       "role": "client",
       "service": "dopams-api",
+      "source": "deploy/docker-compose/one-url.yml:93"
+    },
+    {
+      "compose_service": "dopams-api",
+      "env": "DOPAMS_DATABASE_URL",
+      "name": "dopams",
+      "role": "client",
+      "service": "dopams-api",
       "source": "deploy/docker-compose/policing-platform.yml:147"
     },
     {
@@ -1161,6 +1156,14 @@
       "role": "database-container",
       "service": "dopams-db",
       "source": "docker-compose.yml:174"
+    },
+    {
+      "compose_service": "forensic-api",
+      "env": "FORENSIC_DATABASE_URL",
+      "name": "forensic",
+      "role": "client",
+      "service": "forensic-api",
+      "source": "deploy/docker-compose/one-url.yml:106"
     },
     {
       "compose_service": "forensic-api",
@@ -1230,6 +1233,22 @@
       "role": "client",
       "service": "kavach-api",
       "source": "deploy/kavach-demo/docker-compose.yml:354"
+    },
+    {
+      "compose_service": "kavach-api",
+      "env": "KAVACH_DATABASE_URL",
+      "name": "kavach",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/docker-compose/one-url.yml:134"
+    },
+    {
+      "compose_service": "kavach-api",
+      "env": "CCTNS_QUERY_DATABASE_URL",
+      "name": "kavach",
+      "role": "client",
+      "service": "kavach-api",
+      "source": "deploy/docker-compose/one-url.yml:136"
     },
     {
       "compose_service": "kavach-api",
@@ -1323,6 +1342,14 @@
     {
       "compose_service": "platform-api",
       "env": "DATABASE_URL",
+      "name": "platform",
+      "role": "client",
+      "service": "platform-api",
+      "source": "deploy/docker-compose/one-url.yml:71"
+    },
+    {
+      "compose_service": "platform-api",
+      "env": "DATABASE_URL",
       "name": "policing_platform",
       "role": "client",
       "service": "platform-api",
@@ -1348,10 +1375,26 @@
     {
       "compose_service": "postgres",
       "env": "POSTGRES_DB",
+      "name": "postgres",
+      "role": "database-container",
+      "service": "postgres",
+      "source": "deploy/docker-compose/one-url.yml:54"
+    },
+    {
+      "compose_service": "postgres",
+      "env": "POSTGRES_DB",
       "name": "puda",
       "role": "database-container",
       "service": "postgres",
       "source": "docker-compose.yml:8"
+    },
+    {
+      "compose_service": "social-media-api",
+      "env": "SM_DATABASE_URL",
+      "name": "social_media",
+      "role": "client",
+      "service": "social-media-api",
+      "source": "deploy/docker-compose/one-url.yml:119"
     },
     {
       "compose_service": "social-media-api",
@@ -1412,9 +1455,9 @@
       "variants": 2
     },
     {
-      "file_name": "ai-signoff-audit.ts",
+      "file_name": "ai-signoff-handlers.ts",
       "identical": false,
-      "path": "src/ai-signoff-audit.ts",
+      "path": "src/ai-signoff-handlers.ts",
       "services": [
         "dopams-api",
         "forensic-api",
@@ -1423,9 +1466,9 @@
       "variants": 3
     },
     {
-      "file_name": "ai-signoff-registry.ts",
+      "file_name": "ai-signoff.ts",
       "identical": false,
-      "path": "src/ai-signoff-registry.ts",
+      "path": "src/ai-signoff.ts",
       "services": [
         "dopams-api",
         "forensic-api",
@@ -1489,17 +1532,6 @@
         "social-media-api"
       ],
       "variants": 4
-    },
-    {
-      "file_name": "auth.ts",
-      "identical": false,
-      "path": "src/middleware/auth.ts",
-      "services": [
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 3
     },
     {
       "file_name": "case.routes.ts",
@@ -1653,18 +1685,6 @@
         "social-media-api"
       ],
       "variants": 3
-    },
-    {
-      "file_name": "errors.ts",
-      "identical": false,
-      "path": "src/errors.ts",
-      "services": [
-        "cctns-simulator",
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 2
     },
     {
       "file_name": "escalation.routes.ts",
@@ -1840,28 +1860,6 @@
       "variants": 2
     },
     {
-      "file_name": "log-context.ts",
-      "identical": true,
-      "path": "src/log-context.ts",
-      "services": [
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 1
-    },
-    {
-      "file_name": "logger.ts",
-      "identical": true,
-      "path": "src/logger.ts",
-      "services": [
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 1
-    },
-    {
       "file_name": "markdown-to-template.ts",
       "identical": false,
       "path": "src/services/markdown-to-template.ts",
@@ -1872,9 +1870,9 @@
       "variants": 2
     },
     {
-      "file_name": "migrate-runner.ts",
+      "file_name": "migration-manifest.ts",
       "identical": false,
-      "path": "src/migrate-runner.ts",
+      "path": "src/migration-manifest.ts",
       "services": [
         "dopams-api",
         "forensic-api",
@@ -2043,17 +2041,6 @@
         "social-media-api"
       ],
       "variants": 2
-    },
-    {
-      "file_name": "redact.ts",
-      "identical": true,
-      "path": "src/redact.ts",
-      "services": [
-        "dopams-api",
-        "forensic-api",
-        "social-media-api"
-      ],
-      "variants": 1
     },
     {
       "file_name": "report-generate.routes.ts",
@@ -2459,34 +2446,10 @@
     },
     {
       "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/dopams-api/src/ai-signoff-audit.ts",
-      "kind": "identity",
-      "line": 123,
-      "service": "dopams-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/forensic-api/src/ai-signoff-audit.ts",
-      "kind": "identity",
-      "line": 123,
-      "service": "forensic-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
       "file": "apps/kavach-api/src/config.ts",
       "kind": "identity",
       "line": 127,
       "service": "kavach-api",
-      "target": "platform-api"
-    },
-    {
-      "env": "PLATFORM_TOKEN_JWKS_URL",
-      "file": "apps/social-media-api/src/ai-signoff-audit.ts",
-      "kind": "identity",
-      "line": 139,
-      "service": "social-media-api",
       "target": "platform-api"
     },
     {
@@ -2600,7 +2563,7 @@
       "file": "apps/dopams-api/src/routes/jurisdiction.routes.ts",
       "mechanism": "sql-filter",
       "service": "dopams-api",
-      "sha256": "84325e7dbcd368a6"
+      "sha256": "b3f837e64dd6f392"
     },
     {
       "file": "apps/dopams-api/src/scope-filter.ts",
