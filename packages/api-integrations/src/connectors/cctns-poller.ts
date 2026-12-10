@@ -1,16 +1,17 @@
 // CCTNS cursor poller (LLD FR-009 §4.4, D-9.1, D-9.4, D-9.6, D-9.7; SM-CONNECTOR-CURSOR T-CC-01..10 + STANDBY, A-6).
-// Own loop (not createConnectorScheduler): read cursor → fetch page → publish (acks=all) → advance cursor. The cursor
-// only moves after Kafka acknowledged every event of the page and never moves backwards (SQL guard). One poller per
-// kavach DB: a session advisory lock on a dedicated client (forbidden "two connector instances polling").
+// ADR-006 P4-02 (D-P4-2): the poller runs inside case-fir and writes to an outbox SINK instead of Kafka. Own loop (not
+// createConnectorScheduler): read cursor → fetch page → build + validate one event per change → ONE transaction that
+// enqueues the page's events and advances the cursor → afterCommit (the relay's kick). The outbox relay, not the
+// poller, talks to Kafka / Pub/Sub. The cursor never moves backwards (SQL guard). Re-scanned changes (D-9.4) are
+// enqueued again and de-duplicated by the outbox's UNIQUE (topic, event_key). One poller per database: a session
+// advisory lock on a dedicated client (forbidden "two connector instances polling"); the page transaction runs on it.
 import type { Pool, PoolClient } from "pg";
-import type { Producer } from "kafkajs";
 import { CctnsHttpError, type CctnsChange, type CctnsChangesPage } from "./cctns-connector";
-import { FIR_EVENT_HEADERS, FIR_TOPIC, buildFirEvent, eventKey, validateFirEvent, type FirEventV1 } from "./cctns-event";
+import { eventKey } from "./cctns-event";
 import type { ConnectorItem, ConnectorMode } from "./types";
 
 export const CCTNS_RESCAN_WINDOW_SEQ = 1000n;
 export const CCTNS_POLLER_LOCK_KEY = 7_100_009;
-export const CCTNS_LRU_CAPACITY = 20_000;
 export const CCTNS_DEGRADED_INTERVAL_MS = 30_000;
 /** retry budget of the poller's calls (LLD §4.4 deps.retry: maxRetries 3 → 4 attempts) */
 export const CCTNS_POLL_MAX_RETRIES = 3;
@@ -22,16 +23,32 @@ export interface CursorPollerConnector {
   listChanges(after: bigint, limit?: number): Promise<CctnsChangesPage>;
 }
 
+/**
+ * Where the poller's events go (case-fir: the platform outbox). `prepare` builds and validates one change's event
+ * outside the transaction (a throw is a VALIDATION_ERROR: the page is not passed); `enqueue` stores a page's prepared
+ * events on the poll transaction's client and returns how many were new (a re-scanned key is not).
+ */
+export interface CursorPollerSink<T = unknown> {
+  prepare(change: CctnsChange, mode: ConnectorMode): T;
+  enqueue(client: Pick<PoolClient, "query">, items: T[]): Promise<number>;
+}
+
+const SCHEMA_IDENT = /^[a-z_][a-z0-9_]{0,62}$/;
+
 export interface CursorPollerDeps {
   connector: CursorPollerConnector;
-  /** kafkajs, created by kafka.ts createIdempotentProducer() */
-  producer: Pick<Producer, "send">;
-  /** KAVACH_DATABASE_URL (runtime login) */
+  /** schema holding connector_cursor and connector_dead_letter (case-fir: case_fir) */
+  schema: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  sink: CursorPollerSink<any>;
+  /** called after a page transaction committed new events (the outbox relay's kick) */
+  afterCommit?: () => void;
+  /** the service's runtime login */
   pool: Pick<Pool, "connect" | "query">;
   deadLetter: { enqueue(item: ConnectorItem, error: string, connectorName: string): Promise<void> };
   /** createRetryHandler({maxRetries:3, baseDelayMs:1000, maxDelayMs:30000, jitterFactor:0.5}) — calculateDelay is used */
   retry: { calculateDelay(attempt: number): number };
-  /** CCTNS_POLL_INTERVAL_MS, default 5000 */
+  /** poll interval (case-fir: CASE_FIR_POLL_INTERVAL_MS) */
   intervalMs: number;
   log: { info: LogFn; warn: LogFn; error: LogFn };
   now?: () => Date;
@@ -49,7 +66,7 @@ export interface PollerStatus {
   lastSuccessAt: string | null;
   lagSeconds: number | null;
   lastErrorCode: string | null;
-  /** STANDBY only: another worker holds the lock, or the cursor row belongs to the other mode (D-9.7) */
+  /** STANDBY only: another instance holds the lock, or the cursor row belongs to the other mode (D-9.7) */
   standbyReason?: "lock" | "mode" | null;
   mode: ConnectorMode;
 }
@@ -79,6 +96,9 @@ export function createCursorPoller(deps: CursorPollerDeps) {
   const maxRetries = deps.maxRetries ?? CCTNS_POLL_MAX_RETRIES;
   const pageLimit = deps.pageLimit ?? 500;
   const mode = deps.connector.mode;
+  if (!SCHEMA_IDENT.test(deps.schema)) throw new Error(`invalid cursor schema ${JSON.stringify(deps.schema)}`);
+  const CURSOR = `${deps.schema}.connector_cursor`;
+  const DEAD_LETTER = `${deps.schema}.connector_dead_letter`;
 
   let state: PollerState = "STANDBY";
   let standbyReason: "lock" | "mode" | null = "lock";
@@ -95,8 +115,6 @@ export function createCursorPoller(deps: CursorPollerDeps) {
   let started = false;
   let timer: NodeJS.Timeout | null = null;
   let current: Promise<void> | null = null;
-  /** event key → change_seq of keys published in the re-scan window (D-9.4 step 2) */
-  const lru = new Map<string, bigint>();
 
   async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
     let last: unknown;
@@ -110,7 +128,7 @@ export function createCursorPoller(deps: CursorPollerDeps) {
           let delay = deps.retry.calculateDelay(attempt);
           const ra = e instanceof CctnsHttpError ? e.retryAfterS : undefined;
           if (ra !== undefined) delay = Math.max(delay, ra * 1000);
-          deps.log.warn("cctns connector retry", { connector: "cctns", attempt: attempt + 1, delay_ms: Math.round(delay), error_code: codeOf(e, "KAFKA_UNAVAILABLE") });
+          deps.log.warn("cctns connector retry", { connector: "cctns", attempt: attempt + 1, delay_ms: Math.round(delay), error_code: codeOf(e, "INTERNAL_ERROR") });
           await sleep(delay); // T-CC-07 BACKOFF → retry
         }
       }
@@ -154,8 +172,8 @@ export function createCursorPoller(deps: CursorPollerDeps) {
       return false;
     }
     lockClient = c;
-    await c.query("INSERT INTO kavach.connector_cursor (connector, mode, cursor_value) VALUES ('cctns', $1, '0') ON CONFLICT (connector) DO NOTHING", [mode]);
-    const row = (await c.query("SELECT mode, cursor_value FROM kavach.connector_cursor WHERE connector = 'cctns'")).rows[0] as { mode: string; cursor_value: string };
+    await c.query(`INSERT INTO ${CURSOR} (connector, mode, cursor_value) VALUES ('cctns', $1, '0') ON CONFLICT (connector) DO NOTHING`, [mode]);
+    const row = (await c.query(`SELECT mode, cursor_value FROM ${CURSOR} WHERE connector = 'cctns'`)).rows[0] as { mode: string; cursor_value: string };
     if (row.mode !== mode) {
       // D-9.7: cursor values of two CCTNS systems are not comparable; wait for reset-connector-cursor.ts (which needs
       // the lock, so it is released here and re-checked every interval)
@@ -174,23 +192,8 @@ export function createCursorPoller(deps: CursorPollerDeps) {
     return true;
   }
 
-  function trackKey(key: string, seq: bigint): void {
-    lru.delete(key);
-    lru.set(key, seq);
-  }
-
-  function evict(nextAfter: bigint): void {
-    const floor = nextAfter - CCTNS_RESCAN_WINDOW_SEQ;
-    for (const [k, s] of lru) if (s < floor) lru.delete(k);
-    while (lru.size > CCTNS_LRU_CAPACITY) {
-      const oldest = lru.keys().next().value;
-      if (oldest === undefined) break;
-      lru.delete(oldest);
-    }
-  }
-
-  async function heartbeat(c: PoolClient): Promise<void> {
-    await c.query("UPDATE kavach.connector_cursor SET updated_at = now() WHERE connector = 'cctns'");
+  async function heartbeat(c: Pick<PoolClient, "query">): Promise<void> {
+    await c.query(`UPDATE ${CURSOR} SET updated_at = now() WHERE connector = 'cctns'`);
   }
 
   /** One page: T-CC-01 → T-CC-02 → T-CC-04 → T-CC-05. Returns has_more. */
@@ -212,62 +215,55 @@ export function createCursorPoller(deps: CursorPollerDeps) {
       return false;
     }
 
-    state = "PUBLISHING"; // T-CC-02
-    const fresh: Array<{ change: CctnsChange; event: FirEventV1 }> = [];
-    const producedAt = now();
+    state = "PUBLISHING"; // T-CC-02: build + validate every event before anything is written
+    const prepared: unknown[] = [];
     for (const change of page.items) {
-      const key = eventKey(change.fir_id, change.record_version);
-      if (lru.has(key)) continue; // re-scanned key already published (D-9.4)
-      const v = validateFirEvent(buildFirEvent(change, mode, producedAt));
-      if (!v.ok) {
-        // a builder/feed defect must never reach the topic; the page is not passed (cursor stays)
-        deps.log.error("cctns event failed schema validation", { connector: "cctns", event_key: key, change_seq: change.change_seq, errors: v.errors });
-        throw new PollFailure("cctns-publish", String(page.items[0].change_seq), "VALIDATION_ERROR", [key], v.errors);
-      }
-      fresh.push({ change, event: v.event });
-    }
-    if (fresh.length > 0) {
       try {
-        // kafkajs resolves only after every message is acknowledged by all in-sync replicas (acks: -1)
-        await withRetry(() =>
-          deps.producer.send({
-            topic: FIR_TOPIC,
-            acks: -1,
-            messages: fresh.map(({ event }) => ({ key: event.event_key, value: JSON.stringify(event), headers: { ...FIR_EVENT_HEADERS } })),
-          }),
-        );
+        prepared.push(deps.sink.prepare(change, mode));
       } catch (e) {
-        throw new PollFailure("cctns-publish", String(page.items[0].change_seq), "KAFKA_UNAVAILABLE", fresh.map((f) => f.event.event_key), (e as Error).message);
+        // a builder/feed defect must never reach the outbox; the page is not passed (cursor stays)
+        const key = eventKey(change.fir_id, change.record_version);
+        const errors = String((e as { errors?: unknown })?.errors ?? (e as Error)?.message ?? e);
+        deps.log.error("cctns event failed schema validation", { connector: "cctns", event_key: key, change_seq: change.change_seq, errors });
+        throw new PollFailure("cctns-publish", String(page.items[0].change_seq), "VALIDATION_ERROR", [key], errors);
       }
     }
 
-    state = "COMMITTING"; // T-CC-04
+    state = "COMMITTING"; // T-CC-04 + T-CC-05: the page's events and the cursor advance commit together
     const nextAfter = BigInt(page.next_after);
-    for (const { change, event } of fresh) trackKey(event.event_key, BigInt(change.change_seq));
-    evict(nextAfter > (cursor ?? 0n) ? nextAfter : (cursor ?? 0n));
-
-    // T-CC-05: never decreases (guard); then auto-resolve connector dead letters below the cursor (D-9.6)
-    const upd = await c.query(
-      "UPDATE kavach.connector_cursor SET cursor_value = $1::text, updated_at = now() WHERE connector = 'cctns' AND $1::bigint > cursor_value::bigint",
-      [nextAfter.toString()],
-    );
-    if ((upd.rowCount ?? 0) === 0) await heartbeat(c); // re-scan-only page: cursor unchanged, connector alive
-    await c.query(
-      `DELETE FROM connector_dead_letter
-        WHERE connector_name = 'cctns' AND source IN ('cctns-changes','cctns-publish')
-          AND external_id ~ '^[0-9]+$' AND external_id::bigint <= $1::bigint`,
-      [(nextAfter > (cursor ?? 0n) ? nextAfter : (cursor ?? 0n)).toString()],
-    );
+    const floor = nextAfter > (cursor ?? 0n) ? nextAfter : (cursor ?? 0n);
+    let inserted = 0;
+    await c.query("BEGIN");
+    try {
+      inserted = await deps.sink.enqueue(c, prepared);
+      // never decreases (guard); then auto-resolve connector dead letters below the cursor (D-9.6)
+      const upd = await c.query(
+        `UPDATE ${CURSOR} SET cursor_value = $1::text, updated_at = now() WHERE connector = 'cctns' AND $1::bigint > cursor_value::bigint`,
+        [nextAfter.toString()],
+      );
+      if ((upd.rowCount ?? 0) === 0) await heartbeat(c); // re-scan-only page: cursor unchanged, connector alive
+      await c.query(
+        `DELETE FROM ${DEAD_LETTER}
+          WHERE connector_name = 'cctns' AND source IN ('cctns-changes','cctns-publish')
+            AND external_id ~ '^[0-9]+$' AND external_id::bigint <= $1::bigint`,
+        [floor.toString()],
+      );
+      await c.query("COMMIT");
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => undefined);
+      throw e; // database problem: runOnce drops the lock and the next tick retries the page
+    }
+    if (inserted > 0) deps.afterCommit?.();
     if (cursor === null || nextAfter > cursor) cursor = nextAfter;
     const t = now();
     const oldest = page.items.reduce<number | null>((m, i) => {
       const ms = Date.parse(i.changed_at);
       return Number.isNaN(ms) ? m : m === null ? ms : Math.min(m, ms);
     }, null);
-    lagSeconds = fresh.length > 0 && oldest !== null ? Math.max(0, (t.getTime() - oldest) / 1000) : 0;
+    lagSeconds = inserted > 0 && oldest !== null ? Math.max(0, (t.getTime() - oldest) / 1000) : 0;
     lastSuccessAt = t;
     state = "IDLE";
-    deps.log.info("METRIC", { metric: "kavach_connector_poll", connector: "cctns", state, items: page.items.length, published: fresh.length, cursor: cursor.toString(), next_after: nextAfter.toString(), lag_seconds: lagSeconds, duration_ms: Date.now() - t0 });
+    deps.log.info("METRIC", { metric: "kavach_connector_poll", connector: "cctns", state, items: page.items.length, published: inserted, cursor: cursor.toString(), next_after: nextAfter.toString(), lag_seconds: lagSeconds, duration_ms: Date.now() - t0 });
     return page.has_more;
   }
 
@@ -297,7 +293,7 @@ export function createCursorPoller(deps: CursorPollerDeps) {
         deps.log.error("cctns connector cycle failed", { connector: "cctns", error: (e as Error).message });
         return;
       }
-      // T-CC-08 BACKOFF → DEGRADED: record the failure in the shared dead-letter table; cursor NOT advanced
+      // T-CC-08 BACKOFF → DEGRADED: record the failure in the dead-letter table; cursor NOT advanced
       state = "DEGRADED";
       degraded = true;
       lastErrorCode = e.errorCode;
@@ -349,7 +345,7 @@ export function createCursorPoller(deps: CursorPollerDeps) {
       stopping = false;
       tick();
     },
-    /** SIGTERM: finish the running cycle (never between send and cursor update), release the lock. */
+    /** SIGTERM: finish the running cycle (never inside the page transaction), release the lock. */
     async stop(): Promise<void> {
       stopping = true;
       if (timer) clearTimeout(timer);
@@ -360,6 +356,7 @@ export function createCursorPoller(deps: CursorPollerDeps) {
       standbyReason = "lock";
       started = false;
     },
+    /** One cycle now (POST /internal/cctns/poll); a no-op while a cycle is running. */
     async runOnce(): Promise<void> {
       if (running) return;
       running = true;

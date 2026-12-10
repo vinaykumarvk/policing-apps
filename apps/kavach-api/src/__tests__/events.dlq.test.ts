@@ -1,19 +1,18 @@
 // TS-FR009-INT-01 — retries, dead letters and replay (AC-009-4; SM-EVENT-PROCESSING T-EV-05..08):
-// TC-009-33, 36, 37; AT-FR009-13.
+// TC-009-33, 36, 37; AT-FR009-13. ADR-006 D-P4-2: the DLQ holds the original envelope with headers error / attempts /
+// consumer (api-core consumer base); replay re-publishes it keyed by fir_id.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { Kafka } from "kafkajs";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { validateDlqRecord } from "@puda/api-integrations";
 import { consumerLag } from "../health/readiness";
 import {
   assertInvariants,
   freshSimDb,
   kafkaBrokers,
   kavachUrls,
-  maxChangeSeq,
   pickStation,
   q,
   readTopic,
@@ -41,10 +40,18 @@ const group = `kavach-enrichment-dlq-${randomBytes(3).toString("hex")}`;
 const W = kavachUrls;
 
 async function consumed(firId: number) {
-  return (await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.consumed_event WHERE event_key LIKE $1", [`${firId}:%`])).map((r) => r.event_key);
+  return (await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key LIKE $1", [`${firId}:%`])).map(
+    (r) => r.event_key,
+  );
 }
-async function dlqFor(key: string) {
-  return (await readTopic(kafka, FIR_DLQ_TOPIC)).filter((m) => m.key === key).map((m) => JSON.parse(m.value));
+async function dlqFor(eventKey: string) {
+  return (await readTopic(kafka, FIR_DLQ_TOPIC)).filter((m) => {
+    try {
+      return (JSON.parse(m.value) as { event_key?: string }).event_key === eventKey;
+    } catch {
+      return false;
+    }
+  });
 }
 async function lagZero(): Promise<boolean> {
   const pool = new Pool({ connectionString: W().worker, max: 1 });
@@ -77,8 +84,7 @@ beforeAll(async () => {
   simDb = await freshSimDb("dlq");
   sim = await startSim(simDb.api);
   proxy = await startFaultProxy(sim.baseUrl);
-  await q(W().worker, "INSERT INTO kavach.connector_cursor (connector, mode, cursor_value) VALUES ('cctns', 'simulator', $1)", [(await maxChangeSeq(simDb.api)).toString()]);
-  pipe = await startPipeline({ kafka, sim: { ...sim, baseUrl: proxy.baseUrl }, groupId: group });
+  pipe = await startPipeline({ kafka, sim: { ...sim, baseUrl: proxy.baseUrl }, simApiUrl: simDb.api, groupId: group });
 }, 240_000);
 
 afterAll(async () => {
@@ -99,9 +105,9 @@ describe("TS-FR009-INT-01 retries, DLQ and replay", () => {
       const r = await dlqFor(key);
       return r.length ? r : null;
     }, 60_000, "DLQ record", 1000);
-    expect(validateDlqRecord(recs[0])).toBe(true);
-    expect(recs[0]).toMatchObject({ error_code: "EVENT_ENRICHMENT_FAILED", attempts: 5, original_key: key });
-    expect(recs[0].error_message).toContain("VERSION_BEHIND");
+    expect(recs[0].key).toBe(String(f.firId));
+    expect(recs[0].headers).toMatchObject({ consumer: "kavach-fir", attempts: "5" });
+    expect(recs[0].headers.error).toMatch(/^EVENT_ENRICHMENT_FAILED: VERSION_BEHIND/);
     expect(proxy.hits.filter((h) => h.path === `/firs/${f.firId}`)).toHaveLength(5);
     expect(await consumed(f.firId)).toEqual([]);
     await waitFor(lagZero, 30_000, "offset committed past the dead-lettered message");
@@ -131,8 +137,8 @@ describe("TS-FR009-INT-01 retries, DLQ and replay", () => {
       const r = await dlqFor(key);
       return r.length ? r : null;
     }, 60_000, "DLQ record", 1000);
-    expect(recs[0]).toMatchObject({ error_code: "EVENT_ENRICHMENT_FAILED", attempts: 1 });
-    expect(recs[0].error_message).toContain("STATION_NOT_MAPPED");
+    expect(recs[0].headers).toMatchObject({ consumer: "kavach-fir", attempts: "1" });
+    expect(recs[0].headers.error).toMatch(/^EVENT_ENRICHMENT_FAILED: STATION_NOT_MAPPED/);
     expect(await consumed(f.firId)).toEqual([]);
 
     // operator fixes the cause (loads the hierarchy) and replays

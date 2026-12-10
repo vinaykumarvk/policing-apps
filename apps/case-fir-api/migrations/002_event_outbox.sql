@@ -1,0 +1,4 @@
+-- case_fir.event_outbox + case_fir.event_consumed (ADR-006 D-P4-1 / D-P4-2). The marker below is replaced by
+-- outboxDdl('case_fir') from @puda/api-core when the migration runs (src/migration-manifest.ts), so the table
+-- definition exists in exactly one place.
+-- @outbox-ddl case_fir

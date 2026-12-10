@@ -26,7 +26,7 @@ export {
 } from "./connectors/cctns-event";
 export type { FirEventV1, FirDlqRecord } from "./connectors/cctns-event";
 export { createCursorPoller, CCTNS_RESCAN_WINDOW_SEQ, CCTNS_POLLER_LOCK_KEY, CCTNS_DEGRADED_INTERVAL_MS } from "./connectors/cctns-poller";
-export type { CursorPoller, CursorPollerDeps, PollerStatus, PollerState } from "./connectors/cctns-poller";
+export type { CursorPoller, CursorPollerDeps, CursorPollerSink, CursorPollerConnector, PollerStatus, PollerState } from "./connectors/cctns-poller";
 export { createKafka, createIdempotentProducer, ensureTopics, kafkaReachable, kafkaBrokers, FIR_TOPICS, KAFKA_RETRY } from "./connectors/kafka";
 
 // ADR-006 platform catalogue (P0-02 service catalogue)

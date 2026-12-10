@@ -53,6 +53,8 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public, kavach, analytics TO kava
 -- FR-009 (connector / consumer: worker)
 GRANT SELECT, INSERT, UPDATE ON kavach.station_scope, kavach.connector_cursor TO kavach_worker_runtime;
 GRANT SELECT, INSERT ON kavach.consumed_event, analytics.fir_event, analytics.fir_accused_event TO kavach_worker_runtime;
+-- ADR-006 P4-02: the envelope consumer's idempotency table (migration 017)
+GRANT SELECT, INSERT ON kavach.event_consumed TO kavach_worker_runtime;
 DO $$ BEGIN
   IF to_regclass('public.connector_dead_letter') IS NOT NULL THEN
     GRANT SELECT, INSERT, UPDATE, DELETE ON connector_dead_letter TO kavach_worker_runtime;

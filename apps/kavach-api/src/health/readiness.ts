@@ -1,11 +1,9 @@
 // Readiness checks shared by api and worker mode (LLD FR-009 §9; API-HEALTH-002 ReadyResponse).
 import type { Kafka } from "kafkajs";
 import type { Pool } from "pg";
-import { FIR_DLQ_TOPIC, FIR_TOPIC, kafkaReachable, type PollerStatus } from "@puda/api-integrations";
+import { FIR_DLQ_TOPIC, FIR_TOPIC, kafkaReachable } from "@puda/api-integrations";
 
 export type CheckState = "up" | "down" | "degraded" | "skipped";
-
-const STALE_MS = 60_000;
 
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -27,28 +25,6 @@ export async function checkDb(pool: Pick<Pool, "query">): Promise<CheckState> {
 /** kafkaReachable → up | down */
 export async function checkKafka(kafka: Kafka): Promise<CheckState> {
   return (await kafkaReachable(kafka, 2000)) ? "up" : "down";
-}
-
-/** api mode (no in-process poller): cursor heartbeat + connector dead letters. */
-export async function checkConnectorFromDb(pool: Pick<Pool, "query">): Promise<CheckState> {
-  const run = async (): Promise<CheckState> => {
-    const cur = await pool.query("SELECT (updated_at < now() - interval '60 seconds') AS stale FROM kavach.connector_cursor WHERE connector = 'cctns'");
-    if (!cur.rowCount) return "down";
-    const dl = await pool.query("SELECT count(*)::int AS n FROM connector_dead_letter WHERE connector_name = 'cctns'");
-    if ((dl.rows[0]?.n ?? 0) > 0 || cur.rows[0].stale === true) return "degraded";
-    return "up";
-  };
-  return withTimeout(run(), 2000, "down" as const);
-}
-
-/** worker mode */
-export function checkConnectorInProcess(s: PollerStatus, now: Date = new Date()): CheckState {
-  if (s.state === "STANDBY") return s.standbyReason === "mode" ? "down" : "skipped";
-  if (s.state === "DEGRADED") return "degraded";
-  if (s.lagSeconds !== null && s.lagSeconds > 60) return "degraded";
-  if (s.lastSuccessAt === null) return "degraded";
-  if (now.getTime() - Date.parse(s.lastSuccessAt) > STALE_MS) return "degraded";
-  return "up";
 }
 
 /** ReadyResponse: DB down is the only 503. */

@@ -32,6 +32,7 @@ import { createKafka } from "@puda/api-integrations";
 import { analyticsClientFromEnv, type AnalyticsClient } from "./analytics/client";
 import { cctnsCrimeHeadSource, createCrimeHeadService, type CrimeHeadSource } from "./geo/crime-heads";
 import { consumerLag } from "./health/readiness";
+import { buildFirPushConsumer } from "./worker";
 import { registerMapRoutes } from "./routes/map.routes";
 import { registerKavachConfigRoutes } from "./routes/kavach-config.routes";
 import { registerAlertRuleRoutes } from "./routes/alert-rules.routes";
@@ -79,6 +80,8 @@ export interface KavachAppOverrides {
     crimeHeadSource?: CrimeHeadSource;
     consumerLag?: (() => Promise<{ consumerLagSeconds: number | null; dlqSize: number | null }>) | null;
   };
+  /** ADR-006 D-P4-2 push-route seams (env, OIDC verifier, DLQ transport, worker pool, alert hook); default process.env */
+  firPush?: Parameters<typeof buildFirPushConsumer>[1];
 }
 
 /** Decorated on the app as `app.kavach` (FR-012 reads `delegationStore`; tests read the pools). */
@@ -266,6 +269,9 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         await registerAnalyticsReadRoutes(instance, { pool: kavachPool, crimeHeads, now });
         // FR-014 (LLD §5, FR-004 §4.4 step 3 order: … recommendations): API-KAV-REC-001..004 over AN-005
         await registerRecommendationRoutes(instance, { pool: kavachPool, analytics: () => analytics, now });
+        // ADR-006 D-P4-2: EVENT_TRANSPORT=pubsub → cctns.fir.v1 arrives on the push route (worker database login)
+        const push = buildFirPushConsumer(instance, overrides.firPush ?? {});
+        if (push) instance.addHook("onClose", async () => push.close());
       },
     },
     overrides.logger ?? true,

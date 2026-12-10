@@ -191,6 +191,39 @@ services:
       minio: {condition: service_healthy}
     networks: [kavach]
 
+  # ADR-006 D-P4-2: case-fir-api is the single CCTNS ingestion point (change-feed poller → case_fir outbox →
+  # cctns.fir.v1 platform envelope); the kavach worker only consumes the topic and reads FIR detail from the simulator.
+  case-fir-api:
+    build: {context: ../.., dockerfile: Dockerfile.case-fir-api}
+    image: kavach-demo/case-fir-api:local
+    restart: unless-stopped
+    # image CMD: api-core migration driver (as the CCTNS_DATABASE_URL login, owner of database case_fir) then the server
+    environment:
+      <<: *db-tls
+      CCTNS_DATABASE_URL: ${CCTNS_DATABASE_URL:-}
+      EVENT_TRANSPORT: kafka
+      KAFKA_BROKERS: kafka:9092
+      CONNECTOR_MODE_CCTNS: simulator
+      CCTNS_SIM_BASE_URL: http://cctns-simulator:8080/cctns/v1
+      CCTNS_SIM_CLIENT_ID: ${CCTNS_SIM_CLIENT_ID:-}
+      CCTNS_SIM_CLIENT_SECRET: ${CCTNS_SIM_CLIENT_SECRET:-}
+      CASE_FIR_POLL_INTERVAL_MS: "5000"
+      OUTBOX_RELAY_INTERVAL_MS: "1000"
+      NODE_ENV: production
+      PORT: "8090"
+    volumes: [*db-ca-mount]
+    expose: ["8090"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8090/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      kavach-db: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      cctns-simulator: {condition: service_healthy}
+    networks: [kavach]
+
   kavach-worker:
     image: kavach-demo/kavach-api:local
     restart: unless-stopped
@@ -199,6 +232,7 @@ services:
       <<: [*db-tls, *llm]
       KAVACH_MODE: worker
       KAVACH_WORKER_DATABASE_URL: ${KAVACH_WORKER_DATABASE_URL:-}
+      EVENT_TRANSPORT: kafka
       KAFKA_BROKERS: kafka:9092
       CONNECTOR_MODE_CCTNS: simulator
       CCTNS_SIM_BASE_URL: http://cctns-simulator:8080/cctns/v1

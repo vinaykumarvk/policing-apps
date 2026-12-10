@@ -1025,7 +1025,8 @@ variables:
   required: optional
   default: '5000'
   origin: coordinator decision 2026-12-02 (OI-05)
-  description: Connector poll interval; must keep event-to-map ≤ 60 s.
+  description: Connector poll interval; must keep event-to-map ≤ 60 s. No longer read since ADR-006 P4-02 (the poller moved
+    to case-fir-api, see CASE_FIR_POLL_INTERVAL_MS).
   example: '5000'
 - id: ENV-CCTNS_SIM_TOKEN_SECRET
   version: 1
@@ -2965,3 +2966,102 @@ variables:
   origin: coordinator decision 2026-12-02 (OI-07)
   description: RUNNING evaluation runs older than this are marked ABORTED by the worker watchdog.
   example: '3600'
+- id: ENV-CCTNS_DATABASE_URL
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-2
+  depends_on: []
+  status: active
+  name: CCTNS_DATABASE_URL
+  services:
+  - case-fir-api
+  kind: secret
+  required: required
+  default: null
+  origin: ADR-006 phase 4 (docs/spec/adr006-p4/phased-plan.yaml D-P4-2)
+  description: case-fir database (schema case_fir; connector cursor, connector dead letters, event outbox). The image runs
+    the api-core migration driver as this login at start when CCTNS_MIGRATOR_DATABASE_URL is unset (the login owns the
+    database).
+  example: null
+- id: ENV-EVENT_TRANSPORT
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-1
+  - ADR-006 D-P4-2
+  depends_on: []
+  status: active
+  name: EVENT_TRANSPORT
+  services:
+  - case-fir-api
+  - kavach-api
+  kind: config
+  required: optional
+  default: null
+  origin: ADR-006 phase 4 (D-P4-1 event chassis)
+  description: Platform event transport — kafka (KAFKA_BROKERS) | pubsub (PUBSUB_PROJECT_ID) | memory. case-fir-api without
+    it keeps polling into its outbox and logs that the relay is disabled. kavach-api worker runs the cctns.fir.v1 Kafka
+    consumer (kafka or unset); kavach-api api mode mounts the cctns.fir.v1 Pub/Sub push route with pubsub.
+  example: kafka
+- id: ENV-PUBSUB_PROJECT_ID
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-1
+  depends_on: []
+  status: active
+  name: PUBSUB_PROJECT_ID
+  services:
+  - case-fir-api
+  - kavach-api
+  kind: config
+  required: required when EVENT_TRANSPORT=pubsub
+  default: null
+  origin: ADR-006 phase 4 (D-P4-1 event chassis)
+  description: Google Cloud project of the Pub/Sub topics (EVENT_TRANSPORT=pubsub only).
+  example: null
+- id: ENV-INTERNAL_OIDC_AUDIENCE
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-2
+  depends_on: []
+  status: active
+  name: INTERNAL_OIDC_AUDIENCE
+  services:
+  - case-fir-api
+  - kavach-api
+  kind: config
+  required: optional (kavach-api api mode with EVENT_TRANSPORT=pubsub requires it)
+  default: null
+  origin: ADR-006 phase 4 (D-P4-2; R-P4-5)
+  description: Expected audience of the Google OIDC token on the internal routes (case-fir POST /internal/cctns/poll and
+    /internal/outbox/sweep for Cloud Scheduler; kavach-api's cctns.fir.v1 Pub/Sub push route). Unset → those routes answer 401.
+  example: https://case-fir.example.invalid
+- id: ENV-CASE_FIR_POLL_INTERVAL_MS
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-2
+  depends_on: []
+  status: active
+  name: CASE_FIR_POLL_INTERVAL_MS
+  services:
+  - case-fir-api
+  kind: config
+  required: optional
+  default: '5000'
+  origin: ADR-006 phase 4 (D-P4-2; replaces kavach-api CCTNS_POLL_INTERVAL_MS)
+  description: CCTNS change-feed poll interval of case-fir (0 = on demand only, via POST /internal/cctns/poll; else 1000..600000).
+  example: '5000'
+- id: ENV-OUTBOX_RELAY_INTERVAL_MS
+  version: 1
+  source_requirement:
+  - ADR-006 D-P4-1
+  depends_on: []
+  status: active
+  name: OUTBOX_RELAY_INTERVAL_MS
+  services:
+  - case-fir-api
+  kind: config
+  required: optional
+  default: '1000'
+  origin: ADR-006 phase 4 (D-P4-1 outbox relay)
+  description: Outbox relay sweep interval (0 = kick after commit and POST /internal/outbox/sweep only; else 100..600000).
+  example: '1000'

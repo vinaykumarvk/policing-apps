@@ -5,14 +5,15 @@ import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cellToParent, latLngToCell } from "h3-js";
+import { memoryTransport } from "@puda/api-core";
 import type { CctnsFirDetail } from "@puda/api-integrations";
-import { buildFirEvent } from "@puda/api-integrations";
 import { createAlertRuleHook, alertRuleHook } from "../alerts/rule-hook";
 import { sweepRules } from "../alerts/rule-sweep-job";
 import { raiseAnomalyAlerts } from "../alerts/anomaly-alerts-job";
 import { alertAutoCloseDays, autoCloseAlerts } from "../alerts/auto-close-job";
 import type { FirEventRow } from "../events/alert-hook";
-import { createEventProcessor } from "../events/fir-consumer";
+import { createFirEventConsumer } from "../events/fir-consumer";
+import { firEnvelopeOf } from "./helpers/events";
 import { addDays, istWeekStart } from "../geo/time";
 import {
   CI_GNT1A, DAY, GNT, GNT1, HOUR, KRS, KRS_PS, KRS_PS_CD, PS1, PS1_CD, PS17_CD, PS9, PS9_CD, RANGE, as, auditRow, buildFr011App, insertFirEvent, loadReference, newModelVersion,
@@ -144,16 +145,16 @@ describe("5-minute sweep (TC-041, AT-FR011-06) and hook isolation (TC-042, D-10)
       arrests: [{ arrest_dt: istDay(1), arrest_type_cd: "SUR" }, { arrest_dt: istDay(2), arrest_type_cd: "ARR" }],
       final_reports: [{ report_dt: istDay(0.5), report_type_cd: "CS" }, { report_dt: istDay(0.9), report_type_cd: "CS" }],
     };
-    const proc = createEventProcessor({
+    const proc = createFirEventConsumer({
       pool: worker,
       connector: { getFir: async () => detail },
-      dlqProducer: { send: async () => [] },
+      dlq: memoryTransport(),
       alertHook: failing,
       log: { info: () => undefined, warn: () => undefined, error: () => undefined },
       maxAttempts: 1,
     });
-    const event = buildFirEvent({ change_seq: 1, fir_id: firId, ps_cd: PS1_CD, fir_reg_num: "GNT-P16-1", record_version: 1, change_type: "INSERT", changed_at: new Date().toISOString() }, "simulator", new Date());
-    expect(await proc.process({ partition: 0, offset: "1", key: event.event_key, value: JSON.stringify(event) })).toBe("STORED");
+    const event = firEnvelopeOf({ change_seq: 1, fir_id: firId, ps_cd: PS1_CD, fir_reg_num: "GNT-P16-1", record_version: 1, change_type: "INSERT", changed_at: new Date().toISOString() });
+    expect(await proc.process(JSON.stringify(event))).toBe("STORED");
     expect(failing.errors()).toBe(1);
     const fe = (await db.query("SELECT fir_status_cd, final_report_at_utc, arrest_at_utc, h3_r7, h3_r8 FROM analytics.fir_event WHERE fir_id = $1", [firId])).rows[0];
     expect(fe.fir_status_cd).toBe("CS");
@@ -161,7 +162,7 @@ describe("5-minute sweep (TC-041, AT-FR011-06) and hook isolation (TC-042, D-10)
     expect(fe.arrest_at_utc.map((d: Date) => d.getTime())).toEqual([Date.parse(`${istDay(2)}+05:30`), Date.parse(`${istDay(1)}+05:30`)]);
     expect(fe.h3_r8).toBe(latLngToCell(16.19, 80.31, 8));
     expect(fe.h3_r7).toBe(cellToParent(fe.h3_r8, 7));
-    expect((await db.query("SELECT 1 FROM kavach.consumed_event WHERE event_key = $1", [event.event_key])).rowCount).toBe(1);
+    expect((await db.query("SELECT 1 FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key = $1", [event.event_key])).rowCount).toBe(1);
     expect(await alerts()).toHaveLength(0);
     expect(await sweepRules(worker)).toHaveLength(1);
   });

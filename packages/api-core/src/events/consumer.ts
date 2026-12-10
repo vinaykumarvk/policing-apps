@@ -20,6 +20,13 @@ export interface EventConsumerOptions {
   dlq: EventTransport;
   /** Delay before retry n is n * retryDelayMs (default 50). */
   retryDelayMs?: number;
+  /** Delay before retry n (1-based), overriding retryDelayMs (e.g. exponential backoff). */
+  retryDelay?: (attempt: number) => number;
+  /**
+   * A handler error for which this returns false is dead-lettered at once (attempts = the attempt it failed on)
+   * instead of being retried up to maxAttempts. Default: every error is retried.
+   */
+  isRetryable?: (error: unknown) => boolean;
   logger?: EventLogger;
 }
 
@@ -132,17 +139,24 @@ export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
     }
 
     let lastError: unknown;
+    let attempts = 0;
     for (let n = 1; n <= maxAttempts; n++) {
+      attempts = n;
       try {
         return await attempt(topic, envelope);
       } catch (e) {
         if (e instanceof InfraError) throw e.inner;
         lastError = e;
-        log.warn("event.consumer.handler_failed", { consumer: opts.consumer, topic, event_key: envelope.event_key, attempt: n, error: String((e as Error)?.message ?? e) });
-        if (n < maxAttempts && retryDelayMs > 0) await sleep(n * retryDelayMs);
+        const retryable = opts.isRetryable ? opts.isRetryable(e) : true;
+        log.warn("event.consumer.handler_failed", { consumer: opts.consumer, topic, event_key: envelope.event_key, attempt: n, retryable, error: String((e as Error)?.message ?? e) });
+        if (!retryable) break;
+        if (n < maxAttempts) {
+          const delay = opts.retryDelay ? Math.max(0, opts.retryDelay(n)) : n * retryDelayMs;
+          if (delay > 0) await sleep(delay);
+        }
       }
     }
-    return deadLetter(topic, raw, envelope, String((lastError as Error)?.message ?? lastError), maxAttempts);
+    return deadLetter(topic, raw, envelope, String((lastError as Error)?.message ?? lastError), attempts);
   }
 
   return { name: opts.consumer, handleMessage };

@@ -63,6 +63,24 @@ describe("createEventConsumer", () => {
     expect(p.store.side.get("930005:1")).toBe(1);
   });
 
+  it("isRetryable false dead-letters at once (attempts = that attempt); retryDelay drives the backoff", async () => {
+    const p = fakePool();
+    const dlq = memoryTransport();
+    const delays: number[] = [];
+    let n = 0;
+    const c = createEventConsumer({
+      consumer: "classified", pool: p as unknown as Pool, schema: S, maxAttempts: 5, dlq, logger: quiet,
+      retryDelay: (attempt) => (delays.push(attempt), 0),
+      isRetryable: (e) => (e as Error).message !== "permanent",
+      async handle() { n++; throw new Error(n < 2 ? "transient" : "permanent"); },
+    });
+    expect(await c.handleMessage(buildEnvelope(firArgs(930007)))).toBe("dead-lettered");
+    expect(n).toBe(2);
+    expect(delays).toEqual([1]);
+    expect(dlq.published[0].headers).toMatchObject({ error: "permanent", attempts: "2" });
+    expect(p.store.consumed).toHaveLength(0);
+  });
+
   it("invalid envelopes are dead-lettered without calling the handler", async () => {
     const { dlq, consumer, calls } = setup();
     const e = buildEnvelope(firArgs(930003));

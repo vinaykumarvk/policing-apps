@@ -1,11 +1,19 @@
 // TS-FR009-INT-01 — enrichment consumer (SM-EVENT-PROCESSING) on real Kafka + kavach DB (as kavach_worker) + the
-// CCTNS simulator: TC-009-29..32, 34, 35, 38, 39, 53; AT-FR009-04, -09 (store part), -12.
+// CCTNS simulator: TC-009-29..32, 34, 35, 38, 39, 53; AT-FR009-04, -09 (store part), -12. ADR-006 D-P4-2: the consumer
+// reads the platform envelope (api-core consumer base, consumer kavach-fir, idempotency in kavach.event_consumed); the
+// events come from the case-fir stand-in upstream (helpers/events.ts) or are published by the test itself.
 import { randomBytes } from "node:crypto";
 import type { Kafka, Producer } from "kafkajs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildFirEvent, validateDlqRecord, type CctnsChange } from "@puda/api-integrations";
+import { Pool } from "pg";
+import { memoryTransport, validatePlatformEvent } from "@puda/api-core";
+import { PUBLIC_ROUTES } from "../auth/session";
+import { FIR_PUSH_PATH } from "../events/fir-consumer";
+import { buildFirPushConsumer } from "../worker";
 import {
   assertInvariants,
+  firEnvelopeOf,
+  firMessage,
   freshSimDb,
   kavachUrls,
   pickStation,
@@ -56,10 +64,20 @@ async function fe(firId: number) {
   );
 }
 async function consumed(prefix: number) {
-  return (await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.consumed_event WHERE event_key LIKE $1 ORDER BY event_key", [`${prefix}:%`])).map((r) => r.event_key);
+  return (
+    await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key LIKE $1 ORDER BY event_key", [`${prefix}:%`])
+  ).map((r) => r.event_key);
 }
-async function dlqFor(key: string) {
-  return (await readTopic(kafka, FIR_DLQ_TOPIC)).filter((m) => m.key === key).map((m) => JSON.parse(m.value));
+function eventKeyOf(value: string): string | null {
+  try {
+    return (JSON.parse(value) as { event_key?: string }).event_key ?? null;
+  } catch {
+    return null;
+  }
+}
+/** DLQ messages (value = the original envelope bytes, headers error / attempts / consumer) of one event_key. */
+async function dlqFor(eventKey: string) {
+  return (await readTopic(kafka, FIR_DLQ_TOPIC)).filter((m) => eventKeyOf(m.value) === eventKey);
 }
 
 beforeAll(async () => {
@@ -69,7 +87,7 @@ beforeAll(async () => {
   await resetKavach();
   simDb = await freshSimDb("consumer");
   sim = await startSim(simDb.api);
-  pipe = await startPipeline({ kafka, sim, groupId: `kavach-enrichment-t-${randomBytes(4).toString("hex")}`, alertHook: hook, retryDelay: () => 200 });
+  pipe = await startPipeline({ kafka, sim, simApiUrl: simDb.api, groupId: `kavach-enrichment-t-${randomBytes(4).toString("hex")}`, alertHook: hook, retryDelay: () => 200 });
   producer = await plainProducer(kafka);
 }, 240_000);
 
@@ -115,56 +133,51 @@ describe("TS-FR009-INT-01 enrichment consumer", () => {
     expect(pipe.logs.some((l) => l.message === "GEO_UNRESOLVED" && l.fields?.fir_id === c.firId)).toBe(true);
   });
 
-  it("AT-FR009-04: 5 inserts + 1 update → 6 schema-valid messages keyed <fir_id>:<version>, unique", async () => {
-    const before = new Set(await readTopicKeys(kafka));
+  it("AT-FR009-04 (consumer side): 5 inserts + 1 update → 6 catalogue-valid envelopes, Kafka key fir_id, unique event_keys, all consumed", async () => {
     const firs = [];
     for (let i = 0; i < 5; i++) firs.push(await simInsertFir(simDb.api));
     const v2 = await simUpdateFir(simDb.api, firs[0].firId);
     const expected = [...firs.map((f) => `${f.firId}:${f.version}`), `${firs[0].firId}:${v2}`];
     const msgs = await waitFor(async () => {
-      const all = (await readTopic(kafka, FIR_TOPIC)).filter((m) => !before.has(m.key));
-      return expected.every((k) => all.some((m) => m.key === k)) ? all : null;
+      const all = await readTopic(kafka, FIR_TOPIC);
+      return expected.every((k) => all.some((m) => eventKeyOf(m.value) === k)) ? all : null;
     }, 30_000, "6 messages");
-    const { validateFirEvent } = await import("@puda/api-integrations");
-    const mine = msgs.filter((m) => expected.includes(m.key));
+    const mine = msgs.filter((m) => expected.includes(eventKeyOf(m.value) ?? ""));
     expect(mine).toHaveLength(6);
-    expect(new Set(mine.map((m) => m.key)).size).toBe(6);
+    expect(new Set(mine.map((m) => eventKeyOf(m.value))).size).toBe(6);
     for (const m of mine) {
-      const v = validateFirEvent(JSON.parse(m.value));
-      expect(v.ok).toBe(true);
-      expect(JSON.parse(m.value).schema).toBe("cctns.fir.v1");
-      expect(m.key).toMatch(/^[0-9]+:[0-9]+$/);
-      expect(m.headers).toMatchObject({ "content-type": "application/json", schema: "cctns.fir.v1", producer: "cctns-connector" });
+      const env = validatePlatformEvent(FIR_TOPIC, JSON.parse(m.value));
+      expect(env.event_key).toMatch(/^[0-9]+:[0-9]+$/);
+      expect(m.key).toBe(String((env.data as { fir_id: number }).fir_id));
     }
     // all versions of one FIR on one partition (D-9.3)
-    const p0 = mine.filter((m) => m.key.startsWith(`${firs[0].firId}:`)).map((m) => m.partition);
+    const p0 = mine.filter((m) => m.key === String(firs[0].firId)).map((m) => m.partition);
     expect(new Set(p0).size).toBe(1);
+    for (const f of firs) await waitFor(async () => (await consumed(f.firId)).length >= 1, 30_000, "consumed");
     await waitFor(async () => (await consumed(firs[0].firId)).length === 2, 30_000, "both versions consumed");
   });
 
-  it("TC-009-30: the same event value published twice → one fir_event, one consumed_event, duplicate metric once", async () => {
+  it("TC-009-30: the same envelope published twice → one fir_event, one event_consumed key, duplicate metric for each copy", async () => {
     const f = await simInsertFir(simDb.api);
     await waitFor(async () => (await consumed(f.firId)).length === 1, 30_000, "first store");
-    const change: CctnsChange = { change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: f.version, change_type: "INSERT", changed_at: new Date().toISOString() };
-    const ev = buildFirEvent(change, "simulator", new Date());
+    const ev = firEnvelopeOf({ change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: f.version, change_type: "INSERT", changed_at: new Date().toISOString() });
     const key = ev.event_key;
-    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [{ key, value: JSON.stringify(ev) }, { key, value: JSON.stringify(ev) }] });
+    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [firMessage(ev), firMessage(ev)] });
     await waitFor(async () => pipe.logs.filter((l) => l.fields?.metric === "kavach_fir_events_duplicate_total" && l.fields?.event_key === key).length >= 2, 30_000, "duplicates skipped");
     expect(await fe(f.firId)).toHaveLength(1);
     expect(await consumed(f.firId)).toEqual([key]);
   });
 
-  it("TC-009-31: the same key on partitions 0 and 1 concurrently → exactly one consumed_event, no error", async () => {
+  it("TC-009-31: the same event_key on partitions 0, 1 and 2 → exactly one event_consumed row, no error", async () => {
     const f = await simInsertFir(simDb.api, { withCrimeDetails: true });
-    // wait for the connector's own event, then race two copies of a NEW version's key on two partitions
+    // wait for the upstream's own event, then race copies of a NEW version's envelope on three partitions
     await waitFor(async () => (await consumed(f.firId)).length === 1, 30_000, "first store");
     const v2 = await simUpdateFir(simDb.api, f.firId);
-    const change: CctnsChange = { change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: v2, change_type: "UPDATE", changed_at: new Date().toISOString() };
-    const ev = buildFirEvent(change, "simulator", new Date());
-    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [0, 1, 2].map((partition) => ({ key: ev.event_key, value: JSON.stringify(ev), partition })) });
+    const ev = firEnvelopeOf({ change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: v2, change_type: "UPDATE", changed_at: new Date().toISOString() });
+    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [0, 1, 2].map((partition) => firMessage(ev, partition)) });
     await waitFor(async () => (await consumed(f.firId)).includes(ev.event_key), 30_000, "v2 consumed");
     await new Promise((r) => setTimeout(r, 2000));
-    const rows = await q<{ n: string }>(W().worker, "SELECT count(*) AS n FROM kavach.consumed_event WHERE event_key = $1", [ev.event_key]);
+    const rows = await q<{ n: string }>(W().worker, "SELECT count(*) AS n FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key = $1", [ev.event_key]);
     expect(Number(rows[0].n)).toBe(1);
     expect(pipe.logs.filter((l) => l.level === "error" && l.fields?.event_key === ev.event_key)).toHaveLength(0);
   });
@@ -186,29 +199,32 @@ describe("TS-FR009-INT-01 enrichment consumer", () => {
     expect(cur[0].record_version).toBe(f.version + 1);
   });
 
-  it("TC-009-34 / AT-FR009-06 (consumer side) / FX-009-09: schema-invalid value → DLQ VALIDATION_ERROR, attempts 1, raw text kept; later messages still processed", async () => {
-    const raw = '{"fir_id": "x"}';
-    const key = `bad-${randomBytes(3).toString("hex")}`;
-    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [{ key, value: raw }] });
+  it("TC-009-34 / AT-FR009-06 (consumer side) / FX-009-09: envelope failing the catalogue schema → DLQ at once (handler never ran), raw bytes kept; VALIDATION_ERROR logged; later messages still processed", async () => {
+    const marker = `bad-${randomBytes(3).toString("hex")}`;
+    const raw = JSON.stringify({ schema: FIR_TOPIC, event_key: marker, data: { fir_id: "x" } });
+    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [{ key: "0", value: raw }] });
     const recs = await waitFor(async () => {
-      const r = await dlqFor(key);
+      const r = await dlqFor(marker);
       return r.length ? r : null;
     }, 30_000, "DLQ record");
-    expect(validateDlqRecord(recs[0])).toBe(true);
-    expect(recs[0]).toMatchObject({ original_topic: FIR_TOPIC, error_code: "VALIDATION_ERROR", attempts: 1, original_value: raw, original_key: key });
+    expect(recs[0].value).toBe(raw);
+    expect(recs[0].headers).toMatchObject({ consumer: "kavach-fir", attempts: "0" });
+    expect(recs[0].headers.error).toBeTruthy();
+    expect(pipe.logs.some((l) => l.message === "EVENT_ENRICHMENT_FAILED" && l.fields?.event_key === marker && l.fields?.error_code === "VALIDATION_ERROR")).toBe(true);
     const f = await simInsertFir(simDb.api);
     await waitFor(async () => (await consumed(f.firId)).length === 1, 30_000, "following message processed");
   });
 
   it("TC-009-35: event for an unknown FIR → 1 attempt, DLQ CCTNS_NOT_FOUND", async () => {
-    const change: CctnsChange = { change_seq: 1, fir_id: 999999999, ps_cd: "28130001", fir_reg_num: null, record_version: 1, change_type: "INSERT", changed_at: new Date().toISOString() };
-    const ev = buildFirEvent(change, "simulator", new Date());
-    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [{ key: ev.event_key, value: JSON.stringify(ev) }] });
+    const ev = firEnvelopeOf({ change_seq: 1, fir_id: 999999999, ps_cd: "28130001", fir_reg_num: null, record_version: 1, change_type: "INSERT", changed_at: new Date().toISOString() });
+    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [firMessage(ev)] });
     const recs = await waitFor(async () => {
       const r = await dlqFor(ev.event_key);
       return r.length ? r : null;
     }, 30_000, "DLQ record");
-    expect(recs[0]).toMatchObject({ error_code: "CCTNS_NOT_FOUND", attempts: 1 });
+    expect(recs[0].key).toBe("999999999");
+    expect(recs[0].headers).toMatchObject({ consumer: "kavach-fir", attempts: "1", producer: "case-fir", event_id: ev.event_id });
+    expect(recs[0].headers.error).toMatch(/^CCTNS_NOT_FOUND/);
     expect(await consumed(999999999)).toEqual([]);
   });
 
@@ -257,13 +273,60 @@ describe("TS-FR009-INT-01 enrichment consumer", () => {
       ["F", 27, 1, true, true],
     ]);
     // duplicate delivery of the same key
-    const ev = buildFirEvent({ change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: f.version, change_type: "INSERT", changed_at: new Date().toISOString() }, "simulator", new Date());
-    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [{ key: ev.event_key, value: JSON.stringify(ev) }] });
+    const ev = firEnvelopeOf({ change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: f.version, change_type: "INSERT", changed_at: new Date().toISOString() });
+    await producer.send({ topic: FIR_TOPIC, acks: -1, messages: [firMessage(ev)] });
     await waitFor(async () => pipe.logs.some((l) => l.fields?.metric === "kavach_fir_events_duplicate_total" && l.fields?.event_key === ev.event_key), 30_000, "dup skipped");
     expect((await q(W().worker, "SELECT 1 FROM analytics.fir_accused_event WHERE fir_id = $1", [f.firId])).length).toBe(2);
     const none = await simInsertFir(simDb.api, { accused: [] });
     await waitFor(async () => (await consumed(none.firId)).length === 1, 30_000, "stored");
     expect((await q(W().worker, "SELECT 1 FROM analytics.fir_accused_event WHERE fir_id = $1", [none.firId])).length).toBe(0);
+  });
+
+  it("D-P4-2 api mode: EVENT_TRANSPORT=pubsub mounts the OIDC-verified cctns.fir.v1 push route (worker login); a pushed envelope is stored once; otherwise no route", async () => {
+    const Fastify = (await import("fastify")).default;
+    const none = Fastify();
+    expect(buildFirPushConsumer(none, { env: { KAFKA_BROKERS: "127.0.0.1:1" } })).toBeNull();
+    await none.close();
+    expect(PUBLIC_ROUTES).toContain(FIR_PUSH_PATH); // not behind the platform user-token hook (R-P4-5)
+
+    const app = Fastify({ logger: false });
+    const pool = new Pool({ connectionString: W().worker, max: 2 });
+    const push = buildFirPushConsumer(app, {
+      env: {
+        EVENT_TRANSPORT: "pubsub",
+        INTERNAL_OIDC_AUDIENCE: "https://kavach.test.invalid",
+        CONNECTOR_MODE_CCTNS: "simulator",
+        CCTNS_SIM_BASE_URL: sim.baseUrl,
+        CCTNS_SIM_CLIENT_ID: sim.clientId,
+        CCTNS_SIM_CLIENT_SECRET: sim.clientSecret,
+      },
+      pool,
+      dlq: memoryTransport(),
+      alertHook: hook,
+      verifyToken: async (token, audience) => {
+        if (token !== "push-oidc-token" || audience !== "https://kavach.test.invalid") throw new Error("rejected");
+        return { email: "pubsub-push@test.invalid" };
+      },
+    });
+    try {
+      expect(push?.path).toBe(FIR_PUSH_PATH);
+      const f = await simInsertFir(simDb.api);
+      const ev = firEnvelopeOf({ change_seq: 1, fir_id: f.firId, ps_cd: f.psCd, fir_reg_num: f.regNum, record_version: f.version, change_type: "INSERT", changed_at: new Date().toISOString() });
+      const body = { message: { data: Buffer.from(JSON.stringify(ev)).toString("base64"), attributes: { schema: FIR_TOPIC }, messageId: "m-1" }, subscription: "projects/p/subscriptions/kavach-fir" };
+      expect((await app.inject({ method: "POST", url: FIR_PUSH_PATH, payload: body })).statusCode).toBe(401);
+      expect((await app.inject({ method: "POST", url: FIR_PUSH_PATH, payload: body, headers: { authorization: "Bearer not-a-google-token" } })).statusCode).toBe(401);
+      const ok = await app.inject({ method: "POST", url: FIR_PUSH_PATH, payload: body, headers: { authorization: "Bearer push-oidc-token" } });
+      expect(ok.statusCode).toBe(204);
+      const again = await app.inject({ method: "POST", url: FIR_PUSH_PATH, payload: body, headers: { authorization: "Bearer push-oidc-token" } });
+      expect(again.statusCode).toBe(204);
+      await waitFor(async () => (await consumed(f.firId)).length === 1, 30_000, "stored"); // the Kafka copy is a duplicate too
+      expect(await consumed(f.firId)).toEqual([ev.event_key]);
+      expect(await fe(f.firId)).toHaveLength(1);
+    } finally {
+      await app.close();
+      await push?.close();
+      await pool.end();
+    }
   });
 
   it("SQL invariants 1-8 hold", async () => {
