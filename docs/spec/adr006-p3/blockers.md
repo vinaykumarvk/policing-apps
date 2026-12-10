@@ -18,8 +18,9 @@ phase ... Do not start later phases").
   fresh step-up 200 with currentStepUp() {stepupAt, sid}, stale 403, non-privileged 200, currentStepUp() outside = {}).
 
 **Unrelated flake in the same run:** apps/kavach-api `src/__tests__/events.connector.test.ts > SQL invariants 1-8 hold`
-(invariant 7: expected 0, got 1) failed in the full suite; rerun of that file alone: 9/9 passed. kavach-api imports none
-of the code changed in P3-02.
+(invariant 7: expected 0, got 1) failed in the full suite; rerun of that file alone: 9/9 passed; rerun of the full
+suite (`npm --workspace apps/kavach-api run -s test`, same commit 307942e): Test Files 52 passed (52), Tests 1424 passed
+(1424). kavach-api imports none of the code changed in P3-02. The only remaining RED is registerHealthRoutes.
 
 **Operator options**
 1. Amend the probe (operator amendment) so `auth` does not require `registerHealthRoutes` (e.g. register two literal
