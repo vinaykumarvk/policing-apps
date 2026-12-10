@@ -1,3 +1,5 @@
+import { RETURN_TO_FALLBACK, classifyReturnTo } from "./return-to";
+
 export type PlatformAppState = "planned" | "pilot" | "available" | "blocked";
 
 export interface PlatformClaimGate {
@@ -227,15 +229,22 @@ export interface ReturnToTarget {
 }
 
 /**
- * return_to is honoured only when platform-api's allowlist (PLATFORM_APP_ORIGINS) accepts it:
- * GET /api/v1/platform/auth/login-redirect?return_to=<url> → 200 {return_to} | 400 RETURN_TO_NOT_ALLOWED.
- * A missing or unknown audience, a refusal or an unreachable platform → null (the return_to is ignored).
+ * return_to rule of ADR-006 D-P2-4 (return-to.ts): a same-origin path (e.g. /dopams/#/cases/42) is accepted here; an
+ * absolute URL is honoured only when platform-api's allowlist (PLATFORM_APP_ORIGINS, kept for IQW and Knowledge)
+ * accepts it: GET /api/v1/platform/auth/login-redirect?return_to=<url> → 200 {return_to} (refused → "/"). Anything
+ * else (//evil, /\evil, javascript:, …) is refused without asking. A missing or unknown audience, a refusal, the "/"
+ * fallback or an unreachable platform → null: the return_to is ignored and the shell ("/") shows.
  */
 export async function resolveReturnTo(
   request: ReturnToRequest | null,
   options: PlatformApiClientOptions = {},
 ): Promise<ReturnToTarget | null> {
   if (!request || !isDomainTokenAudience(request.audience)) return null;
+  const kind = classifyReturnTo(request.returnTo);
+  if (kind === null) return null;
+  if (kind === "path") {
+    return request.returnTo === RETURN_TO_FALLBACK ? null : { target: request.returnTo, audience: request.audience };
+  }
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? platformApiBaseUrl());
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   try {
@@ -245,9 +254,9 @@ export async function resolveReturnTo(
     );
     if (!response.ok) return null;
     const body = (await response.json()) as { return_to?: unknown };
-    return typeof body.return_to === "string" && body.return_to.length > 0
-      ? { target: body.return_to, audience: request.audience }
-      : null;
+    const target = body.return_to;
+    if (typeof target !== "string" || target === RETURN_TO_FALLBACK || classifyReturnTo(target) === null) return null;
+    return { target, audience: request.audience };
   } catch {
     return null;
   }

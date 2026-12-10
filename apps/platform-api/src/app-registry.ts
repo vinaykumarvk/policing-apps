@@ -273,9 +273,9 @@ const DEFAULT_PLATFORM_APPS: readonly PlatformAppDefinition[] = [
       requireMfa: true,
     },
   },
-  // LLD FR-008 §6.1 (AC-008-5, FR-008 §16 step 6 — lands with the kavach-api SSO exchange, AP KAVACH P09). No
-  // DEFAULT_LAUNCH_TARGETS entry: the destination comes only from PLATFORM_LAUNCH_TARGETS ({"kavach": <kavach-ui origin>});
-  // unset → the existing 503 page and no token is minted.
+  // LLD FR-008 §6.1 (AC-008-5, FR-008 §16 step 6 — lands with the kavach-api SSO exchange, AP KAVACH P09).
+  // ADR-006 D-P2-4: the launch target is the same-origin mount /kavach/ (MOUNTED_LAUNCH_TARGETS in launch-routes.ts);
+  // a PLATFORM_LAUNCH_TARGETS entry for kavach is ignored with a startup warning.
   {
     id: "kavach",
     module: "kavach",

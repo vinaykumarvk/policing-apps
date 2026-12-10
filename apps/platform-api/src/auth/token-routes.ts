@@ -4,15 +4,16 @@
 //     401 AUTH_REQUIRED          no platform session, or its sid is unknown / revoked (D-P1-3)
 //     400 AUDIENCE_UNKNOWN       audience is not one of the six service ids of D-P1-1
 //     403 AUDIENCE_NOT_ENTITLED  the user holds no platform_app_role for that audience (D-P1-4)
-//     200 {audience, expires_at} + Set-Cookie pp_at_<audience>=<at+jwt>; HttpOnly; SameSite=Strict; Path=/;
-//         Max-Age=300 [; Secure in production] [; Domain=PLATFORM_COOKIE_DOMAIN when set]  (D-P1-2)
+//     200 {audience, expires_at} + Set-Cookie pp_at_<audience>=<at+jwt>; HttpOnly; SameSite=Strict;
+//         Path=/api/<audience>/; Max-Age=300 [; Secure in production]  (D-P1-2, host-only and path-scoped by D-P2-3)
 //         The token itself is never in a response body. roles = platform_app_role for the audience; stepup_at is set
 //         only while the session's reverified_at is within 15 minutes (D-P1-5).
 //   POST    /api/v1/platform/auth/logout
-//     Revokes the session's sid and clears the platform cookie and every pp_at_* cookie (same Domain/Path as set).
+//     Revokes the session's sid and clears the platform cookie and every pp_at_* cookie (same Path as set).
 //   OPTIONS on both paths: CORS preflight.
 //   GET     /api/v1/platform/auth/login-redirect?return_to=<url>
-//     200 {return_to} when the url's origin is listed in PLATFORM_APP_ORIGINS, otherwise 400 RETURN_TO_NOT_ALLOWED.
+//     200 {return_to}: return_to itself when it is a same-origin path or its origin is listed in PLATFORM_APP_ORIGINS,
+//     otherwise "/" (D-P2-4).
 //
 // CORS: credentials are allowed only for an Origin that exactly equals one entry of PLATFORM_APP_ORIGINS; any other
 // origin gets no CORS headers at all. The allowlist never contains a pattern and the response always echoes the one
@@ -45,7 +46,8 @@ const COOKIE_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * PLATFORM_APP_ORIGINS: comma-separated exact origins (scheme://host[:port], no path, no trailing slash), e.g.
- * "https://police-dopams.example.org,https://police-forensic.example.org". Unset or empty -> no origin is allowed.
+ * "https://iqw.example.org,https://knowledge.example.org" (D-P2-4: kept for the external apps). Unset or empty -> no
+ * origin is allowed.
  * A wildcard, a path, a non-http(s) scheme or any other malformed entry throws ConfigError("PLATFORM_APP_ORIGINS"):
  * the process refuses to start rather than run with a looser allowlist than configured.
  */
@@ -68,25 +70,43 @@ export function parseAppOrigins(raw: string | undefined): string[] {
   return origins;
 }
 
-/** PLATFORM_COOKIE_DOMAIN: a bare host name (optionally with a leading dot). Unset or empty -> host-only cookies. */
-export function parseCookieDomain(raw: string | undefined): string | undefined {
-  if (raw === undefined || raw.trim() === "") return undefined;
-  const value = raw.trim();
-  if (!/^\.?[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$/.test(value)) {
-    throw new ConfigError("PLATFORM_COOKIE_DOMAIN");
-  }
-  return value;
+/** The one startup warning when the retired PLATFORM_COOKIE_DOMAIN is still set (D-P2-3: it is ignored). */
+export const COOKIE_DOMAIN_IGNORED_WARNING =
+  "platform-api: PLATFORM_COOKIE_DOMAIN is set but ignored (ADR-006 D-P2-3: pp_at_<aud> cookies are host-only, Path=/api/<aud>/)";
+
+/**
+ * The issuer settings read from the environment (gateway-env.ts passes them to the gateway). D-P2-3: the access cookies
+ * carry no Domain attribute any more; PLATFORM_COOKIE_DOMAIN is only looked at to warn, once, that it is ignored.
+ */
+export function tokenIssuerEnv(env: NodeJS.ProcessEnv, warn: (message: string) => void = console.warn): { appOrigins: string[] } {
+  if (env.PLATFORM_COOKIE_DOMAIN !== undefined && env.PLATFORM_COOKIE_DOMAIN.trim() !== "") warn(COOKIE_DOMAIN_IGNORED_WARNING);
+  return { appOrigins: parseAppOrigins(env.PLATFORM_APP_ORIGINS) };
 }
 
-/** The issuer settings read from the environment (gateway-env.ts passes them to the gateway). */
-export function tokenIssuerEnv(env: NodeJS.ProcessEnv): { appOrigins: string[]; cookieDomain?: string } {
-  const cookieDomain = parseCookieDomain(env.PLATFORM_COOKIE_DOMAIN);
-  return { appOrigins: parseAppOrigins(env.PLATFORM_APP_ORIGINS), ...(cookieDomain ? { cookieDomain } : {}) };
+/** The value every refused return_to falls back to: the platform shell (D-P2-4). */
+export const RETURN_TO_FALLBACK = "/";
+
+/**
+ * D-P2-4 same-origin path rule: "/" alone, or "/" followed by a character that is not "/". A backslash anywhere or any
+ * control character is refused too, because browsers read "/\evil" and "/<TAB>/evil" as the protocol-relative "//evil".
+ * Returns the path unchanged when accepted, else null.
+ */
+export function sameOriginReturnPath(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return null;
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return null;
+  if (raw === "/") return raw;
+  if (raw[0] !== "/" || raw[1] === "/") return null;
+  return raw;
 }
 
-/** GET /auth/login-redirect helper: the normalised return_to when its origin is allowlisted, else null. */
+/**
+ * D-P2-4 return_to rule: a same-origin path (sameOriginReturnPath), or an absolute http(s) URL without credentials whose
+ * origin is in PLATFORM_APP_ORIGINS (kept for IQW and Knowledge). Returns the accepted value (absolute URLs normalised),
+ * else null; resolveReturnTo applies the "/" fallback.
+ */
 export function validateReturnTo(raw: string | null | undefined, appOrigins: readonly string[]): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2048) return null;
+  if (raw.startsWith("/")) return sameOriginReturnPath(raw);
   let url: URL;
   try {
     url = new URL(raw);
@@ -98,26 +118,40 @@ export function validateReturnTo(raw: string | null | undefined, appOrigins: rea
   return appOrigins.includes(url.origin) ? url.toString() : null;
 }
 
+/** validateReturnTo with the D-P2-4 fallback: anything refused becomes "/". */
+export function resolveReturnTo(raw: string | null | undefined, appOrigins: readonly string[]): string {
+  return validateReturnTo(raw, appOrigins) ?? RETURN_TO_FALLBACK;
+}
+
 // ---------------------------------------------------------------- cookies
 
 export interface CookieSettings {
   secure: boolean;
-  domain?: string;
+}
+
+const ACCESS_COOKIE_PREFIX = "pp_at_";
+
+/**
+ * D-P2-3 cookie Path of an access-token cookie: /api/<aud>/ (the edge's API prefix for that audience, D-P2-1), so the
+ * browser sends each token only to its own API. The name has passed COOKIE_NAME_RE or is a known audience.
+ */
+export function accessCookiePath(name: string): string {
+  return `/api/${name.slice(ACCESS_COOKIE_PREFIX.length)}/`;
 }
 
 function accessCookie(name: string, value: string, maxAge: number, settings: CookieSettings): string {
-  const attrs = [`${name}=${value}`, "HttpOnly", "SameSite=Strict", "Path=/", `Max-Age=${maxAge}`];
+  // D-P2-3: host-only (no Domain attribute), path-scoped to the audience's API prefix.
+  const attrs = [`${name}=${value}`, "HttpOnly", "SameSite=Strict", `Path=${accessCookiePath(name)}`, `Max-Age=${maxAge}`];
   if (settings.secure) attrs.push("Secure");
-  if (settings.domain) attrs.push(`Domain=${settings.domain}`);
   return attrs.join("; ");
 }
 
-/** D-P1-2 Set-Cookie value for a freshly minted access token. */
+/** D-P2-3 Set-Cookie value for a freshly minted access token. */
 export function accessTokenSetCookie(audience: string, token: string, settings: CookieSettings): string {
   return accessCookie(accessTokenCookieName(audience), token, ACCESS_TOKEN_TTL_SECONDS, settings);
 }
 
-/** Clearing Set-Cookie for an access-token cookie: same name, Domain and Path as when it was set, Max-Age=0. */
+/** Clearing Set-Cookie for an access-token cookie: same name and Path as when it was set, Max-Age=0. */
 export function accessTokenClearCookie(name: string, settings: CookieSettings): string {
   return accessCookie(name, "", 0, settings);
 }
@@ -257,10 +291,8 @@ export function createTokenRouter(options: TokenRouterOptions): TokenRouter {
     if (url.pathname === TOKEN_PATH && request.method === "POST") return issue(request);
     if (url.pathname === LOGOUT_PATH && request.method === "POST") return logout(request);
     if (url.pathname === LOGIN_REDIRECT_PATH && request.method === "GET") {
-      const returnTo = validateReturnTo(url.searchParams.get("return_to"), options.appOrigins);
-      return returnTo
-        ? respond(request, 200, { return_to: returnTo })
-        : respond(request, 400, { error: { code: "RETURN_TO_NOT_ALLOWED" } });
+      // D-P2-4: an accepted return_to comes back as is; anything else falls back to "/".
+      return respond(request, 200, { return_to: resolveReturnTo(url.searchParams.get("return_to"), options.appOrigins) });
     }
     return null;
   };

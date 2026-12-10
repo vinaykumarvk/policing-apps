@@ -100,6 +100,7 @@ describe("launch routes", async () => {
 
   const evidenceLog: Array<{ action: string; outcome: string }> = [];
   const router = createLaunchRouter({
+    // ADR-006 D-P2-4: the dopams entry is ignored (mounted domain → /dopams/); iqw keeps its configured host.
     targets: { dopams: "https://dopams.example.gov", iqw: "https://iqw.example.gov" },
     evidenceSink: {
       append: (evidence) => void evidenceLog.push(evidence as { action: string; outcome: string }),
@@ -111,7 +112,7 @@ describe("launch routes", async () => {
     const claims = claimsFor("kerala_pilot_operator");
     const response = await router.handle(new Request("http://web/domains/dopams"), claims);
     expect(response?.status).toBe(302);
-    expect(response?.headers.get("location")).toBe("https://dopams.example.gov");
+    expect(response?.headers.get("location")).toBe("/dopams/");
     expect(evidenceLog.at(-1)).toMatchObject({ action: "platform.launch.dopams", outcome: "allow" });
   });
 

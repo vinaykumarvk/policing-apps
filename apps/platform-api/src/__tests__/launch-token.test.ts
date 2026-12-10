@@ -10,12 +10,23 @@ import { gatewayOptionsFromEnv } from "../auth/gateway-env";
 import { NOW, PASSWORD, SESSION_SECRET, cookieOf, currentCode, loginRequest, personaStore } from "./fr015-helpers";
 
 const REPO_ROOT = resolve(__dirname, "../../../..");
+/** D-P2-4: the four mounted domains launch to their same-origin mount; only iqw/knowledge are configurable. */
 const TARGETS = {
+  dopams: "/dopams/",
+  forensic: "/forensic/",
+  "social-media": "/social/",
+  kavach: "/kavach/",
+  iqw: "https://iqw.example.gov",
+};
+/** What an operator may still have in PLATFORM_LAUNCH_TARGETS from Phase 1: the mounted entries are ignored. */
+const CONFIGURED = {
   dopams: "https://dopams.example.gov",
   forensic: "https://forensic.example.gov",
   "social-media": "https://sm.example.gov",
+  kavach: "https://kavach.example.gov",
   iqw: "https://iqw.example.gov",
 };
+const warnings: string[] = [];
 const JWS_SHAPE = /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\./;
 
 let pair: TestKeyPair;
@@ -29,10 +40,10 @@ beforeAll(async () => {
       {
         PLATFORM_SESSION_SECRET: SESSION_SECRET,
         PLATFORM_TOKEN_SIGNING_KEY: await pair.privateJwkJson(),
-        PLATFORM_LAUNCH_TARGETS: JSON.stringify(TARGETS),
+        PLATFORM_LAUNCH_TARGETS: JSON.stringify(CONFIGURED),
         PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true",
       },
-      { store: personaStore(), now: () => NOW, secureCookies: false },
+      { store: personaStore(), now: () => NOW, secureCookies: false, warn: (m) => void warnings.push(m) },
     ),
   );
   cookie = cookieOf(
@@ -60,11 +71,60 @@ describe("launch handoff without a token (ADR-006 P1-07)", () => {
   });
 
   it("every destination, IQW included, is a plain redirect to its target", async () => {
-    for (const slug of ["forensic", "social-media", "iqw"] as const) {
+    for (const slug of ["forensic", "social-media", "kavach", "iqw"] as const) {
       const response = await launch(slug);
       expect(response?.status).toBe(302);
       expect(response!.headers.get("location")).toBe(TARGETS[slug]);
     }
+  });
+
+  it("D-P2-4: the mounted domains 302 to their same-origin mount (/dopams/, /forensic/, /social/, /kavach/)", async () => {
+    const expected: Array<[string, string]> = [
+      ["dopams", "/dopams/"],
+      ["forensic", "/forensic/"],
+      ["social-media", "/social/"],
+      ["kavach", "/kavach/"],
+    ];
+    for (const [slug, mount] of expected) {
+      const response = await launch(slug);
+      expect(response?.status, slug).toBe(302);
+      const location = response!.headers.get("location")!;
+      expect(location, slug).toBe(mount);
+      // relative: resolves to the platform host itself, never another host
+      expect(new URL(location, "https://platform.example.gov").origin, slug).toBe("https://platform.example.gov");
+    }
+  });
+
+  it("PLATFORM_LAUNCH_TARGETS entries for the mounted domains are ignored with one startup warning; iqw is kept", async () => {
+    const ignored = warnings.filter((w) => w.includes("PLATFORM_LAUNCH_TARGETS"));
+    expect(ignored).toHaveLength(1);
+    expect(ignored[0]).toMatch(/ignored for dopams, forensic, social-media, kavach/);
+    expect((await launch("iqw"))!.headers.get("location")).toBe("https://iqw.example.gov");
+    for (const slug of ["dopams", "forensic", "social-media", "kavach"] as const) {
+      expect((await launch(slug))!.headers.get("location"), slug).not.toBe(CONFIGURED[slug]);
+    }
+  });
+
+  it("without PLATFORM_LAUNCH_TARGETS: mounts for the four domains, the external defaults for iqw and knowledge", async () => {
+    const quiet: string[] = [];
+    const g = createAuthGateway(
+      await gatewayOptionsFromEnv(
+        {
+          PLATFORM_SESSION_SECRET: SESSION_SECRET,
+          PLATFORM_TOKEN_SIGNING_KEY: await pair.privateJwkJson(),
+          PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true",
+        },
+        { store: personaStore(), now: () => NOW, secureCookies: false, warn: (m) => void quiet.push(m) },
+      ),
+    );
+    const c = cookieOf(
+      await g.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: await currentCode() })),
+    );
+    const go = (slug: string) => g.handleLaunchRoute(new Request(`http://platform/domains/${slug}`, { headers: { cookie: c } }));
+    expect((await go("social-media"))!.headers.get("location")).toBe("/social/");
+    expect((await go("kavach"))!.headers.get("location")).toBe("/kavach/");
+    expect((await go("iqw"))!.headers.get("location")).toMatch(/^https:\/\//);
+    expect(quiet).toEqual([]);
   });
 
   it("no session → 302 / and no token", async () => {
@@ -91,5 +151,10 @@ describe("launch-routes.ts mints nothing (static)", () => {
     const source = readFileSync(join(REPO_ROOT, "apps/platform-api/src/auth/launch-routes.ts"), "utf8");
     expect(source).not.toMatch(/create\s*Hmac|"sha256"/);
     expect(source).not.toMatch(/mint[A-Z]\w*Token|SignJWT|signingKey/);
+  });
+
+  it("no absolute default target for the mounted domains is left in platform-api src (D-P2-4)", () => {
+    const source = readFileSync(join(REPO_ROOT, "apps/platform-api/src/auth/launch-routes.ts"), "utf8");
+    expect(source).not.toMatch(/https?:\/\/police-(dopams|forensic|smmt)\./);
   });
 });

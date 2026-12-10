@@ -27,8 +27,10 @@ import {
   LOGOUT_PATH,
   STEPUP_WINDOW_SECONDS,
   TOKEN_PATH,
+  COOKIE_DOMAIN_IGNORED_WARNING,
   parseAppOrigins,
-  parseCookieDomain,
+  resolveReturnTo,
+  sameOriginReturnPath,
   validateReturnTo,
 } from "../auth/token-routes";
 import { cloneDb, createUser, fakeClock, harness, insertPosting, NODES, requireDbReady, type Harness } from "./fr008-helpers";
@@ -229,24 +231,45 @@ describe("POST /api/v1/platform/auth/token — response codes", () => {
   });
 });
 
-describe("D-P1-2 cookie attributes", () => {
-  it("development: pp_at_<aud>=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=300 — no Secure, no Domain", async () => {
+describe("D-P2-3 cookie attributes (host-only, Path=/api/<aud>/)", () => {
+  it("development: pp_at_<aud>=<token>; HttpOnly; SameSite=Strict; Path=/api/forensic/; Max-Age=300 — no Secure, no Domain", async () => {
     const response = await requestToken(await signIn(), "forensic");
     const [line] = setCookies(response);
     expect(setCookies(response)).toHaveLength(1);
-    expect(line).toMatch(/^pp_at_forensic=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=300$/);
+    expect(line).toMatch(
+      /^pp_at_forensic=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; HttpOnly; SameSite=Strict; Path=\/api\/forensic\/; Max-Age=300$/,
+    );
     expect(line).not.toMatch(/Secure|Domain=/);
   });
 
-  it("production: Secure, and Domain only when PLATFORM_COOKIE_DOMAIN is set", async () => {
+  it("production: Secure, never a Domain attribute", async () => {
     const prod = await build({}, { secureCookies: true });
     const hostOnly = setCookies(await requestToken(await signIn("forensic_analyst", prod), "forensic", {}, prod))[0];
-    expect(hostOnly).toMatch(/^pp_at_forensic=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=300; Secure$/);
+    expect(hostOnly).toMatch(/^pp_at_forensic=[^;]+; HttpOnly; SameSite=Strict; Path=\/api\/forensic\/; Max-Age=300; Secure$/);
+  });
 
-    clock = at(60);
-    const parent = await build({ PLATFORM_COOKIE_DOMAIN: "adssoftek.example" }, { secureCookies: true });
-    const scoped = setCookies(await requestToken(await signIn("forensic_analyst", parent), "forensic", {}, parent))[0];
-    expect(scoped).toMatch(/^pp_at_forensic=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=300; Secure; Domain=adssoftek\.example$/);
+  it("each audience's cookie is scoped to its own API prefix: Path=/api/dopams/, Path=/api/social-media/, …", async () => {
+    const allRoles = memoryRoles({ [ANALYST]: Object.fromEntries(ACCESS_TOKEN_AUDIENCES.map((aud) => [aud, ["VIEWER"]])) });
+    const g = await build({}, { appRoleStore: allRoles });
+    const cookie = await signIn("forensic_analyst", g);
+    const expected: Record<string, string> = {
+      dopams: "Path=/api/dopams/",
+      forensic: "Path=/api/forensic/",
+      "social-media": "Path=/api/social-media/",
+      kavach: "Path=/api/kavach/",
+    };
+    for (const [audience, path] of Object.entries(expected)) {
+      const lines = setCookies(await requestToken(cookie, audience, {}, g));
+      expect(lines, audience).toHaveLength(1);
+      expect(lines[0].split("; ").filter((a) => a.startsWith("Path=")), audience).toEqual([path]);
+      expect(lines[0], audience).not.toMatch(/Domain=/i);
+    }
+    // literal spot checks of the edge mapping /api/<aud>/ <-> pp_at_<aud> (D-P2-1)
+    const dopams = setCookies(await requestToken(cookie, "dopams", {}, g))[0];
+    expect(dopams).toMatch(/^pp_at_dopams=[^;]+; HttpOnly; SameSite=Strict; Path=\/api\/dopams\/; Max-Age=300$/);
+    expect(dopams).toContain("; Path=/api/dopams/;");
+    const social = setCookies(await requestToken(cookie, "social-media", {}, g))[0];
+    expect(social).toContain("; Path=/api/social-media/;");
   });
 
   it("the cookie name keeps the hyphen: pp_at_social-media", async () => {
@@ -256,14 +279,24 @@ describe("D-P1-2 cookie attributes", () => {
     expect(await response!.json()).toEqual({ audience: "social-media", expires_at: at(300).toISOString() });
   });
 
-  it("PLATFORM_COOKIE_DOMAIN must be a bare host name", () => {
-    expect(parseCookieDomain(undefined)).toBeUndefined();
-    expect(parseCookieDomain("")).toBeUndefined();
-    expect(parseCookieDomain("adssoftek.example")).toBe("adssoftek.example");
-    expect(parseCookieDomain(".adssoftek.example")).toBe(".adssoftek.example");
-    for (const bad of ["adssoftek.example; Path=/x", "https://adssoftek.example", "a b", "*.adssoftek.example"]) {
-      expect(() => parseCookieDomain(bad), bad).toThrow(ConfigError);
-    }
+  it("PLATFORM_COOKIE_DOMAIN is ignored: one startup warning, cookies stay host-only", async () => {
+    const warnings: string[] = [];
+    const legacy = await build({ PLATFORM_COOKIE_DOMAIN: "adssoftek.example" }, { secureCookies: true, warn: (m) => void warnings.push(m) });
+    expect(warnings).toEqual([COOKIE_DOMAIN_IGNORED_WARNING]);
+    expect(warnings[0]).toMatch(/PLATFORM_COOKIE_DOMAIN.*ignored/);
+    const line = setCookies(await requestToken(await signIn("forensic_analyst", legacy), "forensic", {}, legacy))[0];
+    expect(line).toMatch(/^pp_at_forensic=[^;]+; HttpOnly; SameSite=Strict; Path=\/api\/forensic\/; Max-Age=300; Secure$/);
+    const cleared = setCookies(await logout(null, {}, legacy));
+    expect(cleared.some((l) => /Domain=/i.test(l))).toBe(false);
+    // a value that used to be refused at startup is no longer even parsed
+    const quiet: string[] = [];
+    await expect(build({ PLATFORM_COOKIE_DOMAIN: "https://not a domain" }, { warn: (m) => void quiet.push(m) })).resolves.toBeDefined();
+    expect(quiet).toEqual([COOKIE_DOMAIN_IGNORED_WARNING]);
+    // unset or empty: no warning
+    const none: string[] = [];
+    await build({ PLATFORM_COOKIE_DOMAIN: "" }, { warn: (m) => void none.push(m) });
+    await build({}, { warn: (m) => void none.push(m) });
+    expect(none).toEqual([]);
   });
 });
 
@@ -325,31 +358,34 @@ describe("POST /api/v1/platform/auth/logout (D-P1-3)", () => {
     expect(await gateway.claimsHeadersFor(new Request(`${PLATFORM}/`, { headers: { cookie } }))).toBeNull();
   });
 
-  it("clears the platform cookie and every pp_at_* cookie (Max-Age=0, Path=/, no Domain in development)", async () => {
+  it("clears the platform cookie and every pp_at_* cookie with its own Path=/api/<aud>/ (Max-Age=0, no Domain)", async () => {
     const cookie = await signIn();
     const response = await logout(`${cookie}; pp_at_forensic=abc; pp_at_legacy-app=x; other=1`);
     const lines = setCookies(response);
     expect(lines).toContain("platform_session=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0");
     for (const audience of [...ACCESS_TOKEN_AUDIENCES, "legacy-app"]) {
-      expect(lines).toContain(`pp_at_${audience}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+      expect(lines).toContain(`pp_at_${audience}=; HttpOnly; SameSite=Strict; Path=/api/${audience}/; Max-Age=0`);
     }
+    expect(lines).toContain("pp_at_dopams=; HttpOnly; SameSite=Strict; Path=/api/dopams/; Max-Age=0");
+    expect(lines).toContain("pp_at_social-media=; HttpOnly; SameSite=Strict; Path=/api/social-media/; Max-Age=0");
     expect(lines.some((l) => l.startsWith("other="))).toBe(false);
+    expect(lines.some((l) => /Domain=/i.test(l))).toBe(false);
     expect(lines).toHaveLength(1 + ACCESS_TOKEN_AUDIENCES.length + 1);
   });
 
-  it("clears pp_at_* with the same Domain they were set with, and Secure in production", async () => {
-    const prod = await build({ PLATFORM_COOKIE_DOMAIN: "adssoftek.example" }, { secureCookies: true });
+  it("clears each pp_at_* with the same Path it was set with, and Secure in production", async () => {
+    const prod = await build({}, { secureCookies: true });
     const cookie = await signIn("forensic_analyst", prod);
     const set = setCookies(await requestToken(cookie, "forensic", {}, prod))[0];
     const lines = setCookies(await logout(cookie, {}, prod));
     const cleared = lines.find((l) => l.startsWith("pp_at_forensic="))!;
-    expect(cleared).toBe("pp_at_forensic=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure; Domain=adssoftek.example");
+    expect(cleared).toBe("pp_at_forensic=; HttpOnly; SameSite=Strict; Path=/api/forensic/; Max-Age=0; Secure");
     // same attributes as the Set-Cookie that created it, apart from value and Max-Age
     expect(cleared.split("; ").slice(1).filter((a) => !a.startsWith("Max-Age"))).toEqual(
       set.split("; ").slice(1).filter((a) => !a.startsWith("Max-Age")),
     );
     for (const audience of ACCESS_TOKEN_AUDIENCES) {
-      expect(lines).toContain(`pp_at_${audience}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure; Domain=adssoftek.example`);
+      expect(lines).toContain(`pp_at_${audience}=; HttpOnly; SameSite=Strict; Path=/api/${audience}/; Max-Age=0; Secure`);
     }
   });
 
@@ -460,13 +496,54 @@ describe("GET /api/v1/platform/auth/login-redirect?return_to=", () => {
     expect(await response!.json()).toEqual({ return_to: `${DOPAMS_UI}/cases/42?tab=evidence` });
   });
 
-  it("refuses anything else with 400 RETURN_TO_NOT_ALLOWED", async () => {
-    for (const bad of [null, "", "/relative", "https://evil.example.org/", `${DOPAMS_UI}.evil.example/`, "javascript:alert(1)", `https://u:p@police-dopams.example.org/`]) {
+  it("D-P2-4: accepts same-origin paths (\"/\" alone or \"/\" + a non-\"/\" character) as they are", async () => {
+    for (const ok of ["/", "/dopams/", "/dopams/#/cases/42", "/social/?tab=x", "/kavach/", "/forensic/reports/7"]) {
+      const response = await check(ok);
+      expect(response?.status, ok).toBe(200);
+      expect(await response!.json(), ok).toEqual({ return_to: ok });
+    }
+  });
+
+  const HOSTILE = [
+    "//evil",
+    "//evil.example.org/x",
+    "https://evil",
+    "https://evil.example.org/",
+    "/\\evil",
+    "/\\/evil",
+    "\\\\evil",
+    "/\t/evil",
+    "/\n/evil",
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    "data:text/html,x",
+    "evil.example.org",
+    `${DOPAMS_UI}.evil.example/`,
+    `https://u:p@police-dopams.example.org/`,
+  ];
+
+  it("D-P2-4: anything else (//evil, https://evil, /\\evil, javascript:, …) falls back to \"/\"", async () => {
+    for (const bad of [null, "", ...HOSTILE]) {
       const response = await check(bad);
-      expect(response?.status, String(bad)).toBe(400);
-      expect(await errorCode(response)).toBe("RETURN_TO_NOT_ALLOWED");
+      expect(response?.status, String(bad)).toBe(200);
+      expect(await response!.json(), String(bad)).toEqual({ return_to: "/" });
     }
     expect(validateReturnTo(`${FORENSIC_UI}/x`, [DOPAMS_UI])).toBeNull();
+  });
+
+  it("the rule as functions: sameOriginReturnPath, validateReturnTo, resolveReturnTo", () => {
+    for (const bad of HOSTILE) {
+      expect(sameOriginReturnPath(bad), bad).toBeNull();
+      expect(validateReturnTo(bad, [DOPAMS_UI]), bad).toBeNull();
+      expect(resolveReturnTo(bad, [DOPAMS_UI]), bad).toBe("/");
+    }
+    expect(sameOriginReturnPath("/")).toBe("/");
+    expect(sameOriginReturnPath("/dopams/")).toBe("/dopams/");
+    expect(sameOriginReturnPath("dopams/")).toBeNull();
+    expect(sameOriginReturnPath(`/${"a".repeat(2048)}`)).toBeNull();
+    expect(resolveReturnTo("/social/", [])).toBe("/social/");
+    expect(resolveReturnTo(`${DOPAMS_UI}/x`, [DOPAMS_UI])).toBe(`${DOPAMS_UI}/x`);
+    expect(resolveReturnTo(`${DOPAMS_UI}/x`, [])).toBe("/");
   });
 });
 

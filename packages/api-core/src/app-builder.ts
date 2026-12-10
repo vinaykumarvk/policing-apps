@@ -5,6 +5,7 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import { setLogContext } from "./logging/log-context";
+import { registerRequestIdEcho, requestIdOptions } from "./request-id";
 /** The service's authentication hook (createPlatformTokenAuth for the domain APIs, ADR-006 P1-04). */
 export interface AuthMiddleware {
   register: (app: FastifyInstance) => void;
@@ -78,7 +79,9 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
     : isTestRuntime ? true : [];
 
-  const app = Fastify({ logger, bodyLimit: 10_485_760, ...(fastifyOptions ?? {}) } as FastifyServerOptions);
+  // ADR-006 D-P2-7: request.id from a valid inbound X-Request-Id (else generated), echoed on every reply.
+  const app = Fastify({ logger, bodyLimit: 10_485_760, ...requestIdOptions, ...(fastifyOptions ?? {}) } as FastifyServerOptions);
+  registerRequestIdEcho(app);
 
   await app.register(helmet, {
     contentSecurityPolicy: {

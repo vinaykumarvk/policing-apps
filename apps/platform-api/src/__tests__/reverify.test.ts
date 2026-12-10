@@ -10,10 +10,11 @@ import { createAuthGateway, type AuthGateway } from "../auth/gateway";
 import { gatewayOptionsFromEnv } from "../auth/gateway-env";
 import { NOW, PASSWORD, SESSION_SECRET, cookieOf, currentCode, loginRequest, personaStore } from "./fr015-helpers";
 
+/** ADR-006 D-P2-4: mounted domains launch to their same-origin mount; only iqw comes from PLATFORM_LAUNCH_TARGETS. */
 const TARGETS = {
-  dopams: "https://dopams.example.gov",
-  forensic: "https://forensic.example.gov",
-  "social-media": "https://sm.example.gov",
+  dopams: "/dopams/",
+  forensic: "/forensic/",
+  "social-media": "/social/",
   iqw: "https://iqw.example.gov",
 };
 const REVERIFY = "http://platform/api/v1/platform/auth/reverify";
@@ -38,7 +39,7 @@ beforeEach(async () => {
       {
         PLATFORM_SESSION_SECRET: SESSION_SECRET,
         PLATFORM_TOKEN_SIGNING_KEY: await pair.privateJwkJson(),
-        PLATFORM_LAUNCH_TARGETS: JSON.stringify(TARGETS),
+        PLATFORM_LAUNCH_TARGETS: JSON.stringify({ iqw: TARGETS.iqw }),
         PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true",
       },
       {

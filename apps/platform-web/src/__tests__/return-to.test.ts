@@ -10,6 +10,7 @@ import {
   resolveReturnTo,
   type PlatformAppView,
 } from "../platform-api";
+import { RETURN_TO_FALLBACK, classifyReturnTo, sameOriginReturnPath } from "../return-to";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -45,6 +46,67 @@ describe("return_to (sign-in hand-off from a domain app)", () => {
     const fetchImpl = fetchQueue([json(400, { error: { code: "RETURN_TO_NOT_ALLOWED" } })]);
     const target = await resolveReturnTo({ returnTo: "https://evil.example.net/", audience: "dopams" }, { fetchImpl, baseUrl: "" });
     expect(target).toBeNull();
+  });
+
+  it("D-P2-4: ignores the \"/\" fallback platform-api answers for a refused absolute return_to", async () => {
+    const fetchImpl = fetchQueue([json(200, { return_to: "/" })]);
+    const target = await resolveReturnTo({ returnTo: "https://evil.example.net/", audience: "dopams" }, { fetchImpl, baseUrl: "" });
+    expect(target).toBeNull();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("D-P2-4: a same-origin mount path is accepted without asking platform-api", async () => {
+    const fetchImpl = fetchQueue([]);
+    for (const path of ["/dopams/#/cases/42", "/social/", "/kavach/", "/forensic/reports?x=1"]) {
+      expect(await resolveReturnTo({ returnTo: path, audience: "dopams" }, { fetchImpl, baseUrl: "" }), path).toEqual({
+        target: path,
+        audience: "dopams",
+      });
+    }
+    // "/" itself is the shell: nothing to hand back to
+    expect(await resolveReturnTo({ returnTo: "/", audience: "dopams" }, { fetchImpl, baseUrl: "" })).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("D-P2-4: hostile return_to values (//evil, https://evil, /\\evil, javascript:, …) are never honoured", async () => {
+    const hostile = [
+      "//evil",
+      "//evil.example.net/x",
+      "/\\evil",
+      "/\\/evil",
+      "\\\\evil",
+      "/\t/evil",
+      "/\n/evil",
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      "data:text/html,x",
+      "evil.example.net",
+      "https://u:p@police-dopams.example.org/",
+    ];
+    for (const value of hostile) {
+      const fetchImpl = fetchQueue([]);
+      expect(classifyReturnTo(value), value).toBeNull();
+      expect(sameOriginReturnPath(value), value).toBeNull();
+      expect(await resolveReturnTo({ returnTo: value, audience: "dopams" }, { fetchImpl, baseUrl: "" }), value).toBeNull();
+      expect(fetchImpl, value).not.toHaveBeenCalled();
+    }
+    // https://evil is an absolute URL: only platform-api's allowlist could accept it, and it answers the "/" fallback
+    const fetchImpl = fetchQueue([json(200, { return_to: "/" })]);
+    expect(classifyReturnTo("https://evil")).toBe("absolute");
+    expect(await resolveReturnTo({ returnTo: "https://evil", audience: "dopams" }, { fetchImpl, baseUrl: "" })).toBeNull();
+    // a misbehaving server answer is re-checked too
+    const liar = fetchQueue([json(200, { return_to: "//evil" })]);
+    expect(await resolveReturnTo({ returnTo: "https://evil", audience: "dopams" }, { fetchImpl: liar, baseUrl: "" })).toBeNull();
+  });
+
+  it("sameOriginReturnPath: \"/\" alone or \"/\" followed by a non-\"/\" character", () => {
+    expect(sameOriginReturnPath("/")).toBe("/");
+    expect(sameOriginReturnPath("/dopams/")).toBe("/dopams/");
+    expect(sameOriginReturnPath("dopams/")).toBeNull();
+    expect(sameOriginReturnPath("")).toBeNull();
+    expect(sameOriginReturnPath(null)).toBeNull();
+    expect(sameOriginReturnPath(`/${"a".repeat(2048)}`)).toBeNull();
+    expect(RETURN_TO_FALLBACK).toBe("/");
   });
 
   it("ignores a return_to with a missing or unknown audience without asking platform-api", async () => {

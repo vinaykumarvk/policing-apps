@@ -40,7 +40,7 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -59,7 +59,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // Strict request validation (LLD FR-001 D-3): reject undeclared body fields instead of stripping them.
   // AM-P12-TRUSTPROXY: X-Forwarded-For is honoured only from the configured reverse proxy (TRUST_PROXY), so per-IP
   // login limits and audit IPs see the real client and a client-supplied header from anywhere else is ignored.
-  const app = Fastify({ logger, trustProxy: parseTrustProxy(process.env.TRUST_PROXY), bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
+  // ADR-006 D-P2-7: request.id from a valid edge X-Request-Id (else generated), echoed on every reply.
+  const app = Fastify({ logger, ...requestIdOptions, trustProxy: parseTrustProxy(process.env.TRUST_PROXY), bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
+  registerRequestIdEcho(app);
 
   await app.register(helmet, {
     contentSecurityPolicy: {

@@ -59,7 +59,8 @@ export default function App(): JSX.Element {
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [handoff, setHandoff] = useState<Handoff>(initialHandoff);
 
-  // return_to is honoured only when platform-api's allowlist accepts it; otherwise it is ignored (normal shell).
+  // return_to is honoured only under D-P2-4 (a same-origin path, or an absolute URL platform-api's allowlist accepts);
+  // otherwise it is ignored and the shell at "/" shows.
   useEffect(() => {
     if (handoff.status !== "checking") {
       return;

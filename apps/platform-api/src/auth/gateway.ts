@@ -41,7 +41,10 @@ export interface AuthGatewayOptions {
   secureCookies?: boolean;
   evidenceSink?: AdminEvidenceSink;
   evidenceReader?: AdminEvidenceReader;
-  /** Destination URLs for /domains/<app> launch handoffs, keyed by launch slug. */
+  /**
+   * Destination URLs for /domains/<app> launch handoffs of the external apps, keyed by launch slug. Entries for the four
+   * mounted domains are ignored: their targets are the same-origin mounts (D-P2-4, launch-routes.ts).
+   */
   launchTargets?: Readonly<Record<string, string>>;
   /** Ed25519 signing key for access and delegation tokens (PLATFORM_TOKEN_SIGNING_KEY). */
   signingKey?: PlatformSigningKey;
@@ -73,8 +76,6 @@ export interface AuthGatewayOptions {
   sessionStore?: SessionStore;
   /** D-P1-2 / P1-03: exact origins allowed to call the token and logout endpoints with credentials (PLATFORM_APP_ORIGINS). */
   appOrigins?: readonly string[];
-  /** D-P1-2: Domain attribute of the pp_at_* cookies (PLATFORM_COOKIE_DOMAIN); unset -> host-only cookies. */
-  cookieDomain?: string;
 }
 
 /**
@@ -172,7 +173,8 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
     appRoleStore: options.appRoleStore,
     signingKey: options.signingKey,
     appOrigins: options.appOrigins ?? [],
-    cookies: { secure, ...(options.cookieDomain ? { domain: options.cookieDomain } : {}) },
+    // D-P2-3: pp_at_<aud> cookies are host-only and Path=/api/<aud>/ (token-routes.ts); no Domain setting exists.
+    cookies: { secure },
     now,
   });
 

@@ -65,6 +65,18 @@ describe("readiness (FR-004 §4.6)", () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ status: "ok", checks: { db: "up", cctns_query_db: "up", dictionary: "up", object_store: "up", llm_gateway: "up" }, dictionary: { state: "ready", problems: [] } });
     expect((await app.inject({ method: "GET", url: "/health" })).json()).toEqual({ status: "ok" });
+    // ADR-006 D-P2-7 (api-core createApp): a valid edge X-Request-Id is adopted and echoed on every reply (the 401 the
+    // auth hook gives an unauthenticated /api/ call, and an unknown non-API path); an invalid one is replaced.
+    const reqId = "0123456789abcdef0123456789abcdef";
+    expect((await app.inject({ method: "GET", url: "/health", headers: { "x-request-id": reqId } })).headers["x-request-id"]).toBe(reqId);
+    const unauthenticated = await app.inject({ method: "GET", url: "/api/v1/no-such-route", headers: { "x-request-id": reqId } });
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticated.headers["x-request-id"]).toBe(reqId);
+    const unknown = await app.inject({ method: "GET", url: "/no-such-route", headers: { "x-request-id": reqId } });
+    expect(unknown.statusCode).toBeGreaterThanOrEqual(400);
+    expect(unknown.headers["x-request-id"]).toBe(reqId);
+    const replaced = await app.inject({ method: "GET", url: "/health", headers: { "x-request-id": "bad id;" } });
+    expect(replaced.headers["x-request-id"]).toMatch(/^[A-Za-z0-9-]{8,64}$/);
     await app.close();
     await kavach.end();
 
