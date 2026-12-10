@@ -1,0 +1,337 @@
+# ADR-006 Phase 2: One URL
+# Source: docs/adr/006-unified-police-platform-microservices.md (Migration table, phase 2; decisions D1 and D2)
+# Exit (from the ADR): an officer reaches every domain without a second sign-in or a second host.
+#
+# Ordering rule (phased-planner): CONFLICT/contract -> PARTIAL modifications -> MISSING data -> service -> API -> UI ->
+# integration. Phase 2 has no data change at all: no migration is added or edited.
+#
+# Gate policy: every gate is automatic (operator standing instruction 2026-12-07; repeated for this phase 2026-12-10,
+# "proceed with the next steps"). No phase is destructive or touches a database, so the plan-to-pipeline DB rule does not
+# force a human gate. The pipeline never deploys; the production cutover is the runbook P2-07 writes.
+#
+# Scope: the in-repo domains dopams, forensic, social-media and kavach, their UIs, platform-web (which becomes the edge),
+# platform-api (cookie and launch targets), packages/api-core and kavach-api (correlation id), packages/shared (session
+# client), the local stack (deploy/), Dockerfiles and cloudbuild configs. IQW (compliant-parser) and Knowledge
+# (Generic-RAG-app) live in external repositories and keep their own hosts until ADR phase 6; P2-07 records that narrowing.
+
+version: "1.0"
+generated_at: "2026-12-10T12:00:00+05:30"
+adr: "docs/adr/006-unified-police-platform-microservices.md"
+adr_phase: 2
+selected_path: "standard"
+gate_policy: "auto-all"
+gate_policy_source: "Operator instruction 2026-12-07 (all gates automatic); operator instruction 2026-12-10 'proceed with the next steps' after the Phase 1 production cutover"
+pipeline: "docs/spec/pipeline-adr006-p2/"
+builds_on:
+  - "ADR-006 Phase 1 (docs/spec/adr006-p1/exit-report.md): platform access tokens (at+jwt, cookie pp_at_<aud>, Bearer), platform-only sign-in, deployed 2026-12-10"
+  - "AM-CLOUDRUN-ROUTES (2026-12-08): platform-web already proxies /kavach/, /kavach/api/ and /tiles/ to kavach-ui and kavach-api (nginx.platform-kavach.conf). Phase 2 generalises that pattern to every in-repo domain."
+
+baseline:
+  recorded_at: "2026-12-10"
+  facts:
+    - "Officer-facing hosts today: police-case-history.adssoftek.com (platform-web, also serves /kavach/), police-dopams.adssoftek.com (dopams-ui), police-forensic.adssoftek.com (forensic-ui), police-smmt.adssoftek.com (social-media-ui); police-complaints (IQW) and puda-kbase (Knowledge) are external"
+    - "platform-web image (Dockerfile.platform-web): nginx.platform.conf proxies /api/v1/platform/ and /domains/ to PLATFORM_API_HOST; nginx.platform-kavach.conf is rendered into an include only when KAVACH_UI_HOST and KAVACH_API_HOST are set"
+    - "dopams-ui, forensic-ui, social-media-ui images share the root nginx.conf: SPA at /, same-origin /api/ proxy to API_UPSTREAM, CSP with a stale sha256 for an inline script that P1-07 deleted"
+    - "The three domain UIs route by location.hash (no path router); they build every request as `${apiBaseUrl}/api/v1/...` (dopams ~165, forensic ~59, social-media ~182 call sites; apiBaseUrl from VITE_API_BASE_URL, default \"\")"
+    - "Their platformAuth.ts point platformWebUrl/platformApiUrl at VITE_PLATFORM_WEB_URL / VITE_PLATFORM_API_URL (build args added 2026-12-10, default https://police-case-history.adssoftek.com in cloudbuild-frontend.yaml); isAppApi() matches same-origin paths starting with /api/"
+    - "kavach-ui: vite base /kavach/; API_BASE = `${import.meta.env.BASE_URL}api` (= /kavach/api); its own apps/kavach-ui/nginx.conf"
+    - "platform-api token endpoint (auth/token-routes.ts) sets pp_at_<aud> with Path=/ and Domain=PLATFORM_COOKIE_DOMAIN (.adssoftek.com in production); logout clears with the same Domain/Path; PLATFORM_APP_ORIGINS is the CORS and return_to allowlist"
+    - "platform-api /domains/<slug> (auth/launch-routes.ts) 302s to absolute targets: built-in defaults police-dopams/-forensic/-smmt .adssoftek.com, kavach only from PLATFORM_LAUNCH_TARGETS"
+    - "platform-api strips inbound x-platform-claims / x-platform-claims-verified (server.ts:97); the domain APIs still read x-platform-* headers in their legacy platform-auth middleware (dopams-api/src/middleware/platform-auth.ts:197)"
+    - "Local stack deploy/docker-compose/policing-platform.yml + deploy/nginx/policing-platform.local.conf (TLS 1.3 edge on :8443) injects synthetic X-Platform-Claims for /api/v1/platform/; it has no kavach service"
+    - "Domain APIs: GET /api/v1/auth/me answers the platform access token on all four (used by the UIs' sign-in gate)"
+    - "Docker and Playwright 1.58 with cached Chromium are available locally (2026-12-10)"
+
+# ------------------------------------------------------------------ design decisions pinned by this plan
+# P2-01 writes these into docs/spec/adr006-p2/decisions.md verbatim (ids as headings); later phases and oracles rely on them.
+decisions:
+  - id: "D-P2-1"
+    title: "One host and the mount table"
+    decision: >
+      The platform-web host (police-case-history.adssoftek.com in production, https://localhost:8443 locally) is the
+      only officer-facing host for the in-repo domains. Mounts: dopams UI /dopams/ API /api/dopams/; forensic UI
+      /forensic/ API /api/forensic/; social-media UI /social/ API /api/social-media/; kavach UI /kavach/ API
+      /api/kavach/. The API prefix uses the service id (= token audience); the UI mount uses the ADR D1 name. A request
+      to /api/<aud>/<rest> reaches the domain API as /api/<rest> (query string preserved); a request to /<mount>/<rest>
+      reaches the domain UI service with the full path. Unchanged: /api/v1/platform/ and /domains/ to platform-api,
+      /tiles/ to kavach-ui. Kept as a deprecated alias for one release: /kavach/api/ to kavach-api /api/ (same edge
+      rules as /api/kavach/). The table is checked in as docs/spec/adr006-p2/edge-routes.json.
+  - id: "D-P2-2"
+    title: "The edge is platform-web's nginx"
+    decision: >
+      No new deployable (ADR variant 4a spirit): the platform-web image is the gateway. Its config is rendered at
+      container start from env: PORT, PLATFORM_API_HOST, and per domain <D>_UI_HOST and <D>_API_HOST with D in DOPAMS,
+      FORENSIC, SOCIAL_MEDIA, KAVACH (host or host:port, no scheme). A domain's routes are rendered only when both of its
+      variables are set; with none set the image still starts and serves platform-web. EDGE_UPSTREAM_SCHEME (default
+      https; http only for local tests) selects the upstream scheme; upstream requests send Host = the upstream host
+      with SNI on. On every /api/ request (platform and domains): X-Request-Id is always set to nginx $request_id
+      (client values are overwritten), also sent as X-Correlation-ID, and returned to the client as the response header
+      X-Request-Id; the client headers X-Platform-Claims, X-Platform-Claims-Verified, X-Platform-Launch,
+      X-Platform-Launched, X-Platform-Route and X-Platform-Edge are removed; a per-client limit of 30 requests/s with
+      burst 60 applies, excess answered 429 application/json {"error":{"code":"RATE_LIMITED"}}; the client key is
+      $binary_remote_addr unless EDGE_CLIENT_IP_FROM=xff-last (then the right-most X-Forwarded-For entry, which Cloud
+      Run's front end appends); client_max_body_size 26m. On /api/<aud>/ only: a request carrying neither a
+      pp_at_<aud> cookie (exact cookie name) nor an "Authorization: Bearer" header is answered by the edge with 401
+      application/json {"error":{"code":"TOKEN_MISSING"}} and never reaches the API. The edge holds no key and does not
+      verify signatures: cryptographic verification stays in each service (CF-TOKEN). UI mounts: the edge adds
+      X-Platform-Edge: 1 and /<mount> answers 301 /<mount>/. Unknown /api/<x>/ prefixes answer 404 application/json
+      {"error":{"code":"NOT_FOUND"}}, never the SPA index. Every response carries Strict-Transport-Security and
+      X-Content-Type-Options: nosniff.
+  - id: "D-P2-3"
+    title: "Host-only, path-scoped access cookies"
+    decision: >
+      platform-api sets pp_at_<aud> without a Domain attribute and with Path=/api/<aud>/ (HttpOnly, SameSite=Strict,
+      Max-Age=300, Secure in production), so each domain's token reaches only its own API through the edge. Logout
+      clears each pp_at_<aud> with the same Path. PLATFORM_COOKIE_DOMAIN is no longer read; when it is set platform-api
+      logs one startup warning that it is ignored. Cookies already in browsers from Phase 1 (Domain=.adssoftek.com,
+      Path=/) expire within 300 s and are not migrated. Bearer tokens for non-browser clients are unchanged. This closes
+      R-P1-1 (parent-domain cookies).
+  - id: "D-P2-4"
+    title: "Same-origin launch and return_to"
+    decision: >
+      /domains/<slug> keeps the entitlement check and evidence, and its 302 target for the four mounted domains is the
+      same-origin mount (/dopams/, /forensic/, /social/, /kavach/), fixed in code; PLATFORM_LAUNCH_TARGETS can set only
+      the external apps (iqw, knowledge). return_to is accepted when it is a same-origin path ("/" followed by a non-"/"
+      character, or "/" alone) or an absolute URL whose origin is in PLATFORM_APP_ORIGINS (kept for IQW and Knowledge);
+      anything else falls back to "/". The registry's launch_url values stay /domains/<slug>.
+  - id: "D-P2-5"
+    title: "Domain UIs mounted under the edge"
+    decision: >
+      dopams-ui, forensic-ui and social-media-ui build with vite base /<mount>/ and apiBaseUrl /api/<aud> (VITE_API_BASE_URL
+      can still override for tests); every request is built as `${apiBaseUrl}/v1/...` (the /api segment moves into
+      apiBaseUrl). platformWebUrl and platformApiUrl are "" (same origin); the VITE_PLATFORM_WEB_URL / VITE_PLATFORM_API_URL
+      build args leave the Dockerfiles and cloudbuild-frontend.yaml. isAppApi() matches same-origin paths under
+      /api/<aud>/. Hash routing is unchanged. kavach-ui's API base becomes /api/kavach. The domain UI images serve only
+      static files under /<mount>/ (no /api/ proxy, no API_UPSTREAM); when PLATFORM_EDGE_ORIGIN is set, a request
+      without "X-Platform-Edge: 1" is answered 301 <PLATFORM_EDGE_ORIGIN>/<mount>/ (the old hosts police-dopams,
+      police-forensic, police-smmt keep their domain mappings and only redirect); without PLATFORM_EDGE_ORIGIN they serve
+      normally (local stack). CSP: connect-src 'self'; no sha256 source unless the built index.html carries that exact
+      inline script.
+  - id: "D-P2-6"
+    title: "Shell navigation"
+    decision: >
+      platform-web opens a domain tile in the same tab (/domains/<slug>, then the mount). Each domain UI shows an
+      "All apps" link to "/" in its header (the app's own i18n mechanism; touch target >= 2.75rem; :active state).
+      Shared navigation chrome, one search box and the notification tray (ADR D1) are later work, not Phase 2.
+  - id: "D-P2-7"
+    title: "Correlation id adoption"
+    decision: >
+      The api-core chassis (createApp or its Fastify options) and kavach-api take request.id from an inbound X-Request-Id
+      that matches ^[A-Za-z0-9-]{8,64}$, otherwise generate one; every reply carries X-Request-Id = request.id; request
+      logs carry it as reqId. Full W3C trace propagation (CF-TRACE) stays in ADR phase 7.
+  - id: "D-P2-8"
+    title: "Out of scope, recorded"
+    decision: >
+      IQW and Knowledge (external repositories) keep their own hosts until ADR phase 6. Not in Phase 2: Module
+      Federation, shared chrome, signature verification at the edge (auth_request), removal of the domains' legacy
+      x-platform-* middleware (ADR phase 3 chassis), removal of the /kavach/api/ alias (first release after the cutover).
+
+global_rules:
+  - id: "G-P2-001"
+    rule: "No change to the frozen catalogues (packages/api-integrations/src/platform-catalogue/**). `node scripts/check-platform-catalogue.mjs` stays exit 0."
+  - id: "G-P2-002"
+    rule: "No migration file is added, edited or deleted anywhere (Phase 2 changes no data)."
+  - id: "G-P2-003"
+    rule: "No phase deploys, connects to a shared/staging/production database or calls gcloud. Docker is used only by the oracles (throwaway images, containers and networks) and by P2-06's local stack scripts that the oracle runs."
+  - id: "G-P2-004"
+    rule: "Each touched workspace keeps typecheck and its full vitest suite green. A test may be deleted only when this plan removes the behaviour it covers (parent-domain cookie, absolute launch targets, the UI images' /api proxy); the commit message lists each deleted test file."
+  - id: "G-P2-005"
+    rule: "No secret, key, password or token literal is committed outside test fixtures; the one-URL stack takes its test password and OTP from env vars the oracle generates."
+  - id: "G-P2-006"
+    rule: "Officer-facing UI changes follow CLAUDE.md responsive rules and use each app's existing i18n mechanism for new visible strings."
+
+parallelizable_groups:
+  - id: "PG-P2-A"
+    name: "Edge and issuer"
+    phases: ["P2-02", "P2-03"]
+    note: "Both depend only on P2-01 and touch different files. The driver runs them sequentially."
+
+dependency_order: ["P2-01", "P2-02", "P2-03", "P2-04", "P2-05", "P2-06", "P2-07"]
+
+phases:
+  # ---------------------------------------------------------------- CONFLICT / contract
+  - id: "P2-01"
+    name: "Edge contract and decision log"
+    bucket: "conflict"
+    depends_on: []
+    objective: >
+      Resolve the conflict between four officer-facing hosts and the ADR's one URL by pinning the mount table, the edge
+      behaviour, the cookie scope and the launch rules before any code changes.
+    requirements:
+      - "docs/spec/adr006-p2/decisions.md records D-P2-1..D-P2-8 (ids as headings) and the superseded items: D-P1-2 parent-domain cookie, R-P1-1, the absolute launch defaults, AM-P05-M2 per-UI /api proxy (moves to the edge)"
+      - "docs/spec/adr006-p2/edge-routes.json: {version: 1, edge_host_env: \"PLATFORM_API_HOST\", mounts: [{audience, ui_mount, api_prefix, upstream_api_path: \"/api/\", ui_host_env, api_host_env, launch_slug}], platform: [{path, upstream_env}], aliases: [{path, audience, deprecated: true}]} with exactly the D-P2-1 values"
+    files_expected:
+      - "docs/spec/adr006-p2/decisions.md"
+      - "docs/spec/adr006-p2/edge-routes.json"
+    generated_tests:
+      - "Oracle-owned: edge-routes.json compared field by field with the table pinned in checks/_assert.mjs"
+    review_criteria:
+      - "Every decision id present as a heading; superseded items named"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-01.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>; docs only"
+    retry_policy: "Hard-stop on RED; ./run.sh --reset P2-01 then rerun. Work loop bounded at 3 iterations."
+
+  # ---------------------------------------------------------------- PARTIAL: the edge
+  - id: "P2-02"
+    name: "Edge routes in platform-web"
+    bucket: "partial"
+    depends_on: ["P2-01"]
+    objective: >
+      Turn platform-web's nginx into the edge of D-P2-2: every mount and API prefix of D-P2-1, correlation id, header
+      stripping, token presence, rate limit, body limit, security headers; and bring the local TLS edge to parity.
+    requirements:
+      - "Dockerfile.platform-web renders the edge config at start from the D-P2-2 env vars (one template per domain or one generator, agent's choice); the image starts with no domain variables set"
+      - "nginx.platform-kavach.conf is folded into the generic per-domain rendering; /tiles/ and the /kavach/api/ alias kept"
+      - "deploy/nginx/policing-platform.local.conf serves the same mounts and /api/<aud>/ prefixes with the same edge rules and no longer injects X-Platform-Claims / X-Platform-Claims-Verified values (the synthetic pilot claims are removed; it strips them like the cloud edge)"
+      - "Any script or test that relied on the local synthetic claim injection is updated or, if its behaviour is retired by this plan, deleted and named in the commit"
+    files_expected:
+      - "Dockerfile.platform-web, nginx.platform.conf, nginx.platform-<domain>.conf or a generator under deploy/edge/"
+      - "deploy/nginx/policing-platform.local.conf"
+    generated_tests:
+      - "Oracle-owned: builds the platform-web image and runs it against an echo stub on a throwaway Docker network (checks/_stub.mjs, checks/_edge_probe.mjs): every mount, prefix rewrite, Host, X-Platform-Edge, request id overwrite and echo, header stripping, 401 TOKEN_MISSING incl. wrong-audience cookie and look-alike cookie names, Bearer pass-through, 404 JSON for unknown prefixes, 301 for bare mounts, HSTS/nosniff, 413 over 26m, 429 RATE_LIMITED; a second container with no domain variables starts and 404s /api/dopams/"
+    review_criteria:
+      - "platform-web typecheck, vitest and build green"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-02.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 5 iterations."
+
+  # ---------------------------------------------------------------- service: issuer + chassis
+  - id: "P2-03"
+    name: "One-host issuer and correlation id"
+    bucket: "service"
+    depends_on: ["P2-01"]
+    objective: >
+      Make platform-api issue host-only, path-scoped access cookies (D-P2-3), launch to same-origin mounts and accept
+      same-origin return_to (D-P2-4); make the api-core chassis and kavach-api adopt the edge's request id (D-P2-7).
+    requirements:
+      - "token-routes.ts: Set-Cookie pp_at_<aud> with Path=/api/<aud>/ and no Domain; logout clears with the same Path; PLATFORM_COOKIE_DOMAIN ignored with one startup warning"
+      - "launch-routes.ts: the four mounted domains 302 to their mount; PLATFORM_LAUNCH_TARGETS entries for them are ignored (warning); iqw/knowledge unchanged"
+      - "return_to rule of D-P2-4 in the login-redirect path and in platform-web's LoginScreen handling"
+      - "api-core and kavach-api: X-Request-Id adoption and echo per D-P2-7, with tests"
+    files_expected:
+      - "apps/platform-api/src/auth/token-routes.ts, launch-routes.ts, gateway.ts and tests"
+      - "apps/platform-web/src (return_to handling) and tests"
+      - "packages/api-core/src (Fastify request id options) and tests; apps/kavach-api/src (same)"
+    generated_tests:
+      - "Cookie attributes per audience, logout clearing per audience, legacy env ignored"
+      - "Launch 302 Location per mounted slug; hostile return_to values (//evil, https://evil, /\\evil, javascript:) fall back to /"
+      - "Request id: valid inbound id adopted and echoed; invalid or absent replaced"
+    review_criteria:
+      - "authz, api-core, platform-api, platform-web, kavach-api and the three domain API suites green (api-core is shared)"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-03.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- UI
+  - id: "P2-04"
+    name: "Domain UIs mounted under the edge"
+    bucket: "ui"
+    depends_on: ["P2-02", "P2-03"]
+    objective: >
+      Rebuild the four domain UIs for their mounts (D-P2-5): base paths, /api/<aud> API base, same-origin platform
+      session client, static-only images that redirect the old hosts.
+    requirements:
+      - "vite base and apiBaseUrl per D-P2-5; every `${apiBaseUrl}/api/` becomes `${apiBaseUrl}/` (tests included); kavach-ui API base /api/kavach"
+      - "platformAuth.ts: same-origin defaults; isAppApi matches /api/<aud>/; DEFAULT_PLATFORM_URL localhost fallback removed"
+      - "Dockerfile.{dopams,forensic,social-media}-ui: static files under /<mount>/, no API_UPSTREAM, PLATFORM_EDGE_ORIGIN redirect rule, VITE_PLATFORM_* args removed; cloudbuild-frontend.yaml without the VITE_PLATFORM_* substitutions and without _VITE_API_BASE_URL defaults that contradict D-P2-5"
+      - "nginx.conf (domain UIs) and apps/kavach-ui/nginx.conf: CSP without stale sha256 sources; connect-src 'self'"
+      - "Local dev: each UI's vite dev server proxies /api/<aud> to its API (rewrite to /api) so npm run dev still works"
+    files_expected:
+      - "apps/{dopams,forensic,social-media,kavach}-ui/** (vite.config.ts, src/types.ts, src/platformAuth.ts, call sites, tests)"
+      - "Dockerfile.{dopams,forensic,social-media}-ui, nginx.conf (or nginx.domain-ui.conf), apps/kavach-ui/nginx.conf, cloudbuild-frontend.yaml"
+    generated_tests:
+      - "Oracle-owned: builds the three domain UI images and kavach-ui's; runs each with and without PLATFORM_EDGE_ORIGIN (checks/_ui_probe.mjs): assets under /<mount>/assets/, 301 for requests without X-Platform-Edge, no /api proxy, container starts without API_UPSTREAM, CSP hashes match inline scripts"
+      - "Oracle-owned bundle scan: no localhost:8088, no police-*.adssoftek.com, no '/kavach/api', contains '/api/<aud>'"
+    review_criteria:
+      - "Four UI typecheck + vitest + build green; no `${apiBaseUrl}/api/` left"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-04.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 5 iterations."
+
+  - id: "P2-05"
+    name: "Shell navigation"
+    bucket: "ui"
+    depends_on: ["P2-04"]
+    objective: >
+      Make moving between domains feel like one application (D-P2-6): tiles open in the same tab, each domain UI links
+      back to all apps.
+    requirements:
+      - "platform-web tile activation navigates the current tab to /domains/<slug> (no window.open / target=_blank for the four mounted domains)"
+      - "dopams-ui, forensic-ui, social-media-ui, kavach-ui: an 'All apps' link (anchor href=\"/\") in the header, in every locale the app ships, min-height 2.75rem, :active style"
+    files_expected:
+      - "apps/platform-web/src (launcher) and tests"
+      - "apps/{dopams,forensic,social-media,kavach}-ui/src (header, locales, css) and tests"
+    generated_tests:
+      - "Launcher same-tab navigation; header link present with translated label"
+    review_criteria:
+      - "Five UI suites + builds green; CLAUDE.md responsive checklist items for the new link"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-05.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 4 iterations."
+
+  # ---------------------------------------------------------------- integration
+  - id: "P2-06"
+    name: "One-URL journey on the local stack"
+    bucket: "integration"
+    depends_on: ["P2-05"]
+    objective: >
+      Prove the ADR exit criterion on a running stack: one sign-in at the edge, then all four domains on the same host
+      with their own APIs answering, and logout ending access everywhere.
+    requirements:
+      - "deploy/docker-compose/one-url-up.sh and one-url-down.sh: bring up the local stack (all four domain APIs with migrated databases, their UIs, platform-api, platform-web behind the TLS edge; kavach included, in the same compose project or an added file), wait until healthy, print EDGE_URL=<https origin> on the last line of stdout; down removes containers, networks and volumes of the project"
+      - "The up script creates platform user ONE_URL_USER (default oneurl.officer) with password ONE_URL_PASSWORD and roles for all four audiences, runs platform-api with PLATFORM_MFA_MODE=otp, PLATFORM_OTP_USERS=<that user>, PLATFORM_OTP_CODE=ONE_URL_OTP; both values come from env only (the oracle generates them)"
+      - "e2e/playwright.one-url.config.ts + e2e/tests/one-url/one-url.spec.ts: sign in once at EDGE_URL/login; open each domain from its tile; on each mount wait for an authenticated API call to succeed; assert the page origin never changes and the platform login page is shown exactly once; logout then each mount sends the browser to the login page"
+    files_expected:
+      - "deploy/docker-compose/one-url-up.sh, one-url-down.sh (and compose/config files they use)"
+      - "e2e/playwright.one-url.config.ts, e2e/tests/one-url/one-url.spec.ts"
+    generated_tests:
+      - "Oracle-owned API probe against the running stack (checks/_journey_probe.mjs): login, per-audience token cookie attributes (Path=/api/<aud>/, no Domain, HttpOnly, SameSite=Strict, Secure), token never in a body, GET /api/<aud>/v1/auth/me 200 with the cookie, 401 without, 401 with another audience's token under this audience's cookie name, /domains/<slug> 302 to the mount, mounts serve HTML, logout clears all four cookie paths and the token endpoint then answers 401"
+      - "Agent-owned Playwright journey, run by the oracle"
+    review_criteria:
+      - "The oracle brings the stack up and down itself; no state left behind"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-06.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 5 iterations."
+
+  - id: "P2-07"
+    name: "Cutover runbook, exit check and ADR record"
+    bucket: "integration"
+    depends_on: ["P2-06"]
+    objective: >
+      Write the production cutover runbook, verify the exit criteria mechanically and record Phase 2 in the ADR.
+    requirements:
+      - "docs/spec/adr006-p2/deploy-runbook.md, in this order: (1) platform-web edge with the <D>_UI_HOST/<D>_API_HOST env vars (additive routes; --update-env-vars; EDGE_CLIENT_IP_FROM=xff-last); (2) the four UI images (dopams/forensic/social-media with PLATFORM_EDGE_ORIGIN=https://police-case-history.adssoftek.com; --remove-env-vars API_UPSTREAM); (3) platform-api (--remove-env-vars PLATFORM_COOKIE_DOMAIN; PLATFORM_LAUNCH_TARGETS reduced to external apps); (4) domain APIs and kavach-api (request id); verification commands per step; rollback per step to the pre-phase revisions; follow-up: remove the /kavach/api/ alias in the next release"
+      - "docs/spec/adr006-p2/exit-report.md: each exit criterion, the command that proves it and its observed result; residual risks"
+      - "ADR-006 migration table row 2 gains a status note 'Done (in-repo domains), 2026-12-xx, see docs/spec/adr006-p2/exit-report.md'; status stays Accepted; links resolve"
+      - "Aggregate: p2-01..p2-06 still GREEN"
+    files_expected:
+      - "docs/spec/adr006-p2/deploy-runbook.md, docs/spec/adr006-p2/exit-report.md"
+      - "docs/adr/006-unified-police-platform-microservices.md (status note only)"
+    generated_tests:
+      - "Aggregate oracle re-runs every earlier check"
+    review_criteria:
+      - "Runbook uses only image-only redeploys and --update/--remove-env-vars (policing-deploy §4); never --set-env-vars"
+    exit_criteria_command: "bash docs/spec/pipeline-adr006-p2/checks/p2-07.sh"
+    gate: "auto"
+    rollback: "git reset --hard <pre-phase rev>"
+    retry_policy: "Hard-stop on RED; reset and rerun. Work loop bounded at 3 iterations."
+
+risks:
+  - id: "R-P2-1"
+    risk: "The edge's per-IP rate limit counts Cloud Run's front end instead of the client, throttling everyone together."
+    mitigation: "EDGE_CLIENT_IP_FROM=xff-last in production (runbook step 1); the limit is generous (30 r/s, burst 60)."
+  - id: "R-P2-2"
+    risk: "During the cutover an open tab on an old host calls /api/ on a UI image that no longer proxies."
+    mitigation: "Runbook order (edge first, then UIs with redirects); old tabs reload into the mount after one 301."
+  - id: "R-P2-3"
+    risk: "Mechanical rewrite of ~400 `${apiBaseUrl}/api/` call sites breaks a request path."
+    mitigation: "Typecheck + full vitest per UI; oracle scan for leftovers; the P2-06 journey calls each API through the edge."
+  - id: "R-P2-4"
+    risk: "The edge only checks token presence; a forged cookie reaches the API."
+    mitigation: "Accepted: every API verifies EdDSA/aud/typ itself (CF-TOKEN enforced in CI). Edge verification is listed as later work in D-P2-8."
