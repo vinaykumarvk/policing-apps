@@ -18,3 +18,5 @@
   re-run it, so it has **no independent GREEN**.
 - To unblock: the operator either runs `bash docs/spec/pipeline-adr006-p2/checks/p2-07.sh` (it takes a while; it
   re-runs p2-01..p2-06) or allows that command for the session, then re-runs P2-07 verification.
+- **Resolved 2026-12-10:** the operator approved the command in the same session. Run 1 was RED on one intermittent
+  social-media-api suite failure; run 2 was GREEN (exit 0). See `exit-report.md` §2 and residual risk 8.

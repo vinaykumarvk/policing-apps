@@ -30,8 +30,19 @@ exit 0). Observed 2026-12-10 in this session.
 
 `bash docs/spec/pipeline-adr006-p2/checks/p2-07.sh` checks the runbook, this report and the ADR, then re-runs
 `p2-01.sh` … `p2-06.sh` in full (image builds, Docker probes, typecheck + full vitest suites, DB-backed suites on
-throwaway Postgres, the one-URL stack with the Playwright journey). Observed output of the run in this session,
-2026-12-10, exit code 0 (ADR link lines abridged to the Phase 2 one; all 16 resolved):
+throwaway Postgres, the one-URL stack with the Playwright journey).
+
+Verification runs, 2026-12-10 (re-verification session after commit 35cdaf8):
+
+| Run | Command | Result |
+|-----|---------|--------|
+| 1 | `bash checks/p2-07.sh` | exit 1: every runbook / report / ADR line ok; aggregate `RED aggregate: p2-03 RED` on the single line `RED apps/social-media-api vitest (full suite)`; p2-01, p2-02, p2-04, p2-05, p2-06 GREEN |
+| — | `bash checks/testdb.sh social-media` | `Test Files 69 passed (69)`, `Tests 672 passed (672)` |
+| — | `bash checks/p2-03.sh` | `ok apps/social-media-api vitest (full suite)`, `== GREEN — P2-03 exit-criteria met ==` |
+| 2 | `bash checks/p2-07.sh` | exit 0, output below, 0 RED lines |
+
+No code or test was changed between runs 1 and 2 (G-P2-004); the run-1 failure is recorded as residual risk 8.
+Output of run 2, exit code 0 (ADR link lines abridged to the Phase 2 one; all 16 resolved):
 
 ```
 == P2-07 exit-criteria ==
@@ -108,3 +119,8 @@ Row 2 (One URL) exit-criterion cell gains: "Status: Done (in-repo domains), 2026
    headers on every `/api/` request, so a client cannot inject them. Removal is ADR phase 3 (chassis).
 7. **Correlation only, not tracing.** The edge sets `X-Request-Id` and the APIs adopt and log it (D-P2-7); W3C trace
    propagation across services and events is ADR phase 7 (CF-TRACE).
+8. **Intermittent social-media-api suite failure under the full aggregate.** In verification run 1 (section 2) the
+   social-media-api full vitest suite went RED inside the P2-07 aggregate, then passed in isolation (672/672), in a
+   standalone `p2-03.sh` and in aggregate run 2 with no change in between. The aggregate's output cut off the failing
+   test name. It is most likely load- or timing-sensitive while the other suites and image builds run on the same
+   machine. Not diagnosed; watch for it in CI.
