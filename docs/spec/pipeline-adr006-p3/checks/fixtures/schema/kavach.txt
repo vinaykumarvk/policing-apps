@@ -1,0 +1,1333 @@
+## schema
+CREATE SCHEMA analytics;
+CREATE SCHEMA kavach;
+CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA public;
+COMMENT ON EXTENSION ltree IS 'data type for hierarchical tree-like structures';
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
+COMMENT ON EXTENSION postgis IS 'PostGIS geometry and geography spatial types and functions';
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+CREATE FUNCTION analytics.refresh_kpi_views() RETURNS timestamp with time zone
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'analytics', 'pg_temp'
+    AS $$
+DECLARE t timestamptz := clock_timestamp(); v text;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['mv_fir_kpi','mv_weekly_node_counts'] LOOP
+    IF (SELECT ispopulated FROM pg_matviews WHERE schemaname = 'analytics' AND matviewname = v) THEN
+      EXECUTE format('REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.%I', v);
+    ELSE
+      EXECUTE format('REFRESH MATERIALIZED VIEW analytics.%I', v);
+    END IF;
+    INSERT INTO analytics.mv_refresh_log (mv_name, refreshed_at) VALUES (v, t)
+    ON CONFLICT (mv_name) DO UPDATE SET refreshed_at = EXCLUDED.refreshed_at;
+  END LOOP;
+  RETURN t;
+END $$;
+CREATE FUNCTION analytics.refresh_weekly_counts() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'analytics', 'pg_temp'
+    AS $$
+BEGIN
+  IF (SELECT ispopulated FROM pg_matviews WHERE schemaname = 'analytics' AND matviewname = 'mv_weekly_counts') THEN
+    REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.mv_weekly_counts;
+  ELSE
+    REFRESH MATERIALIZED VIEW analytics.mv_weekly_counts;
+  END IF;
+END $$;
+CREATE FUNCTION kavach.audit_append_only_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'AUDIT_APPEND_ONLY' USING ERRCODE = 'P0001'; END $$;
+CREATE FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text) RETURNS TABLE(status_before text, status_after text, transitions text[])
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'kavach', 'public', 'pg_temp'
+    AS $$   -- AM-013-1: the only writer of model_version.status
+DECLARE r kavach.evaluation_run; mv kavach.model_version; t text[] := '{}'; prev uuid;
+BEGIN
+  SELECT * INTO r FROM kavach.evaluation_run WHERE eval_run_id = p_run FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
+  IF r.status <> 'RUNNING' THEN RAISE EXCEPTION 'CONFLICT' USING ERRCODE = 'P0001'; END IF;
+  IF p_passed IS NULL THEN RAISE EXCEPTION 'CONFLICT' USING ERRCODE = 'P0001'; END IF;
+  PERFORM 1 FROM kavach.model_version
+    WHERE model_name = (SELECT model_name FROM kavach.model_version WHERE model_version_id = r.model_version_id)
+    ORDER BY model_version_id FOR UPDATE;
+  SELECT * INTO mv FROM kavach.model_version WHERE model_version_id = r.model_version_id;
+  UPDATE kavach.evaluation_run
+     SET status = 'COMPLETED', passed = p_passed, finished_at = now(), uat_report = p_report, uat_report_uri = p_report_uri
+   WHERE eval_run_id = p_run;                                                               -- T-ER-01
+  IF p_passed AND mv.status = 'CANDIDATE' THEN
+    UPDATE kavach.model_version SET status = 'RETIRED'
+     WHERE model_name = mv.model_name AND status = 'APPROVED' AND model_version_id <> mv.model_version_id;
+    IF FOUND THEN t := t || 'T-MV-03'::text; END IF;
+    UPDATE kavach.model_version SET status = 'APPROVED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-01'::text;
+  ELSIF NOT p_passed AND mv.status = 'CANDIDATE' THEN
+    UPDATE kavach.model_version SET status = 'REJECTED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-02'::text;
+  ELSIF NOT p_passed AND mv.status = 'APPROVED' THEN
+    UPDATE kavach.model_version SET status = 'REJECTED' WHERE model_version_id = mv.model_version_id;
+    t := t || 'T-MV-04'::text;
+    SELECT model_version_id INTO prev FROM kavach.model_version
+     WHERE model_name = mv.model_name AND status = 'RETIRED' ORDER BY created_at DESC, model_version_id DESC LIMIT 1;
+    IF prev IS NOT NULL THEN
+      UPDATE kavach.model_version SET status = 'APPROVED' WHERE model_version_id = prev;
+      t := t || 'T-MV-05'::text;
+    END IF;
+  END IF;   -- passed on APPROVED: no change; RETIRED / REJECTED versions are never changed by an evaluation
+  RETURN QUERY SELECT mv.status::text,
+                      (SELECT m.status::text FROM kavach.model_version m WHERE m.model_version_id = mv.model_version_id), t;
+END $$;
+CREATE FUNCTION kavach.model_version_insert_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN NEW.status := 'CANDIDATE'; RETURN NEW; END $$;
+CREATE FUNCTION kavach.recommendation_area_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN RAISE EXCEPTION 'RECOMMENDATION_IMMUTABLE' USING ERRCODE = 'P0001'; END IF;
+  IF (SELECT o.status FROM kavach.recommendation r JOIN public.ai_output o ON o.output_id = r.output_id
+       WHERE r.recommendation_id = NEW.recommendation_id) IS DISTINCT FROM 'PENDING_REVIEW' THEN
+    RAISE EXCEPTION 'RECOMMENDATION_IMMUTABLE' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION kavach.recommendation_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE o public.ai_output;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN RAISE EXCEPTION 'RECOMMENDATION_IMMUTABLE' USING ERRCODE = 'P0001'; END IF;
+  SELECT * INTO o FROM public.ai_output WHERE output_id = NEW.output_id;
+  IF o.output_type IS DISTINCT FROM 'PATROL_RECOMMENDATION' THEN RAISE EXCEPTION 'RECOMMENDATION_OUTPUT_TYPE' USING ERRCODE = 'P0001'; END IF;
+  IF NOT (NEW.district_path <@ o.node_path) THEN RAISE EXCEPTION 'RECOMMENDATION_OUTPUT_SCOPE' USING ERRCODE = 'P0001'; END IF;
+  IF NEW.expires_at IS DISTINCT FROM o.expires_at THEN RAISE EXCEPTION 'RECOMMENDATION_EXPIRY_MISMATCH' USING ERRCODE = 'P0001'; END IF;
+  IF o.status <> 'PENDING_REVIEW' THEN RAISE EXCEPTION 'RECOMMENDATION_OUTPUT_NOT_PENDING' USING ERRCODE = 'P0001'; END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION kavach.recommendation_issue_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE r kavach.recommendation;
+BEGIN
+  SELECT * INTO r FROM kavach.recommendation WHERE recommendation_id = NEW.recommendation_id;
+  IF r.output_id IS DISTINCT FROM NEW.output_id THEN RAISE EXCEPTION 'RECOMMENDATION_OUTPUT_MISMATCH' USING ERRCODE = 'P0001'; END IF;
+  IF NOT public.ai_output_is_usable(NEW.output_id) THEN RAISE EXCEPTION 'RECOMMENDATION_NOT_SIGNED' USING ERRCODE = 'P0001'; END IF;
+  -- OI-06 / CAV-B10: expires_at = end of shift (Asia/Kolkata); issuing after it is refused here, not only in the API
+  IF r.expires_at <= now() THEN RAISE EXCEPTION 'RECOMMENDATION_NOT_SIGNED: shift ended' USING ERRCODE = 'P0001'; END IF;
+  NEW.issued_at := now();                                           -- server time, never the client's
+  RETURN NEW;
+END $$;
+CREATE FUNCTION kavach.recommendation_issue_immutable_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'RECOMMENDATION_ISSUE_IMMUTABLE' USING ERRCODE = 'P0001'; END $$;
+CREATE FUNCTION public.ai_gate_no_truncate_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'AI_GATE_NO_TRUNCATE: %', TG_TABLE_NAME USING ERRCODE = 'P0001'; END $$;
+CREATE FUNCTION public.ai_gate_require(p_output_id uuid, p_types text[]) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+DECLARE t text;
+BEGIN
+  IF p_output_id IS NULL THEN RAISE EXCEPTION 'AI_GATE_SIGNOFF_REQUIRED: no linked AI output' USING ERRCODE = 'P0001'; END IF;
+  SELECT output_type INTO t FROM ai_output WHERE output_id = p_output_id;
+  IF t IS NULL OR NOT (t = ANY (p_types)) THEN RAISE EXCEPTION 'AI_GATE_TYPE_MISMATCH' USING ERRCODE = 'P0001'; END IF;
+  IF NOT ai_output_is_usable(p_output_id) THEN RAISE EXCEPTION 'AI_GATE_SIGNOFF_REQUIRED: output not signed' USING ERRCODE = 'P0001'; END IF;
+END $$;
+CREATE FUNCTION public.ai_output_expire_due() RETURNS integer
+    LANGUAGE sql
+    AS $$
+  WITH e AS (
+    UPDATE ai_output SET status = 'EXPIRED'
+     WHERE status = 'PENDING_REVIEW' AND expires_at IS NOT NULL AND expires_at <= now()
+    RETURNING 1)
+  SELECT count(*)::int FROM e
+$$;
+CREATE FUNCTION public.ai_output_insert_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE t ai_output_type;
+BEGIN
+  SELECT * INTO t FROM ai_output_type WHERE output_type = NEW.output_type;
+  IF t.requires_expiry AND NEW.expires_at IS NULL THEN RAISE EXCEPTION 'AI_OUTPUT_EXPIRY_REQUIRED' USING ERRCODE = 'P0001'; END IF;
+  NEW.requested_by := lower(btrim(NEW.requested_by));
+  NEW.status := CASE WHEN t.informational THEN 'INFORMATIONAL' ELSE 'PENDING_REVIEW' END;  -- client value ignored
+  NEW.created_at := now();
+  RETURN NEW;
+END $$;
+CREATE FUNCTION public.ai_output_is_usable(p_output_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+  SELECT CASE
+           WHEN o.status = 'INFORMATIONAL' THEN true
+           WHEN o.status IN ('SIGNED_CONCUR','SIGNED_MODIFIED') THEN EXISTS (
+             SELECT 1 FROM ai_signoff s WHERE s.output_id = o.output_id AND s.decision IN ('CONCUR','MODIFY'))
+           ELSE false
+         END
+    FROM ai_output o WHERE o.output_id = p_output_id
+$$;
+CREATE FUNCTION public.ai_output_type_audit_append_only_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'AUDIT_APPEND_ONLY' USING ERRCODE = 'P0001'; END $$;
+CREATE FUNCTION public.ai_output_type_audit_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  INSERT INTO ai_output_type_audit (output_type, old_row, new_row, app_user_id)
+  VALUES (COALESCE(NEW.output_type, OLD.output_type),
+          CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END,
+          CASE WHEN TG_OP <> 'DELETE' THEN to_jsonb(NEW) END,
+          NULLIF(current_setting('app.user_id', true), ''));
+  RETURN COALESCE(NEW, OLD);
+END $$;
+CREATE FUNCTION public.ai_output_type_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF OLD.is_protected THEN
+    IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'AI_OUTPUT_TYPE_PROTECTED' USING ERRCODE = 'P0001'; END IF;
+    IF NEW.output_type IS DISTINCT FROM OLD.output_type
+       OR NEW.is_protected IS DISTINCT FROM OLD.is_protected
+       OR NEW.requires_expiry IS DISTINCT FROM OLD.requires_expiry
+       OR NEW.adverse_capable IS DISTINCT FROM OLD.adverse_capable
+       OR NEW.informational IS DISTINCT FROM OLD.informational
+       OR NEW.min_rank_level < OLD.min_rank_level THEN
+      RAISE EXCEPTION 'AI_OUTPUT_TYPE_PROTECTED' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END $$;
+CREATE FUNCTION public.ai_output_update_guard_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE s record; expected text;
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'AI_OUTPUT_IMMUTABLE' USING ERRCODE = 'P0001'; END IF;
+  IF (NEW.output_id, NEW.app, NEW.output_type, NEW.subject_ref, NEW.node_path, NEW.payload, NEW.explanation,
+      NEW.sources, NEW.model_ref, NEW.requested_by, NEW.expires_at, NEW.created_at)
+     IS DISTINCT FROM
+     (OLD.output_id, OLD.app, OLD.output_type, OLD.subject_ref, OLD.node_path, OLD.payload, OLD.explanation,
+      OLD.sources, OLD.model_ref, OLD.requested_by, OLD.expires_at, OLD.created_at) THEN
+    RAISE EXCEPTION 'AI_OUTPUT_IMMUTABLE' USING ERRCODE = 'P0001';
+  END IF;
+  IF NEW.status = OLD.status THEN RETURN NEW; END IF;
+  IF OLD.status <> 'PENDING_REVIEW' THEN RAISE EXCEPTION 'AI_OUTPUT_STATUS_FINAL' USING ERRCODE = 'P0001'; END IF;
+  IF NEW.status = 'EXPIRED' THEN
+    IF OLD.expires_at IS NULL OR OLD.expires_at > now() THEN RAISE EXCEPTION 'AI_OUTPUT_NOT_EXPIRED' USING ERRCODE = 'P0001'; END IF;
+    RETURN NEW;
+  END IF;
+  SELECT * INTO s FROM ai_signoff WHERE output_id = OLD.output_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'AI_OUTPUT_NO_SIGNOFF' USING ERRCODE = 'P0001'; END IF;
+  expected := CASE s.decision WHEN 'CONCUR' THEN 'SIGNED_CONCUR' WHEN 'MODIFY' THEN 'SIGNED_MODIFIED' ELSE 'REJECTED' END;
+  IF NEW.status <> expected THEN RAISE EXCEPTION 'AI_OUTPUT_STATUS_MISMATCH' USING ERRCODE = 'P0001'; END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION public.ai_signoff_apply_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  UPDATE ai_output
+     SET status = CASE NEW.decision WHEN 'CONCUR' THEN 'SIGNED_CONCUR' WHEN 'MODIFY' THEN 'SIGNED_MODIFIED' ELSE 'REJECTED' END
+   WHERE output_id = NEW.output_id;
+  RETURN NULL;
+END $$;
+CREATE FUNCTION public.ai_signoff_immutable_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN RAISE EXCEPTION 'AI_SIGNOFF_IMMUTABLE' USING ERRCODE = 'P0001'; END $$;
+CREATE FUNCTION public.ai_signoff_validate_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE o ai_output; t ai_output_type;
+BEGIN
+  SELECT * INTO o FROM ai_output WHERE output_id = NEW.output_id FOR UPDATE;
+  SELECT * INTO t FROM ai_output_type WHERE output_type = o.output_type;
+  IF o.status <> 'PENDING_REVIEW' THEN RAISE EXCEPTION 'AI_SIGNOFF_NOT_PENDING' USING ERRCODE = 'P0001'; END IF;
+  IF o.expires_at IS NOT NULL AND o.expires_at <= now() THEN RAISE EXCEPTION 'AI_SIGNOFF_EXPIRED' USING ERRCODE = 'P0001'; END IF;
+  NEW.signer_user_id := lower(btrim(NEW.signer_user_id));       -- user ids are compared normalised
+  IF NEW.signer_user_id = o.requested_by THEN RAISE EXCEPTION 'AI_SIGNOFF_SELF' USING ERRCODE = 'P0001'; END IF;
+  IF NOT (o.node_path <@ NEW.signer_node_path) THEN RAISE EXCEPTION 'AI_SIGNOFF_OUT_OF_SCOPE' USING ERRCODE = 'P0001'; END IF;
+  IF NEW.signer_rank_level < t.min_rank_level THEN RAISE EXCEPTION 'AI_SIGNOFF_RANK' USING ERRCODE = 'P0001'; END IF;
+  NEW.signed_at := now();                                         -- client value ignored: no backdating
+  RETURN NEW;
+END $$;
+CREATE TABLE analytics.anomaly_result (
+    model_version_id uuid NOT NULL,
+    ps_cd character varying(12) NOT NULL,
+    crime_head_cd character varying(8) NOT NULL,
+    week_start date NOT NULL,
+    score numeric(8,5) NOT NULL,
+    is_anomaly boolean NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE analytics.area_boundary (
+    node_path public.ltree NOT NULL,
+    level character varying(16) NOT NULL,
+    name_en text NOT NULL,
+    name_te text NOT NULL,
+    geom public.geometry(MultiPolygon,4326) NOT NULL,
+    source text NOT NULL,
+    licence text NOT NULL,
+    is_synthetic boolean NOT NULL
+);
+CREATE TABLE analytics.fir_accused_event (
+    fir_id bigint NOT NULL,
+    record_version integer NOT NULL,
+    registered_at_utc timestamp with time zone NOT NULL,
+    person_ref text NOT NULL,
+    age_yrs smallint,
+    gender_cd character(1) NOT NULL,
+    co_accused_count smallint NOT NULL,
+    weapon_flag boolean NOT NULL,
+    night_flag boolean NOT NULL,
+    crime_head_cd character varying(8) NOT NULL,
+    ps_cd character varying(12) NOT NULL,
+    node_path public.ltree NOT NULL,
+    CONSTRAINT fir_accused_event_co_accused_count_check CHECK ((co_accused_count >= 0)),
+    CONSTRAINT fir_accused_event_gender_cd_check CHECK ((gender_cd = ANY (ARRAY['M'::bpchar, 'F'::bpchar, 'T'::bpchar, 'U'::bpchar])))
+);
+CREATE TABLE analytics.fir_event (
+    fir_id bigint NOT NULL,
+    record_version integer NOT NULL,
+    registered_at_utc timestamp with time zone NOT NULL,
+    occurred_at_utc timestamp with time zone,
+    ps_cd character varying(12) NOT NULL,
+    node_path public.ltree NOT NULL,
+    crime_head_cd character varying(8) NOT NULL,
+    geom public.geometry(Point,4326),
+    geo_precision character varying(10) NOT NULL,
+    enriched_at timestamp with time zone DEFAULT now() NOT NULL,
+    fir_status_cd character varying(4),
+    final_report_at_utc timestamp with time zone,
+    arrest_at_utc timestamp with time zone[] DEFAULT '{}'::timestamp with time zone[] NOT NULL,
+    h3_r7 character varying(15),
+    h3_r8 character varying(15),
+    CONSTRAINT fir_event_geo_precision_check CHECK (((geo_precision)::text = ANY ((ARRAY['OCCURRENCE'::character varying, 'STATION'::character varying, 'NONE'::character varying])::text[])))
+);
+CREATE VIEW analytics.fir_accused_current AS
+ SELECT a.fir_id,
+    a.record_version,
+    a.registered_at_utc,
+    a.person_ref,
+    a.age_yrs,
+    a.gender_cd,
+    a.co_accused_count,
+    a.weapon_flag,
+    a.night_flag,
+    a.crime_head_cd,
+    a.ps_cd,
+    a.node_path
+   FROM (analytics.fir_accused_event a
+     JOIN ( SELECT fir_event.fir_id,
+            max(fir_event.record_version) AS v
+           FROM analytics.fir_event
+          GROUP BY fir_event.fir_id) l ON (((l.fir_id = a.fir_id) AND (l.v = a.record_version))));
+CREATE VIEW analytics.fir_current AS
+ SELECT DISTINCT ON (fir_event.fir_id) fir_event.fir_id,
+    fir_event.record_version,
+    fir_event.registered_at_utc,
+    fir_event.occurred_at_utc,
+    fir_event.ps_cd,
+    fir_event.node_path,
+    fir_event.crime_head_cd,
+    fir_event.geom,
+    fir_event.geo_precision,
+    fir_event.enriched_at,
+    fir_event.fir_status_cd,
+    fir_event.final_report_at_utc,
+    fir_event.arrest_at_utc,
+    fir_event.h3_r7,
+    fir_event.h3_r8
+   FROM analytics.fir_event
+  ORDER BY fir_event.fir_id, fir_event.record_version DESC;
+CREATE TABLE analytics.forecast_result (
+    model_version_id uuid NOT NULL,
+    district_path public.ltree NOT NULL,
+    crime_head_cd character varying(8) NOT NULL,
+    week_start date NOT NULL,
+    predicted numeric(10,2) NOT NULL,
+    lower_80 numeric(10,2) NOT NULL,
+    upper_80 numeric(10,2) NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE analytics.hotspot_result (
+    result_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    model_version_id uuid NOT NULL,
+    method character varying(8) NOT NULL,
+    area_path public.ltree NOT NULL,
+    window_from timestamp with time zone NOT NULL,
+    window_to timestamp with time zone NOT NULL,
+    crime_head_cd character varying(8),
+    cluster_no integer NOT NULL,
+    geom public.geometry(Geometry,4326) NOT NULL,
+    fir_count integer NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT hotspot_result_method_check CHECK (((method)::text = ANY ((ARRAY['DBSCAN'::character varying, 'KMEANS'::character varying, 'KDE'::character varying])::text[])))
+);
+CREATE MATERIALIZED VIEW analytics.mv_fir_kpi AS
+ SELECT fir_current.fir_id,
+    fir_current.record_version,
+    fir_current.registered_at_utc,
+    fir_current.ps_cd,
+    fir_current.node_path,
+    fir_current.crime_head_cd,
+    split_part((fir_current.crime_head_cd)::text, '_'::text, 1) AS top_head,
+    fir_current.geo_precision,
+    fir_current.geom,
+    fir_current.fir_status_cd,
+    fir_current.final_report_at_utc,
+    fir_current.arrest_at_utc,
+    fir_current.h3_r7,
+    fir_current.h3_r8
+   FROM analytics.fir_current
+  WITH NO DATA;
+CREATE TABLE analytics.mv_refresh_log (
+    mv_name text NOT NULL,
+    refreshed_at timestamp with time zone NOT NULL
+);
+CREATE MATERIALIZED VIEW analytics.mv_weekly_counts AS
+ SELECT date_bin('7 days'::interval, fir_current.registered_at_utc, '2000-01-03 00:00:00+00'::timestamp with time zone) AS week_start,
+    public.subpath(fir_current.node_path, 0, LEAST(3, public.nlevel(fir_current.node_path))) AS district_path,
+    fir_current.crime_head_cd,
+    count(*) AS fir_count
+   FROM analytics.fir_current
+  GROUP BY (date_bin('7 days'::interval, fir_current.registered_at_utc, '2000-01-03 00:00:00+00'::timestamp with time zone)), (public.subpath(fir_current.node_path, 0, LEAST(3, public.nlevel(fir_current.node_path)))), fir_current.crime_head_cd
+  WITH NO DATA;
+CREATE MATERIALIZED VIEW analytics.mv_weekly_node_counts AS
+ SELECT (date_trunc('week'::text, (fir_current.registered_at_utc AT TIME ZONE 'Asia/Kolkata'::text)))::date AS week_start,
+    fir_current.node_path,
+    fir_current.crime_head_cd,
+    (count(*))::integer AS fir_count
+   FROM analytics.fir_current
+  GROUP BY ((date_trunc('week'::text, (fir_current.registered_at_utc AT TIME ZONE 'Asia/Kolkata'::text)))::date), fir_current.node_path, fir_current.crime_head_cd
+  WITH NO DATA;
+CREATE TABLE analytics.risk_score (
+    model_version_id uuid NOT NULL,
+    person_ref text NOT NULL,
+    node_path public.ltree NOT NULL,
+    score numeric(6,5) NOT NULL,
+    contributions jsonb NOT NULL,
+    output_id uuid,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE analytics.trend_component (
+    model_version_id uuid NOT NULL,
+    node_path public.ltree NOT NULL,
+    crime_head_cd character varying(8) NOT NULL,
+    week_start date NOT NULL,
+    fir_count integer NOT NULL,
+    trend numeric(10,3),
+    seasonal numeric(10,3),
+    resid numeric(10,3),
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE VIEW analytics.v_risk_score_usable AS
+ SELECT r.model_version_id,
+    r.person_ref,
+    r.node_path,
+    r.score,
+    r.contributions,
+    r.output_id,
+    r.computed_at
+   FROM analytics.risk_score r
+  WHERE ((r.output_id IS NOT NULL) AND public.ai_output_is_usable(r.output_id));
+CREATE TABLE kavach.alert (
+    alert_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    source character varying(10) NOT NULL,
+    rule_id uuid,
+    node_path public.ltree NOT NULL,
+    crime_head_cd character varying(8),
+    observed_count integer,
+    window_from timestamp with time zone,
+    window_to timestamp with time zone,
+    status character varying(12) DEFAULT 'OPEN'::character varying NOT NULL,
+    acknowledged_by text,
+    acknowledged_at timestamp with time zone,
+    closed_by text,
+    closed_at timestamp with time zone,
+    raised_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT alert_source_check CHECK (((source)::text = ANY ((ARRAY['RULE'::character varying, 'ANOMALY'::character varying])::text[]))),
+    CONSTRAINT alert_status_check CHECK (((status)::text = ANY ((ARRAY['OPEN'::character varying, 'ACKNOWLEDGED'::character varying, 'CLOSED'::character varying])::text[])))
+);
+CREATE TABLE kavach.alert_rule (
+    rule_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    owner_user_id text NOT NULL,
+    node_path public.ltree NOT NULL,
+    area_path public.ltree,
+    area_geom public.geometry(MultiPolygon,4326),
+    crime_heads character varying(8)[] NOT NULL,
+    window_minutes integer NOT NULL,
+    threshold integer NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT alert_rule_area_within_node CHECK (((area_path IS NULL) OR (area_path OPERATOR(public.<@) node_path))),
+    CONSTRAINT alert_rule_threshold_check CHECK ((threshold > 0)),
+    CONSTRAINT alert_rule_window_minutes_check CHECK (((window_minutes >= 15) AND (window_minutes <= 43200)))
+);
+CREATE TABLE kavach.audit_event (
+    audit_id bigint NOT NULL,
+    actor_user_id text NOT NULL,
+    action text NOT NULL,
+    resource text NOT NULL,
+    scope_paths public.ltree[] DEFAULT '{}'::public.ltree[] NOT NULL,
+    outcome character varying(10) NOT NULL,
+    request_id text,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT audit_event_outcome_check CHECK (((outcome)::text = ANY ((ARRAY['ALLOWED'::character varying, 'DENIED'::character varying, 'ERROR'::character varying])::text[])))
+);
+CREATE SEQUENCE kavach.audit_event_audit_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+ALTER SEQUENCE kavach.audit_event_audit_id_seq OWNED BY kavach.audit_event.audit_id;
+CREATE TABLE kavach.connector_cursor (
+    connector text NOT NULL,
+    mode character varying(10) NOT NULL,
+    cursor_value text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT connector_cursor_mode_check CHECK (((mode)::text = ANY ((ARRAY['simulator'::character varying, 'real'::character varying])::text[])))
+);
+CREATE TABLE kavach.consumed_event (
+    event_key text NOT NULL,
+    topic text NOT NULL,
+    consumed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE kavach.document (
+    document_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    title text NOT NULL,
+    doc_type character varying(16) NOT NULL,
+    language character varying(2) NOT NULL,
+    source_url text,
+    licence text NOT NULL,
+    sha256 character(64) NOT NULL,
+    page_count integer,
+    ingested_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT document_doc_type_check CHECK (((doc_type)::text = ANY ((ARRAY['SOP'::character varying, 'POLICE_MANUAL'::character varying, 'ACT'::character varying, 'JUDGMENT'::character varying, 'CIRCULAR'::character varying, 'OTHER'::character varying])::text[]))),
+    CONSTRAINT document_language_check CHECK (((language)::text = ANY ((ARRAY['en'::character varying, 'te'::character varying])::text[])))
+);
+CREATE TABLE kavach.document_chunk (
+    chunk_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    document_id uuid NOT NULL,
+    page_no integer,
+    chunk_no integer NOT NULL,
+    content text NOT NULL,
+    content_tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple'::regconfig, content)) STORED,
+    embedding public.vector(1536) NOT NULL,
+    embedding_model text NOT NULL
+);
+CREATE TABLE kavach.eval_question (
+    question_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    question_set character varying(16) NOT NULL,
+    language character varying(2) NOT NULL,
+    question text NOT NULL,
+    expected_sql text,
+    expected_result jsonb,
+    expects_docs boolean DEFAULT false NOT NULL,
+    scope_paths public.ltree[] DEFAULT '{}'::public.ltree[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expected_route character varying(4),
+    CONSTRAINT eval_question_expected_route_check CHECK (((expected_route)::text = ANY ((ARRAY['SQL'::character varying, 'DOCS'::character varying, 'BOTH'::character varying])::text[]))),
+    CONSTRAINT eval_question_language_check CHECK (((language)::text = ANY ((ARRAY['en'::character varying, 'te'::character varying])::text[]))),
+    CONSTRAINT eval_question_question_set_check CHECK (((question_set)::text = ANY ((ARRAY['TUNING'::character varying, 'SEALED'::character varying, 'REHEARSAL'::character varying, 'MIXED'::character varying, 'SCOPE_ESCAPE'::character varying, 'ALT_SCHEMA'::character varying])::text[])))
+);
+CREATE TABLE kavach.evaluation_metric (
+    eval_run_id uuid NOT NULL,
+    metric character varying(24) NOT NULL,
+    series_key character varying(96) DEFAULT 'ALL'::character varying NOT NULL,
+    value numeric(8,5) NOT NULL,
+    baseline_value numeric(8,5),
+    threshold numeric(8,5),
+    CONSTRAINT evaluation_metric_metric_check CHECK (((metric)::text = ANY ((ARRAY['PRECISION'::character varying, 'RECALL'::character varying, 'AUC'::character varying, 'FPR'::character varying, 'PRECISION_TOP_DECILE'::character varying, 'PAI'::character varying, 'MASE'::character varying, 'EXECUTION_ACCURACY'::character varying, 'MIXED_BOTH_CITED'::character varying, 'ROUTE_ACCURACY'::character varying])::text[])))
+);
+CREATE TABLE kavach.evaluation_run (
+    eval_run_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    model_version_id uuid NOT NULL,
+    eval_set_id uuid NOT NULL,
+    dataset_provenance character varying(10) NOT NULL,
+    status character varying(10) DEFAULT 'RUNNING'::character varying NOT NULL,
+    passed boolean,
+    uat_report_uri text,
+    triggered_by text NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    uat_report jsonb,
+    CONSTRAINT evaluation_run_dataset_provenance_check CHECK (((dataset_provenance)::text = ANY ((ARRAY['synthetic'::character varying, 'public'::character varying])::text[]))),
+    CONSTRAINT evaluation_run_status_check CHECK (((status)::text = ANY ((ARRAY['RUNNING'::character varying, 'COMPLETED'::character varying, 'FAILED'::character varying, 'ABORTED'::character varying])::text[])))
+);
+CREATE TABLE kavach.evaluation_set (
+    eval_set_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    sha256 character(64) NOT NULL,
+    provenance character varying(10) DEFAULT 'synthetic'::character varying NOT NULL,
+    generator_run_id uuid,
+    split_rule text NOT NULL,
+    CONSTRAINT evaluation_set_provenance_check CHECK (((provenance)::text = ANY ((ARRAY['synthetic'::character varying, 'public'::character varying])::text[])))
+);
+CREATE TABLE kavach.fairness_metric (
+    eval_run_id uuid NOT NULL,
+    group_dimension character varying(16) NOT NULL,
+    group_value text NOT NULL,
+    metric character varying(24) NOT NULL,
+    value numeric(8,5) NOT NULL,
+    support integer NOT NULL,
+    CONSTRAINT fairness_metric_group_dimension_check CHECK (((group_dimension)::text = ANY ((ARRAY['DISTRICT'::character varying, 'GENDER'::character varying])::text[]))),
+    CONSTRAINT fairness_metric_metric_check CHECK (((metric)::text = ANY ((ARRAY['PRECISION'::character varying, 'RECALL'::character varying, 'FPR'::character varying, 'SELECTION_RATE'::character varying])::text[])))
+);
+CREATE TABLE kavach.hierarchy_node_ref (
+    node_path public.ltree NOT NULL,
+    level character varying(16) NOT NULL,
+    code character varying(16) NOT NULL,
+    name_en text NOT NULL,
+    name_te text NOT NULL,
+    ps_cd character varying(12),
+    source text NOT NULL,
+    loaded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT hierarchy_node_ref_level_check CHECK (((level)::text = ANY ((ARRAY['STATE'::character varying, 'RANGE'::character varying, 'COMMISSIONERATE'::character varying, 'DISTRICT'::character varying, 'SUB_DIVISION'::character varying, 'CIRCLE'::character varying, 'POLICE_STATION'::character varying, 'STATEWIDE_UNIT'::character varying])::text[])))
+);
+CREATE TABLE kavach.image_upload (
+    image_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id text NOT NULL,
+    sha256 character(64) NOT NULL,
+    mime_type character varying(16) NOT NULL,
+    size_bytes integer NOT NULL,
+    storage_key text NOT NULL,
+    provenance_note text,
+    image_policy character varying(10) NOT NULL,
+    question text,
+    vision_route text,
+    vision_model text,
+    result jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    uploader_scope_paths public.ltree[] DEFAULT '{}'::public.ltree[] NOT NULL,
+    CONSTRAINT image_upload_image_policy_check CHECK (((image_policy)::text = ANY ((ARRAY['testing'::character varying, 'restricted'::character varying])::text[]))),
+    CONSTRAINT image_upload_mime_type_check CHECK (((mime_type)::text = ANY ((ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying])::text[]))),
+    CONSTRAINT image_upload_size_bytes_check CHECK ((size_bytes <= 10485760))
+);
+CREATE TABLE kavach.model_version (
+    model_version_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    model_name text NOT NULL,
+    version text NOT NULL,
+    model_type character varying(16) NOT NULL,
+    status character varying(10) DEFAULT 'CANDIDATE'::character varying NOT NULL,
+    training_data_sha256 character(64),
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    artifact_uri text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT model_version_model_type_check CHECK (((model_type)::text = ANY ((ARRAY['CLASSIFIER'::character varying, 'CLUSTERING'::character varying, 'FORECAST'::character varying, 'ANOMALY'::character varying, 'LLM_ROUTE'::character varying])::text[]))),
+    CONSTRAINT model_version_status_check CHECK (((status)::text = ANY ((ARRAY['CANDIDATE'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'RETIRED'::character varying])::text[])))
+);
+CREATE TABLE kavach.query_log (
+    query_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id text NOT NULL,
+    scope_paths public.ltree[] NOT NULL,
+    question text NOT NULL,
+    language character varying(2) NOT NULL,
+    route character varying(4) NOT NULL,
+    route_reason text,
+    sql_text text,
+    row_count integer,
+    rows_sample jsonb,
+    answer text,
+    rationale text,
+    citations jsonb DEFAULT '[]'::jsonb NOT NULL,
+    trace jsonb DEFAULT '[]'::jsonb NOT NULL,
+    outcome character varying(16) NOT NULL,
+    reject_reason text,
+    prompt_version text NOT NULL,
+    model text NOT NULL,
+    latency_ms integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT query_log_language_check CHECK (((language)::text = ANY ((ARRAY['en'::character varying, 'te'::character varying])::text[]))),
+    CONSTRAINT query_log_outcome_check CHECK (((outcome)::text = ANY ((ARRAY['ANSWERED'::character varying, 'QUERY_REJECTED'::character varying, 'LLM_UNAVAILABLE'::character varying, 'ERROR'::character varying])::text[]))),
+    CONSTRAINT query_log_route_check CHECK (((route)::text = ANY ((ARRAY['SQL'::character varying, 'DOCS'::character varying, 'BOTH'::character varying])::text[])))
+);
+CREATE UNLOGGED TABLE kavach.rate_limit_counter (
+    key text NOT NULL,
+    hits integer NOT NULL,
+    reset_at timestamp with time zone NOT NULL,
+    CONSTRAINT rate_limit_counter_hits_check CHECK ((hits >= 1)),
+    CONSTRAINT rate_limit_counter_key_check CHECK (((length(key) >= 1) AND (length(key) <= 600)))
+);
+COMMENT ON TABLE kavach.rate_limit_counter IS 'PPB-002 shared @fastify/rate-limit counters (all kavach-api limiters); rows past reset_at are purged';
+CREATE TABLE kavach.recommendation (
+    recommendation_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    district_path public.ltree NOT NULL,
+    shift_date date NOT NULL,
+    shift character varying(8) NOT NULL,
+    model_version_id uuid NOT NULL,
+    output_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT recommendation_shift_check CHECK (((shift)::text = ANY ((ARRAY['MORNING'::character varying, 'EVENING'::character varying, 'NIGHT'::character varying])::text[])))
+);
+CREATE TABLE kavach.recommendation_area (
+    recommendation_id uuid NOT NULL,
+    rank_no integer NOT NULL,
+    ps_cd character varying(12) NOT NULL,
+    cell_geom public.geometry(Polygon,4326) NOT NULL,
+    predicted_risk numeric(6,5) NOT NULL,
+    beat_officers integer NOT NULL,
+    vehicles integer NOT NULL,
+    reasons jsonb NOT NULL
+);
+CREATE TABLE kavach.recommendation_issue (
+    recommendation_id uuid NOT NULL,
+    output_id uuid NOT NULL,
+    signoff_id uuid NOT NULL,
+    issued_by text NOT NULL,
+    issued_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE kavach.rehearsal_result (
+    run_id uuid NOT NULL,
+    question_id uuid NOT NULL,
+    query_id uuid,
+    score_answer smallint NOT NULL,
+    score_justification smallint NOT NULL,
+    score_presentation smallint NOT NULL,
+    scored_by text NOT NULL,
+    scored_at timestamp with time zone DEFAULT now() NOT NULL,
+    answer_text text,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    presentation_scored_by text,
+    presentation_scored_at timestamp with time zone,
+    CONSTRAINT rehearsal_result_score_answer_check CHECK ((score_answer = ANY (ARRAY[0, 3]))),
+    CONSTRAINT rehearsal_result_score_justification_check CHECK ((score_justification = ANY (ARRAY[0, 1]))),
+    CONSTRAINT rehearsal_result_score_presentation_check CHECK ((score_presentation = ANY (ARRAY[0, 1])))
+);
+CREATE TABLE kavach.rehearsal_run (
+    run_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    question_set character varying(16) NOT NULL,
+    set_version text NOT NULL,
+    set_sha256 character(64) NOT NULL,
+    dry_run_no smallint,
+    install_started_at timestamp with time zone,
+    install_finished_at timestamp with time zone,
+    bundle_commit text NOT NULL,
+    image_digests jsonb DEFAULT '{}'::jsonb NOT NULL,
+    host_profile jsonb DEFAULT '{}'::jsonb NOT NULL,
+    base_url text NOT NULL,
+    query_schema text,
+    operator text NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    items_total integer,
+    items_flow_ok integer,
+    answers_correct integer,
+    CONSTRAINT rehearsal_run_dry_run_no_check CHECK ((dry_run_no = ANY (ARRAY[1, 2]))),
+    CONSTRAINT rehearsal_run_install_order CHECK (((install_finished_at IS NULL) OR ((install_started_at IS NOT NULL) AND (install_finished_at >= install_started_at)))),
+    CONSTRAINT rehearsal_run_question_set_check CHECK (((question_set)::text = ANY ((ARRAY['REHEARSAL'::character varying, 'ALT_SCHEMA'::character varying])::text[])))
+);
+CREATE TABLE kavach.station_scope (
+    ps_cd character varying(12) NOT NULL,
+    node_path public.ltree NOT NULL,
+    district_path public.ltree NOT NULL,
+    source text NOT NULL,
+    loaded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT station_scope_in_district CHECK ((node_path OPERATOR(public.<@) district_path))
+);
+CREATE TABLE kavach.station_strength (
+    ps_cd character varying(12) NOT NULL,
+    shift character varying(8) NOT NULL,
+    beat_officers integer NOT NULL,
+    vehicles integer NOT NULL,
+    is_synthetic boolean DEFAULT true NOT NULL,
+    CONSTRAINT station_strength_beat_officers_check CHECK ((beat_officers >= 0)),
+    CONSTRAINT station_strength_shift_check CHECK (((shift)::text = ANY ((ARRAY['MORNING'::character varying, 'EVENING'::character varying, 'NIGHT'::character varying])::text[]))),
+    CONSTRAINT station_strength_vehicles_check CHECK ((vehicles >= 0))
+);
+CREATE TABLE public._migrations (
+    filename character varying(255) NOT NULL,
+    applied_at timestamp with time zone DEFAULT now()
+);
+CREATE TABLE public.ai_output (
+    output_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    app text NOT NULL,
+    output_type text NOT NULL,
+    subject_ref text,
+    node_path public.ltree NOT NULL,
+    payload jsonb NOT NULL,
+    explanation jsonb DEFAULT '{}'::jsonb NOT NULL,
+    sources jsonb DEFAULT '[]'::jsonb NOT NULL,
+    model_ref text NOT NULL,
+    requested_by text NOT NULL,
+    status character varying(16) DEFAULT 'PENDING_REVIEW'::character varying NOT NULL,
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ai_output_app_check CHECK ((app = ANY (ARRAY['kavach'::text, 'dopams'::text, 'forensic'::text, 'social-media'::text]))),
+    CONSTRAINT ai_output_status_check CHECK (((status)::text = ANY ((ARRAY['PENDING_REVIEW'::character varying, 'SIGNED_CONCUR'::character varying, 'SIGNED_MODIFIED'::character varying, 'REJECTED'::character varying, 'EXPIRED'::character varying, 'INFORMATIONAL'::character varying])::text[])))
+);
+CREATE TABLE public.ai_output_type (
+    output_type text NOT NULL,
+    adverse_capable boolean NOT NULL,
+    informational boolean DEFAULT false NOT NULL,
+    is_protected boolean DEFAULT false NOT NULL,
+    requires_expiry boolean DEFAULT false NOT NULL,
+    min_rank_level smallint NOT NULL,
+    CONSTRAINT ai_output_type_min_rank_level_check CHECK (((min_rank_level >= 1) AND (min_rank_level <= 7))),
+    CONSTRAINT ai_output_type_no_adverse_exemption CHECK ((NOT (adverse_capable AND informational))),
+    CONSTRAINT ai_output_type_protected_is_adverse CHECK (((NOT is_protected) OR (adverse_capable AND (NOT informational)))),
+    CONSTRAINT ai_output_type_reserved_names CHECK (((output_type <> ALL (ARRAY['RISK_FLAG'::text, 'SUSPECT_LINK'::text, 'PATROL_RECOMMENDATION'::text, 'LEGAL_SECTION_SUGGESTION'::text, 'DRAFTED_DOCUMENT'::text, 'ESCALATION'::text])) OR is_protected))
+);
+CREATE TABLE public.ai_output_type_audit (
+    audit_id bigint NOT NULL,
+    output_type text NOT NULL,
+    old_row jsonb,
+    new_row jsonb,
+    app_user_id text,
+    db_role text DEFAULT CURRENT_USER NOT NULL,
+    changed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE SEQUENCE public.ai_output_type_audit_audit_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+ALTER SEQUENCE public.ai_output_type_audit_audit_id_seq OWNED BY public.ai_output_type_audit.audit_id;
+CREATE TABLE public.ai_signoff (
+    signoff_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    output_id uuid NOT NULL,
+    signer_user_id text NOT NULL,
+    signer_rank text NOT NULL,
+    signer_rank_level smallint NOT NULL,
+    signer_designation text NOT NULL,
+    signer_node_path public.ltree NOT NULL,
+    decision character varying(8) NOT NULL,
+    modified_payload jsonb,
+    basis text NOT NULL,
+    signed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ai_signoff_basis_check CHECK (((length(btrim(basis)) >= 20) AND (basis ~ '[^[:space:][:punct:][:digit:]]{3,}.*[[:space:]].*[^[:space:][:punct:][:digit:]]{3,}'::text))),
+    CONSTRAINT ai_signoff_decision_check CHECK (((decision)::text = ANY ((ARRAY['CONCUR'::character varying, 'MODIFY'::character varying, 'REJECT'::character varying])::text[]))),
+    CONSTRAINT ai_signoff_modify_needs_payload CHECK ((((decision)::text <> 'MODIFY'::text) OR (modified_payload IS NOT NULL))),
+    CONSTRAINT ai_signoff_signer_rank_level_check CHECK (((signer_rank_level >= 1) AND (signer_rank_level <= 7)))
+);
+CREATE TABLE public.connector_dead_letter (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    external_id character varying(500) NOT NULL,
+    source character varying(100) NOT NULL,
+    connector_name character varying(100) NOT NULL,
+    raw_data jsonb NOT NULL,
+    error_message text NOT NULL,
+    retry_count integer DEFAULT 0 NOT NULL,
+    failed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.feature_flag (
+    flag_key text NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    description text,
+    rollout_percentage integer DEFAULT 100 NOT NULL,
+    rules_jsonb jsonb DEFAULT '{}'::jsonb NOT NULL,
+    updated_by_user_id text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    is_archived boolean DEFAULT false NOT NULL
+);
+CREATE TABLE public.llm_provider_config (
+    config_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    provider character varying(50) NOT NULL,
+    display_name character varying(100) NOT NULL,
+    api_base_url character varying(500) NOT NULL,
+    api_key_enc character varying(500),
+    model_id character varying(100) NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    max_tokens integer DEFAULT 2048 NOT NULL,
+    temperature numeric(3,2) DEFAULT 0.30 NOT NULL,
+    timeout_ms integer DEFAULT 30000 NOT NULL,
+    max_retries integer DEFAULT 2 NOT NULL,
+    config_jsonb jsonb DEFAULT '{}'::jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.llm_system_prompt (
+    prompt_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    use_case character varying(50) NOT NULL,
+    prompt_text text NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.model_prediction_log (
+    prediction_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    provider character varying(50),
+    model_name character varying(100),
+    prompt_tokens integer,
+    output_tokens integer,
+    use_case character varying(50),
+    entity_type character varying(100),
+    entity_id character varying(255),
+    prediction jsonb,
+    latency_ms integer,
+    fallback_used boolean DEFAULT false,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    prompt_version text,
+    input_sha256 character(64)
+);
+CREATE TABLE public.nl_query_log (
+    query_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id text NOT NULL,
+    question text NOT NULL,
+    generated_sql text,
+    summary text,
+    citations jsonb DEFAULT '[]'::jsonb,
+    source character varying(20) DEFAULT 'LLM'::character varying NOT NULL,
+    execution_time_ms integer,
+    app_id character varying(50),
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.page_agent_audit_log (
+    audit_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id text NOT NULL,
+    action_type character varying(100) NOT NULL,
+    instruction text NOT NULL,
+    target_selector character varying(500),
+    was_blocked boolean DEFAULT false NOT NULL,
+    user_confirmed boolean DEFAULT false NOT NULL,
+    page_url character varying(2000),
+    metadata_jsonb jsonb,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE ONLY kavach.audit_event ALTER COLUMN audit_id SET DEFAULT nextval('kavach.audit_event_audit_id_seq'::regclass);
+ALTER TABLE ONLY public.ai_output_type_audit ALTER COLUMN audit_id SET DEFAULT nextval('public.ai_output_type_audit_audit_id_seq'::regclass);
+ALTER TABLE ONLY analytics.anomaly_result
+    ADD CONSTRAINT anomaly_result_pkey PRIMARY KEY (model_version_id, ps_cd, crime_head_cd, week_start);
+ALTER TABLE ONLY analytics.area_boundary
+    ADD CONSTRAINT area_boundary_pkey PRIMARY KEY (node_path);
+ALTER TABLE ONLY analytics.fir_accused_event
+    ADD CONSTRAINT fir_accused_event_pkey PRIMARY KEY (fir_id, record_version, person_ref);
+ALTER TABLE ONLY analytics.fir_event
+    ADD CONSTRAINT fir_event_pkey PRIMARY KEY (fir_id, record_version);
+ALTER TABLE ONLY analytics.forecast_result
+    ADD CONSTRAINT forecast_result_pkey PRIMARY KEY (model_version_id, district_path, crime_head_cd, week_start);
+ALTER TABLE ONLY analytics.hotspot_result
+    ADD CONSTRAINT hotspot_result_pkey PRIMARY KEY (result_id);
+ALTER TABLE ONLY analytics.mv_refresh_log
+    ADD CONSTRAINT mv_refresh_log_pkey PRIMARY KEY (mv_name);
+ALTER TABLE ONLY analytics.risk_score
+    ADD CONSTRAINT risk_score_pkey PRIMARY KEY (model_version_id, person_ref);
+ALTER TABLE ONLY analytics.trend_component
+    ADD CONSTRAINT trend_component_pkey PRIMARY KEY (model_version_id, node_path, crime_head_cd, week_start);
+ALTER TABLE ONLY kavach.alert
+    ADD CONSTRAINT alert_pkey PRIMARY KEY (alert_id);
+ALTER TABLE ONLY kavach.alert
+    ADD CONSTRAINT alert_rule_id_window_from_key UNIQUE (rule_id, window_from);
+ALTER TABLE ONLY kavach.alert_rule
+    ADD CONSTRAINT alert_rule_pkey PRIMARY KEY (rule_id);
+ALTER TABLE ONLY kavach.audit_event
+    ADD CONSTRAINT audit_event_pkey PRIMARY KEY (audit_id);
+ALTER TABLE ONLY kavach.connector_cursor
+    ADD CONSTRAINT connector_cursor_pkey PRIMARY KEY (connector);
+ALTER TABLE ONLY kavach.consumed_event
+    ADD CONSTRAINT consumed_event_pkey PRIMARY KEY (event_key);
+ALTER TABLE ONLY kavach.document_chunk
+    ADD CONSTRAINT document_chunk_document_id_chunk_no_key UNIQUE (document_id, chunk_no);
+ALTER TABLE ONLY kavach.document_chunk
+    ADD CONSTRAINT document_chunk_pkey PRIMARY KEY (chunk_id);
+ALTER TABLE ONLY kavach.document
+    ADD CONSTRAINT document_pkey PRIMARY KEY (document_id);
+ALTER TABLE ONLY kavach.document
+    ADD CONSTRAINT document_sha256_key UNIQUE (sha256);
+ALTER TABLE ONLY kavach.eval_question
+    ADD CONSTRAINT eval_question_pkey PRIMARY KEY (question_id);
+ALTER TABLE ONLY kavach.evaluation_metric
+    ADD CONSTRAINT evaluation_metric_pkey PRIMARY KEY (eval_run_id, metric, series_key);
+ALTER TABLE ONLY kavach.evaluation_run
+    ADD CONSTRAINT evaluation_run_pkey PRIMARY KEY (eval_run_id);
+ALTER TABLE ONLY kavach.evaluation_set
+    ADD CONSTRAINT evaluation_set_name_version_key UNIQUE (name, version);
+ALTER TABLE ONLY kavach.evaluation_set
+    ADD CONSTRAINT evaluation_set_pkey PRIMARY KEY (eval_set_id);
+ALTER TABLE ONLY kavach.fairness_metric
+    ADD CONSTRAINT fairness_metric_pkey PRIMARY KEY (eval_run_id, group_dimension, group_value, metric);
+ALTER TABLE ONLY kavach.hierarchy_node_ref
+    ADD CONSTRAINT hierarchy_node_ref_pkey PRIMARY KEY (node_path);
+ALTER TABLE ONLY kavach.image_upload
+    ADD CONSTRAINT image_upload_pkey PRIMARY KEY (image_id);
+ALTER TABLE ONLY kavach.model_version
+    ADD CONSTRAINT model_version_model_name_version_key UNIQUE (model_name, version);
+ALTER TABLE ONLY kavach.model_version
+    ADD CONSTRAINT model_version_pkey PRIMARY KEY (model_version_id);
+ALTER TABLE ONLY kavach.query_log
+    ADD CONSTRAINT query_log_pkey PRIMARY KEY (query_id);
+ALTER TABLE ONLY kavach.rate_limit_counter
+    ADD CONSTRAINT rate_limit_counter_pkey PRIMARY KEY (key);
+ALTER TABLE ONLY kavach.recommendation_area
+    ADD CONSTRAINT recommendation_area_pkey PRIMARY KEY (recommendation_id, rank_no);
+ALTER TABLE ONLY kavach.recommendation_issue
+    ADD CONSTRAINT recommendation_issue_pkey PRIMARY KEY (recommendation_id);
+ALTER TABLE ONLY kavach.recommendation
+    ADD CONSTRAINT recommendation_output_id_key UNIQUE (output_id);
+ALTER TABLE ONLY kavach.recommendation
+    ADD CONSTRAINT recommendation_pkey PRIMARY KEY (recommendation_id);
+ALTER TABLE ONLY kavach.rehearsal_result
+    ADD CONSTRAINT rehearsal_result_pkey PRIMARY KEY (run_id, question_id);
+ALTER TABLE ONLY kavach.rehearsal_run
+    ADD CONSTRAINT rehearsal_run_pkey PRIMARY KEY (run_id);
+ALTER TABLE ONLY kavach.station_scope
+    ADD CONSTRAINT station_scope_pkey PRIMARY KEY (ps_cd);
+ALTER TABLE ONLY kavach.station_strength
+    ADD CONSTRAINT station_strength_pkey PRIMARY KEY (ps_cd, shift);
+ALTER TABLE ONLY public._migrations
+    ADD CONSTRAINT _migrations_pkey PRIMARY KEY (filename);
+ALTER TABLE ONLY public.ai_output
+    ADD CONSTRAINT ai_output_pkey PRIMARY KEY (output_id);
+ALTER TABLE ONLY public.ai_output_type_audit
+    ADD CONSTRAINT ai_output_type_audit_pkey PRIMARY KEY (audit_id);
+ALTER TABLE ONLY public.ai_output_type
+    ADD CONSTRAINT ai_output_type_pkey PRIMARY KEY (output_type);
+ALTER TABLE ONLY public.ai_signoff
+    ADD CONSTRAINT ai_signoff_id_output_uq UNIQUE (signoff_id, output_id);
+ALTER TABLE ONLY public.ai_signoff
+    ADD CONSTRAINT ai_signoff_output_id_key UNIQUE (output_id);
+ALTER TABLE ONLY public.ai_signoff
+    ADD CONSTRAINT ai_signoff_pkey PRIMARY KEY (signoff_id);
+ALTER TABLE ONLY public.connector_dead_letter
+    ADD CONSTRAINT connector_dead_letter_external_id_source_key UNIQUE (external_id, source);
+ALTER TABLE ONLY public.connector_dead_letter
+    ADD CONSTRAINT connector_dead_letter_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.feature_flag
+    ADD CONSTRAINT feature_flag_pkey PRIMARY KEY (flag_key);
+ALTER TABLE ONLY public.llm_provider_config
+    ADD CONSTRAINT llm_provider_config_pkey PRIMARY KEY (config_id);
+ALTER TABLE ONLY public.llm_system_prompt
+    ADD CONSTRAINT llm_system_prompt_pkey PRIMARY KEY (prompt_id);
+ALTER TABLE ONLY public.model_prediction_log
+    ADD CONSTRAINT model_prediction_log_pkey PRIMARY KEY (prediction_id);
+ALTER TABLE ONLY public.nl_query_log
+    ADD CONSTRAINT nl_query_log_pkey PRIMARY KEY (query_id);
+ALTER TABLE ONLY public.page_agent_audit_log
+    ADD CONSTRAINT page_agent_audit_log_pkey PRIMARY KEY (audit_id);
+CREATE INDEX ix_area_geom ON analytics.area_boundary USING gist (geom);
+CREATE INDEX ix_fir_accused_path ON analytics.fir_accused_event USING gist (node_path);
+CREATE INDEX ix_fir_accused_person ON analytics.fir_accused_event USING btree (person_ref, registered_at_utc);
+CREATE INDEX ix_fir_accused_time ON analytics.fir_accused_event USING btree (registered_at_utc DESC);
+CREATE INDEX ix_fir_event_geom ON analytics.fir_event USING gist (geom);
+CREATE INDEX ix_fir_event_head_time ON analytics.fir_event USING btree (crime_head_cd, registered_at_utc DESC);
+CREATE INDEX ix_fir_event_path ON analytics.fir_event USING gist (node_path);
+CREATE INDEX ix_fir_event_time ON analytics.fir_event USING btree (registered_at_utc DESC);
+CREATE INDEX ix_hotspot_lookup ON analytics.hotspot_result USING btree (area_path, method, crime_head_cd, computed_at DESC);
+CREATE INDEX ix_mv_fir_kpi_geom ON analytics.mv_fir_kpi USING gist (geom);
+CREATE INDEX ix_mv_fir_kpi_path ON analytics.mv_fir_kpi USING gist (node_path);
+CREATE INDEX ix_mv_fir_kpi_reg ON analytics.mv_fir_kpi USING btree (registered_at_utc);
+CREATE INDEX ix_mv_wnc_path ON analytics.mv_weekly_node_counts USING gist (node_path);
+CREATE INDEX ix_risk_score_output ON analytics.risk_score USING btree (output_id);
+CREATE INDEX ix_risk_score_path ON analytics.risk_score USING gist (node_path);
+CREATE UNIQUE INDEX ux_mv_fir_kpi ON analytics.mv_fir_kpi USING btree (fir_id);
+CREATE UNIQUE INDEX ux_mv_weekly ON analytics.mv_weekly_counts USING btree (week_start, district_path, crime_head_cd);
+CREATE UNIQUE INDEX ux_mv_wnc ON analytics.mv_weekly_node_counts USING btree (week_start, node_path, crime_head_cd);
+CREATE INDEX ix_alert_path ON kavach.alert USING gist (node_path);
+CREATE INDEX ix_alert_rule_enabled ON kavach.alert_rule USING btree (enabled) WHERE enabled;
+CREATE INDEX ix_alert_rule_path ON kavach.alert_rule USING gist (node_path);
+CREATE INDEX ix_alert_status_raised ON kavach.alert USING btree (status, raised_at DESC, alert_id DESC);
+CREATE INDEX ix_audit_actor_time ON kavach.audit_event USING btree (actor_user_id, created_at DESC);
+CREATE INDEX ix_chunk_embedding ON kavach.document_chunk USING hnsw (embedding public.vector_cosine_ops);
+CREATE INDEX ix_chunk_tsv ON kavach.document_chunk USING gin (content_tsv);
+CREATE INDEX ix_eval_run_model ON kavach.evaluation_run USING btree (model_version_id, started_at DESC);
+CREATE INDEX ix_eval_run_started ON kavach.evaluation_run USING btree (started_at DESC, eval_run_id DESC);
+CREATE INDEX ix_hnr_level ON kavach.hierarchy_node_ref USING btree (level);
+CREATE INDEX ix_hnr_path ON kavach.hierarchy_node_ref USING gist (node_path);
+CREATE INDEX ix_image_upload_scope ON kavach.image_upload USING gist (uploader_scope_paths);
+CREATE INDEX ix_image_upload_user_time ON kavach.image_upload USING btree (user_id, created_at DESC);
+CREATE INDEX ix_query_log_user_time ON kavach.query_log USING btree (user_id, created_at DESC);
+CREATE INDEX ix_query_log_user_time_id ON kavach.query_log USING btree (user_id, created_at DESC, query_id DESC);
+CREATE INDEX ix_rate_limit_counter_reset ON kavach.rate_limit_counter USING btree (reset_at);
+CREATE INDEX ix_recommendation_area_ps ON kavach.recommendation_area USING btree (ps_cd);
+CREATE INDEX ix_recommendation_district_shift ON kavach.recommendation USING btree (district_path, shift_date);
+CREATE INDEX ix_recommendation_district_slot ON kavach.recommendation USING btree (district_path, shift_date, shift);
+CREATE INDEX ix_recommendation_expires ON kavach.recommendation USING btree (expires_at DESC, recommendation_id DESC);
+CREATE INDEX ix_rehearsal_run_started ON kavach.rehearsal_run USING btree (started_at DESC);
+CREATE INDEX ix_station_scope_district ON kavach.station_scope USING btree (district_path);
+CREATE INDEX ix_station_scope_node ON kavach.station_scope USING gist (node_path);
+CREATE UNIQUE INDEX ux_alert_anomaly ON kavach.alert USING btree (node_path, crime_head_cd, window_from) WHERE ((source)::text = 'ANOMALY'::text);
+CREATE UNIQUE INDEX ux_eval_run_running ON kavach.evaluation_run USING btree (model_version_id, eval_set_id) WHERE ((status)::text = 'RUNNING'::text);
+CREATE INDEX idx_connector_dead_letter_connector ON public.connector_dead_letter USING btree (connector_name);
+CREATE INDEX idx_connector_dead_letter_failed_at ON public.connector_dead_letter USING btree (failed_at DESC);
+CREATE INDEX idx_llm_system_prompt_use_case ON public.llm_system_prompt USING btree (use_case);
+CREATE INDEX idx_nl_query_log_created_at ON public.nl_query_log USING btree (created_at);
+CREATE INDEX idx_nl_query_log_user_id ON public.nl_query_log USING btree (user_id);
+CREATE INDEX idx_page_agent_audit_created_at ON public.page_agent_audit_log USING btree (created_at);
+CREATE INDEX idx_page_agent_audit_user_id ON public.page_agent_audit_log USING btree (user_id);
+CREATE INDEX ix_ai_output_path ON public.ai_output USING gist (node_path);
+CREATE INDEX ix_ai_output_pending ON public.ai_output USING btree (status, created_at) WHERE ((status)::text = 'PENDING_REVIEW'::text);
+CREATE INDEX ix_ai_signoff_signer ON public.ai_signoff USING btree (signer_user_id);
+CREATE TRIGGER trg_audit_append_only BEFORE DELETE OR UPDATE ON kavach.audit_event FOR EACH ROW EXECUTE FUNCTION kavach.audit_append_only_fn();
+CREATE TRIGGER trg_audit_no_truncate BEFORE TRUNCATE ON kavach.audit_event FOR EACH STATEMENT EXECUTE FUNCTION kavach.audit_append_only_fn();
+CREATE TRIGGER trg_model_version_insert_guard BEFORE INSERT ON kavach.model_version FOR EACH ROW EXECUTE FUNCTION kavach.model_version_insert_guard_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON kavach.recommendation FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON kavach.recommendation_area FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON kavach.recommendation_issue FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_recommendation_area_guard BEFORE INSERT OR DELETE OR UPDATE ON kavach.recommendation_area FOR EACH ROW EXECUTE FUNCTION kavach.recommendation_area_guard_fn();
+CREATE TRIGGER trg_recommendation_guard BEFORE INSERT OR DELETE OR UPDATE ON kavach.recommendation FOR EACH ROW EXECUTE FUNCTION kavach.recommendation_guard_fn();
+CREATE TRIGGER trg_recommendation_issue_guard BEFORE INSERT ON kavach.recommendation_issue FOR EACH ROW EXECUTE FUNCTION kavach.recommendation_issue_guard_fn();
+CREATE TRIGGER trg_recommendation_issue_immutable BEFORE DELETE OR UPDATE ON kavach.recommendation_issue FOR EACH ROW EXECUTE FUNCTION kavach.recommendation_issue_immutable_fn();
+CREATE TRIGGER trg_ai_output_insert BEFORE INSERT ON public.ai_output FOR EACH ROW EXECUTE FUNCTION public.ai_output_insert_fn();
+CREATE TRIGGER trg_ai_output_type_audit AFTER INSERT OR DELETE OR UPDATE ON public.ai_output_type FOR EACH ROW EXECUTE FUNCTION public.ai_output_type_audit_fn();
+CREATE TRIGGER trg_ai_output_type_guard BEFORE DELETE OR UPDATE ON public.ai_output_type FOR EACH ROW EXECUTE FUNCTION public.ai_output_type_guard_fn();
+CREATE TRIGGER trg_ai_output_update_guard BEFORE DELETE OR UPDATE ON public.ai_output FOR EACH ROW EXECUTE FUNCTION public.ai_output_update_guard_fn();
+CREATE TRIGGER trg_ai_signoff_apply AFTER INSERT ON public.ai_signoff FOR EACH ROW EXECUTE FUNCTION public.ai_signoff_apply_fn();
+CREATE TRIGGER trg_ai_signoff_immutable BEFORE DELETE OR UPDATE ON public.ai_signoff FOR EACH ROW EXECUTE FUNCTION public.ai_signoff_immutable_fn();
+CREATE TRIGGER trg_ai_signoff_validate BEFORE INSERT ON public.ai_signoff FOR EACH ROW EXECUTE FUNCTION public.ai_signoff_validate_fn();
+CREATE TRIGGER trg_audit_append_only BEFORE DELETE OR UPDATE ON public.ai_output_type_audit FOR EACH ROW EXECUTE FUNCTION public.ai_output_type_audit_append_only_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON public.ai_output FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON public.ai_output_type FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON public.ai_output_type_audit FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+CREATE TRIGGER trg_no_truncate BEFORE TRUNCATE ON public.ai_signoff FOR EACH STATEMENT EXECUTE FUNCTION public.ai_gate_no_truncate_fn();
+ALTER TABLE ONLY analytics.anomaly_result
+    ADD CONSTRAINT fk_anomaly_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY analytics.forecast_result
+    ADD CONSTRAINT fk_forecast_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY analytics.hotspot_result
+    ADD CONSTRAINT fk_hotspot_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY analytics.risk_score
+    ADD CONSTRAINT fk_risk_model FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY analytics.risk_score
+    ADD CONSTRAINT fk_risk_output FOREIGN KEY (output_id) REFERENCES public.ai_output(output_id);
+ALTER TABLE ONLY analytics.trend_component
+    ADD CONSTRAINT trend_component_model_version_id_fkey FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY kavach.alert
+    ADD CONSTRAINT alert_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES kavach.alert_rule(rule_id);
+ALTER TABLE ONLY kavach.document_chunk
+    ADD CONSTRAINT document_chunk_document_id_fkey FOREIGN KEY (document_id) REFERENCES kavach.document(document_id) ON DELETE CASCADE;
+ALTER TABLE ONLY kavach.evaluation_metric
+    ADD CONSTRAINT evaluation_metric_eval_run_id_fkey FOREIGN KEY (eval_run_id) REFERENCES kavach.evaluation_run(eval_run_id) ON DELETE CASCADE;
+ALTER TABLE ONLY kavach.evaluation_run
+    ADD CONSTRAINT evaluation_run_eval_set_id_fkey FOREIGN KEY (eval_set_id) REFERENCES kavach.evaluation_set(eval_set_id);
+ALTER TABLE ONLY kavach.evaluation_run
+    ADD CONSTRAINT evaluation_run_model_version_id_fkey FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY kavach.fairness_metric
+    ADD CONSTRAINT fairness_metric_eval_run_id_fkey FOREIGN KEY (eval_run_id) REFERENCES kavach.evaluation_run(eval_run_id) ON DELETE CASCADE;
+ALTER TABLE ONLY kavach.recommendation_issue
+    ADD CONSTRAINT fk_issue_signoff FOREIGN KEY (signoff_id, output_id) REFERENCES public.ai_signoff(signoff_id, output_id);
+ALTER TABLE ONLY kavach.recommendation
+    ADD CONSTRAINT fk_rec_output FOREIGN KEY (output_id) REFERENCES public.ai_output(output_id);
+ALTER TABLE ONLY kavach.rehearsal_result
+    ADD CONSTRAINT fk_rehearsal_result_run FOREIGN KEY (run_id) REFERENCES kavach.rehearsal_run(run_id);
+ALTER TABLE ONLY kavach.recommendation_area
+    ADD CONSTRAINT recommendation_area_recommendation_id_fkey FOREIGN KEY (recommendation_id) REFERENCES kavach.recommendation(recommendation_id) ON DELETE CASCADE;
+ALTER TABLE ONLY kavach.recommendation_issue
+    ADD CONSTRAINT recommendation_issue_recommendation_id_fkey FOREIGN KEY (recommendation_id) REFERENCES kavach.recommendation(recommendation_id);
+ALTER TABLE ONLY kavach.recommendation
+    ADD CONSTRAINT recommendation_model_version_id_fkey FOREIGN KEY (model_version_id) REFERENCES kavach.model_version(model_version_id);
+ALTER TABLE ONLY kavach.rehearsal_result
+    ADD CONSTRAINT rehearsal_result_query_id_fkey FOREIGN KEY (query_id) REFERENCES kavach.query_log(query_id);
+ALTER TABLE ONLY kavach.rehearsal_result
+    ADD CONSTRAINT rehearsal_result_question_id_fkey FOREIGN KEY (question_id) REFERENCES kavach.eval_question(question_id);
+ALTER TABLE ONLY public.ai_output
+    ADD CONSTRAINT ai_output_output_type_fkey FOREIGN KEY (output_type) REFERENCES public.ai_output_type(output_type);
+ALTER TABLE ONLY public.ai_signoff
+    ADD CONSTRAINT ai_signoff_output_id_fkey FOREIGN KEY (output_id) REFERENCES public.ai_output(output_id);
+GRANT USAGE ON SCHEMA analytics TO kavach_api_runtime;
+GRANT USAGE ON SCHEMA analytics TO kavach_worker_runtime;
+GRANT USAGE ON SCHEMA analytics TO kavach_analytics_runtime;
+GRANT USAGE ON SCHEMA kavach TO kavach_api_runtime;
+GRANT USAGE ON SCHEMA kavach TO kavach_worker_runtime;
+GRANT USAGE ON SCHEMA kavach TO kavach_analytics_runtime;
+GRANT USAGE ON SCHEMA public TO kavach_api_runtime;
+GRANT USAGE ON SCHEMA public TO kavach_worker_runtime;
+GRANT USAGE ON SCHEMA public TO kavach_analytics_runtime;
+REVOKE ALL ON FUNCTION analytics.refresh_kpi_views() FROM PUBLIC;
+GRANT ALL ON FUNCTION analytics.refresh_kpi_views() TO kavach_worker_runtime;
+REVOKE ALL ON FUNCTION analytics.refresh_weekly_counts() FROM PUBLIC;
+GRANT ALL ON FUNCTION analytics.refresh_weekly_counts() TO kavach_analytics_runtime;
+REVOKE ALL ON FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text) FROM PUBLIC;
+GRANT ALL ON FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text) TO kavach_api_runtime;
+GRANT ALL ON FUNCTION kavach.complete_evaluation_run(p_run uuid, p_passed boolean, p_report jsonb, p_report_uri text) TO kavach_analytics_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE analytics.anomaly_result TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.anomaly_result TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.anomaly_result TO kavach_worker_runtime;
+GRANT SELECT ON TABLE analytics.area_boundary TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.area_boundary TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE analytics.fir_accused_event TO kavach_worker_runtime;
+GRANT SELECT ON TABLE analytics.fir_accused_event TO kavach_analytics_runtime;
+GRANT SELECT,INSERT ON TABLE analytics.fir_event TO kavach_worker_runtime;
+GRANT SELECT ON TABLE analytics.fir_event TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.fir_event TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.fir_accused_current TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.fir_current TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.fir_current TO kavach_api_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE analytics.forecast_result TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.forecast_result TO kavach_api_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE analytics.hotspot_result TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.hotspot_result TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.mv_fir_kpi TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.mv_refresh_log TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.mv_weekly_node_counts TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.mv_weekly_node_counts TO kavach_worker_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE analytics.risk_score TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.risk_score TO kavach_worker_runtime;
+GRANT UPDATE(node_path) ON TABLE analytics.risk_score TO kavach_analytics_runtime;
+GRANT UPDATE(score) ON TABLE analytics.risk_score TO kavach_analytics_runtime;
+GRANT UPDATE(contributions) ON TABLE analytics.risk_score TO kavach_analytics_runtime;
+GRANT UPDATE(output_id) ON TABLE analytics.risk_score TO kavach_worker_runtime;
+GRANT UPDATE(computed_at) ON TABLE analytics.risk_score TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.trend_component TO kavach_api_runtime;
+GRANT SELECT,INSERT,DELETE ON TABLE analytics.trend_component TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE analytics.v_risk_score_usable TO kavach_api_runtime;
+GRANT SELECT ON TABLE analytics.v_risk_score_usable TO kavach_worker_runtime;
+GRANT SELECT ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.alert TO kavach_worker_runtime;
+GRANT UPDATE(status) ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT UPDATE(status) ON TABLE kavach.alert TO kavach_worker_runtime;
+GRANT UPDATE(acknowledged_by) ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT UPDATE(acknowledged_at) ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT UPDATE(closed_by) ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT UPDATE(closed_by) ON TABLE kavach.alert TO kavach_worker_runtime;
+GRANT UPDATE(closed_at) ON TABLE kavach.alert TO kavach_api_runtime;
+GRANT UPDATE(closed_at) ON TABLE kavach.alert TO kavach_worker_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.alert_rule TO kavach_api_runtime;
+GRANT SELECT ON TABLE kavach.alert_rule TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.audit_event TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.audit_event TO kavach_worker_runtime;
+GRANT SELECT,USAGE ON SEQUENCE kavach.audit_event_audit_id_seq TO kavach_api_runtime;
+GRANT SELECT,USAGE ON SEQUENCE kavach.audit_event_audit_id_seq TO kavach_worker_runtime;
+GRANT SELECT,USAGE ON SEQUENCE kavach.audit_event_audit_id_seq TO kavach_analytics_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.connector_cursor TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.consumed_event TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.document TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.document_chunk TO kavach_api_runtime;
+GRANT SELECT ON TABLE kavach.eval_question TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.evaluation_metric TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.evaluation_metric TO kavach_analytics_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.evaluation_run TO kavach_api_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.evaluation_run TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE kavach.evaluation_run TO kavach_worker_runtime;
+GRANT UPDATE(status) ON TABLE kavach.evaluation_run TO kavach_worker_runtime;
+GRANT UPDATE(finished_at) ON TABLE kavach.evaluation_run TO kavach_worker_runtime;
+GRANT SELECT ON TABLE kavach.evaluation_set TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.evaluation_set TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE kavach.fairness_metric TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.fairness_metric TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE kavach.hierarchy_node_ref TO kavach_api_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.hierarchy_node_ref TO kavach_worker_runtime;
+GRANT SELECT ON TABLE kavach.hierarchy_node_ref TO kavach_analytics_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.image_upload TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.model_version TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE kavach.model_version TO kavach_api_runtime;
+GRANT SELECT ON TABLE kavach.model_version TO kavach_worker_runtime;
+GRANT UPDATE(training_data_sha256) ON TABLE kavach.model_version TO kavach_analytics_runtime;
+GRANT UPDATE(params) ON TABLE kavach.model_version TO kavach_analytics_runtime;
+GRANT UPDATE(artifact_uri) ON TABLE kavach.model_version TO kavach_analytics_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.query_log TO kavach_api_runtime;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE kavach.rate_limit_counter TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.recommendation TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.recommendation TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.recommendation_area TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.recommendation_area TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE kavach.recommendation_issue TO kavach_api_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.rehearsal_result TO kavach_api_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.rehearsal_run TO kavach_api_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.station_scope TO kavach_worker_runtime;
+GRANT SELECT ON TABLE kavach.station_scope TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE kavach.station_scope TO kavach_api_runtime;
+GRANT SELECT ON TABLE kavach.station_strength TO kavach_api_runtime;
+GRANT SELECT ON TABLE kavach.station_strength TO kavach_analytics_runtime;
+GRANT SELECT,INSERT,UPDATE ON TABLE kavach.station_strength TO kavach_worker_runtime;
+GRANT SELECT,INSERT ON TABLE public.ai_output TO ai_signoff_runtime;
+GRANT SELECT ON TABLE public.ai_output TO kavach_analytics_runtime;
+GRANT UPDATE(status) ON TABLE public.ai_output TO ai_signoff_runtime;
+GRANT SELECT ON TABLE public.ai_output_type TO ai_signoff_runtime;
+GRANT SELECT ON TABLE public.ai_output_type TO kavach_analytics_runtime;
+GRANT UPDATE(adverse_capable) ON TABLE public.ai_output_type TO ai_signoff_runtime;
+GRANT UPDATE(informational) ON TABLE public.ai_output_type TO ai_signoff_runtime;
+GRANT UPDATE(min_rank_level) ON TABLE public.ai_output_type TO ai_signoff_runtime;
+GRANT SELECT,INSERT ON TABLE public.ai_output_type_audit TO ai_signoff_runtime;
+GRANT USAGE ON SEQUENCE public.ai_output_type_audit_audit_id_seq TO ai_signoff_runtime;
+GRANT SELECT,USAGE ON SEQUENCE public.ai_output_type_audit_audit_id_seq TO kavach_api_runtime;
+GRANT SELECT,USAGE ON SEQUENCE public.ai_output_type_audit_audit_id_seq TO kavach_worker_runtime;
+GRANT SELECT,USAGE ON SEQUENCE public.ai_output_type_audit_audit_id_seq TO kavach_analytics_runtime;
+GRANT SELECT ON TABLE public.ai_signoff TO ai_signoff_runtime;
+GRANT SELECT,INSERT ON TABLE public.ai_signoff TO ai_signoff_signer;
+GRANT SELECT ON TABLE public.ai_signoff TO kavach_analytics_runtime;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.connector_dead_letter TO kavach_worker_runtime;
+REVOKE ALL ON TABLE public.geography_columns FROM postgres;
+REVOKE SELECT ON TABLE public.geography_columns FROM PUBLIC;
+GRANT ALL ON TABLE public.geography_columns TO kavach_migrator;
+GRANT SELECT ON TABLE public.geography_columns TO PUBLIC;
+REVOKE ALL ON TABLE public.geometry_columns FROM postgres;
+REVOKE SELECT ON TABLE public.geometry_columns FROM PUBLIC;
+GRANT ALL ON TABLE public.geometry_columns TO kavach_migrator;
+GRANT SELECT ON TABLE public.geometry_columns TO PUBLIC;
+GRANT SELECT ON TABLE public.llm_provider_config TO kavach_api_runtime;
+GRANT SELECT ON TABLE public.llm_system_prompt TO kavach_api_runtime;
+GRANT SELECT,INSERT ON TABLE public.model_prediction_log TO kavach_api_runtime;
+REVOKE ALL ON TABLE public.spatial_ref_sys FROM postgres;
+REVOKE SELECT ON TABLE public.spatial_ref_sys FROM PUBLIC;
+GRANT ALL ON TABLE public.spatial_ref_sys TO kavach_migrator;
+GRANT SELECT ON TABLE public.spatial_ref_sys TO PUBLIC;
+## ledger
+public._migrations 001_kavach_schema.sql
+public._migrations 002_post_signoff.sql
+public._migrations 004_query_fr004.sql
+public._migrations 006_image_fr006.sql
+public._migrations 007_rehearsal_fr007.sql
+public._migrations 009_station_scope.sql
+public._migrations 010_analytics_fr010.sql
+public._migrations 011_map_dashboards_fr011.sql
+public._migrations 012_runtime_roles_fr012.sql
+public._migrations 013_evaluation_fr013.sql
+public._migrations 014_recommendations_fr014.sql
+public._migrations 015_shared_auth_state_ppb002.sql
+public._migrations 016_drop_session_revocation.sql
+public._migrations ai-signoff/001_ai_signoff.sql
+public._migrations ai-signoff/003_runtime_grants.sql
+public._migrations shared/002_connector_dead_letter.sql
+public._migrations shared/010_nl_assistant.sql
+public._migrations shared/011_prediction_log_route.sql
+## rows
+analytics.anomaly_result 0
+analytics.area_boundary 0
+analytics.fir_accused_event 0
+analytics.fir_event 0
+analytics.forecast_result 0
+analytics.hotspot_result 0
+analytics.mv_refresh_log 0
+analytics.risk_score 0
+analytics.trend_component 0
+kavach.alert 0
+kavach.alert_rule 0
+kavach.audit_event 0
+kavach.connector_cursor 0
+kavach.consumed_event 0
+kavach.document 0
+kavach.document_chunk 0
+kavach.eval_question 0
+kavach.evaluation_metric 0
+kavach.evaluation_run 0
+kavach.evaluation_set 0
+kavach.fairness_metric 0
+kavach.hierarchy_node_ref 0
+kavach.image_upload 0
+kavach.model_version 0
+kavach.query_log 0
+kavach.rate_limit_counter 0
+kavach.recommendation 0
+kavach.recommendation_area 0
+kavach.recommendation_issue 0
+kavach.rehearsal_result 0
+kavach.rehearsal_run 0
+kavach.station_scope 0
+kavach.station_strength 0
+public._migrations 18
+public.ai_output 0
+public.ai_output_type 8
+public.ai_output_type_audit 0
+public.ai_signoff 0
+public.connector_dead_letter 0
+public.feature_flag 2
+public.llm_provider_config 0
+public.llm_system_prompt 2
+public.model_prediction_log 0
+public.nl_query_log 0
+public.page_agent_audit_log 0

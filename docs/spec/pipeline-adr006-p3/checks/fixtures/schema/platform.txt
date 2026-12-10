@@ -1,0 +1,402 @@
+## schema
+CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;
+COMMENT ON EXTENSION timescaledb IS 'Enables scalable inserts and complex queries for time-series data (Community Edition)';
+CREATE SCHEMA platform;
+CREATE EXTENSION IF NOT EXISTS timescaledb_toolkit WITH SCHEMA public;
+COMMENT ON EXTENSION timescaledb_toolkit IS 'Library of analytical hyperfunctions, time-series pipelining, and other SQL utilities';
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+COMMENT ON EXTENSION btree_gist IS 'support for indexing common datatypes in GiST';
+CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA public;
+COMMENT ON EXTENSION ltree IS 'data type for hierarchical tree-like structures';
+CREATE FUNCTION platform.hierarchy_node_parent_level_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE parent_level text;
+BEGIN
+  IF NEW.parent_id IS NULL THEN RETURN NEW; END IF;           -- STATE root: hierarchy_root_or_parent covers it
+  SELECT level INTO parent_level FROM platform.hierarchy_node WHERE node_id = NEW.parent_id;
+  IF NOT (
+       (NEW.level IN ('RANGE','COMMISSIONERATE','STATEWIDE_UNIT') AND parent_level = 'STATE')
+    OR (NEW.level = 'DISTRICT'       AND parent_level IN ('RANGE','COMMISSIONERATE'))
+    OR (NEW.level = 'SUB_DIVISION'   AND parent_level = 'DISTRICT')
+    OR (NEW.level = 'CIRCLE'         AND parent_level = 'SUB_DIVISION')
+    OR (NEW.level = 'POLICE_STATION' AND parent_level = 'CIRCLE')
+  ) THEN
+    RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION platform.hierarchy_node_path_fn() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE parent_path ltree;
+BEGIN
+  IF NEW.parent_id IS NULL THEN
+    IF nlevel(NEW.path) <> 1 THEN RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001'; END IF;
+  ELSE
+    SELECT path INTO parent_path FROM platform.hierarchy_node WHERE node_id = NEW.parent_id;
+    IF parent_path IS NULL OR subpath(NEW.path, 0, nlevel(NEW.path) - 1) <> parent_path THEN
+      RAISE EXCEPTION 'HIERARCHY_PATH_INVALID' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE FUNCTION platform.prevent_authorization_decision_evidence_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'authorization decision evidence is append-only';
+END;
+$$;
+CREATE TABLE platform.app_registry (
+    app_id text NOT NULL,
+    module text NOT NULL,
+    domain text NOT NULL,
+    label text NOT NULL,
+    state text NOT NULL,
+    description text NOT NULL,
+    launch_url text,
+    status_reason_code text NOT NULL,
+    platform_claim_gate_status text NOT NULL,
+    server_side_claims_enforced boolean DEFAULT false NOT NULL,
+    gate_evidence_ref text NOT NULL,
+    gate_checked_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT app_registry_gate_status_ck CHECK ((platform_claim_gate_status = ANY (ARRAY['passed'::text, 'pending'::text, 'failed'::text]))),
+    CONSTRAINT app_registry_state_ck CHECK ((state = ANY (ARRAY['planned'::text, 'pilot'::text, 'available'::text, 'blocked'::text]))),
+    CONSTRAINT inactive_apps_do_not_launch_ck CHECK ((((state = ANY (ARRAY['planned'::text, 'blocked'::text])) AND (launch_url IS NULL)) OR (state = ANY (ARRAY['pilot'::text, 'available'::text])))),
+    CONSTRAINT launch_requires_platform_claim_gate_ck CHECK (((launch_url IS NULL) OR ((state = ANY (ARRAY['pilot'::text, 'available'::text])) AND (platform_claim_gate_status = 'passed'::text) AND (server_side_claims_enforced = true))))
+);
+CREATE TABLE platform.authorization_decision_evidence (
+    decision_id text NOT NULL,
+    evidence_schema_version text NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    correlation_id text NOT NULL,
+    outcome text NOT NULL,
+    reason text NOT NULL,
+    policy_version text NOT NULL,
+    entitlement_policy_version text NOT NULL,
+    path text NOT NULL,
+    action text NOT NULL,
+    claims_snapshot jsonb NOT NULL,
+    resource jsonb NOT NULL,
+    redaction_decision jsonb NOT NULL,
+    decision_inputs jsonb NOT NULL,
+    retrieval jsonb,
+    integrity jsonb NOT NULL,
+    inserted_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT authorization_decision_evidence_no_storage_uri_ck CHECK (((redaction_decision ? 'storage_uri_exposed'::text) AND (((redaction_decision ->> 'storage_uri_exposed'::text))::boolean = false))),
+    CONSTRAINT authorization_decision_evidence_outcome_ck CHECK ((outcome = ANY (ARRAY['allow'::text, 'deny'::text]))),
+    CONSTRAINT authorization_decision_evidence_schema_ck CHECK ((evidence_schema_version = 'platform.authorization_decision_evidence.v1'::text))
+);
+CREATE TABLE platform.entitlement_check_audit (
+    check_id uuid NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    correlation_id text NOT NULL,
+    subject_id text,
+    module text NOT NULL,
+    domain text NOT NULL,
+    permission text NOT NULL,
+    outcome text NOT NULL,
+    reason text NOT NULL,
+    decision_evidence_id text NOT NULL,
+    CONSTRAINT entitlement_check_outcome_ck CHECK ((outcome = ANY (ARRAY['allow'::text, 'deny'::text])))
+);
+CREATE TABLE platform.hierarchy_node (
+    node_id text NOT NULL,
+    code text NOT NULL,
+    level text NOT NULL,
+    name_en text NOT NULL,
+    name_te text NOT NULL,
+    parent_id text,
+    path public.ltree NOT NULL,
+    cctns_ps_cd text,
+    latitude numeric(9,6),
+    longitude numeric(9,6),
+    active boolean DEFAULT true NOT NULL,
+    CONSTRAINT hierarchy_node_level_check CHECK ((level = ANY (ARRAY['STATE'::text, 'RANGE'::text, 'COMMISSIONERATE'::text, 'DISTRICT'::text, 'SUB_DIVISION'::text, 'CIRCLE'::text, 'POLICE_STATION'::text, 'STATEWIDE_UNIT'::text]))),
+    CONSTRAINT hierarchy_root_or_parent CHECK (((level = 'STATE'::text) = (parent_id IS NULL)))
+);
+CREATE TABLE platform.platform_app_role (
+    user_id text NOT NULL,
+    audience text NOT NULL,
+    role_key text NOT NULL,
+    granted_at timestamp with time zone DEFAULT now() NOT NULL,
+    granted_by text,
+    CONSTRAINT platform_app_role_audience_ck CHECK ((audience = ANY (ARRAY['dopams'::text, 'forensic'::text, 'social-media'::text, 'kavach'::text, 'iqw'::text, 'knowledge'::text]))),
+    CONSTRAINT platform_app_role_role_key_ck CHECK (((length(btrim(role_key)) >= 1) AND (length(btrim(role_key)) <= 64)))
+);
+CREATE TABLE platform.platform_case (
+    case_id text NOT NULL,
+    source_system text NOT NULL,
+    source_record_id text NOT NULL,
+    case_number text NOT NULL,
+    title text NOT NULL,
+    summary text NOT NULL,
+    status text NOT NULL,
+    source_status text NOT NULL,
+    classification text NOT NULL,
+    org_id text NOT NULL,
+    unit_id text,
+    jurisdiction jsonb NOT NULL,
+    assignment jsonb NOT NULL,
+    field_classification jsonb NOT NULL,
+    redaction_profile text NOT NULL,
+    redacted_fields text[] DEFAULT ARRAY[]::text[] NOT NULL,
+    legal_hold_status text NOT NULL,
+    retention_status text DEFAULT 'active'::text NOT NULL,
+    source_version text NOT NULL,
+    projection_version text NOT NULL,
+    projected_at timestamp with time zone NOT NULL,
+    projection_ttl_seconds integer DEFAULT 300 NOT NULL,
+    stale_after timestamp with time zone NOT NULL,
+    source_authoritative boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT platform_case_classification_ck CHECK ((classification = ANY (ARRAY['public'::text, 'restricted'::text, 'confidential'::text, 'secret'::text]))),
+    CONSTRAINT platform_case_legal_hold_ck CHECK ((legal_hold_status = ANY (ARRAY['none'::text, 'active'::text, 'released'::text, 'unknown'::text]))),
+    CONSTRAINT platform_case_redaction_storage_ck CHECK (((NOT ('storage_uri'::text = ANY (redacted_fields))) OR (redaction_profile <> ''::text))),
+    CONSTRAINT platform_case_retention_ck CHECK ((retention_status = ANY (ARRAY['active'::text, 'hold'::text, 'archive_due'::text, 'purge_due'::text, 'retained_inaccessible'::text, 'unknown'::text]))),
+    CONSTRAINT platform_case_source_authoritative_ck CHECK ((source_authoritative = true)),
+    CONSTRAINT platform_case_source_status_ck CHECK ((source_status = ANY (ARRAY['active'::text, 'deleted'::text, 'sealed'::text, 'purged'::text, 'superseded'::text, 'retained_inaccessible'::text, 'unknown'::text]))),
+    CONSTRAINT platform_case_source_system_ck CHECK ((source_system = ANY (ARRAY['dopams'::text, 'iqw'::text]))),
+    CONSTRAINT platform_case_stale_after_ck CHECK ((stale_after >= projected_at)),
+    CONSTRAINT platform_case_ttl_positive_ck CHECK ((projection_ttl_seconds > 0))
+);
+CREATE TABLE platform.platform_case_link (
+    link_id text NOT NULL,
+    left_case_id text NOT NULL,
+    right_case_id text NOT NULL,
+    link_type text NOT NULL,
+    source_version text NOT NULL,
+    projection_version text NOT NULL,
+    projected_at timestamp with time zone DEFAULT now() NOT NULL,
+    projection_ttl_seconds integer DEFAULT 300 NOT NULL,
+    stale_after timestamp with time zone NOT NULL,
+    source_authoritative boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT platform_case_link_not_self_ck CHECK ((left_case_id <> right_case_id)),
+    CONSTRAINT platform_case_link_source_authoritative_ck CHECK ((source_authoritative = true)),
+    CONSTRAINT platform_case_link_stale_after_ck CHECK ((stale_after >= projected_at)),
+    CONSTRAINT platform_case_link_ttl_positive_ck CHECK ((projection_ttl_seconds > 0))
+);
+CREATE TABLE platform.platform_evidence (
+    evidence_id text NOT NULL,
+    case_id text NOT NULL,
+    source_system text NOT NULL,
+    source_record_id text NOT NULL,
+    display_name text NOT NULL,
+    mime_type text NOT NULL,
+    size_bytes bigint NOT NULL,
+    hash_sha256 text NOT NULL,
+    chain_of_custody_head text NOT NULL,
+    source_status text NOT NULL,
+    classification text NOT NULL,
+    legal_hold_status text NOT NULL,
+    retention_status text NOT NULL,
+    storage_reference text NOT NULL,
+    storage_uri_present boolean DEFAULT false NOT NULL,
+    storage_uri_exposed_by_default boolean DEFAULT false NOT NULL,
+    org_id text NOT NULL,
+    unit_id text,
+    jurisdiction jsonb NOT NULL,
+    assignment jsonb NOT NULL,
+    field_classification jsonb NOT NULL,
+    redaction_profile text NOT NULL,
+    redacted_fields text[] DEFAULT ARRAY['storage_uri'::text] NOT NULL,
+    source_version text NOT NULL,
+    projection_version text NOT NULL,
+    projected_at timestamp with time zone NOT NULL,
+    projection_ttl_seconds integer DEFAULT 300 NOT NULL,
+    stale_after timestamp with time zone NOT NULL,
+    source_authoritative boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT platform_evidence_classification_ck CHECK ((classification = ANY (ARRAY['public'::text, 'restricted'::text, 'confidential'::text, 'secret'::text]))),
+    CONSTRAINT platform_evidence_legal_hold_ck CHECK ((legal_hold_status = ANY (ARRAY['none'::text, 'active'::text, 'released'::text, 'unknown'::text]))),
+    CONSTRAINT platform_evidence_retention_ck CHECK ((retention_status = ANY (ARRAY['active'::text, 'hold'::text, 'archive_due'::text, 'purge_due'::text, 'unknown'::text]))),
+    CONSTRAINT platform_evidence_size_ck CHECK ((size_bytes >= 0)),
+    CONSTRAINT platform_evidence_source_authoritative_ck CHECK ((source_authoritative = true)),
+    CONSTRAINT platform_evidence_source_status_ck CHECK ((source_status = ANY (ARRAY['active'::text, 'deleted'::text, 'sealed'::text, 'purged'::text, 'superseded'::text, 'retained_inaccessible'::text, 'unknown'::text]))),
+    CONSTRAINT platform_evidence_source_system_ck CHECK ((source_system = ANY (ARRAY['dopams'::text, 'iqw'::text]))),
+    CONSTRAINT platform_evidence_stale_after_ck CHECK ((stale_after >= projected_at)),
+    CONSTRAINT platform_evidence_storage_uri_default_ck CHECK (((storage_uri_present = false) AND (storage_uri_exposed_by_default = false))),
+    CONSTRAINT platform_evidence_storage_uri_redacted_ck CHECK (('storage_uri'::text = ANY (redacted_fields))),
+    CONSTRAINT platform_evidence_ttl_positive_ck CHECK ((projection_ttl_seconds > 0))
+);
+CREATE TABLE platform.platform_evidence_link (
+    link_id text NOT NULL,
+    evidence_id text NOT NULL,
+    case_id text NOT NULL,
+    link_type text NOT NULL,
+    source_version text NOT NULL,
+    projection_version text NOT NULL,
+    projected_at timestamp with time zone DEFAULT now() NOT NULL,
+    projection_ttl_seconds integer DEFAULT 300 NOT NULL,
+    stale_after timestamp with time zone NOT NULL,
+    source_authoritative boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT platform_evidence_link_source_authoritative_ck CHECK ((source_authoritative = true)),
+    CONSTRAINT platform_evidence_link_stale_after_ck CHECK ((stale_after >= projected_at)),
+    CONSTRAINT platform_evidence_link_ttl_positive_ck CHECK ((projection_ttl_seconds > 0))
+);
+CREATE TABLE platform.platform_session (
+    sid uuid NOT NULL,
+    user_id text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    reverified_at timestamp with time zone,
+    revoked_at timestamp with time zone
+);
+CREATE TABLE platform.platform_user (
+    user_id text NOT NULL,
+    username text NOT NULL,
+    password_hash text NOT NULL,
+    totp_secret text NOT NULL,
+    display_name text NOT NULL,
+    persona text NOT NULL,
+    tenant_id text NOT NULL,
+    org_id text NOT NULL,
+    unit_ids text[] DEFAULT '{}'::text[] NOT NULL,
+    org_scope text NOT NULL,
+    jurisdiction jsonb NOT NULL,
+    clearance jsonb NOT NULL,
+    assignment jsonb DEFAULT '{"case_ids": [], "queue_ids": [], "domain_wide": false, "evidence_ids": [], "jurisdiction_wide": false}'::jsonb NOT NULL,
+    purpose_allowed text[] DEFAULT '{}'::text[] NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    totp_last_step bigint,
+    CONSTRAINT platform_user_status_ck CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
+);
+CREATE TABLE platform.platform_user_entitlement (
+    user_id text NOT NULL,
+    module text NOT NULL,
+    domain text NOT NULL,
+    permissions text[] DEFAULT '{}'::text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE platform.schema_migrations (
+    filename text NOT NULL,
+    applied_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE platform.user_posting (
+    posting_id text NOT NULL,
+    user_id text NOT NULL,
+    node_id text NOT NULL,
+    role_template text NOT NULL,
+    is_additional_charge boolean DEFAULT false NOT NULL,
+    effective_from date NOT NULL,
+    effective_to date,
+    created_by text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT posting_dates_ck CHECK (((effective_to IS NULL) OR (effective_to >= effective_from))),
+    CONSTRAINT user_posting_role_template_check CHECK ((role_template = ANY (ARRAY['dgp'::text, 'addl_dgp'::text, 'range_ig'::text, 'range_dig'::text, 'cp'::text, 'sp'::text, 'sdpo'::text, 'acp'::text, 'ci'::text, 'sho'::text, 'analyst'::text])))
+);
+ALTER TABLE ONLY platform.app_registry
+    ADD CONSTRAINT app_registry_pkey PRIMARY KEY (app_id);
+ALTER TABLE ONLY platform.authorization_decision_evidence
+    ADD CONSTRAINT authorization_decision_evidence_pkey PRIMARY KEY (decision_id);
+ALTER TABLE ONLY platform.entitlement_check_audit
+    ADD CONSTRAINT entitlement_check_audit_pkey PRIMARY KEY (check_id);
+ALTER TABLE ONLY platform.hierarchy_node
+    ADD CONSTRAINT hierarchy_node_code_key UNIQUE (code);
+ALTER TABLE ONLY platform.hierarchy_node
+    ADD CONSTRAINT hierarchy_node_path_key UNIQUE (path);
+ALTER TABLE ONLY platform.hierarchy_node
+    ADD CONSTRAINT hierarchy_node_pkey PRIMARY KEY (node_id);
+ALTER TABLE ONLY platform.platform_app_role
+    ADD CONSTRAINT platform_app_role_pkey PRIMARY KEY (user_id, audience, role_key);
+ALTER TABLE ONLY platform.platform_case_link
+    ADD CONSTRAINT platform_case_link_pkey PRIMARY KEY (link_id);
+ALTER TABLE ONLY platform.platform_case_link
+    ADD CONSTRAINT platform_case_link_unique_pair_ck UNIQUE (left_case_id, right_case_id, link_type);
+ALTER TABLE ONLY platform.platform_case
+    ADD CONSTRAINT platform_case_pkey PRIMARY KEY (case_id);
+ALTER TABLE ONLY platform.platform_evidence_link
+    ADD CONSTRAINT platform_evidence_link_pkey PRIMARY KEY (link_id);
+ALTER TABLE ONLY platform.platform_evidence_link
+    ADD CONSTRAINT platform_evidence_link_unique_case_ck UNIQUE (evidence_id, case_id, link_type);
+ALTER TABLE ONLY platform.platform_evidence
+    ADD CONSTRAINT platform_evidence_pkey PRIMARY KEY (evidence_id);
+ALTER TABLE ONLY platform.platform_session
+    ADD CONSTRAINT platform_session_pkey PRIMARY KEY (sid);
+ALTER TABLE ONLY platform.platform_user_entitlement
+    ADD CONSTRAINT platform_user_entitlement_pkey PRIMARY KEY (user_id, module, domain);
+ALTER TABLE ONLY platform.platform_user
+    ADD CONSTRAINT platform_user_pkey PRIMARY KEY (user_id);
+ALTER TABLE ONLY platform.platform_user
+    ADD CONSTRAINT platform_user_username_key UNIQUE (username);
+ALTER TABLE ONLY platform.user_posting
+    ADD CONSTRAINT posting_no_overlap EXCLUDE USING gist (user_id WITH =, daterange(effective_from, COALESCE(effective_to, 'infinity'::date), '[]'::text) WITH &&) WHERE ((NOT is_additional_charge));
+ALTER TABLE ONLY platform.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (filename);
+ALTER TABLE ONLY platform.user_posting
+    ADD CONSTRAINT user_posting_pkey PRIMARY KEY (posting_id);
+CREATE INDEX app_registry_state_idx ON platform.app_registry USING btree (state, domain);
+CREATE INDEX authorization_decision_evidence_correlation_idx ON platform.authorization_decision_evidence USING btree (correlation_id, occurred_at DESC);
+CREATE INDEX authorization_decision_evidence_outcome_idx ON platform.authorization_decision_evidence USING btree (outcome, reason, occurred_at DESC);
+CREATE INDEX entitlement_check_audit_correlation_idx ON platform.entitlement_check_audit USING btree (correlation_id, occurred_at DESC);
+CREATE INDEX hierarchy_node_path_gist ON platform.hierarchy_node USING gist (path);
+CREATE UNIQUE INDEX hierarchy_node_ps_cd ON platform.hierarchy_node USING btree (cctns_ps_cd) WHERE (cctns_ps_cd IS NOT NULL);
+CREATE INDEX platform_app_role_audience_idx ON platform.platform_app_role USING btree (audience, role_key);
+CREATE INDEX platform_case_freshness_idx ON platform.platform_case USING btree (source_status, stale_after);
+CREATE INDEX platform_case_jurisdiction_gin_idx ON platform.platform_case USING gin (jurisdiction);
+CREATE INDEX platform_case_link_left_idx ON platform.platform_case_link USING btree (left_case_id);
+CREATE INDEX platform_case_link_right_idx ON platform.platform_case_link USING btree (right_case_id);
+CREATE INDEX platform_case_source_idx ON platform.platform_case USING btree (source_system, source_record_id);
+CREATE INDEX platform_evidence_case_idx ON platform.platform_evidence USING btree (case_id);
+CREATE INDEX platform_evidence_freshness_idx ON platform.platform_evidence USING btree (source_status, retention_status, legal_hold_status, stale_after);
+CREATE INDEX platform_evidence_link_case_idx ON platform.platform_evidence_link USING btree (case_id);
+CREATE INDEX platform_evidence_link_evidence_idx ON platform.platform_evidence_link USING btree (evidence_id);
+CREATE INDEX platform_evidence_source_idx ON platform.platform_evidence USING btree (source_system, source_record_id);
+CREATE INDEX platform_session_user_live_idx ON platform.platform_session USING btree (user_id) WHERE (revoked_at IS NULL);
+CREATE INDEX platform_user_entitlement_user_idx ON platform.platform_user_entitlement USING btree (user_id);
+CREATE INDEX user_posting_user_idx ON platform.user_posting USING btree (user_id);
+CREATE TRIGGER authorization_decision_evidence_append_only_trg BEFORE DELETE OR UPDATE ON platform.authorization_decision_evidence FOR EACH ROW EXECUTE FUNCTION platform.prevent_authorization_decision_evidence_mutation();
+CREATE TRIGGER trg_hierarchy_node_parent_level BEFORE INSERT OR UPDATE OF level, parent_id ON platform.hierarchy_node FOR EACH ROW EXECUTE FUNCTION platform.hierarchy_node_parent_level_fn();
+CREATE TRIGGER trg_hierarchy_node_path BEFORE INSERT OR UPDATE OF path, parent_id ON platform.hierarchy_node FOR EACH ROW EXECUTE FUNCTION platform.hierarchy_node_path_fn();
+ALTER TABLE ONLY platform.hierarchy_node
+    ADD CONSTRAINT hierarchy_node_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES platform.hierarchy_node(node_id);
+ALTER TABLE ONLY platform.platform_app_role
+    ADD CONSTRAINT platform_app_role_user_id_fkey FOREIGN KEY (user_id) REFERENCES platform.platform_user(user_id) ON DELETE CASCADE;
+ALTER TABLE ONLY platform.platform_case_link
+    ADD CONSTRAINT platform_case_link_left_case_id_fkey FOREIGN KEY (left_case_id) REFERENCES platform.platform_case(case_id);
+ALTER TABLE ONLY platform.platform_case_link
+    ADD CONSTRAINT platform_case_link_right_case_id_fkey FOREIGN KEY (right_case_id) REFERENCES platform.platform_case(case_id);
+ALTER TABLE ONLY platform.platform_evidence_link
+    ADD CONSTRAINT platform_evidence_link_evidence_id_fkey FOREIGN KEY (evidence_id) REFERENCES platform.platform_evidence(evidence_id);
+ALTER TABLE ONLY platform.platform_session
+    ADD CONSTRAINT platform_session_user_id_fkey FOREIGN KEY (user_id) REFERENCES platform.platform_user(user_id) ON DELETE CASCADE;
+ALTER TABLE ONLY platform.platform_user_entitlement
+    ADD CONSTRAINT platform_user_entitlement_user_id_fkey FOREIGN KEY (user_id) REFERENCES platform.platform_user(user_id) ON DELETE CASCADE;
+ALTER TABLE ONLY platform.user_posting
+    ADD CONSTRAINT user_posting_node_id_fkey FOREIGN KEY (node_id) REFERENCES platform.hierarchy_node(node_id);
+ALTER TABLE ONLY platform.user_posting
+    ADD CONSTRAINT user_posting_user_id_fkey FOREIGN KEY (user_id) REFERENCES platform.platform_user(user_id) ON DELETE CASCADE;
+## ledger
+platform.schema_migrations 001_platform_foundation.sql
+platform.schema_migrations 002_platform_case_projection.sql
+platform.schema_migrations 003_platform_evidence_projection.sql
+platform.schema_migrations 004_platform_identity.sql
+platform.schema_migrations 005_hierarchy_postings.sql
+platform.schema_migrations 005_platform_totp_last_step.sql
+platform.schema_migrations 006_hierarchy_parent_level.sql
+platform.schema_migrations 007_platform_app_role.sql
+platform.schema_migrations 008_platform_session.sql
+## rows
+platform.app_registry 7
+platform.authorization_decision_evidence 0
+platform.entitlement_check_audit 0
+platform.hierarchy_node 1374
+platform.platform_app_role 0
+platform.platform_case 0
+platform.platform_case_link 0
+platform.platform_evidence 0
+platform.platform_evidence_link 0
+platform.platform_session 0
+platform.platform_user 0
+platform.platform_user_entitlement 0
+platform.schema_migrations 9
+platform.user_posting 0

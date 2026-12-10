@@ -5,7 +5,8 @@
     "Evaluated by scripts/check-platform-conformance.mjs. Per service: not_applicable_when -> n/a; else the first rule whose condition holds; else otherwise. A rule may only return pass on positive evidence found in the repo; missing evidence is fail or unknown, never pass.",
     "Amendment 1.1.0 (ADR-006 Phase 1, operator decision 2026-12-09, B-P1-08-1): authz-verifier-import also accepts authz verifyAccessToken, or api-core createPlatformTokenAuth when api-core calls authz verifyAccessToken; authz-verifier-pinned reads the access-token verifier (EdDSA only, kid required, typ at+jwt) and the delegation verifier's typ: DELEGATION_TOKEN_TYP, replacing the expectedTyp marker removed with the launch token in P1-07.",
     "Phase 0 is REPORT mode: the baseline (docs/spec/adr006-p0/conformance-baseline.json) records today's gaps and nothing fails on them. From hard_gate_phase onward a later phase turns the requirement into a CI gate.",
-    "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners."
+    "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners.",
+    "Amendment 1.2.0 (ADR-006 Phase 3 chassis, operator decision 2026-12-10, D-P3-2/D-P3-3): authz-verifier-import also accepts api-core registerPlatformAuth when platform-token-auth.ts defines it over createPlatformTokenAuth and verifies with authz verifyAccessToken; health-routes also accepts api-core registerHealthRoutes (imported and called by the service, or called by createApp) when packages/api-core/src/routes/health-routes.ts registers GET /health and GET /ready. Earlier evidence forms stay valid."
   ],
   "results": {
     "pass": "The rule found positive evidence that the service meets the requirement.",
@@ -41,9 +42,50 @@
         },
         {
           "all_of": [
-            { "source_matches": { "pattern": "import\\s*\\{[^}]*\\bcreatePlatformTokenAuth\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']" } },
-            { "repo_file_matches": { "file": "packages/api-core/src/auth/platform-token-auth.ts", "pattern": "import\\s*\\{[^}]*\\bverifyAccessToken\\b[^}]*\\}\\s*from\\s*\"@policing-platform/authz\"" } },
-            { "repo_file_matches": { "file": "packages/api-core/src/auth/platform-token-auth.ts", "pattern": "\\bawait\\s+verifyAccessToken\\s*\\(" } }
+            {
+              "source_matches": {
+                "pattern": "import\\s*\\{[^}]*\\bcreatePlatformTokenAuth\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']"
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/auth/platform-token-auth.ts",
+                "pattern": "import\\s*\\{[^}]*\\bverifyAccessToken\\b[^}]*\\}\\s*from\\s*\"@policing-platform/authz\""
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/auth/platform-token-auth.ts",
+                "pattern": "\\bawait\\s+verifyAccessToken\\s*\\("
+              }
+            }
+          ]
+        },
+        {
+          "all_of": [
+            {
+              "source_matches": {
+                "pattern": "import\\s*\\{[^}]*\\bregisterPlatformAuth\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']"
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/auth/platform-token-auth.ts",
+                "pattern": "export\\s+function\\s+registerPlatformAuth\\s*\\([\\s\\S]*?\\bcreatePlatformTokenAuth\\s*\\("
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/auth/platform-token-auth.ts",
+                "pattern": "import\\s*\\{[^}]*\\bverifyAccessToken\\b[^}]*\\}\\s*from\\s*\"@policing-platform/authz\""
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/auth/platform-token-auth.ts",
+                "pattern": "\\bawait\\s+verifyAccessToken\\s*\\("
+              }
+            }
           ]
         }
       ]
@@ -101,21 +143,100 @@
       "any_of": [
         {
           "all_of": [
-            { "source_matches": { "pattern": "\\.get\\s*\\(\\s*[\"']/(?:health|healthz|livez)[\"']" } },
-            { "source_matches": { "pattern": "\\.get\\s*\\(\\s*[\"']/(?:ready|readyz)[\"']" } }
+            {
+              "source_matches": {
+                "pattern": "\\.get\\s*\\(\\s*[\"']/(?:health|healthz|livez)[\"']"
+              }
+            },
+            {
+              "source_matches": {
+                "pattern": "\\.get\\s*\\(\\s*[\"']/(?:ready|readyz)[\"']"
+              }
+            }
           ]
         },
         {
           "all_of": [
-            { "source_matches": { "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:health|healthz|livez)[\"']" } },
-            { "source_matches": { "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:ready|readyz)[\"']" } }
+            {
+              "source_matches": {
+                "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:health|healthz|livez)[\"']"
+              }
+            },
+            {
+              "source_matches": {
+                "pattern": "new\\s+Set\\s*\\(\\s*\\[\\s*[\"']/(?:ready|readyz)[\"']"
+              }
+            }
           ]
         },
         {
           "all_of": [
-            { "ref": "chassis-create-app" },
-            { "repo_file_matches": { "file": "packages/api-core/src/app-builder.ts", "pattern": "\\.get\\s*\\(\\s*\"/health\"" } },
-            { "repo_file_matches": { "file": "packages/api-core/src/app-builder.ts", "pattern": "\\.get\\s*\\(\\s*\"/ready\"" } }
+            {
+              "ref": "chassis-create-app"
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/app-builder.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/health\""
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/app-builder.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/ready\""
+              }
+            }
+          ]
+        },
+        {
+          "all_of": [
+            {
+              "source_matches": {
+                "pattern": "import\\s*\\{[^}]*\\bregisterHealthRoutes\\b[^}]*\\}\\s*from\\s*[\"']@puda/api-core[\"']"
+              }
+            },
+            {
+              "source_matches": {
+                "pattern": "\\bregisterHealthRoutes\\s*\\("
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/routes/health-routes.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/health\""
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/routes/health-routes.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/ready\""
+              }
+            }
+          ]
+        },
+        {
+          "all_of": [
+            {
+              "ref": "chassis-create-app"
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/app-builder.ts",
+                "pattern": "\\bregisterHealthRoutes\\s*\\("
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/routes/health-routes.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/health\""
+              }
+            },
+            {
+              "repo_file_matches": {
+                "file": "packages/api-core/src/routes/health-routes.ts",
+                "pattern": "\\.get\\s*\\(\\s*\"/ready\""
+              }
+            }
           ]
         }
       ]

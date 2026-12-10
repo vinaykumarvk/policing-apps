@@ -1,0 +1,126 @@
+# ADR-006 Phase 3 — Chassis. Phased plan (phased-planner), compiled to docs/spec/pipeline-adr006-p3/ (plan-to-pipeline).
+# ADR row 3: "Duplicated plumbing moves into api-core" — exit criterion "Zero copies of the five files listed in D7 in
+# apps/*-api/src" (logger.ts, redact.ts, auth.ts, migrate-runner.ts, ai-signoff-registry.ts). Conformance CF-HEALTH has
+# hard_gate_phase 3, so this phase also turns CF-HEALTH into a CI gate.
+# Gate policy: ALL AUTO (operator instruction, standing since 2026-12-07). No phase deploys or touches a shared database.
+
+meta:
+  adr: docs/adr/006-unified-police-platform-microservices.md
+  phase: 3
+  date: 2026-12-10
+  base: main after 2e5010c (Phase 2 merged; hotfix 3617062 actor UUID mapping)
+  pipeline: docs/spec/pipeline-adr006-p3/
+  base_tag: adr006-p3-base
+
+baseline_facts:   # observed 2026-12-10 at the base commit
+  copies:
+    logger.ts: [apps/dopams-api/src/logger.ts, apps/forensic-api/src/logger.ts, apps/social-media-api/src/logger.ts]   # 1-line re-exports of api-core
+    redact.ts: [apps/dopams-api/src/redact.ts, apps/forensic-api/src/redact.ts, apps/social-media-api/src/redact.ts]   # 1-line re-exports
+    other_pure_reexport_shims: [apps/*/src/errors.ts, apps/*/src/log-context.ts]   # same pattern in the three domain APIs
+    auth.ts: [apps/dopams-api/src/middleware/auth.ts (25 l), apps/forensic-api/src/middleware/auth.ts (101 l, step-up + MFA rules), apps/social-media-api/src/middleware/auth.ts (23 l)]
+    migrate-runner.ts: [apps/{dopams,forensic,social-media}-api/src/migrate-runner.ts (46 l each, differ only in names), apps/kavach-api/src/migrate-runner.ts (allow-list + order), apps/platform-api/src/migrate-runner.ts (373 l; own ledger platform.schema_migrations + hierarchy seed + app registry sync + admin bootstrap + demo users)]
+    dev_migrate_scripts: [apps/{dopams,forensic,social-media,kavach}-api/scripts/migrate.ts]   # second copy per app (dev/test entry)
+    ai-signoff-registry.ts: [apps/dopams-api/src/ai-signoff-registry.ts (408 l), apps/forensic-api/src/ai-signoff-registry.ts (296 l), apps/social-media-api/src/ai-signoff-registry.ts (422 l)]
+    ai-signoff-audit.ts: [apps/{dopams,forensic}-api/src/ai-signoff-audit.ts (167 l, 18 diff lines apart), apps/social-media-api/src/ai-signoff-audit.ts (195 l)]
+  health: dopams/forensic/social-media register /health and /ready in app.ts; kavach via api-core createApp; platform-api own router (platform.routes.ts PUBLIC_HEALTH_PATHS).
+  migrate_entry: Dockerfile.<svc>-api CMD runs dist/migrate-runner.js (dopams/forensic/social-media/platform) or dist/scripts/migrate.js (kavach) before the server; package.json "migrate" runs scripts/migrate.ts (platform-api has none).
+  conformance_test: scripts/__tests__/check-platform-conformance.test.mjs fails on main already (baseline evidence line numbers drifted since P0; CI red on that test).
+  schema_fixtures: docs/spec/pipeline-adr006-p3/checks/fixtures/schema/<svc>.txt captured from the pre-Phase-3 runners (deterministic, idempotent, image runners identical).
+
+decisions:
+  D-P3-1: >-
+    Logger / redact / shims. The domain APIs import logInfo/logWarn/logError/redactValue (and every other api-core
+    symbol) from "@puda/api-core" directly. No module under apps/*-api/src may be a pure re-export of api-core
+    (logger.ts, redact.ts, errors.ts, log-context.ts are deleted), tests included in the import rewrite.
+  D-P3-2: >-
+    Auth. api-core exports registerPlatformAuth(app, {audience, queryFn, publicRoutes?, upsertActor?, jwks?}) defined in
+    packages/api-core/src/auth/platform-token-auth.ts over createPlatformTokenAuth (defaults: publicRoutes = the chassis
+    health paths ["/health","/ready"], upsertActor = usernameMappedUpsertActor, jwks = platformJwksFromEnv()). Step-up
+    (ADR-006 D-P1-5) moves to api-core unchanged in behaviour: isStepUpFresh, requireStepUp, sendStepUpRequired,
+    currentStepUp, StepUpContext, STEPUP_VALIDITY_SECONDS, and registerStepUpEnforcement(app, rules) where rules are
+    {method, pattern, actionType}[] (the forensic MFA_REQUIRED_PATTERNS stay forensic configuration). The three
+    middleware/auth.ts files are deleted; app.ts calls the chassis. Catalogue amendment 1.2.0 (operator, in the plan
+    commit) lets CF-TOKEN / CF-NO-LOCAL-LOGIN recognise registerPlatformAuth.
+  D-P3-3: >-
+    Health. api-core exports registerHealthRoutes(app, {dbQuery?, readiness?}) from
+    packages/api-core/src/routes/health-routes.ts with today's createApp semantics (GET /health 200 {status:"ok"};
+    GET /ready -> readiness() composition when given, else dbQuery: 200 {status:"ok"} or 503
+    {status:"degraded",reason:"database_unreachable"}; the PPB-002 probe rate-limit config kept). createApp and the three
+    domain app.ts use it. platform-api keeps its own health contract (richer body, own router; CF-HEALTH passes) and the
+    kavach worker keeps its probe server (separate process). CI enforces CF-TOKEN,CF-NO-LOCAL-LOGIN,CF-HEALTH for
+    dopams,forensic,social-media,kavach,identity-postings; the conformance script tests go green again (the baseline
+    comparison may stop comparing evidence line numbers; it must still compare every result).
+  D-P3-4: >-
+    Migrations. api-core owns the only migration driver: a service declares its sources in data (a manifest: env prefix,
+    ledger, ordered sources with allow-lists, always-apply grants, dev-only steps such as the dopams hierarchy backfill,
+    post-migrate hooks such as the platform seeds and admin bootstrap) and runs the api-core entry point. Dockerfile CMDs
+    and package.json "migrate" scripts invoke the api-core entry point (no apps/*/src/migrate-runner.ts, no
+    apps/*/scripts/migrate.ts). Every database must come out byte-identical in schema (with privileges), ledger keys and
+    row counts to the pre-Phase-3 runners (fixtures), and a second run must change nothing — so a deployed database,
+    whose ledger holds those keys, applies nothing. platform-api keeps its ledger table (platform.schema_migrations);
+    the api-core driver supports it. Seed / bootstrap code may stay in platform-api as hooks (not a migration driver).
+  D-P3-5: >-
+    No catalogue, migration-SQL or behaviour change beyond the above: no migration file added, edited or deleted; no
+    API route, status code or response body changes (the domain suites and the one-URL journey are the regression net).
+  D-P3-6: >-
+    AI sign-off client. Shared legacy-state plumbing (localActor / localUserId, transitionOrThrow, node-path and
+    raise-and-link helpers, the audit / route wiring now in ai-signoff-audit.ts) moves into @puda/ai-signoff with tests;
+    each domain keeps only its table handlers (domain SQL, transitions, payloads) in a module of its choice. No 6-line
+    normalized clone across the three domain APIs' sign-off modules (role-detected: LegacyStateHandler/Registry,
+    registerAiSignoffRoutes, assertRegistryComplete, resolveSignoffPrincipal, logAuditFailure).
+  D-P3-7: >-
+    Out of scope (recorded in the exit report as residual duplication): app.ts bootstrap duplication across
+    dopams/forensic/social-media (adopting createApp), legal.routes.ts, report-pdf-gate.ts, index.ts, the legacy
+    x-platform middleware (platform-auth.ts), OpenTelemetry (phase 7), outbox relay / Kafka consumer base (phase 4).
+
+global_rules:
+  G-P3-001: Never edit packages/api-integrations/src/platform-catalogue/** (amendment 1.2.0 is already in the plan commit).
+  G-P3-002: Add, edit or delete no migration SQL file (apps/*/migrations, apps/platform-api/src/migrations, packages/*/migrations SQL).
+  G-P3-003: Never deploy, call gcloud, connect to a shared database, or run docker / psql directly (oracles and testdb.sh only).
+  G-P3-004: Never weaken or skip a test; move tests with the code they cover; delete a test only when its behaviour is removed and name it in the commit.
+  G-P3-005: No key, secret, password or token literal outside test fixtures.
+  G-P3-006: Never edit docs/spec/pipeline-adr006-p3/** (oracle pinned by checks/oracle.sha256).
+
+phases:
+  - id: P3-01
+    name: Logger, redact and re-export shims from the chassis
+    decisions: [D-P3-1]
+    files_expected: [apps/{dopams,forensic,social-media}-api/src/** import rewrites; deleted logger.ts, redact.ts, errors.ts, log-context.ts]
+    tests: existing domain suites (testdb.sh) and api-core suite green
+    exit: checks/p3-01.sh
+    rollback: git reset --hard <phase snapshot>
+  - id: P3-02
+    name: Auth and step-up from the chassis
+    decisions: [D-P3-2]
+    files_expected: [packages/api-core/src/auth/platform-token-auth.ts (+ step-up module), packages/api-core/src/index.ts, api-core tests, apps/*/src/app.ts, forensic step-up callers, deleted middleware/auth.ts x3]
+    tests: api-core tests for registerPlatformAuth, registerStepUpEnforcement, currentStepUp, STEP_UP_REQUIRED; forensic step-up tests keep passing
+    exit: checks/p3-02.sh (static + _chassis_probe.mjs auth + conformance + suites)
+  - id: P3-03
+    name: Health from the chassis; CF-HEALTH CI gate
+    decisions: [D-P3-3]
+    files_expected: [packages/api-core/src/routes/health-routes.ts, app-builder.ts, apps/*/src/app.ts, .github/workflows/ci.yml, scripts/__tests__/check-platform-conformance.test.mjs (baseline comparison)]
+    exit: checks/p3-03.sh
+  - id: P3-04
+    name: Migration chassis
+    decisions: [D-P3-4, D-P3-5]
+    files_expected: [packages/api-core/src/migrations/** (driver + entry point + tests), apps/*-api manifests, package.json scripts, Dockerfile.*-api, docker-compose files, deploy/kavach-demo/install.sh, project.config.yaml, services/analytics devenv, kavach/platform tests]
+    exit: checks/p3-04.sh (schema.sh verify + image: byte-identical to fixtures, idempotent)
+  - id: P3-05
+    name: AI sign-off client in @puda/ai-signoff
+    decisions: [D-P3-6]
+    files_expected: [packages/ai-signoff/src/** (+ tests), apps/{dopams,forensic,social-media}-api/src sign-off modules and importers]
+    exit: checks/p3-05.sh
+  - id: P3-06
+    name: Exit — images boot, runbook, exit report, ADR record
+    decisions: [D-P3-7]
+    files_expected: [docs/spec/adr006-p3/deploy-runbook.md, docs/spec/adr006-p3/exit-report.md, ADR row 3 status note]
+    exit: checks/p3-06.sh (one-URL stack on the new images + journey + aggregate re-run of p3-01..05)
+
+dependencies: {P3-01: [], P3-02: [P3-01], P3-03: [P3-02], P3-04: [P3-03], P3-05: [P3-04], P3-06: [P3-05]}
+parallelizable: none (all phases edit apps/*/src/app.ts or the same package exports; run sequentially)
+
+risks:
+  R-P3-1: Migration driver change on deployed databases. Mitigation — fixtures from the old runners; byte-identical schema/ledger/rows; idempotent second run; the in-image CMD step is what runs; runbook checks "Processed 0" in startup logs.
+  R-P3-2: Step-up behaviour drift (forensic privileged routes). Mitigation — probe pins the contract; forensic suites.
+  R-P3-3: Conformance rule amendment widens pass evidence. Mitigation — new branches require the api-core definition to call createPlatformTokenAuth and verifyAccessToken (same evidence chain as 1.1.0).
+  R-P3-4: Phase 3 images include Phase 2 API changes (main). Mitigation — runbook prerequisite: Phase 2 cutover first (or same window).

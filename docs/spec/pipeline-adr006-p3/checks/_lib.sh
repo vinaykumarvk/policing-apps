@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Shared helpers for the ADR-006 Phase 3 oracles. Sourced by p3-*.sh; run by the DRIVER, outside the model.
+set -uo pipefail
+ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$ROOT" || exit 2
+PIPE=docs/spec/pipeline-adr006-p3
+P3=docs/spec/adr006-p3
+CAT=packages/api-integrations/src/platform-catalogue
+# BASE: tag created before --execute (see README). Scope checks diff against it, so per-phase commits are covered.
+BASE="$(git rev-parse -q --verify adr006-p3-base 2>/dev/null || git rev-parse HEAD)"
+fail=0
+TMPD="$(mktemp -d)"; PG_CONTAINER=""; DOCKER_OBJS=(); DOCKER_NET=""
+cleanup(){
+  [ -n "$PG_CONTAINER" ] && docker rm -f "$PG_CONTAINER" >/dev/null 2>&1
+  local c; for c in "${DOCKER_OBJS[@]:-}"; do [ -n "$c" ] && docker rm -f "$c" >/dev/null 2>&1; done
+  [ -n "$DOCKER_NET" ] && docker network rm "$DOCKER_NET" >/dev/null 2>&1
+  rm -rf "$TMPD"
+}
+trap cleanup EXIT
+red(){ echo "  RED  $*"; fail=1; }
+grn(){ echo "  ok   $*"; }
+need_file(){ if [ -s "$1" ] && [ "$(wc -c < "$1")" -ge "${2:-1}" ]; then grn "$1"; else red "missing/too-small: $1"; fi; }
+run(){ local label="$1"; shift; if "$@" >"$TMPD/out" 2>&1; then grn "$label"; else red "$label"; tail -20 "$TMPD/out" | sed 's/^/       /'; fi; }
+assert(){ node "$PIPE/checks/_assert.mjs" "$@" || fail=1; }
+# A workspace keeps typecheck and its full vitest suite green (G-P3-004).
+ws_green(){ local w; for w in "$@"; do
+  run "$w typecheck" npm --workspace "$w" run -s typecheck
+  run "$w vitest (full suite)" npm --workspace "$w" run -s test
+  if grep -q "DB-backed tests will skip" "$TMPD/out" 2>/dev/null; then red "$w ran without its test database (DB-backed tests skipped)"; fi
+done; return $fail; }
+ws_build(){ local w; for w in "$@"; do run "$w build" npm --workspace "$w" run -s build; done; }
+# Shared packages other workspaces import from dist/.
+pkg_build(){ local p; for p in packages/shared packages/authz packages/api-core; do run "$p build" npm --workspace "$p" run -s build; done; }
+# Changed files since BASE (committed + working tree + untracked), for scope rules.
+changed(){ { git diff --name-only "$BASE" -- "$@"; git ls-files --others --exclude-standard -- "$@"; } | sort -u; }
+
+# Oracle integrity: the phase agent must not edit the checks. oracle.sha256 pins every file in checks/.
+oracle_guard(){
+  ( cd "$PIPE/checks" && shasum -a 256 -c oracle.sha256 >/dev/null 2>&1 ) && grn "oracle files match oracle.sha256" || red "oracle files changed (checks/ tampered)"
+  if git ls-files --error-unmatch "$PIPE/checks/oracle.sha256" >/dev/null 2>&1; then
+    git diff --quiet HEAD -- "$PIPE" && grn "pipeline dir clean vs HEAD" || red "uncommitted edits under $PIPE"
+    # oracle.sha256 may change only in an operator amendment commit: subject prefix below and no file outside docs/spec/.
+    local c bad=""; for c in $(git log --diff-filter=M --format=%H -- "$PIPE/checks/oracle.sha256"); do
+      git log -1 --format=%s "$c" | grep -q '^adr006-p3 oracle amendment (operator):' || bad="$bad $c"
+      [ -z "$(git show --name-only --format= "$c" | grep -v '^docs/spec/')" ] || bad="$bad $c"
+    done
+    [ -z "$bad" ] && grn "oracle.sha256 changed only by operator amendments" || red "oracle.sha256 modified outside an operator amendment:$bad"
+  fi
+}
+# G-P3-001 frozen catalogues; G-P3-002 no migration added, edited or deleted.
+frozen_guard(){
+  local cf mig
+  cf="$(changed "$CAT")"
+  [ -z "$cf" ] && grn "platform catalogues untouched (G-P3-001)" || red "platform catalogue files changed (G-P3-001): $cf"
+  run "catalogue freeze check" node scripts/check-platform-catalogue.mjs
+  mig="$(changed 'apps/*/migrations/*' 'apps/platform-api/src/migrations/*' 'apps/*/src/migrations/*' 'domains/*/migrations/*')"
+  [ -z "$mig" ] && grn "no migration added, edited or deleted (G-P3-002)" || red "migration files changed (G-P3-002): $mig"
+}
+# No secret literals added (G-P3-005): private JWK "d" members, PEM private keys, or a password/OTP literal in the one-URL stack.
+secret_guard(){
+  local hits; hits="$(git diff "$BASE" -- . ':!**/__tests__/**' ':!**/*.test.*' ':!**/fixtures/**' ':!docs/**' | grep -E '^\+' | grep -E '"d"\s*:\s*"[A-Za-z0-9_-]{30,}"|BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY' | head -3)"
+  [ -z "$hits" ] && grn "no private key literals added (G-P3-005)" || red "private key literal added: $hits"
+  hits="$(git diff "$BASE" -- deploy e2e | grep -E '^\+' | grep -iE '(ONE_URL_PASSWORD|ONE_URL_OTP|PLATFORM_OTP_CODE)[=:][[:space:]]*["'"'"']?[A-Za-z0-9!@#%^&*]{4,}' | grep -v '\${' | head -3)"
+  [ -z "$hits" ] && grn "no one-URL password/OTP literal committed (G-P3-005)" || red "one-URL credential literal committed: $hits"
+}
+
+# ---- docker helpers (oracle only) ----
+docker_ok(){ docker info >/dev/null 2>&1 && grn "docker available" || { red "docker not running"; return 1; }; }
+net_up(){ DOCKER_NET="adr006-p3-net-$$"; docker network create "$DOCKER_NET" >/dev/null || { red "docker network create"; return 1; }; }
+# img_build <tag> <dockerfile> [build args...]
+img_build(){ local tag="$1" df="$2"; shift 2
+  if DOCKER_BUILDKIT=1 docker build -q -f "$df" -t "$tag" "$@" . >"$TMPD/build.$tag.log" 2>&1; then grn "image builds: $df"; else red "image build failed: $df"; tail -25 "$TMPD/build.$tag.log" | sed 's/^/       /'; return 1; fi; }
+# ctr_run <name> [docker run args...] -> container started detached and registered for cleanup
+ctr_run(){ local n="$1"; shift; DOCKER_OBJS+=("$n"); docker run -d --name "$n" "$@" >"$TMPD/run.$n.log" 2>&1 || { red "docker run $n: $(tail -2 "$TMPD/run.$n.log")"; return 1; }; }
+host_port(){ docker port "$1" "${2:-8080}/tcp" | head -1 | sed 's/.*://'; }
+wait_http(){ local url="$1" i; for i in $(seq 1 60); do curl -sk -o /dev/null "$url" && return 0; sleep 1; done; return 1; }
+
+# ---- throwaway Postgres (domain API suites need a migrated + seeded DB) ----
+url_var(){ case "$1" in dopams) echo DOPAMS_DATABASE_URL;; forensic) echo FORENSIC_DATABASE_URL;; social-media) echo SM_DATABASE_URL;; esac; }
+PG_IMAGE="${ADR006_PG_IMAGE:-timescale/timescaledb-ha:pg16}"
+pg_up(){
+  PG_CONTAINER="adr006-p3-pg-$$"
+  docker run -d --rm --name "$PG_CONTAINER" -e POSTGRES_PASSWORD=oracle -e POSTGRES_USER=postgres -p 127.0.0.1::5432 "$PG_IMAGE" >/dev/null 2>"$TMPD/pg.err" || { red "docker run $PG_IMAGE failed: $(head -2 "$TMPD/pg.err")"; return 1; }
+  local i; for i in $(seq 1 60); do docker exec "$PG_CONTAINER" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break; sleep 1; done
+  PG_PORT="$(docker port "$PG_CONTAINER" 5432/tcp | head -1 | sed 's/.*://')"
+  PG_BASE="postgres://postgres:oracle@127.0.0.1:$PG_PORT"
+  sleep 2; grn "throwaway postgres up ($PG_IMAGE)"
+}
+psql_c(){ docker exec -i "$PG_CONTAINER" psql -U postgres -h 127.0.0.1 -v ON_ERROR_STOP=1 -qtA "$@"; }
+migrate_app(){
+  local app="$1" db="$2" url="$PG_BASE/$2"
+  psql_c -d postgres -c "CREATE DATABASE \"$db\"" >/dev/null || { red "createdb $db"; return 1; }
+  case "$app" in
+    dopams) run "migrate $app" env DATABASE_SSL=false NODE_ENV=test DOPAMS_DATABASE_URL="$url" DOPAMS_MIGRATOR_DATABASE_URL= npm --workspace apps/dopams-api run -s migrate ;;
+    forensic) run "migrate $app" env DATABASE_SSL=false NODE_ENV=test FORENSIC_DATABASE_URL="$url" FORENSIC_MIGRATOR_DATABASE_URL= npm --workspace apps/forensic-api run -s migrate ;;
+    social-media) run "migrate $app" env DATABASE_SSL=false NODE_ENV=test SM_DATABASE_URL="$url" SM_MIGRATOR_DATABASE_URL= npm --workspace apps/social-media-api run -s migrate ;;
+  esac
+}
+# api_green <app...>: one fresh migrated + seeded DB per domain API, then its full suite; kavach starts its own container.
+api_green(){ local a db v; for a in "$@"; do
+  if [ "$a" = kavach ]; then ws_green apps/kavach-api; continue; fi
+  [ -n "$PG_CONTAINER" ] || pg_up || return 1
+  db="${a//-/_}"; v="$(url_var "$a")"
+  psql_c -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1
+  migrate_app "$a" "$db" || continue
+  run "seed $a" env DATABASE_SSL=false NODE_ENV=test "$v=$PG_BASE/$db" npm --workspace "apps/$a-api" run -s seed
+  ( export DATABASE_SSL=false "$v=$PG_BASE/$db"; ws_green "apps/$a-api" ) || fail=1
+done; }
+
+finish(){ echo "== $([ $fail -eq 0 ] && echo "GREEN — $1 exit-criteria met" || echo "RED — $1 not complete") =="; exit $fail; }
