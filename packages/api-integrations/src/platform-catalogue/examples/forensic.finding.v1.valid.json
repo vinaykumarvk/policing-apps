@@ -2,7 +2,7 @@
   "event_id": "0b6f6a1e-0000-4000-8000-000000000009",
   "event_key": "9d3c1c52-1111-4222-8333-000000000020:1",
   "schema": "forensic.finding.v1",
-  "occurred_at": "2026-11-30T10:15:00.000Z",
+  "occurred_at": "2026-11-30T10:15:04.000Z",
   "producer": "forensic",
   "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "actor": {
@@ -19,12 +19,17 @@
   "data_classification": "synthetic",
   "data": {
     "finding_id": "9d3c1c52-1111-4222-8333-000000000020",
-    "analysis_job_id": "9d3c1c52-1111-4222-8333-000000000021",
-    "evidence_id": "9d3c1c52-1111-4222-8333-000000000010",
+    "case_id": "9d3c1c52-1111-4222-8333-000000000030",
+    "case_number": "FC-2026-0042",
+    "dopams_case_ref": "DOP-2026-0117",
     "fir_id": 104231,
     "finding_type": "contact_link",
     "severity": "high",
     "confidence": 0.77,
+    "state": "CONFIRMED",
+    "evidence_ids": [
+      "9d3c1c52-1111-4222-8333-000000000010"
+    ],
     "entity_ids": [
       "9d3c1c52-1111-4222-8333-000000000001",
       "9d3c1c52-1111-4222-8333-000000000004"

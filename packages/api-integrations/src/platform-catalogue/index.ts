@@ -16,6 +16,7 @@ import forensicFindingSchema from "./schemas/topics/forensic.finding.v1.json";
 import socialPostFlaggedSchema from "./schemas/topics/social.post.flagged.v1.json";
 import alertRaisedSchema from "./schemas/topics/alert.raised.v1.json";
 import auditEventSchema from "./schemas/topics/audit.event.v1.json";
+import cctnsFirSchema from "./schemas/topics/cctns.fir.v1.json";
 
 export type PlatformServiceTier = "platform" | "core" | "domain" | "read";
 export type PlatformServiceLanguage = "ts" | "python";
@@ -165,7 +166,7 @@ export { servicesSchema as SERVICES_SCHEMA };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // ADR-006 D5 event catalogue (phase P0-03): events.json + platform envelope + one payload schema per platform topic.
-// The legacy topic cctns.fir.v1 references connectors/schemas/cctns.fir.v1.json and is validated by validateFirEvent.
+// Legacy-envelope topics reference connectors/schemas/cctns.fir.v1.json and are validated by validateFirEvent (cctns.fir.v1 moved onto the platform envelope in amendment 1.3.0; the legacy path stays for the kavach connector until it is retired).
 
 export const PLATFORM_TOPICS = [
   "cctns.fir.v1",
@@ -240,6 +241,7 @@ const TOPIC_SCHEMAS: Record<string, object> = {
   "schemas/topics/social.post.flagged.v1.json": socialPostFlaggedSchema,
   "schemas/topics/alert.raised.v1.json": alertRaisedSchema,
   "schemas/topics/audit.event.v1.json": auditEventSchema,
+  "schemas/topics/cctns.fir.v1.json": cctnsFirSchema,
 };
 
 const eventsAjv = new Ajv2020({ strict: true, allErrors: true });
@@ -307,7 +309,7 @@ export function getEventTopic(topic: PlatformTopic): EventTopic {
 
 /**
  * Validate one event as published on `topic`. Platform topics: envelope + payload schema, schema === topic, and the
- * producer must be bound to the topic. Legacy cctns.fir.v1: delegated unchanged to validateFirEvent.
+ * producer must be bound to the topic. A legacy-envelope topic (none since amendment 1.3.0) is delegated to validateFirEvent.
  */
 export function validatePlatformEvent(topic: PlatformTopic, event: unknown): { ok: true } | { ok: false; errors: string } {
   const t = getEventTopic(topic);

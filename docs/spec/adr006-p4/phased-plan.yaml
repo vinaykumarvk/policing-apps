@@ -1,0 +1,206 @@
+# ADR-006 Phase 4 — Event backbone. Phased plan (phased-planner), compiled to docs/spec/pipeline-adr006-p4/ (plan-to-pipeline).
+# ADR row 4: "Case/FIR service owns CCTNS ingestion; outbox in every producer; dopams-sync.ts replaced by
+# forensic.finding.v1" — exit "No service-to-service HTTP writes remain other than registered delegated commands"
+# (D5 amendment 2026-12-11). Conformance CF-EVENT-ENVELOPE, CF-AUDIT and CF-NO-CROSS-DB have hard_gate_phase 4, so this
+# phase also turns them into CI gates.
+# Gate policy: ALL AUTO (operator instruction, standing since 2026-12-07). No phase deploys, touches a shared database or
+# creates cloud resources; the production rollout is a runbook (P4-06) run later with the operator's approval.
+
+meta:
+  adr: docs/adr/006-unified-police-platform-microservices.md
+  phase: 4
+  date: 2026-12-11
+  base: main after the plan commit (Phase 3 live 2026-12-11; catalogue amendment 1.3.0 in the plan commit)
+  pipeline: docs/spec/pipeline-adr006-p4/
+  base_tag: adr006-p4-base
+
+operator_decisions:   # 2026-12-11, asked and answered in the session
+  OD-1: Cloud transport is Google Pub/Sub behind a pluggable relay transport; Kafka locally, in CI and on-prem (ADR D5 amendment).
+  OD-2: The KAVACH federated AI sign-off (FR-012) stays a synchronous call, registered as the only allowed service-to-service write (http-allowlist kind delegated-command; ADR D5 amendment).
+  OD-3: The KAVACH FR-004 query service keeps reading the CCTNS query replica read-only; that database belongs to the external CCTNS system (conformance database_env_external, amendment 1.3.0), not to case-fir.
+
+catalogue_amendment_1_3_0:   # operator, committed with this plan (packages/api-integrations/src/platform-catalogue, lock 1.3.0)
+  - events.json cctns.fir.v1 moves onto the platform envelope (schema_ref schemas/topics/cctns.fir.v1.json, key data.fir_id); examples added.
+  - forensic.finding.v1 payload re-cut to the forensic data model (finding_id, case_id, finding_type, severity, confidence, state; optional case_number, dopams_case_ref, fir_id, evidence_ids, entity_ids; no free text).
+  - conformance.json database_env_external [CCTNS_QUERY_, CCTNS_SIM_, CCTNS_TRUTH_] (schema + scripts/check-platform-conformance.mjs support; longest prefix wins).
+  - http-allowlist.json current_phase 4; DOPAMS_API_URL service-to-service exemption removed (expired); new kinds delegated-command (DOPAMS/FORENSIC/SOCIAL_MEDIA_API_URL for kavach FR-012, with guard), identity (PLATFORM_API_URL), intra-domain (ANALYTICS_URL), external CCTNS_SIM_BASE_URL (used_by apps/case-fir-api/src/ — a directory prefix — and the kavach worker), external CCTNS_ENDPOINT_URL / ECOURTS_ENDPOINT_URL / NDPS_ENDPOINT_URL (dopams connectors, found by the Phase 4 scan) (scripts/check-platform-catalogue.mjs accepts the kinds).
+  - services.json case-fir origin refs add apps/case-fir-api (placeholder README until P4-02).
+
+baseline_facts:   # observed 2026-12-11 at the base commit
+  http_s2s:
+    - "A forensic -> dopams: apps/forensic-api/src/services/dopams-sync.ts:74 postToDopams (POST ${DOPAMS_API_URL}/api/v1/forensic-sync) is a STUB (console.log, no fetch); routes apps/forensic-api/src/routes/dopams-sync.routes.ts (POST /api/v1/dopams-sync/:caseId, :eventId/retry, retry-all, inbound webhook); state in forensic table dopams_sync_event. dopams-api has no /api/v1/forensic-sync route."
+    - "B kavach -> dopams/forensic/social-media: apps/kavach-api/src/signoff/federation.ts (GET list/get, POST /api/v1/ai-outputs/:id/signoff) — FR-012 delegated command (OD-2)."
+    - "C kavach -> platform-api: apps/kavach-api/src/signoff/delegation-client.ts POST /api/v1/platform/delegation-tokens (identity)."
+    - "D kavach -> services/analytics (own sidecar): apps/kavach-api/src/analytics/client.ts (intra-domain)."
+    - "E kavach worker -> cctns-simulator (external test double): packages/api-integrations/src/connectors/cctns-connector.ts (reads)."
+  kafka:
+    - "kafkajs only in packages/api-integrations (connectors/kafka.ts factory; cctns-event.ts FIR_TOPIC/FIR_DLQ_TOPIC/buildFirEvent/validateFirEvent; cctns-poller.ts advisory lock 7_100_009, publishes acks -1 then advances kavach.connector_cursor) and apps/kavach-api (src/events/fir-consumer.ts: kavach.consumed_event idempotency, analytics.fir_event + fir_accused_event + alert rows in one txn, 5 retries then DLQ, manual offset commit after the txn; events/dlq.ts; scripts/replay-dlq.ts; health/readiness.ts lag)."
+    - "No outbox in any producer; no runtime producer of the platform envelope; no @google-cloud/pubsub anywhere."
+    - "Production (Cloud Run) has no broker: kavach-worker is not deployed; the one-off FIR load ran with a temporary Kafka sidecar (deploy/kavach-cloudrun/RUNBOOK.md)."
+  tests_with_kafka: "apps/kavach-api/src/__tests__/events.{connector,consumer,dlq,worker}.test.ts, resilience/connector-kill.test.ts, perf/event-lag.test.ts use KAFKA_BROKERS or start apache/kafka:3.8.1 themselves (helpers/kafka-env.ts)."
+  conformance_gaps_at_base: "CF-EVENT-ENVELOPE and CF-AUDIT fail for dopams, forensic, identity-postings, kavach, social-media (and case-fir, placeholder). CF-NO-CROSS-DB passes for every in-repo service after amendment 1.3.0. CF-SCOPE fails for dopams/forensic/social-media (hard_gate_phase 1 but never enforced) — out of scope here (D-P4-7)."
+  local_stack: "deploy/docker-compose/one-url.yml has postgres, platform-api, the four domain APIs, UIs, platform-web, TLS; no Kafka, no cctns-simulator, no kavach worker, no case-fir."
+
+decisions:
+  D-P4-1: >-
+    Event chassis in @puda/api-core (packages/api-core/src/events/**, exported from the package index), the only
+    outbox / relay / consumer implementation. Contract (the P4-01 probe calls exactly these):
+    buildEnvelope({topic, producer, eventKey, data, actor, scope, correlationId, causationId?, dataClassification?,
+    occurredAt?}) -> PlatformEventEnvelope with a fresh uuid event_id, validated by validatePlatformEvent (throws
+    EventContractError, code EVENT_CONTRACT_INVALID, on any violation). outboxDdl(schema) -> SQL creating
+    <schema>.event_outbox (id bigserial PK, event_id uuid NOT NULL UNIQUE, topic text, event_key text, ordering_key text,
+    envelope jsonb, created_at, published_at NULL, attempts int DEFAULT 0, last_error text, UNIQUE (topic, event_key))
+    and <schema>.event_consumed (consumer, topic, event_key, event_id, consumed_at; PK (consumer, topic, event_key)),
+    idempotent (IF NOT EXISTS). enqueueEvent(client, envelope, {schema}) inserts in the caller's transaction (ON CONFLICT
+    (topic, event_key) DO NOTHING; returns true when inserted); ordering_key = the value at the topic's catalogue key
+    path, as a string. createOutboxRelay({pool, transport, schema, batchSize?, maxAttempts?, intervalMs?, logger?}) ->
+    {sweep(): Promise<{published, failed}>, kick(), start(), stop()}: sweep claims unpublished rows in id order
+    (FOR UPDATE SKIP LOCKED), publishes each to its topic, sets published_at; a transport error increments attempts,
+    stores last_error, leaves the row unpublished and skips later rows of the same ordering_key in that sweep (per-key
+    order). Transports implement EventTransport {publish(topic, messages[{key, orderingKey, value: Buffer, headers}]),
+    ensureTopics(topics), close()}: kafkaTransport({brokers, clientId}) (kafkajs, idempotent producer, acks -1, message
+    key = ordering key, headers schema/producer/event_id/correlation_id), pubsubTransport({projectId}) (@google-cloud/
+    pubsub, honours PUBSUB_EMULATOR_HOST, orderingKey = ordering key, attributes as the Kafka headers, data = the
+    envelope JSON; ensureTopics creates missing topics), memoryTransport() (records published messages, injectable
+    failure), transportFromEnv(env) (EVENT_TRANSPORT=kafka|pubsub|memory; KAFKA_BROKERS; PUBSUB_PROJECT_ID). Every
+    topic's DLQ is <topic>.dlq. createEventConsumer({consumer, pool, schema, handle, maxAttempts=5, dlq}) ->
+    {handleMessage(input: Buffer|string|object): Promise<"processed"|"duplicate"|"dead-lettered">}: an invalid envelope
+    goes to <topic>.dlq; `dlq` is an EventTransport; otherwise one transaction inserts event_consumed (ON CONFLICT DO NOTHING -> "duplicate",
+    handler not called) and runs handle(envelope, client); a throw rolls back and is retried in-process up to
+    maxAttempts, then the envelope goes to <topic>.dlq with headers error and attempts ("dead-lettered"); a DLQ publish
+    failure throws. memoryTransport().published is the array of {topic, key, orderingKey, value, headers} it received.
+    runKafkaConsumer(consumer, {brokers, groupId, topics}) -> Promise<{stop()}> commits the offset only after
+    handleMessage resolves. registerPubSubPush(app, consumer, {path, audience, verifyToken?}) mounts POST <path> for Pub/Sub push:
+    401 without a valid Google OIDC bearer for `audience` (default verifier google-auth-library; injectable
+    verifyToken(token, audience) -> Promise<claims>, rejecting when invalid), 400 for a body that is not a Pub/Sub push envelope, 204 for processed / duplicate / dead-lettered, 500 only
+    when the DLQ publish fails (Pub/Sub retries). Tests cover kafka against a real broker (KAFKA_BROKERS) and pubsub
+    against the emulator (PUBSUB_EMULATOR_HOST).
+  D-P4-2: >-
+    Case / FIR service apps/case-fir-api (workspace @puda/case-fir-api, deployable "core-records"): the single CCTNS
+    ingestion point. api-core createApp (health/readiness), the api-core migration driver with its own manifest
+    (database env CCTNS_DATABASE_URL / CCTNS_MIGRATOR_DATABASE_URL — prefix CCTNS_ is owned by case-fir; schema case_fir
+    with connector_cursor, connector_dead_letter, event_outbox, event_consumed and grants), Dockerfile.case-fir-api (CMD
+    runs the api-core migration driver then the server). The CCTNS change-feed poller (packages/api-integrations
+    cctns-connector/cctns-poller, adapted) runs inside case-fir: each poll cycle enqueues one cctns.fir.v1 platform
+    envelope per change (event_key <fir_id>:<record_version>, data per schemas/topics/cctns.fir.v1.json, actor
+    {sub:"case-fir", kind:"service"}, scope from ps_cd) AND advances the cursor in the same transaction; the D-P4-1 relay
+    publishes. Poll and relay run on an interval locally (CASE_FIR_POLL_INTERVAL_MS) and on demand via POST
+    /internal/cctns/poll and POST /internal/outbox/sweep (OIDC-verified like the Pub/Sub push, audience
+    INTERNAL_OIDC_AUDIENCE, for Cloud Scheduler; 401 without a valid bearer). The image (NODE_ENV=production) starts,
+    migrates and polls with exactly: PORT, NODE_ENV, CCTNS_DATABASE_URL, DATABASE_SSL=false, EVENT_TRANSPORT=kafka,
+    KAFKA_BROKERS, CONNECTOR_MODE_CCTNS=simulator, CCTNS_SIM_BASE_URL, CCTNS_SIM_CLIENT_ID, CCTNS_SIM_CLIENT_SECRET,
+    CASE_FIR_POLL_INTERVAL_MS, OUTBOX_RELAY_INTERVAL_MS, INTERNAL_OIDC_AUDIENCE (the migration runs as the
+    CCTNS_DATABASE_URL login when CCTNS_MIGRATOR_DATABASE_URL is unset); /health and /ready answer 200 once it can
+    reach its database; the poller stores the feed's next_after in case_fir.connector_cursor.cursor_value; a restart
+    publishes nothing twice.
+    kavach-api no longer polls CCTNS (no poller, no connector_cursor writes in its src); its FIR consumer becomes a
+    D-P4-1 consumer of the platform envelope (reads data.*; still fetches FIR detail from the CCTNS API, an external
+    read) with the same table effects and alerts; kavach migration (new file) creates kavach.event_consumed and copies
+    the existing kavach.consumed_event keys into it (consumer "kavach-fir", topic cctns.fir.v1) so no FIR is applied
+    twice. Runners: kavach worker = runKafkaConsumer (EVENT_TRANSPORT=kafka); kavach-api in api mode registers the
+    Pub/Sub push route for cctns.fir.v1 when EVENT_TRANSPORT=pubsub, using the worker database login
+    (KAVACH_WORKER_DATABASE_URL). The legacy whole-event FIR format (buildFirEvent/validateFirEvent) is no longer
+    produced; its tests move with the code or are deleted with it (named in the commit).
+  D-P4-3: >-
+    forensic.finding.v1 replaces dopams-sync. forensic enqueues one forensic.finding.v1 (event_key
+    <finding_id>:<row_version>, severity lower-cased, no free text) in the same transaction in which a finding enters
+    CONFIRMED or REVIEWED; POST /api/v1/dopams-sync/:caseId re-enqueues the case's publishable findings (idempotent via
+    UNIQUE (topic, event_key)) and keeps recording dopams_sync_event rows (status from the outbox: QUEUED until every
+    row is published, then SENT; retry routes kick the relay). dopams-sync.ts loses postToDopams and every
+    DOPAMS_API_URL read; forensic-api/src makes no HTTP call to dopams. dopams consumes forensic.finding.v1 (consumer
+    "dopams-forensic-finding") into a new table (new migration) forensic_finding_link (finding_id PK, forensic_case_id,
+    case_number, dopams_case_ref, dopams case id resolved by case reference when it exists, finding_type, severity,
+    confidence, state, event_id, received_at; a later row_version updates the row) and serves it read-only at
+    GET /api/v1/cases/:id/forensic-findings (platform auth, case scope as the other case routes). Runners as D-P4-2
+    (Kafka runner in the dopams process when EVENT_TRANSPORT=kafka; Pub/Sub push route when pubsub).
+  D-P4-4: >-
+    Outbox in every producer, platform envelope and audit.event.v1. dopams, forensic, social-media, kavach,
+    platform-api (identity-postings) and case-fir each own <schema>.event_outbox (new migration per service, from
+    outboxDdl) and run the D-P4-1 relay in-process (kick after commit, interval OUTBOX_RELAY_INTERVAL_MS, POST
+    /internal/outbox/sweep; relay disabled with a startup log line when EVENT_TRANSPORT is unset). Each service's
+    central audit write path also enqueues audit.event.v1 in the same transaction (data {audit_id, action, outcome,
+    resource:{type,id}, reason_code?}; actor = the request principal or the service; scope = the principal's
+    jurisdiction nodes, else the service default; correlation_id = the request id). The local audit tables and the
+    ADR-005 hash chain stay as they are. CI enforces CF-EVENT-ENVELOPE, CF-AUDIT and CF-NO-CROSS-DB (and CF-HEALTH for
+    case-fir) for dopams, forensic, social-media, kavach, identity-postings and case-fir.
+  D-P4-5: >-
+    HTTP gate. scripts/check-platform-catalogue.mjs detects every URL env read in apps|packages|domains/**/src —
+    process.env.X / env.X / env["X"] / destructuring, and config helpers optUrl(env, "X") / need("X") — for X ending
+    in _URL (any prefix, including ANALYTICS_URL), excluding *DATABASE_URL, *JWKS_URL, *REDIS_URL, VITE_* (browser
+    bundles) and PLATFORM_LOGIN_URL (a browser redirect target); each must be an allowlist entry whose used_by lists the
+    reading file, or a directory prefix ending in "/" that contains it (UNLISTED_HTTP_ENV otherwise; a used_by entry
+    that no longer matches a reading file is ALLOWLIST_STALE). Tests cover the new kinds (delegated-command needs a guard), used_by enforcement, the helper
+    patterns and ALLOWLIST_STALE. The allowlist has no service-to-service entry left; the only in-platform write entries
+    are kind delegated-command.
+  D-P4-6: >-
+    Exit. The local one-URL stack gains kafka (apache/kafka:3.8.1, KRaft single node, auto-create off, a listener
+    published on 127.0.0.1 and printed by one-url-up.sh as a line KAFKA_BROKERS=127.0.0.1:<port> before the final
+    EDGE_URL line), cctns-simulator (migrated and loaded with a small dataset), case-fir-api (database case_fir) and the
+    kavach worker (EVENT_TRANSPORT=kafka everywhere, relay intervals of a few seconds), plus
+    deploy/docker-compose/one-url-fir-inject.sh <count> that commits <count> FIR changes in the running simulator and
+    prints one line `COMMITTED <fir_id> <record_version>` per change on stdout; the P4-06 journey proves FIR change -> case-fir outbox ->
+    cctns.fir.v1 -> kavach analytics row, finding confirmed in forensic -> forensic.finding.v1 -> dopams
+    forensic_finding_link row, and audit.event.v1 on the topic from each producer. docs/spec/adr006-p4/
+    deploy-runbook.md (Pub/Sub topics + DLQ topics + push subscriptions with OIDC service accounts, dead-letter
+    policies, Cloud Scheduler jobs for case-fir poll and outbox sweeps, case_fir database and roles on policing-db-v2,
+    case-fir-api first deploy, image-only redeploys of the five APIs with EVENT_TRANSPORT=pubsub via --update-env-vars,
+    initial case-fir cursor = kavach.connector_cursor, order and rollback), exit report, ADR row 4 status.
+  D-P4-7: >-
+    Out of scope (exit report lists them): Audit Ledger, Notifications, Documents/OCR and Evidence services (catalogue
+    introduced_in_phase 4 but not in ADR row 4; audit.event.v1 is produced and retained for the ledger), consumers of
+    alert.raised.v1 / social.post.flagged.v1, CF-TOKEN for case-fir (no user API), CF-SCOPE (hard gate 1, never
+    enforced), dropping kavach.consumed_event and forensic dopams_sync_event (later cleanup), any cloud resource.
+
+global_rules:
+  G-P4-001: Never edit packages/api-integrations/src/platform-catalogue/** (amendment 1.3.0 is in the plan commit).
+  G-P4-002: Never edit or delete an existing migration file; new migration files only (apps/*/migrations, apps/platform-api/src/migrations, packages/*/migrations).
+  G-P4-003: Never deploy, call gcloud, connect to a shared database or cloud resource, or run docker / psql directly (oracles and testdb.sh only).
+  G-P4-004: Never weaken or skip a test; move tests with the code they cover; delete a test only when its behaviour is removed and name it in the commit.
+  G-P4-005: No key, secret, password or token literal outside test fixtures.
+  G-P4-006: Never edit docs/spec/pipeline-adr006-p4/** (oracle pinned by checks/oracle.sha256).
+  G-P4-007: No service-to-service HTTP write may be added; reads only, one hop, with timeout (ADR D5).
+
+phases:
+  - id: P4-01
+    name: Event chassis in api-core (envelope, outbox, relay, transports, consumer base)
+    decisions: [D-P4-1]
+    files_expected: 'packages/api-core/src/events/** (+ tests incl. Kafka and Pub/Sub emulator), packages/api-core/src/index.ts, packages/api-core/package.json (kafkajs, @google-cloud/pubsub, google-auth-library), package-lock.json'
+    tests: api-core suite with KAFKA_BROKERS and PUBSUB_EMULATOR_HOST set by the oracle; probe checks the contract
+    exit: checks/p4-01.sh (exports + _events_probe.mjs relay/consumer/push on Postgres, Kafka round trip, Pub/Sub emulator round trip + api-core suite)
+    rollback: git reset --hard <phase snapshot>
+  - id: P4-02
+    name: Case / FIR service owns CCTNS ingestion; kavach consumes the platform envelope
+    decisions: [D-P4-2]
+    files_expected: 'apps/case-fir-api/** (package.json, src, migrations, tests, manifest), Dockerfile.case-fir-api, package.json workspaces/scripts, packages/api-integrations/src/connectors/cctns-poller.ts (outbox sink), apps/kavach-api/src/{worker.ts,events/**,app.ts} + new kavach migration, kavach tests, compose files that run the kavach worker'
+    exit: checks/p4-02.sh (static ownership + case-fir image builds and boots + case-fir suite + kavach suite with real Kafka + _events_probe.mjs fir flow)
+  - id: P4-03
+    name: forensic.finding.v1 replaces dopams-sync
+    decisions: [D-P4-3]
+    files_expected: 'apps/forensic-api/src/services/dopams-sync.ts, forensic finding transition path, forensic outbox migration, apps/dopams-api/src consumer + route + migration, tests in both'
+    exit: 'checks/p4-03.sh (static: no forensic->dopams HTTP; catalogue check OK; forensic + dopams suites; _events_probe.mjs finding flow)'
+  - id: P4-04
+    name: Outbox, platform envelope and audit.event.v1 in every producer; CI gates
+    decisions: [D-P4-4]
+    files_expected: 'apps/{dopams,forensic,social-media,kavach,platform,case-fir}-api audit paths + relay wiring + outbox migrations (where not yet present), .github/workflows/ci.yml, docs/spec/adr006-p0/conformance-baseline.json'
+    exit: checks/p4-04.sh (conformance --enforce CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB for six services + CI wiring + suites + _events_probe.mjs audit)
+  - id: P4-05
+    name: HTTP gate — every URL env read registered; only delegated commands write across services
+    decisions: [D-P4-5]
+    files_expected: 'scripts/check-platform-catalogue.mjs, scripts/__tests__/check-platform-catalogue.test.mjs, CI step'
+    exit: checks/p4-05.sh (independent URL-env scan vs allowlist + checker green + checker tests + negative fixtures)
+  - id: P4-06
+    name: Exit — local event backbone end to end, runbook, exit report, ADR record
+    decisions: [D-P4-6, D-P4-7]
+    files_expected: 'deploy/docker-compose/one-url.yml (+ up/down/seed scripts), docs/spec/adr006-p4/deploy-runbook.md, docs/spec/adr006-p4/exit-report.md, ADR row 4 status note'
+    exit: checks/p4-06.sh (one-URL stack with Kafka + case-fir + kavach worker; event journey probe; P2/P3 journey still green; aggregate re-run of p4-01..05)
+
+dependencies: {P4-01: [], P4-02: [P4-01], P4-03: [P4-02], P4-04: [P4-03], P4-05: [P4-04], P4-06: [P4-05]}
+parallelizable: none (shared api-core exports, migrations per service and app.ts wiring; run sequentially)
+
+risks:
+  R-P4-1: Double-applied FIRs after the ingestion move. Mitigation — event_key idempotency; kavach.consumed_event keys copied into event_consumed; runbook seeds the case-fir cursor from kavach.connector_cursor.
+  R-P4-2: Relay on Cloud Run starves when CPU is throttled between requests. Mitigation — kick-after-commit inside the request, POST /internal/outbox/sweep from Cloud Scheduler; runbook monitors outbox backlog.
+  R-P4-3: Pub/Sub ordering and duplicates. Mitigation — ordering keys = catalogue key; consumers idempotent by event_key; DLQ topic per topic with dead-letter policy.
+  R-P4-4: Audit volume through the outbox. Mitigation — one row per existing audit row (no new audit points); audit retention class 90 days.
+  R-P4-5: Push endpoints are internet-reachable on Cloud Run. Mitigation — Google OIDC verification of the push service account and audience; 401 otherwise; not behind the edge's user-token rule.
+  R-P4-6: Suites that need Kafka / the emulator are slow or flaky under load. Mitigation — oracle-provided brokers, one retry printed as FLAKY (as P3).

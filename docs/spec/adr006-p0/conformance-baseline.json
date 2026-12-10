@@ -13,10 +13,6 @@
       "service_id": "audit-ledger"
     },
     {
-      "reason": "No deployable backend directory among its origins (packages/case-core, packages/api-integrations/src/connectors/cctns-connector.ts, packages/api-integrations/src/connectors/cctns-poller.ts); assessed once it becomes a service (phase 4).",
-      "service_id": "case-fir"
-    },
-    {
       "reason": "New service with no code yet (introduced in phase 4).",
       "service_id": "documents-ocr"
     },
@@ -42,6 +38,55 @@
     }
   ],
   "services": [
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "No liveness and readiness route pair found."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/case-fir-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "fail",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "fail",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "case-fir"
+    },
     {
       "details": {
         "CF-AUDIT": {
@@ -320,13 +365,13 @@
         },
         "CF-NO-CROSS-DB": {
           "evidence": [
-            "apps/kavach-api/src/config.ts:105 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
-            "apps/kavach-api/src/config.ts:106 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
-            "apps/kavach-api/src/config.ts:17 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
-            "apps/kavach-api/src/config.ts:2 CCTNS_QUERY_DATABASE_URL (owner case-fir)",
-            "apps/kavach-api/src/geo/crime-heads.ts:2 CCTNS_QUERY_DATABASE_URL (owner case-fir)"
+            "apps/kavach-api/src/config.ts:1 KAVACH_DATABASE_URL (owner kavach)",
+            "apps/kavach-api/src/config.ts:100 KAVACH_DATABASE_URL (owner kavach)",
+            "apps/kavach-api/src/config.ts:100 KAVACH_WORKER_DATABASE_URL (owner kavach)",
+            "apps/kavach-api/src/config.ts:101 KAVACH_DATABASE_URL (owner kavach)",
+            "apps/kavach-api/src/config.ts:103 KAVACH_DATABASE_URL (owner kavach)"
           ],
-          "reason": "References a database URL env var owned by another catalogue service (database_env_owners)."
+          "reason": "Every owned database URL env var it references belongs to this service."
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [
@@ -366,7 +411,7 @@
         "CF-AUDIT": "fail",
         "CF-EVENT-ENVELOPE": "fail",
         "CF-HEALTH": "pass",
-        "CF-NO-CROSS-DB": "fail",
+        "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
@@ -498,56 +543,56 @@
   ],
   "summary": {
     "CF-AUDIT": {
-      "fail": 5,
+      "fail": 6,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 0,
       "unknown": 2
     },
     "CF-EVENT-ENVELOPE": {
-      "fail": 5,
+      "fail": 6,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 0,
       "unknown": 2
     },
     "CF-HEALTH": {
-      "fail": 0,
+      "fail": 1,
       "hard_gate_phase": 3,
       "n/a": 0,
       "pass": 5,
       "unknown": 2
     },
     "CF-NO-CROSS-DB": {
-      "fail": 1,
+      "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 3,
-      "unknown": 3
+      "pass": 4,
+      "unknown": 4
     },
     "CF-NO-LOCAL-LOGIN": {
       "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 1,
       "pass": 4,
-      "unknown": 2
+      "unknown": 3
     },
     "CF-SCOPE": {
-      "fail": 3,
+      "fail": 4,
       "hard_gate_phase": 1,
       "n/a": 0,
       "pass": 2,
       "unknown": 2
     },
     "CF-TOKEN": {
-      "fail": 0,
+      "fail": 1,
       "hard_gate_phase": 1,
       "n/a": 0,
       "pass": 5,
       "unknown": 2
     },
     "CF-TRACE": {
-      "fail": 5,
+      "fail": 6,
       "hard_gate_phase": 7,
       "n/a": 0,
       "pass": 0,

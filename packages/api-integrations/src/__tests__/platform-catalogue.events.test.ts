@@ -1,6 +1,6 @@
 // ADR-006 P0-03 event catalogue: events.json schema + invariants, envelope and per-topic payload schemas (Ajv2020
-// strict + ajv-formats), producer/consumer bindings to services.json ids, valid/invalid examples, and the legacy
-// cctns.fir.v1 binding (referenced, not copied; existing fixtures still validate unchanged).
+// strict + ajv-formats), producer/consumer bindings to services.json ids, valid/invalid examples, and cctns.fir.v1 on
+// the platform envelope since amendment 1.3.0 (the connectors' legacy schema stays for the kavach connector until P4).
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -150,31 +150,38 @@ describe("platform-catalogue events.json", () => {
     if (!wrongProducer.ok) expect(wrongProducer.errors).toMatch(/not a producer/);
   });
 
-  it("cctns.fir.v1 is legacy (migrates in phase 4) and references the existing connectors schema without a copy", () => {
+  it("cctns.fir.v1 is on the platform envelope (amendment 1.3.0): own payload schema, keyed by data.fir_id, no migrate_in_phase", () => {
     const fir = getEventTopic("cctns.fir.v1");
-    expect(fir).toMatchObject({ envelope: "legacy", migrate_in_phase: 4, dlq: FIR_DLQ_TOPIC });
+    expect(fir).toMatchObject({ envelope: "platform", schema_ref: "schemas/topics/cctns.fir.v1.json", key: "data.fir_id", dlq: FIR_DLQ_TOPIC });
     expect(fir.topic).toBe(FIR_TOPIC);
-    const resolved = path.resolve(CAT_DIR, fir.schema_ref);
-    expect(resolved).toBe(path.resolve(__dirname, "../connectors/schemas/cctns.fir.v1.json"));
-    expect(readJson(resolved)).toEqual(firSchemaFromConnectors);
-    const walk = (d: string): string[] =>
-      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-    expect(walk(CAT_DIR).filter((f) => /cctns\.fir\.v1(\.dlq)?\.json$/.test(f))).toEqual([]);
-    expect(existsSync(path.join(CAT_DIR, "examples", "cctns.fir.v1.valid.json"))).toBe(false);
-    for (const t of loadEventCatalogue().topics.filter((x) => x.envelope === "platform")) expect(t.migrate_in_phase).toBeUndefined();
+    expect(fir.producers).toEqual(["case-fir"]);
+    for (const t of loadEventCatalogue().topics) expect(t.migrate_in_phase).toBeUndefined();
+    // the connectors' legacy schema is not the catalogue payload schema (no whole-event copy)
+    expect(readJson(path.join(CAT_DIR, fir.schema_ref))).not.toEqual(firSchemaFromConnectors);
   });
 
-  it("existing cctns fixtures still build events that validate against the referenced legacy schema", () => {
-    const legacy = newAjv().compile(readJson(path.resolve(CAT_DIR, getEventTopic("cctns.fir.v1").schema_ref)) as object);
+  it("existing cctns fixtures map onto the platform payload: legacy event fields -> envelope + data, both validate", () => {
     const fixtures = path.resolve(__dirname, "fixtures/cctns");
     let n = 0;
     for (const f of ["changes-page-1.json", "changes-page-2.json"]) {
       const page = readJson(path.join(fixtures, f)) as { items: CctnsChange[] };
       for (const c of page.items) {
         const e = buildFirEvent(c, "simulator", new Date("2026-11-30T10:15:04Z"));
-        expect(legacy(e), JSON.stringify(legacy.errors)).toBe(true);
-        expect(validateFirEvent(e).ok).toBe(true);
-        expect(validatePlatformEvent("cctns.fir.v1", e)).toEqual({ ok: true });
+        expect(validateFirEvent(e).ok).toBe(true); // the kavach connector's own event is unchanged
+        const { fir_id, record_version, change_seq, change_type, fir_reg_num, ps_cd, changed_at, source } = e as unknown as Record<string, unknown>;
+        const enveloped = {
+          event_id: (e as unknown as { event_id: string }).event_id,
+          event_key: (e as unknown as { event_key: string }).event_key,
+          schema: "cctns.fir.v1",
+          occurred_at: changed_at,
+          producer: "case-fir",
+          correlation_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+          actor: { sub: "case-fir", kind: "service" },
+          scope: { tenant: "ap-police", nodes: [`ps:${String(ps_cd)}`] },
+          data_classification: "synthetic",
+          data: { fir_id, record_version, change_seq, change_type, fir_reg_num, ps_cd, changed_at, source },
+        };
+        expect(validatePlatformEvent("cctns.fir.v1", enveloped)).toEqual({ ok: true });
         n++;
       }
     }
@@ -192,7 +199,8 @@ describe("platform-catalogue events.json", () => {
     expect(validateEventCatalogue(unknownService).ok).toBe(false);
 
     const legacyWithoutPhase = clone();
-    delete legacyWithoutPhase.topics[0].migrate_in_phase;
+    legacyWithoutPhase.topics[0].envelope = "legacy";
+    legacyWithoutPhase.topics[0].schema_ref = "../connectors/schemas/cctns.fir.v1.json";
     expect(validateEventCatalogue(legacyWithoutPhase).ok).toBe(false);
 
     const platformWithPhase = clone();
@@ -209,6 +217,8 @@ describe("platform-catalogue events.json", () => {
     expect(eventCatalogueInvariantViolations(missingTopic)).toContain("missing ADR-006 topic audit.event.v1");
 
     const copiedLegacy = clone();
+    copiedLegacy.topics[0].envelope = "legacy";
+    copiedLegacy.topics[0].migrate_in_phase = 4;
     copiedLegacy.topics[0].schema_ref = "schemas/topics/cctns.fir.v1.json";
     expect(validateEventCatalogue(copiedLegacy).ok).toBe(false);
 
@@ -231,7 +241,7 @@ describe("platform-catalogue events.json", () => {
     expect(readFileSync(path.join(CAT_DIR, "events.json"), "utf8")).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     const topics: PlatformTopic[] = [...PLATFORM_TOPICS];
     expect(readdirSync(path.join(CAT_DIR, "examples")).sort()).toEqual(
-      topics.filter((t) => t !== "cctns.fir.v1").flatMap((t) => [`${t}.invalid.json`, `${t}.valid.json`]).sort(),
+      topics.flatMap((t) => [`${t}.invalid.json`, `${t}.valid.json`]).sort(),
     );
   });
 });

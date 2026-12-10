@@ -39,6 +39,12 @@
         "exclude_pattern": { "type": "string", "minLength": 1 }
       }
     },
+    "database_env_external": {
+      "description": "Database URL env var prefixes of systems outside the platform (read-only replicas of external sources, e.g. the CCTNS query replica). The longest matching prefix wins over database_env_owners; an external match never decides CF-NO-CROSS-DB. Amendment 1.3.0.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*_$" }
+    },
     "database_env_owners": {
       "description": "Database URL env var prefix -> owning catalogue service (ADR-006 D6). Bare DATABASE_URL is unowned and never decides.",
       "type": "object",

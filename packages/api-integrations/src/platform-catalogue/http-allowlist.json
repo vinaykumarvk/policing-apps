@@ -1,26 +1,99 @@
 {
   "catalogue": "adr006.http-allowlist",
-  "notes": "ADR-006 P0-05: the only process.env *_API_URL / *_BASE_URL reads allowed in apps|packages|domains/**/src. service-to-service entries are temporary exemptions from event-first integration and expire when current_phase reaches expires_in_phase; external entries are egress to systems outside the platform. Enforced by scripts/check-platform-catalogue.mjs.",
-  "current_phase": 0,
+  "notes": "ADR-006 P0-05: the only process.env *_API_URL / *_BASE_URL reads allowed in apps|packages|domains/**/src. service-to-service entries are temporary exemptions from event-first integration and expire when current_phase reaches expires_in_phase; external entries are egress to systems outside the platform. Enforced by scripts/check-platform-catalogue.mjs. Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): current_phase 4, so the forensic->dopams exemption has expired (replaced by forensic.finding.v1). New kinds: delegated-command (a user's command executed one hop on the user's behalf with an on-behalf-of token, timeout and audit; ADR D5 note — the only service-to-service write allowed), identity (token issuer), intra-domain (a service's own sidecar). Phase 4 extends detection to config helpers (optUrl/need) and other *_URL names.",
+  "current_phase": 4,
   "entries": [
     {
+      "env": "ANALYTICS_URL",
+      "kind": "intra-domain",
+      "used_by": [
+        "apps/kavach-api/src/analytics/client.ts"
+      ],
+      "reason": "kavach-api calls its own analytics sidecar (services/analytics, deployable kavach-analytics, owned by kavach)."
+    },
+    {
+      "env": "CCTNS_ENDPOINT_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/dopams-api/src/connectors/cctns-adapter.ts"
+      ],
+      "reason": "DOPAMS CCTNS adapter (external CCTNS system, read)."
+    },
+    {
+      "env": "CCTNS_SIM_BASE_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/case-fir-api/src/",
+        "apps/kavach-api/src/worker.ts"
+      ],
+      "reason": "The CCTNS API (simulator of the external CCTNS system): case-fir polls its change feed (Phase 4, D-P4-2); the kavach worker reads FIR detail for the FIR consumer. A used_by entry ending in '/' covers every file under that directory."
+    },
+    {
       "env": "DOPAMS_API_URL",
-      "kind": "service-to-service",
-      "expires_in_phase": 4,
-      "used_by": ["apps/forensic-api/src/services/dopams-sync.ts"],
-      "reason": "forensic pushes findings to dopams over HTTP; replaced by topic forensic.finding.v1 (forensic -> dopams) in phase 4."
+      "kind": "delegated-command",
+      "used_by": [
+        "apps/kavach-api/src/config.ts"
+      ],
+      "guard": "FR-012 federated sign-off: delegation token exchanged at platform-api per officer and audience, one hop, 4000 ms timeout, no retry of a POST, audited by both apps",
+      "reason": "KAVACH officers sign off DOPAMS AI outputs (API-SIGN-001/002/003); reads list/get, writes POST /api/v1/ai-outputs/:id/signoff on the officer's behalf."
+    },
+    {
+      "env": "ECOURTS_ENDPOINT_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/dopams-api/src/connectors/ecourts-adapter.ts"
+      ],
+      "reason": "DOPAMS eCourts adapter (external court system, read)."
+    },
+    {
+      "env": "FORENSIC_API_URL",
+      "kind": "delegated-command",
+      "used_by": [
+        "apps/kavach-api/src/config.ts"
+      ],
+      "guard": "FR-012 federated sign-off: delegation token exchanged at platform-api per officer and audience, one hop, 4000 ms timeout, no retry of a POST, audited by both apps",
+      "reason": "KAVACH officers sign off Forensic AI outputs on their own behalf."
+    },
+    {
+      "env": "NDPS_ENDPOINT_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/dopams-api/src/connectors/ndps-adapter.ts"
+      ],
+      "reason": "DOPAMS NDPS adapter (external NDPS registry, read)."
     },
     {
       "env": "NIDAAN_API_URL",
       "kind": "external",
-      "used_by": ["apps/social-media-api/src/connectors/nidaan-connector.ts"],
+      "used_by": [
+        "apps/social-media-api/src/connectors/nidaan-connector.ts"
+      ],
       "reason": "NIDAAN is an external system reached by the social-media connector."
     },
     {
       "env": "OPENAI_BASE_URL",
       "kind": "external",
-      "used_by": ["apps/api/src/ai.ts"],
+      "used_by": [
+        "apps/api/src/ai.ts"
+      ],
       "reason": "External LLM provider endpoint; later routed through ai-gateway."
+    },
+    {
+      "env": "PLATFORM_API_URL",
+      "kind": "identity",
+      "used_by": [
+        "apps/kavach-api/src/config.ts"
+      ],
+      "reason": "Delegation-token exchange at the platform token issuer (POST /api/v1/platform/delegation-tokens)."
+    },
+    {
+      "env": "SOCIAL_MEDIA_API_URL",
+      "kind": "delegated-command",
+      "used_by": [
+        "apps/kavach-api/src/config.ts"
+      ],
+      "guard": "FR-012 federated sign-off: delegation token exchanged at platform-api per officer and audience, one hop, 4000 ms timeout, no retry of a POST, audited by both apps",
+      "reason": "KAVACH officers sign off Social Media AI outputs on their own behalf."
     }
   ]
 }

@@ -88,6 +88,8 @@ Rule of thumb: aim for about 8 to 12 deployable units. Services are not split be
 - **Transactional outbox** for every producer. The domain write and the outbox row commit together, and a relay publishes them. No service publishes from inside a request without the outbox.
 - **Versioned event contracts** live in one package (`packages/api-integrations`, which already exports `FIR_TOPIC` and `validateFirEvent`) with a schema registry. A breaking change gets a new `.vN` topic.
 - **Synchronous HTTP only for reads** that need a fresh answer (for example, "resolve this entity id"). Synchronous calls never chain more than one hop, and always carry a timeout and a fallback.
+- **Delegated user commands** (amendment 2026-12-11, Phase 4): the one allowed synchronous write between services is a user's own command executed one hop on the user's behalf with an on-behalf-of token, a timeout, no retry of the write, and audit in both services — today only the KAVACH federated AI sign-off (FR-012). Each such call is registered in `http-allowlist.json` as kind `delegated-command`.
+- **Transport** (amendment 2026-12-11, Phase 4): the outbox relay and the consumer base sit behind one transport interface. Cloud deployments use **Google Pub/Sub** (one Pub/Sub topic per catalogue topic plus `<topic>.dlq`, push subscriptions to the consuming service); local, CI and on-prem deployments use **Kafka**. The event envelope, keys and idempotency rules are identical on both; ordering per key uses Pub/Sub ordering keys.
 - Initial event catalogue:
 
 | Topic | Producer | Typical consumers |
@@ -124,7 +126,7 @@ The monorepo is not a requirement. IQW and Knowledge may stay in their own repos
 | 1 | **Single sign-on.** Every domain accepts only platform tokens; local login and session code is removed | No `/login` route outside `platform-api`; per-app session tables dropped. *Status: Done (in-repo domains), 2026-12-09, see [exit report](../spec/adr006-p1/exit-report.md).* |
 | 2 | **One URL.** Gateway in front; domain UIs mounted inside `platform-web` | An officer reaches every domain without a second sign-in or a second host. *Status: Done (in-repo domains), 2026-12-10, see [exit report](../spec/adr006-p2/exit-report.md).* |
 | 3 | **Chassis.** Duplicated plumbing moves into `api-core` | Zero copies of the five files listed in D7 in `apps/*-api/src`. *Status: Done, 2026-12-10; live in production 2026-12-11 (see [exit report](../spec/adr006-p3/exit-report.md) and the deploy record addendum 2026-12-10/11).* |
-| 4 | **Event backbone.** Case/FIR service owns CCTNS ingestion; outbox in every producer; `dopams-sync.ts` replaced by `forensic.finding.v1` | No service-to-service HTTP writes remain |
+| 4 | **Event backbone.** Case/FIR service owns CCTNS ingestion; outbox in every producer; `dopams-sync.ts` replaced by `forensic.finding.v1` | No service-to-service HTTP writes remain other than registered delegated commands (D5 amendment 2026-12-11) |
 | 5 | **Entity Registry and Case360 read model** | Case360 served from events; one person id resolvable across ≥ 3 domains |
 | 6 | **IQW and Knowledge join** under the same contracts | Contract tests green in both external repos. *Note (phase 1): IQW and Knowledge adopt the platform access-token contract (`at+jwt`, audiences `iqw` / `knowledge`) here.* |
 | 7 | **Operations.** Per-service CI/CD, end-to-end tracing across gateway and events, mTLS between services, the same manifests for Cloud Run now and on-prem Kubernetes later | One trace follows a request from the shell to a Kafka consumer |

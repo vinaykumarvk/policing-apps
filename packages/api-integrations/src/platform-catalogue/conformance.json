@@ -6,7 +6,8 @@
     "Amendment 1.1.0 (ADR-006 Phase 1, operator decision 2026-12-09, B-P1-08-1): authz-verifier-import also accepts authz verifyAccessToken, or api-core createPlatformTokenAuth when api-core calls authz verifyAccessToken; authz-verifier-pinned reads the access-token verifier (EdDSA only, kid required, typ at+jwt) and the delegation verifier's typ: DELEGATION_TOKEN_TYP, replacing the expectedTyp marker removed with the launch token in P1-07.",
     "Phase 0 is REPORT mode: the baseline (docs/spec/adr006-p0/conformance-baseline.json) records today's gaps and nothing fails on them. From hard_gate_phase onward a later phase turns the requirement into a CI gate.",
     "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners.",
-    "Amendment 1.2.0 (ADR-006 Phase 3 chassis, operator decision 2026-12-10, D-P3-2/D-P3-3): authz-verifier-import also accepts api-core registerPlatformAuth when platform-token-auth.ts defines it over createPlatformTokenAuth and verifies with authz verifyAccessToken; health-routes also accepts api-core registerHealthRoutes (imported and called by the service, or called by createApp) when packages/api-core/src/routes/health-routes.ts registers GET /health and GET /ready. Earlier evidence forms stay valid."
+    "Amendment 1.2.0 (ADR-006 Phase 3 chassis, operator decision 2026-12-10, D-P3-2/D-P3-3): authz-verifier-import also accepts api-core registerPlatformAuth when platform-token-auth.ts defines it over createPlatformTokenAuth and verifies with authz verifyAccessToken; health-routes also accepts api-core registerHealthRoutes (imported and called by the service, or called by createApp) when packages/api-core/src/routes/health-routes.ts registers GET /health and GET /ready. Earlier evidence forms stay valid.",
+    "Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): database_env_external lists the database URL prefixes of the external CCTNS system (the read-only query replica used by the KAVACH FR-004 query service, and the simulator's own databases, a test double of that system). CCTNS_ stays owned by case-fir for its own state; the longest prefix decides, and an external prefix never counts as a foreign database."
   ],
   "results": {
     "pass": "The rule found positive evidence that the service meets the requirement.",
@@ -23,6 +24,7 @@
     "extensions": [".ts", ".mts", ".js", ".mjs", ".sql"],
     "exclude_pattern": "(^|/)(__tests__|__fixtures__|node_modules|dist|testing)(/|$)|\\.(test|spec)\\.[a-z]+$|(^|/)test-[^/]*$"
   },
+  "database_env_external": ["CCTNS_QUERY_", "CCTNS_SIM_", "CCTNS_TRUTH_"],
   "database_env_owners": {
     "ANALYTICS_": "kavach",
     "CCTNS_": "case-fir",

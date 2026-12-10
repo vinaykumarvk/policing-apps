@@ -79,9 +79,9 @@ test("default REPORT mode exits 0 despite known gaps", () => {
   const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /REPORT mode/);
-  // A gap still open after Phase 1 (kavach reads the case-fir CCTNS database until phase 4); the CF-NO-LOCAL-LOGIN gap
-  // this used to show is closed by the P1-09 drops.
-  assert.match(r.stdout, /FAIL kavach CF-NO-CROSS-DB/);
+  // Gaps still open (Phase 4 event envelope / audit producers); the CF-NO-LOCAL-LOGIN gap this used to show is closed
+  // by the P1-09 drops, and kavach's CCTNS query replica is external since catalogue amendment 1.3.0.
+  assert.match(r.stdout, /FAIL \S+ CF-(EVENT-ENVELOPE|AUDIT)/);
   assert.doesNotMatch(r.stdout, /FAIL \S+ CF-NO-LOCAL-LOGIN/);
 });
 
@@ -234,16 +234,19 @@ test("fixture: a domain on api-core createPlatformTokenAuth passes CF-TOKEN only
   }
 });
 
-test("fixture: foreign database env fails CF-NO-CROSS-DB, own-only passes, bare DATABASE_URL is unknown", () => {
-  const foreign = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = [process.env.KAVACH_DATABASE_URL, process.env.CCTNS_QUERY_DATABASE_URL];\n" });
+test("fixture: foreign database env fails CF-NO-CROSS-DB, own-only passes, bare DATABASE_URL is unknown, external prefix never decides", () => {
+  // CCTNS_ is owned by case-fir; CCTNS_QUERY_ is an external replica (amendment 1.3.0) and the longest prefix wins.
+  const foreign = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = [process.env.KAVACH_DATABASE_URL, process.env.CCTNS_DATABASE_URL];\n" });
+  const external = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = [process.env.KAVACH_DATABASE_URL, process.env.CCTNS_QUERY_DATABASE_URL];\n" });
   const own = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = process.env.KAVACH_DATABASE_URL;\n" });
   const bare = fixtureTree({ "apps/kavach-api/src/config.ts": "export const u = process.env.DATABASE_URL;\n" });
   try {
     assert.equal(row(baselineOf(foreign), "kavach").results["CF-NO-CROSS-DB"], "fail");
     assert.equal(row(baselineOf(own), "kavach").results["CF-NO-CROSS-DB"], "pass");
     assert.equal(row(baselineOf(bare), "kavach").results["CF-NO-CROSS-DB"], "unknown");
+    assert.equal(row(baselineOf(external), "kavach").results["CF-NO-CROSS-DB"], "pass");
   } finally {
-    for (const d of [foreign, own, bare]) rmSync(d, { recursive: true, force: true });
+    for (const d of [foreign, external, own, bare]) rmSync(d, { recursive: true, force: true });
   }
 });
 

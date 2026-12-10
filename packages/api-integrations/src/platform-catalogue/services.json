@@ -93,6 +93,7 @@
         "kind": "repo-path",
         "ref": "packages/case-core",
         "refs": [
+          "apps/case-fir-api",
           "packages/api-integrations/src/connectors/cctns-connector.ts",
           "packages/api-integrations/src/connectors/cctns-poller.ts"
         ]
@@ -100,7 +101,7 @@
       "language": "ts",
       "deployable_unit": "core-records",
       "introduced_in_phase": 4,
-      "notes": "Single CCTNS ingestion point; publishes cctns.fir.v1. Takes the CCTNS connector and poller out of kavach-api."
+      "notes": "Single CCTNS ingestion point; publishes cctns.fir.v1 through its outbox. Takes the CCTNS connector and poller out of kavach-api. Backend apps/case-fir-api (amendment 1.3.0, ADR-006 Phase 4)."
     },
     {
       "id": "entity-registry",

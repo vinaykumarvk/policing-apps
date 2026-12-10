@@ -4,6 +4,7 @@
   "notes": [
     "ADR-006 D5 initial event catalogue. Producers and consumers are services.json ids; schema_ref is relative to platform-catalogue/.",
     "envelope platform: the event is a platform.event-envelope.v1 whose data validates against schema_ref and whose schema equals the topic. envelope legacy: the event is validated by schema_ref as a whole (no envelope) until migrate_in_phase.",
+    "Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): cctns.fir.v1 moves onto the platform envelope (data = the thin FIR notification, envelope event_key = <fir_id>:<record_version>); forensic.finding.v1 payload re-cut to the forensic data model (case-level findings; analysis_job_id/evidence_id were never produced). Cloud transport is Google Pub/Sub (topic and <topic>.dlq as Pub/Sub topics), Kafka locally and on-prem; the envelope and keys are identical on both.",
     "key: dotted path of the field used as the Kafka message key (partition and per-key ordering). Every topic has a DLQ named <topic>.dlq (D5).",
     "Payloads are minimal and id-based: they carry ids, classification and enum fields only; consumers fetch detail from the owning service (D6)."
   ],
@@ -15,13 +16,12 @@
   "topics": [
     {
       "topic": "cctns.fir.v1",
-      "description": "Thin change notification for one committed FIR version (existing KAVACH connector event).",
+      "description": "Thin change notification for one committed FIR version, published by case-fir through its outbox on the platform envelope (amendment 1.3.0, ADR-006 Phase 4).",
       "producers": ["case-fir"],
       "consumers": ["dopams", "entity-registry", "kavach", "read-models", "search"],
-      "schema_ref": "../connectors/schemas/cctns.fir.v1.json",
-      "envelope": "legacy",
-      "migrate_in_phase": 4,
-      "key": "event_key",
+      "schema_ref": "schemas/topics/cctns.fir.v1.json",
+      "envelope": "platform",
+      "key": "data.fir_id",
       "retention": "replay",
       "dlq": "cctns.fir.v1.dlq"
     },

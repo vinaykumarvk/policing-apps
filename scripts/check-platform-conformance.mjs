@@ -227,7 +227,9 @@ function evaluate(cond, svc, ctx) {
       return { ok: hits.length > 0, evidence: hits.length ? [`${CAT}/events.json producers of ${hits.sort().join(", ")}`] : [] };
     }
     case "database_env": {
-      const owners = Object.entries(ctx.conf.database_env_owners).sort((a, b) => b[0].length - a[0].length);
+      // Amendment 1.3.0: external prefixes (owner null) compete on length with the owners and never decide.
+      const owners = [...Object.entries(ctx.conf.database_env_owners), ...(ctx.conf.database_env_external ?? []).map((p) => [p, null])]
+        .sort((a, b) => b[0].length - a[0].length);
       const own = [], foreign = [];
       for (const f of svc.files) {
         if (!f.rel.startsWith("src/")) continue;

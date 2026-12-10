@@ -103,6 +103,10 @@ const KAFKA_LIKE = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/; // dotted lowercase: a kaf
 const ENV_ACCESS = /process\.env(?:\.([A-Za-z0-9_]+)|\[\s*['"`]([A-Za-z0-9_]+)['"`]\s*\])/g;
 const ENV_DESTRUCT = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*process\.env\b/g;
 const HTTP_ENV = /_(?:API|BASE)_URL$/;
+// Allowlist kinds. external: egress outside the platform. service-to-service: temporary event-first exemption (expires).
+// Amendment 1.3.0 (ADR-006 Phase 4): delegated-command = a user's command executed one hop on the user's behalf with an
+// on-behalf-of token (ADR D5 note); identity = calls to the token issuer; intra-domain = a service's own sidecar.
+export const ALLOWLIST_KINDS = ["external", "service-to-service", "delegated-command", "identity", "intra-domain"];
 
 /** Topic literals and *_API_URL / *_BASE_URL env reads in one file's text. */
 export function scanText(text) {
@@ -143,8 +147,11 @@ function loadCatalogue(root) {
   if (!Array.isArray(allowlist.entries)) throw new InputError(`${ALLOWLIST_PATH} has no entries[]`);
   if (!Number.isInteger(allowlist.current_phase)) throw new InputError(`${ALLOWLIST_PATH} has no integer current_phase`);
   for (const e of allowlist.entries) {
-    if (typeof e.env !== "string" || !["external", "service-to-service"].includes(e.kind)) {
-      throw new InputError(`${ALLOWLIST_PATH}: entry ${JSON.stringify(e)} needs env and kind external|service-to-service`);
+    if (typeof e.env !== "string" || !ALLOWLIST_KINDS.includes(e.kind)) {
+      throw new InputError(`${ALLOWLIST_PATH}: entry ${JSON.stringify(e)} needs env and kind ${ALLOWLIST_KINDS.join("|")}`);
+    }
+    if (e.kind === "delegated-command" && !(typeof e.guard === "string" && e.guard.length >= 10)) {
+      throw new InputError(`${ALLOWLIST_PATH}: delegated-command entry ${e.env} needs a guard (on-behalf-of token, one hop, timeout)`);
     }
     if (e.kind === "service-to-service" && !Number.isInteger(e.expires_in_phase)) {
       throw new InputError(`${ALLOWLIST_PATH}: service-to-service entry ${e.env} needs integer expires_in_phase`);
