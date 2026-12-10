@@ -15,7 +15,7 @@ import {
 
 /**
  * Same-origin API base `/api/kavach` (ADR-006 D-P2-5): the edge forwards /api/kavach/* to kavach-api's /api/*, where
- * the pp_at_kavach cookie (Path=/api/kavach/) is sent. `/kavach/api` is only a deprecated edge alias.
+ * the pp_at_kavach cookie (Path=/api/kavach/) is sent. The old `/kavach/api` edge alias is retired (404).
  */
 export const API_BASE = "/api/kavach";
 /** The platform shell (same origin, `/`). */

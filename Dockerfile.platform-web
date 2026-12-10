@@ -32,7 +32,7 @@ COPY --from=build /app/apps/platform-web/dist/ /usr/share/nginx/html/
 
 # The one-URL edge (ADR-006 Phase 2, D-P2-1/D-P2-2): deploy/edge/render-edge.sh renders nginx.platform.conf plus one
 # deploy/edge/domain-routes.conf.template block per domain whose <D>_UI_HOST and <D>_API_HOST are both set
-# (DOPAMS_*, FORENSIC_*, SOCIAL_MEDIA_*, KAVACH_*; kavach adds /tiles/ and the /kavach/api/ alias), then runs nginx.
+# (DOPAMS_*, FORENSIC_*, SOCIAL_MEDIA_*, KAVACH_*; kavach adds /tiles/; the retired /kavach/api/ alias answers 404), then runs nginx.
 COPY nginx.platform.conf /etc/nginx/edge/nginx.platform.conf.template
 COPY deploy/edge/ /etc/nginx/edge/
 
