@@ -384,3 +384,38 @@ Rollback now: code may go back only to the step-3 cutover revisions above (they 
 anything older needs the step-5 backup restored first. Pre-cutover revisions: platform-api-00014-fim,
 platform-web-00011-rer, dopams-api-00042-9vw, forensic-api-00021-9zq, social-media-api-00026-bfz,
 kavach-api-00001-c4s, dopams-ui-00017-hoy, forensic-ui-00006-sir, social-media-ui-00009-bet, kavach-ui-00001-mn8.
+
+## Addendum 2026-12-10/11 — ADR-006 Phase 2 (one URL) cutover and Phase 3 (chassis) redeploy, one window
+
+Operator approval: the repository owner asked on 2026-12-10 to "switch Phase 2 over in production, then redeploy for
+Phase 3". Runbooks: `docs/spec/adr006-p2/deploy-runbook.md` (steps 1–3) and `docs/spec/adr006-p3/deploy-runbook.md`
+("same window" path, 0.1): every image built once from main `03f1cd5` (contains the Phase 2 merge and hotfix
+`3617062`), so platform-api and the four domain APIs went straight to the Phase 3 images (Phase 2 step 4 folded in).
+Every revision was deployed `--no-traffic --tag`, checked on its tag URL, then given traffic. Config changed only with
+`--update-env-vars` / `--remove-env-vars`. KAVACH basemap `ap.pmtiles` copied from the local kavach deploy worktree
+(sha256 matches the pinned `.sha256`; served 206 on the tag).
+
+| Step | New revision | Change | Checks |
+|---|---|---|---|
+| 1 edge | platform-web-00016-tuq | `<D>_UI_HOST`/`<D>_API_HOST` for dopams, forensic, social-media (kavach unchanged), `EDGE_CLIENT_IP_FROM=xff-last` | `render-edge: … domains routed: dopams forensic social-media kavach`; `/api/<aud>/v1/auth/me` 401 TOKEN_MISSING (edge) and TOKEN_INVALID with a bearer (API) for all four; `/api/nope` 404 NOT_FOUND; `/kavach/api/` alias 401; HSTS, nosniff, client X-Request-Id overwritten |
+| 2 UIs | dopams-ui-00022-vew, forensic-ui-00011-gel, social-media-ui-00014-hih, kavach-ui-00004-vuh | `PLATFORM_EDGE_ORIGIN` added, `API_UPSTREAM` removed (kavach-ui image only) | tag without edge header 301 → mount; with header 200; `/api` 404; bundles reference `/api/<aud>`, no old hosts; `/dopams/ /forensic/ /social/ /kavach/` 200 on the edge; police-dopams / -forensic / -smmt 301 to the mounts |
+| 3 platform-api | platform-api-00019-jax | `PLATFORM_COOKIE_DOMAIN` removed; `PLATFORM_LAUNCH_TARGETS` = iqw + knowledge only | no `Applied:` line; `[SEED] hierarchy: 1374 nodes`, `app_registry: 7`; no "ignored" warnings; health 200, `/apps` 401, JWKS public only (kid plat-20261208) |
+| 4 dopams-api | dopams-api-00049-wap | image only | `[MIGRATE] Done. Processed 0 migration(s).` (+ `Re-applied: grants.sql`, same as the previous revision's log); health/ready 200; 401 TOKEN_MISSING / TOKEN_INVALID; X-Request-Id echoed, invalid id replaced |
+| 5 forensic-api | forensic-api-00028-vey | image only | as dopams |
+| 6 social-media-api | social-media-api-00033-vip | image only | as dopams |
+| 7 kavach-api | kavach-api-00006-rir | migrations from the operator machine as `kavach_migrator` (api-core driver): 2 allow-list skips, `Re-applied: grants.sql`, `Done. Applied 0 new migration(s).`; then image only (command override `node apps/kavach-api/dist/src/index.js` kept) | health 200, ready 200 (db, cctns_query_db up); 401s; request id echoed |
+
+After the switch: no ERROR entries from the five APIs in the 30 minutes after; the edge's `x-request-id` for a
+dopams call appears as `jsonPayload.reqId` in the dopams-api-00049-wap log (D-P2-7 end to end).
+
+Rollback targets (pre-window, serving 100 %): platform-web-00014-diy, dopams-ui-00020-jof, forensic-ui-00009-zay,
+social-media-ui-00012-vid, kavach-ui-00002-gih, platform-api-00017-waz, dopams-api-00045-9sk, forensic-api-00024-bnq,
+social-media-api-00029-zwm, kavach-api-00004-hin. Order for a full rollback: APIs and platform-api any order, then the
+UIs, then platform-web last (the old edge has no `/api/<aud>/` routes).
+
+Open:
+- **Browser acceptance (Phase 2 runbook step 5) not yet done**: sign in once at the edge, open the four tiles, check
+  cookies are `Path=/api/<aud>/` host-only, sign out. This is also the first real sign-in since the Phase 1 cutover.
+- `PLATFORM_APP_ORIGINS` does not list the IQW / Knowledge origins (already so before this window), so an absolute
+  `return_to` from those apps is refused; follow-ups in the Phase 2 runbook section 6 (alias removal, origin trims,
+  old host mappings, policing-deploy skill update) remain.
