@@ -64,6 +64,13 @@ contains "/domains/social-media" "$NGINX_FILE"
 contains "/domains/knowledge" "$NGINX_FILE"
 contains "/domains/iqw" "$NGINX_FILE"
 contains "PLATFORM_ROUTE_BLOCKED" "$NGINX_FILE"
+for mount in /dopams/ /forensic/ /social/ /kavach/ /api/dopams/ /api/forensic/ /api/social-media/ /api/kavach/; do
+  contains "location[^{]*${mount}" "$NGINX_FILE"
+done
+if grep -Eq 'set \$[a-z_]*pilot_claim|X-Platform-Smoke-Persona' "$NGINX_FILE"; then
+  fail "$NGINX_FILE still synthesises pilot claims"
+fi
+ok "$NGINX_FILE synthesises no claims"
 contains "Knowledge routes are exposed|knowledge.*routes" "$NGINX_FILE"
 
 contains "proxy_pass[[:space:]]+http://knowledge_api" "$NGINX_FILE"
@@ -76,65 +83,16 @@ ok "Knowledge service is active in compose profile"
 if curl -k -fsS --max-time 2 "${BASE_URL}/health" >/tmp/platform-smoke-health.json 2>/dev/null; then
   ok "live proxy reachable at $BASE_URL"
   expect_code "/api/v1/platform/health" "200"
-  expect_code "/api/v1/platform/apps?limit=100" "200"
-  python3 - <<'PY'
-import json
-from pathlib import Path
-
-body = json.loads(Path("/tmp/platform-smoke-body.json").read_text())
-apps = {entry["id"]: entry for entry in body["apps"]}
-assert apps["dopams"]["launch_url"] == "/domains/dopams"
-assert apps["iqw"]["launch_url"] == "/domains/iqw"
-assert apps["forensic"]["state"] == "pilot"
-assert apps["forensic"]["platform_claim_gate"]["status"] == "passed"
-assert apps["social-media"]["state"] == "pilot"
-assert apps["social-media"]["platform_claim_gate"]["status"] == "passed"
-assert "launch_url" not in apps["social-media"], "default pilot claim should not launch social-media"
-assert apps["knowledge"]["state"] == "pilot"
-assert apps["knowledge"]["platform_claim_gate"]["status"] == "passed"
-assert "launch_url" not in apps["knowledge"], "default pilot claim should not launch knowledge"
-PY
-  ok "platform registry exposes default DOPAMS/IQW launch URLs and Forensic/Social Media pilot gate state"
-  curl -k -fsS --max-time 2 -H "X-Platform-Smoke-Persona: forensic" \
-    "${BASE_URL}/api/v1/platform/apps?limit=100" >/tmp/platform-smoke-forensic-apps.json
-  python3 - <<'PY'
-import json
-from pathlib import Path
-
-body = json.loads(Path("/tmp/platform-smoke-forensic-apps.json").read_text())
-apps = {entry["id"]: entry for entry in body["apps"]}
-assert apps["forensic"]["launch_url"] == "/domains/forensic"
-assert "launch_url" not in apps["social-media"], "forensic claim should not launch social-media"
-assert "launch_url" not in apps["knowledge"], "forensic claim should not launch knowledge"
-PY
-  ok "forensic analyst registry exposes Forensic launch URL"
-  curl -k -fsS --max-time 2 -H "X-Platform-Smoke-Persona: analyst" \
-    "${BASE_URL}/api/v1/platform/apps?limit=100" >/tmp/platform-smoke-analyst-apps.json
-  python3 - <<'PY'
-import json
-from pathlib import Path
-
-body = json.loads(Path("/tmp/platform-smoke-analyst-apps.json").read_text())
-apps = {entry["id"]: entry for entry in body["apps"]}
-assert apps["social-media"]["launch_url"] == "/domains/social-media"
-assert apps["social-media"]["platform_claim_gate"]["evidence_ref"] == "P14-social-media-platform-auth-adapter"
-assert "launch_url" not in apps["knowledge"], "analyst claim should not launch knowledge"
-PY
-  ok "analyst registry exposes Social Media launch URL"
-  curl -k -fsS --max-time 2 -H "X-Platform-Smoke-Persona: knowledge" \
-    "${BASE_URL}/api/v1/platform/apps?limit=100" >/tmp/platform-smoke-knowledge-apps.json
-  python3 - <<'PY'
-import json
-from pathlib import Path
-
-body = json.loads(Path("/tmp/platform-smoke-knowledge-apps.json").read_text())
-apps = {entry["id"]: entry for entry in body["apps"]}
-assert apps["knowledge"]["launch_url"] == "/domains/knowledge"
-assert apps["knowledge"]["platform_claim_gate"]["evidence_ref"] == "P15-knowledge-platform-auth-adapter"
-assert "launch_url" not in apps["forensic"], "knowledge claim should not launch forensic"
-assert "launch_url" not in apps["social-media"], "knowledge claim should not launch social-media"
-PY
-  ok "knowledge persona registry exposes Knowledge launch URL"
+  # ADR-006 P2-02: the local edge no longer injects synthetic claims, so the claim-driven registry checks (default
+  # pilot claim and the X-Platform-Smoke-Persona personas) are retired; identity comes only from the platform session
+  # (platform-api already drops client claim headers). Probe the one-URL edge rules instead.
+  expect_code "/dopams" "301"
+  expect_code "/api/dopams/v1/health" "401"
+  grep -q '"TOKEN_MISSING"' /tmp/platform-smoke-body.json || fail "/api/dopams/ without token is not TOKEN_MISSING"
+  ok "edge answers TOKEN_MISSING for /api/dopams/ without a token"
+  expect_code "/api/no-such-domain/v1/x" "404"
+  grep -q '"NOT_FOUND"' /tmp/platform-smoke-body.json || fail "unknown /api/<x>/ is not NOT_FOUND JSON"
+  ok "edge answers NOT_FOUND JSON for unknown API prefixes"
   expect_code "/domains/dopams/health" "200"
   expect_code "/domains/iqw/health" "200"
   expect_code "/domains/forensic/health" "200"

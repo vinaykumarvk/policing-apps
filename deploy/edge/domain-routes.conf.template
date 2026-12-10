@@ -1,0 +1,18 @@
+# ---- domain ${D_AUD}: UI /${D_MOUNT}/ -> ${D_UI_HOST}, API /api/${D_AUD}/ -> ${D_API_HOST} /api/ (D-P2-1) ----
+location = /${D_MOUNT} { return 301 /${D_MOUNT}/; }
+
+location /${D_MOUNT}/ {
+    include /etc/nginx/edge/upstream-proxy.inc;
+    include /etc/nginx/edge/edge-headers.inc;
+    proxy_set_header X-Platform-Edge "1";
+    proxy_set_header Host ${D_UI_HOST};
+    proxy_pass ${EDGE_UPSTREAM_SCHEME}://${D_UI_HOST};
+}
+
+location /api/${D_AUD}/ {
+    include /etc/nginx/edge/api-proxy.inc;
+    default_type application/json;
+    if (${D_TOK} = 0) { return 401 '{"error":{"code":"TOKEN_MISSING"}}'; }
+    proxy_set_header Host ${D_API_HOST};
+    proxy_pass ${EDGE_UPSTREAM_SCHEME}://${D_API_HOST}/api/;
+}
