@@ -1,0 +1,16 @@
+-- One-URL local stack (P2-06): one throwaway Postgres, one database per service. Run once by the postgres image's
+-- init phase (docker-entrypoint-initdb.d) on an empty volume. Each service's own migrate command builds its schema.
+CREATE DATABASE platform;
+CREATE DATABASE dopams;
+CREATE DATABASE forensic;
+CREATE DATABASE social_media;
+CREATE DATABASE kavach;
+
+-- kavach: the extensions and schemas the DBA creates before the first migrate (as in
+-- apps/kavach-api/src/__tests__/db-env.ts provisionEmptyKavachDb and deploy/db-roles/bootstrap.sql).
+\connect kavach
+CREATE EXTENSION IF NOT EXISTS ltree;
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE SCHEMA IF NOT EXISTS kavach;
+CREATE SCHEMA IF NOT EXISTS analytics;
