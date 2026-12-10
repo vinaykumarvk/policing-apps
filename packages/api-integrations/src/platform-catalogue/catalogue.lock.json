@@ -1,9 +1,9 @@
 {
-  "catalogue_version": "1.2.0",
+  "catalogue_version": "1.2.1",
   "files": {
     "conformance.json": "13bf65636c646b8766655a1d12be516a1284a843f5ad3f4042e2b1757712869f",
     "events.json": "769cd31463f6f776bad6a47c7cccd2eb909d483ec67335ff49bd2f0533767c49",
     "http-allowlist.json": "7e8d9eef71ef33cec1b6c1c1a748915084ba5a330422a7167dc691e985106c93",
-    "services.json": "ac380fcc48abc6265c35caea548725d4948f6d0dd877ae71b8f118096adad1cb"
+    "services.json": "225e569e49ca51d963ee0a27a1eae586a0fb0f2aef1aa33e1adb6b9c64faf191"
   }
 }

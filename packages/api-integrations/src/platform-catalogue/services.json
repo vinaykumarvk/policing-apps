@@ -52,16 +52,16 @@
         "kind": "repo-path",
         "ref": "packages/ai-signoff",
         "refs": [
-          "apps/dopams-api/src/ai-signoff-registry.ts",
-          "apps/forensic-api/src/ai-signoff-registry.ts",
-          "apps/social-media-api/src/ai-signoff-registry.ts",
+          "apps/dopams-api/src/ai-signoff-handlers.ts",
+          "apps/forensic-api/src/ai-signoff-handlers.ts",
+          "apps/social-media-api/src/ai-signoff-handlers.ts",
           "packages/nl-assistant"
         ]
       },
       "language": "ts",
       "deployable_unit": "ai-gateway",
       "introduced_in_phase": 3,
-      "notes": "Folds the shared ai-signoff and nl-assistant packages and the per-app sign-off registries (diverged copies, D7)."
+      "notes": "Folds the shared ai-signoff and nl-assistant packages and the per-app sign-off table handlers (plumbing moved into packages/ai-signoff in ADR-006 Phase 3)."
     },
     {
       "id": "notifications",
