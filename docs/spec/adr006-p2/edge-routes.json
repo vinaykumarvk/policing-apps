@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "source": "docs/spec/adr006-p2/decisions.md D-P2-1 (mount table) and D-P2-2 (edge rules)",
+  "edge_host_env": "PLATFORM_API_HOST",
+  "edge_hosts": {
+    "production": "police-case-history.adssoftek.com",
+    "local": "https://localhost:8443"
+  },
+  "mounts": [
+    {
+      "audience": "dopams",
+      "ui_mount": "/dopams/",
+      "api_prefix": "/api/dopams/",
+      "upstream_api_path": "/api/",
+      "ui_host_env": "DOPAMS_UI_HOST",
+      "api_host_env": "DOPAMS_API_HOST",
+      "launch_slug": "dopams",
+      "token_cookie": "pp_at_dopams"
+    },
+    {
+      "audience": "forensic",
+      "ui_mount": "/forensic/",
+      "api_prefix": "/api/forensic/",
+      "upstream_api_path": "/api/",
+      "ui_host_env": "FORENSIC_UI_HOST",
+      "api_host_env": "FORENSIC_API_HOST",
+      "launch_slug": "forensic",
+      "token_cookie": "pp_at_forensic"
+    },
+    {
+      "audience": "social-media",
+      "ui_mount": "/social/",
+      "api_prefix": "/api/social-media/",
+      "upstream_api_path": "/api/",
+      "ui_host_env": "SOCIAL_MEDIA_UI_HOST",
+      "api_host_env": "SOCIAL_MEDIA_API_HOST",
+      "launch_slug": "social-media",
+      "token_cookie": "pp_at_social-media"
+    },
+    {
+      "audience": "kavach",
+      "ui_mount": "/kavach/",
+      "api_prefix": "/api/kavach/",
+      "upstream_api_path": "/api/",
+      "ui_host_env": "KAVACH_UI_HOST",
+      "api_host_env": "KAVACH_API_HOST",
+      "launch_slug": "kavach",
+      "token_cookie": "pp_at_kavach"
+    }
+  ],
+  "platform": [
+    { "path": "/api/v1/platform/", "upstream_env": "PLATFORM_API_HOST" },
+    { "path": "/domains/", "upstream_env": "PLATFORM_API_HOST" },
+    { "path": "/tiles/", "upstream_env": "KAVACH_UI_HOST" }
+  ],
+  "aliases": [
+    {
+      "path": "/kavach/api/",
+      "audience": "kavach",
+      "upstream_api_path": "/api/",
+      "deprecated": true,
+      "remove_after": "first release after the Phase 2 cutover (D-P2-8)"
+    }
+  ]
+}
