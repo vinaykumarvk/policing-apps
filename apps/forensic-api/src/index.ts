@@ -34,6 +34,8 @@ async function main() {
       const { stopSlaScheduler } = await import("./sla-scheduler");
       stopSlaScheduler();
       if (expirySweep) await expirySweep.stop();
+      const { stopOutboxRelay } = await import("./services/event-relay");
+      await stopOutboxRelay();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -69,6 +71,10 @@ async function main() {
     const { startExpirySweep } = await import("@puda/ai-signoff");
     const { pool } = await import("./db");
     expirySweep = startExpirySweep(pool, { app: "forensic", log: app.log, onExpired: (n) => auditExpired(n) });
+
+    // ADR-006 D-P4-3: in-process outbox relay for forensic.finding.v1 (disabled, with a log line, when EVENT_TRANSPORT is unset)
+    const { startOutboxRelay } = await import("./services/event-relay");
+    startOutboxRelay({ pool });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

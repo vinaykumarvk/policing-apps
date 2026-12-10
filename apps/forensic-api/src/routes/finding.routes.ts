@@ -6,6 +6,7 @@ import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
 import { legacyDeps } from "../ai-signoff";
 import { FINDING_APPROVE_TRANSITIONS, FINDING_REJECT_TRANSITIONS } from "../ai-signoff-handlers";
+import { kickOutboxRelay } from "../services/event-relay";
 
 const requireFindingWrite = createRoleGuard(["FORENSIC_ANALYST", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 
@@ -106,6 +107,7 @@ export async function registerFindingRoutes(app: FastifyInstance): Promise<void>
         { decision: body.decision, basis: body.basis, ...(body.modifiedPayload !== undefined ? { modifiedPayload: body.modifiedPayload } : {}) },
         { transitionId: body.transitionId, ...(body.remarks !== undefined ? { remarks: body.remarks } : {}) },
       );
+      kickOutboxRelay(); // ADR-006 D-P4-3: publish a forensic.finding.v1 the committed sign-off enqueued
       return sendOutcome(reply, outcome);
     }
     try {
@@ -118,6 +120,7 @@ export async function registerFindingRoutes(app: FastifyInstance): Promise<void>
       if (!result.success) {
         return sendError(reply, 409, result.error || "TRANSITION_FAILED", "Finding transition failed");
       }
+      kickOutboxRelay();
       return { success: true, newStateId: result.newStateId };
     } catch (err: unknown) {
       request.log.error(err, "Failed to execute finding transition");

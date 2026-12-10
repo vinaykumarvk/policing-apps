@@ -13,6 +13,7 @@ async function main() {
   const { startupRegistryCheck, auditExpired } = await import("./ai-signoff");
   await startupRegistryCheck();
   let sweep: { stop(): Promise<void> } | null = null;
+  let findingRunner: { stop(): Promise<void> } | null = null;
   const port = Number(process.env.PORT || process.env.DOPAMS_API_PORT || 8080);
   const host = process.env.DOPAMS_API_HOST || "0.0.0.0";
 
@@ -34,6 +35,7 @@ async function main() {
       const { stopSlaScheduler } = await import("./sla-scheduler");
       stopSlaScheduler();
       if (sweep) await sweep.stop();
+      if (findingRunner) await findingRunner.stop();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -68,6 +70,10 @@ async function main() {
     const { startExpirySweep } = await import("@puda/ai-signoff");
     const { pool } = await import("./db");
     sweep = startExpirySweep(pool, { app: "dopams", log: app.log, onExpired: auditExpired });
+
+    // ADR-006 D-P4-3: EVENT_TRANSPORT=kafka → forensic.finding.v1 consumer in this process (pubsub: push route in app.ts)
+    const { startForensicFindingKafkaRunner } = await import("./events/forensic-finding-consumer");
+    findingRunner = startForensicFindingKafkaRunner({ pool });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

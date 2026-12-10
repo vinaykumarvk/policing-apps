@@ -1,0 +1,5 @@
+-- public.event_outbox + public.event_consumed (ADR-006 D-P4-1 / D-P4-3): forensic.finding.v1 is enqueued here in the
+-- transaction that moves a finding to CONFIRMED / REVIEWED. The marker below is replaced by outboxDdl('public') from
+-- @puda/api-core when the migration runs (src/migration-manifest.ts), so the table definition exists in exactly one
+-- place. Idempotent (IF NOT EXISTS); runtime grants come from migrations-grants/grants.sql (all public tables).
+-- @outbox-ddl public

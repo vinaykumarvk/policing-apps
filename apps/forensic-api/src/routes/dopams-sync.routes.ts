@@ -1,7 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { send404, sendError } from "@puda/api-core";
-import { syncToDopams, retryFailedSyncs } from "../services/dopams-sync";
+import { syncToDopams, retryFailedSyncs, refreshSyncStatuses, requeueSyncEvent, SYNC_QUEUED } from "../services/dopams-sync";
+import { correlationIdFor } from "../services/finding-events";
 
 export async function registerDopamsSyncRoutes(app: FastifyInstance): Promise<void> {
   // POST /api/v1/dopams-sync/:caseId — Trigger sync to DOPAMS
@@ -31,7 +32,8 @@ export async function registerDopamsSyncRoutes(app: FastifyInstance): Promise<vo
         }
       }
 
-      const result = await syncToDopams(caseId, userId, idempotencyKey);
+      // ADR-006 D-P4-3: re-enqueues the case's publishable findings as forensic.finding.v1 (no HTTP push)
+      const result = await syncToDopams(caseId, userId, idempotencyKey, correlationIdFor(request.id));
       return { sync: result };
     } catch (err: unknown) {
       request.log.error(err, "Failed to trigger DOPAMS sync");
@@ -58,6 +60,8 @@ export async function registerDopamsSyncRoutes(app: FastifyInstance): Promise<vo
     const limit = Math.min(parseInt(rawLimit || "50", 10) || 50, 200);
     const offset = Math.max(parseInt(rawOffset || "0", 10) || 0, 0);
 
+    // status follows the outbox: QUEUED rows whose events are all published become SENT
+    await refreshSyncStatuses();
     const result = await query(
       `SELECT sync_event_id, case_id, sync_type, direction, status, retry_count,
               response_code, error_message, created_at,
@@ -86,11 +90,16 @@ export async function registerDopamsSyncRoutes(app: FastifyInstance): Promise<vo
         [eventId],
       );
       if (result.rows.length === 0) return send404(reply, "SYNC_NOT_FOUND", "Sync event not found");
-      if (result.rows[0].status !== "FAILED") {
-        return sendError(reply, 400, "NOT_RETRYABLE", "Only FAILED sync events can be retried");
+      await refreshSyncStatuses();
+      const current = await query(`SELECT status FROM dopams_sync_event WHERE sync_event_id = $1`, [eventId]);
+      const status = current.rows[0]?.status;
+      // FAILED: a sync from before the event backbone; QUEUED: its events are not all published yet
+      if (status !== "FAILED" && status !== SYNC_QUEUED) {
+        return sendError(reply, 400, "NOT_RETRYABLE", "Only FAILED or QUEUED sync events can be retried");
       }
+      if (!result.rows[0].case_id) return sendError(reply, 400, "NOT_RETRYABLE", "Only FAILED or QUEUED sync events can be retried");
 
-      const syncResult = await syncToDopams(result.rows[0].case_id, request.authUser!.userId);
+      const syncResult = await requeueSyncEvent(eventId, correlationIdFor(request.id));
       return { sync: syncResult };
     } catch (err: unknown) {
       request.log.error(err, "Failed to retry DOPAMS sync");

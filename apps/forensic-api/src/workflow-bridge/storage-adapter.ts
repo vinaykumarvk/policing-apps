@@ -9,6 +9,7 @@ import type { PoolClient } from "pg";
 import fs from "fs";
 import path from "path";
 import { parseAndValidateDefinition } from "@puda/workflow-engine";
+import { enqueueFindingEvent, PUBLISHABLE_FINDING_STATES } from "../services/finding-events";
 
 function getClient(txn: TransactionHandle): PoolClient {
   return txn.client as PoolClient;
@@ -69,5 +70,10 @@ export class ForensicStorageAdapter implements StorageAdapter {
       `UPDATE ${mapping.table} SET ${mapping.stateCol} = $1, row_version = $2, updated_at = NOW() WHERE ${mapping.idCol} = $3`,
       [newStateId, newRowVersion, entityRef.entityId]
     );
+    // ADR-006 D-P4-3: a finding entering CONFIRMED / REVIEWED enqueues forensic.finding.v1 in this same transaction
+    // (every finding transition — direct or through the sign-off registry — reaches the row here).
+    if (entityRef.entityType === "forensic_finding" && PUBLISHABLE_FINDING_STATES.includes(newStateId)) {
+      await enqueueFindingEvent(client, entityRef.entityId);
+    }
   }
 }

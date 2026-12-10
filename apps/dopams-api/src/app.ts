@@ -55,13 +55,24 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes, PLATFORM_PUBLIC_ROUTES, type EventTransport, type PushTokenVerifier } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
-import { query } from "./db";
+import { pool, query } from "./db";
+import { eventTransportKind, FINDING_PUSH_PATH, registerForensicFindingPush } from "./events/forensic-finding-consumer";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff";
 
 
-export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
+/** Event-runner overrides (tests): environment, push-token verifier and DLQ transport. */
+export interface DopamsEventOptions {
+  env?: NodeJS.ProcessEnv;
+  verifyToken?: PushTokenVerifier;
+  dlq?: EventTransport;
+}
+
+export async function buildApp(
+  logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true,
+  events: DopamsEventOptions = {},
+): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -226,7 +237,9 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   registerDopamsDelegationAuth(app);
   // ADR-006 D-P3-2: platform access tokens only (aud "dopams", pp_at_dopams cookie or Bearer); /health and /ready
   // public; D-P1-8 username-mapped actors. Sessions, refresh, logout and step-up live in platform-api.
-  registerPlatformAuth(app, { audience: "dopams", queryFn: query });
+  // ADR-006 D-P4-3 / R-P4-5: the Pub/Sub push route authenticates the push OIDC token itself (not a user token).
+  const pushPublic = eventTransportKind(events.env ?? process.env) === "pubsub" ? [FINDING_PUSH_PATH] : [];
+  registerPlatformAuth(app, { audience: "dopams", queryFn: query, ...(pushPublic.length ? { publicRoutes: [...PLATFORM_PUBLIC_ROUTES, ...pushPublic] } : {}) });
   registerDopamsPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -303,6 +316,10 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // Config governance routes (always available)
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });
   await registerConfigGovernanceRoutes(app);
+
+  // ADR-006 D-P4-3: EVENT_TRANSPORT=pubsub → forensic.finding.v1 arrives on the push route (OIDC, not a user token)
+  const findingPush = registerForensicFindingPush(app, { pool, ...(events.env ? { env: events.env } : {}), ...(events.verifyToken ? { verifyToken: events.verifyToken } : {}), ...(events.dlq ? { dlq: events.dlq } : {}) });
+  if (findingPush) app.addHook("onClose", async () => findingPush.close());
 
   return app;
 }

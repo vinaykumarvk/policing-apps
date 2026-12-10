@@ -11,11 +11,22 @@
  * Connects with FORENSIC_MIGRATOR_DATABASE_URL when set, else FORENSIC_DATABASE_URL, else DATABASE_URL (CAV-B05, env A-8).
  */
 import path from "path";
-import type { MigrationManifest } from "@puda/api-core";
+import { outboxDdl, type MigrationManifest } from "@puda/api-core";
 import { aiSignoffMigrations, aiSignoffMigrationTransform, AI_SIGNOFF_MIGRATIONS_DIR, AI_SIGNOFF_MIGRATION_PREFIX } from "@puda/ai-signoff";
 
 /** apps/forensic-api — same depth from src/ (tsx) and dist/ (compiled). */
 const APP_ROOT = path.resolve(__dirname, "..");
+
+const OUTBOX_MARKER = /^[ \t]*--[ \t]*@outbox-ddl[ \t]+([a-z_][a-z0-9_]*)[ \t]*$/m;
+
+/**
+ * ADR-006 D-P4-1: a migration file carrying the marker line `-- @outbox-ddl <schema>` gets outboxDdl(<schema>) from
+ * @puda/api-core in its place (the single event_outbox / event_consumed definition); other files are unchanged.
+ */
+export function expandOutboxMarker(_file: string, sql: string): string {
+  const m = OUTBOX_MARKER.exec(sql);
+  return m ? sql.replace(OUTBOX_MARKER, outboxDdl(m[1])) : sql;
+}
 
 export const migrationManifest: MigrationManifest = {
   name: "Forensic API",
@@ -30,7 +41,7 @@ export const migrationManifest: MigrationManifest = {
     },
   },
   sources: [
-    { dir: path.join(APP_ROOT, "migrations"), prefix: "", transactional: false, tolerateExistingDb: true },
+    { dir: path.join(APP_ROOT, "migrations"), prefix: "", transactional: false, tolerateExistingDb: true, transform: expandOutboxMarker },
     { shared: true, transactional: true, tolerateExistingDb: false },
     {
       dir: AI_SIGNOFF_MIGRATIONS_DIR,
