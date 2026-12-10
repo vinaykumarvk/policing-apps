@@ -85,7 +85,7 @@ export default function DashboardFilters({ value, onChange, authHeaders }: Props
   const [districts, setDistricts] = useState<{ unit_id: string; name: string }[]>([]);
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/config/units`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/config/units`, authHeaders())
       .then((r) => (r.ok ? r.json() : { units: [] }))
       .then((d) => setDistricts(d.units || []))
       .catch(() => {});

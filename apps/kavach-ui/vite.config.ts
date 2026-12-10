@@ -1,7 +1,8 @@
-// kavach-ui is served under /kavach/ behind the same-origin proxy (LLD FR-007 §3.3: /kavach/ → kavach-ui,
-// /kavach/api/ → kavach-api, / → platform-web, /domains/ → platform-api). The UI calls its API at
-// import.meta.env.BASE_URL + "api" — same origin, cookie-only session (AM-P05-M2), never a token in storage.
-// Local dev replicates the proxy: /kavach/api → kavach-api (8086), /domains and /api/v1/platform → platform-api.
+// kavach-ui is served under /kavach/ behind the same-origin edge (ADR-006 D-P2-1/D-P2-5: /kavach/ → kavach-ui,
+// /api/kavach/ → kavach-api /api/, / → platform-web, /domains/ → platform-api). The UI calls its API at /api/kavach
+// — same origin, cookie-only session (AM-P05-M2), never a token in storage.
+// Local dev replicates the edge: /api/kavach → kavach-api (8086) rewritten to /api, /domains and /api/v1/platform →
+// platform-api.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -19,7 +20,7 @@ export default defineConfig({
   server: {
     port: 5180,
     proxy: {
-      "/kavach/api": { target: kavachApi, changeOrigin: true, rewrite: (p) => p.replace(/^\/kavach\/api/, "/api") },
+      "/api/kavach": { target: kavachApi, changeOrigin: true, rewrite: (p) => p.replace(/^\/api\/kavach(?=\/|$)/, "/api") },
       "/domains": { target: platformApi, changeOrigin: true },
       "/api/v1/platform": { target: platformApi, changeOrigin: true },
     },

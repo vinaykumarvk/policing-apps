@@ -1,0 +1,59 @@
+/* ADR-006 D-P2-6: "All apps" header link back to the platform shell.
+   Mobile-first: an icon-only 2.75rem target with a visually hidden label; the label shows from the tablet breakpoint. */
+.all-apps-link {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  justify-content: center;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.all-apps-link:hover {
+  background: var(--color-bg-elevated);
+  color: var(--color-brand);
+}
+
+.all-apps-link:active {
+  background: var(--color-bg-elevated);
+  color: var(--color-brand);
+}
+
+.all-apps-link__icon {
+  flex-shrink: 0;
+}
+
+.all-apps-link__label {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@media (min-width: 48rem) {
+  .all-apps-link {
+    padding: 0 var(--space-3);
+  }
+
+  .all-apps-link__label {
+    clip: auto;
+    font-size: 0.875rem;
+    font-weight: 600;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    position: static;
+    width: auto;
+  }
+}

@@ -41,28 +41,28 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const [draftReview, setDraftReview] = useState<"CONCUR" | "REJECT" | null>(null);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setAlert(data.alert || data); fetchTransitions(); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -71,11 +71,11 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/classify/sm_alert/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/sm_alert/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/sm_alert/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/mappings/sm_alert/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : { mappings: [] })
       .then(data => setLegalMappings(data.mappings || []))
       .catch(() => {});
@@ -84,7 +84,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleClassify = async () => {
     setClassifyLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/sm_alert/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/sm_alert/${id}`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({}),
@@ -100,7 +100,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleTranslate = async () => {
     setTranslating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/translate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/translate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ entityType: "sm_alert", entityId: id, targetLanguage: targetLang }),
@@ -116,7 +116,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleGenerateNarrative = async () => {
     setGeneratingNarrative(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/llm/risk-narrative`, {
+      const res = await fetch(`${apiBaseUrl}/v1/llm/risk-narrative`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ entity_type: "sm_alert", entity_id: id, text: alert?.description || "" }),
       });
@@ -133,7 +133,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   const handleAutoMapLegal = async () => {
     setAutoMapping(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/legal/map`, {
+      const res = await fetch(`${apiBaseUrl}/v1/legal/map`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ entityType: "sm_alert", entityId: id }),
       });
@@ -149,12 +149,12 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
   /** S-8 (API-LEG-008): mapping approve / reject is a sign-off — the tapped decision preselected, basis required. */
   const [reviewing, setReviewing] = useState<{ mapping: any; decision: SignoffDecision } | null>(null);
   const submitReview = (mappingId: string) => (body: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/review`, {
+    fetch(`${apiBaseUrl}/v1/legal/mappings/${mappingId}/review`, {
       ...authHeaders(), method: "PATCH",
       body: JSON.stringify(body),
     });
   const refreshMappings = async () => {
-    const mapRes = await fetch(`${apiBaseUrl}/api/v1/legal/mappings/sm_alert/${id}`, authHeaders());
+    const mapRes = await fetch(`${apiBaseUrl}/v1/legal/mappings/sm_alert/${id}`, authHeaders());
     if (mapRes.ok) { const d = await mapRes.json(); setLegalMappings(d.mappings || []); }
   };
 
@@ -162,27 +162,27 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     if (!escalationReason.trim()) return;
     setEscalating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}/escalate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/alerts/${id}/escalate`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ reason: escalationReason }),
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       showToast("success", t("escalation.requested"));
       setEscalationReason("");
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
     } catch { showToast("error", t("common.error")); }
     finally { setEscalating(false); }
   };
 
   const postTransition = (signoff?: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/alerts/${id}/transition`, {
+    fetch(`${apiBaseUrl}/v1/alerts/${id}/transition`, {
       ...authHeaders(), method: "POST",
       body: JSON.stringify({ transitionId: selectedTransition, remarks, ...(signoff ?? {}) }),
     });
 
   const afterTransition = async () => {
-    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    const entityRes = await fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders());
     if (entityRes.ok) { const d = await entityRes.json(); setAlert(d.alert || d); }
     setSelectedTransition(""); setRemarks("");
     fetchTransitions();
@@ -205,7 +205,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/alerts/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -219,7 +219,7 @@ export default function AlertDetail({ id, authHeaders, isOffline, onBack }: Prop
 
   const reloadAlert = async (): Promise<SMAlert | null> => {
     let next: SMAlert | null = null;
-    const entityRes = await fetch(`${apiBaseUrl}/api/v1/alerts/${id}`, authHeaders());
+    const entityRes = await fetch(`${apiBaseUrl}/v1/alerts/${id}`, authHeaders());
     if (entityRes.ok) { const d = await entityRes.json(); next = d.alert || d; setAlert(next); }
     fetchTransitions();
     fetchActivity();

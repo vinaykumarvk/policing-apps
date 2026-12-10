@@ -10,7 +10,9 @@ import { createPlatformAppRegistry } from "../app-registry";
 import { delegationRolesFor } from "../auth/gateway";
 import { cloneDb, createUser, fakeClock, harness, insertPosting, NODES, type Harness, type Persona } from "./fr008-helpers";
 
-const KAVACH_TARGET = "https://k.test";
+/** ADR-006 D-P2-4: kavach launches to its same-origin mount; a configured PLATFORM_LAUNCH_TARGETS entry is ignored. */
+const KAVACH_TARGET = "/kavach/";
+const PLATFORM_ORIGIN = "https://platform.test";
 let db: Awaited<ReturnType<typeof cloneDb>>;
 let pool: Pool;
 const clock = fakeClock();
@@ -23,7 +25,7 @@ let pbOfficer: Persona;
 beforeAll(async () => {
   db = await cloneDb("kavach_launch");
   pool = db.pool;
-  withTarget = await harness(pool, clock, { kavach: KAVACH_TARGET });
+  withTarget = await harness(pool, clock, { kavach: "https://k.test" });
   withoutTarget = await harness(pool, clock, {});
   spGnt = await createUser(pool, "p-sp-gnt-kavach", "ap_officer");
   await insertPosting(pool, { userId: spGnt.userId, nodeId: NODES.GUNTUR, role: "sp", from: clock.day(-30) });
@@ -86,12 +88,14 @@ async function sessionDelegation(userId: string): Promise<string> {
 }
 
 describe("TC-052 kavach launch (ADR-006 P1-07: no token in the URL)", () => {
-  it("302 to https://k.test with no fragment and no query", async () => {
+  it("302 to the same-origin mount /kavach/ (configured https://k.test ignored), no fragment and no query", async () => {
     const r = await withTarget.get("/domains/kavach", spGnt.userId);
     expect(r.status).toBe(302);
     const location = r.headers.get("location")!;
     expect(location).toBe(KAVACH_TARGET);
-    expect(new URL(location).hash).toBe("");
+    expect(new URL(location, PLATFORM_ORIGIN).origin).toBe(PLATFORM_ORIGIN);
+    expect(new URL(location, PLATFORM_ORIGIN).hash).toBe("");
+    expect(new URL(location, PLATFORM_ORIGIN).search).toBe("");
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.headers.get("referrer-policy")).toBe("no-referrer");
   });
@@ -121,18 +125,20 @@ describe("TC-052 kavach launch (ADR-006 P1-07: no token in the URL)", () => {
     await insertPosting(pool, { userId: dopams.userId, nodeId: NODES.GUNTUR, role: "sp", from: clock.day(-30) });
     const r = await (await harness(pool, clock, { dopams: "https://d.test" })).get("/domains/dopams", dopams.userId);
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("https://d.test");
+    // ADR-006 D-P2-4: the configured https://d.test is ignored; dopams launches to its mount
+    expect(r.headers.get("location")).toBe("/dopams/");
   });
 });
 
+// ADR-006 D-P2-4 removed the "kavach launch without a configured target → 503" behaviour: kavach's target is the
+// same-origin mount, fixed in code, so it no longer depends on PLATFORM_LAUNCH_TARGETS.
 describe("TC-053 kavach launch without a configured target", () => {
-  it("503 HTML page, no token minted (no Location, no fragment); launch evidence recorded", async () => {
+  it("302 to /kavach/ (fixed in code), no token in the URL; launch evidence recorded", async () => {
     const before = await pool.query("SELECT count(*)::int AS n FROM platform.authorization_decision_evidence");
     const r = await withoutTarget.get("/domains/kavach", spGnt.userId);
-    expect(r.status).toBe(503);
-    expect(r.headers.get("location")).toBeNull();
-    const html = await r.text();
-    expect(html).not.toMatch(/#sso=|dlg=|eyJ/);
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe(KAVACH_TARGET);
+    expect(r.headers.get("location")).not.toMatch(/#sso=|dlg=|eyJ/);
     const after = await pool.query("SELECT count(*)::int AS n FROM platform.authorization_decision_evidence");
     expect(after.rows[0].n).toBe(before.rows[0].n + 1);
   });

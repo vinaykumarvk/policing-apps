@@ -32,7 +32,7 @@ export default function GeoDashboard({ authHeaders, isOffline, onNavigate }: Pro
     if (isOffline) { setLoading(false); return; }
     setLoading(true);
     setError(null);
-    fetch(`${apiBaseUrl}/api/v1/dashboard/geo?dateFrom=${filters.dateFrom}&dateTo=${filters.dateTo}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/dashboard/geo?dateFrom=${filters.dateFrom}&dateTo=${filters.dateTo}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (data) setDistricts(data.districts || []);

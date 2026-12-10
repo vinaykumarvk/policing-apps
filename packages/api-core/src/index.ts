@@ -12,6 +12,16 @@ export type {
 // Errors
 export { sendError, sendApiError, send400, send401, send403, send404, validateFilePath } from "./errors";
 
+// ADR-006 D-P2-7: correlation id (edge X-Request-Id adopted and echoed)
+export {
+  requestIdOptions,
+  registerRequestIdEcho,
+  genRequestId,
+  isValidRequestId,
+  REQUEST_ID_HEADER,
+  REQUEST_ID_PATTERN,
+} from "./request-id";
+
 // Logging
 export { logInfo, logWarn, logError } from "./logging/logger";
 export { setLogContext, getLogContext } from "./logging/log-context";

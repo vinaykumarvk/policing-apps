@@ -1,0 +1,19 @@
+# ---- kavach extras (rendered with the kavach domain only): /tiles/ and the deprecated /kavach/api/ alias ----
+# Deprecated alias (D-P2-1, D-P2-8): /kavach/api/<rest> -> kavach-api /api/<rest>, same edge rules as /api/kavach/.
+# Remove in the first release after the Phase 2 cutover.
+location /kavach/api/ {
+    include /etc/nginx/edge/api-proxy.inc;
+    default_type application/json;
+    if ($edge_tok_kavach = 0) { return 401 '{"error":{"code":"TOKEN_MISSING"}}'; }
+    proxy_set_header Host ${KAVACH_API_HOST};
+    proxy_pass ${EDGE_UPSTREAM_SCHEME}://${KAVACH_API_HOST}/api/;
+}
+
+# Map tiles are served by kavach-ui at the origin root.
+location /tiles/ {
+    include /etc/nginx/edge/upstream-proxy.inc;
+    include /etc/nginx/edge/edge-headers.inc;
+    proxy_set_header X-Platform-Edge "1";
+    proxy_set_header Host ${KAVACH_UI_HOST};
+    proxy_pass ${EDGE_UPSTREAM_SCHEME}://${KAVACH_UI_HOST};
+}

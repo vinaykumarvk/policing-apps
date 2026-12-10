@@ -36,14 +36,14 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   const [fileError, setFileError] = useState<string | null>(null);
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchLegalHolds = () => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}/legal-holds`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}/legal-holds`, authHeaders())
       .then((r) => r.ok ? r.json() : { holds: [] })
       .then((data) => setLegalHolds(data.holds || []))
       .catch(() => setLegalHolds([]));
@@ -52,11 +52,11 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   const handleVerify = async () => {
     setVerifying(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/verify`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${id}/verify`, authHeaders());
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
       const data = await res.json();
       setVerifyResult(data.result || data.hash_verification_result || "UNKNOWN");
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/evidence/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setEvidence(d.evidence || d); }
       showToast("success", t("evidence.verify_complete"));
     } catch { showToast("error", t("common.error")); }
@@ -67,7 +67,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
     if (!holdReason.trim()) return;
     setApplyingHold(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/legal-hold`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${id}/legal-hold`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ holdReason: holdReason, legalReference: holdRef }),
       });
@@ -81,21 +81,21 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
 
   const handleReleaseHold = async (holdId: string) => {
     try {
-      await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/legal-hold/${holdId}/release`, { ...authHeaders(), method: "POST" });
+      await fetch(`${apiBaseUrl}/v1/evidence/${id}/legal-hold/${holdId}/release`, { ...authHeaders(), method: "POST" });
       fetchLegalHolds();
       showToast("success", t("evidence.hold_released"));
     } catch { showToast("error", t("common.error")); }
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/evidence/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/evidence/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         const ev = data.evidence || data;
@@ -104,7 +104,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
         // Fetch the evidence file if it has a screenshot or archive
         if (ev.screenshot_url || ev.archive_url) {
           setFileLoading(true);
-          fetch(`${apiBaseUrl}/api/v1/evidence/${id}/file`, authHeaders())
+          fetch(`${apiBaseUrl}/v1/evidence/${id}/file`, authHeaders())
             .then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.blob(); })
             .then((blob) => setFileUrl(URL.createObjectURL(blob)))
             .catch(() => setFileError("FILE_NOT_AVAILABLE"))
@@ -120,7 +120,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -135,7 +135,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
   const handleRunOcr = async () => {
     setOcrLoading(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/ocr/submit`, {
+      const res = await fetch(`${apiBaseUrl}/v1/ocr/submit`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ evidence_id: id }),
@@ -143,7 +143,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
       const data = await res.json();
       setOcrJobId(data.job_id);
       const pollInterval = setInterval(async () => {
-        const pollRes = await fetch(`${apiBaseUrl}/api/v1/ocr/${data.job_id}`, authHeaders());
+        const pollRes = await fetch(`${apiBaseUrl}/v1/ocr/${data.job_id}`, authHeaders());
         const pollData = await pollRes.json();
         if (pollData.status === "COMPLETED") {
           setOcrResult(pollData.extracted_text);
@@ -169,7 +169,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
       const formData = new FormData();
       formData.append("file", pendingFile);
       // AM-P05-M2: cookie-only session (same-origin), never a bearer header
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}/upload`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${id}/upload`, {
         method: "POST",
         credentials: "include",
         body: formData,
@@ -178,7 +178,7 @@ export default function EvidenceDetail({ id, authHeaders, isOffline, onBack }: P
       setUploadProgress(100);
       setPendingFile(null);
       showToast("success", t("evidence.upload_success"));
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/evidence/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/evidence/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setEvidence(d.evidence || d); }
     } catch { showToast("error", t("common.error")); }
     finally { setUploading(false); setUploadProgress(0); }

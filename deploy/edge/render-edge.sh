@@ -1,0 +1,70 @@
+#!/bin/sh
+# Render the platform-web edge config from env at container start, then run nginx (ADR-006 Phase 2, D-P2-2).
+#   PORT                     listen port (Cloud Run sets it; default 8080)
+#   PLATFORM_API_HOST        platform-api host[:port], no scheme (required)
+#   EDGE_UPSTREAM_SCHEME     https (default) | http (local tests only)
+#   EDGE_CLIENT_IP_FROM      unset -> rate-limit key $binary_remote_addr; xff-last -> right-most X-Forwarded-For entry
+#   <D>_UI_HOST, <D>_API_HOST for D in DOPAMS FORENSIC SOCIAL_MEDIA KAVACH: a domain's routes are rendered only when
+#                            both are set; with none set the edge still serves platform-web and platform-api.
+# Usage: render-edge.sh [--no-exec]   (--no-exec renders and returns; used to inspect the result)
+set -eu
+MODE="${1:-}"
+
+EDGE_DIR="${EDGE_DIR:-/etc/nginx/edge}"
+OUT_DIR="${EDGE_OUT_DIR:-/etc/nginx/conf.d}"
+
+die() { echo "render-edge: $*" >&2; exit 1; }
+# host or host:port, no scheme, nothing nginx could read as syntax
+valid_host() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$'; }
+
+: "${PORT:=8080}"
+case "$PORT" in *[!0-9]* | '') die "PORT must be numeric (got '$PORT')" ;; esac
+[ -n "${PLATFORM_API_HOST:-}" ] || die "PLATFORM_API_HOST is required"
+valid_host "$PLATFORM_API_HOST" || die "PLATFORM_API_HOST must be host or host:port without scheme (got '$PLATFORM_API_HOST')"
+
+: "${EDGE_UPSTREAM_SCHEME:=https}"
+case "$EDGE_UPSTREAM_SCHEME" in http | https) ;; *) die "EDGE_UPSTREAM_SCHEME must be https or http (got '$EDGE_UPSTREAM_SCHEME')" ;; esac
+
+case "${EDGE_CLIENT_IP_FROM:-}" in
+  '') EDGE_CLIENT_KEY='$binary_remote_addr' ;;
+  xff-last) EDGE_CLIENT_KEY='$edge_xff_last' ;;
+  *) die "EDGE_CLIENT_IP_FROM must be unset or xff-last (got '$EDGE_CLIENT_IP_FROM')" ;;
+esac
+export PORT PLATFORM_API_HOST EDGE_UPSTREAM_SCHEME EDGE_CLIENT_KEY
+
+envsubst '$PORT $PLATFORM_API_HOST $EDGE_UPSTREAM_SCHEME $EDGE_CLIENT_KEY' \
+  < "$EDGE_DIR/nginx.platform.conf.template" > "$OUT_DIR/default.conf"
+
+routes="$OUT_DIR/edge-domains.inc"
+: > "$routes"
+rendered=""
+# render_domain <env prefix> <audience> <UI mount> <UI host> <API host>
+render_domain() {
+  if [ -z "$4" ] || [ -z "$5" ]; then
+    if [ -n "$4" ] || [ -n "$5" ]; then
+      echo "render-edge: $1: only one of $1_UI_HOST / $1_API_HOST set; domain not routed" >&2
+    fi
+    return 0
+  fi
+  valid_host "$4" || die "$1_UI_HOST must be host or host:port without scheme (got '$4')"
+  valid_host "$5" || die "$1_API_HOST must be host or host:port without scheme (got '$5')"
+  D_AUD="$2" D_MOUNT="$3" D_UI_HOST="$4" D_API_HOST="$5" D_TOK="\$edge_tok_$(printf '%s' "$2" | tr '-' '_')" \
+    envsubst '$D_AUD $D_MOUNT $D_UI_HOST $D_API_HOST $D_TOK $EDGE_UPSTREAM_SCHEME' \
+    < "$EDGE_DIR/domain-routes.conf.template" >> "$routes"
+  if [ "$2" = kavach ]; then
+    KAVACH_UI_HOST="$4" KAVACH_API_HOST="$5" envsubst '$KAVACH_UI_HOST $KAVACH_API_HOST $EDGE_UPSTREAM_SCHEME' \
+      < "$EDGE_DIR/kavach-routes.conf.template" >> "$routes"
+  fi
+  rendered="$rendered $2"
+}
+
+# D-P2-1 mount table (docs/spec/adr006-p2/edge-routes.json)
+render_domain DOPAMS dopams dopams "${DOPAMS_UI_HOST:-}" "${DOPAMS_API_HOST:-}"
+render_domain FORENSIC forensic forensic "${FORENSIC_UI_HOST:-}" "${FORENSIC_API_HOST:-}"
+render_domain SOCIAL_MEDIA social-media social "${SOCIAL_MEDIA_UI_HOST:-}" "${SOCIAL_MEDIA_API_HOST:-}"
+render_domain KAVACH kavach kavach "${KAVACH_UI_HOST:-}" "${KAVACH_API_HOST:-}"
+
+echo "render-edge: upstream scheme $EDGE_UPSTREAM_SCHEME; domains routed:${rendered:- none}" >&2
+
+[ "$MODE" = "--no-exec" ] && exit 0
+exec nginx -g 'daemon off;'

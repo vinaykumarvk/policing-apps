@@ -341,20 +341,20 @@ export default function SubjectDetail({ id, authHeaders, isOffline, onBack, onNa
   const [submittingNote, setSubmittingNote] = useState(false);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/subjects/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/subjects/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/subjects/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -363,7 +363,7 @@ export default function SubjectDetail({ id, authHeaders, isOffline, onBack, onNa
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/subjects/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/subjects/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -376,7 +376,7 @@ export default function SubjectDetail({ id, authHeaders, isOffline, onBack, onNa
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/subjects/${id}?include=entities`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects/${id}?include=entities`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         setSubject(data.subject || data);
@@ -391,13 +391,13 @@ export default function SubjectDetail({ id, authHeaders, isOffline, onBack, onNa
     if (!selectedTransition || isOffline) return;
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/subjects/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/subjects/${id}/transition`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ transitionId: selectedTransition, remarks }),
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/subjects/${id}?include=entities`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/subjects/${id}?include=entities`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setSubject(d.subject || d); if (d.entities) setEntities(d.entities); }
       setSelectedTransition("");
       setRemarks("");

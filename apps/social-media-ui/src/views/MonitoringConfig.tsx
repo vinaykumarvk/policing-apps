@@ -129,7 +129,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     if (filterSource) params.set("source", filterSource);
     if (debouncedSearch) params.set("search", debouncedSearch);
 
-    fetch(`${apiBaseUrl}/api/v1/monitoring/profiles?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/monitoring/profiles?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setProfiles(data.profiles || []); setProfileTotal(data.total || 0); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -145,7 +145,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     params.set("offset", String(locationOffset));
     if (debouncedLocSearch) params.set("search", debouncedLocSearch);
 
-    fetch(`${apiBaseUrl}/api/v1/monitoring/locations?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/monitoring/locations?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setLocations(data.locations || []); setLocationTotal(data.total || 0); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed"))
@@ -162,7 +162,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     if (!fpHandle && !fpUrl) { showToast("error", t("monitoring.handle_or_url_required")); return; }
     setCreating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/profiles`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monitoring/profiles`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({
           platform: fpPlatform, entryType: fpEntryType, handle: fpHandle || undefined, url: fpUrl || undefined,
@@ -192,7 +192,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     if (!editProfile) return;
     setSaving(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/profiles/${editProfile.profile_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monitoring/profiles/${editProfile.profile_id}`, {
         ...authHeaders(), method: "PATCH",
         body: JSON.stringify({
           platform: epPlatform, entryType: epEntryType, handle: epHandle || undefined, url: epUrl || undefined,
@@ -213,7 +213,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     try {
       const text = await file.text();
       // AM-P05-M2: cookie-only session (same-origin), never a bearer header
-      const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/profiles/import`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monitoring/profiles/import`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "text/csv" },
@@ -238,7 +238,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     e.preventDefault();
     setCreatingLoc(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/locations`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monitoring/locations`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({
           districtName: flDistrict,
@@ -270,7 +270,7 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     if (!editLocation) return;
     setSavingLoc(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/monitoring/locations/${editLocation.location_id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monitoring/locations/${editLocation.location_id}`, {
         ...authHeaders(), method: "PATCH",
         body: JSON.stringify({
           districtName: elDistrict,
@@ -296,8 +296,8 @@ export default function MonitoringConfig({ authHeaders, isOffline, isAdmin }: Pr
     if (!deleteId) return;
     setDeleting(true);
     const endpoint = deleteType === "profile"
-      ? `${apiBaseUrl}/api/v1/monitoring/profiles/${deleteId}`
-      : `${apiBaseUrl}/api/v1/monitoring/locations/${deleteId}`;
+      ? `${apiBaseUrl}/v1/monitoring/profiles/${deleteId}`
+      : `${apiBaseUrl}/v1/monitoring/locations/${deleteId}`;
     try {
       const res = await fetch(endpoint, { ...authHeaders(), method: "DELETE" });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);

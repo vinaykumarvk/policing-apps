@@ -110,7 +110,7 @@ export default function ContentList({ authHeaders, isOffline, onSelect }: Props)
   // Load facets
   useEffect(() => {
     if (isOffline) return;
-    fetch(`${apiBaseUrl}/api/v1/content/facets`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/content/facets`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setFacets(data.facets || {}); })
       .catch(() => {});
@@ -130,7 +130,7 @@ export default function ContentList({ authHeaders, isOffline, onSelect }: Props)
     if (threatScoreMin > 0) params.set("threat_score_min", String(threatScoreMin));
     if (dateRange) params.set("date_range", dateRange);
 
-    fetch(`${apiBaseUrl}/api/v1/content?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/content?${params}`, authHeaders())
       .then(r => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then(data => {
         setContent(data.content || data || []);
@@ -146,7 +146,7 @@ export default function ContentList({ authHeaders, isOffline, onSelect }: Props)
     setFetchMsg(null);
     setError(null);
     try {
-      const resp = await fetch(`${apiBaseUrl}/api/v1/content/fetch-demo`, {
+      const resp = await fetch(`${apiBaseUrl}/v1/content/fetch-demo`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({}),

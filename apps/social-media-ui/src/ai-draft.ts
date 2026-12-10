@@ -24,7 +24,7 @@ export function alertActionsAllowed(a: AiDraftFields | null | undefined): boolea
 
 /** The sign-off wrapper of a draft alert (API-LEG-012). */
 export function aiDraftSignoffUrl(apiBaseUrl: string, alertId: string): string {
-  return `${apiBaseUrl}/api/v1/alerts/${encodeURIComponent(alertId)}/ai-draft/signoff`;
+  return `${apiBaseUrl}/v1/alerts/${encodeURIComponent(alertId)}/ai-draft/signoff`;
 }
 
 /** A 409 refusal body because the alert is an AI draft (not a "needs your decision" response). */

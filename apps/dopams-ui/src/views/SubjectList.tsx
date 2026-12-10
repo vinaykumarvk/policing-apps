@@ -66,7 +66,7 @@ export default function SubjectList({ authHeaders, isOffline, onSelect }: Props)
 
   useEffect(() => {
     if (isOffline) return;
-    fetch(`${apiBaseUrl}/api/v1/subjects/facets`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects/facets`, authHeaders())
       .then((r) => r.ok ? r.json() : null)
       .then((data) => { if (data) setFacets(data.facets || {}); })
       .catch(() => {});
@@ -85,7 +85,7 @@ export default function SubjectList({ authHeaders, isOffline, onSelect }: Props)
     if (threatLevelFilter) params.set("threat_level", threatLevelFilter);
     if (districtFilter) params.set("district", districtFilter);
 
-    fetch(`${apiBaseUrl}/api/v1/subjects?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects?${params}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         setSubjects(data.subjects || data || []);

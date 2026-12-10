@@ -91,9 +91,11 @@ for (const surface of surfaces) {
   assert(traceabilityLower.includes(surface.id), `traceability missing ${surface.id}`);
 }
 
-for (const persona of ["forensic", "analyst", "knowledge"]) {
-  assert(smoke.includes(`X-Platform-Smoke-Persona: ${persona}`), `smoke missing ${persona} persona`);
-}
+// ADR-006 P2-02 retired the local synthetic claims and the smoke personas that selected them: the local edge must
+// strip client claim headers and synthesise none.
+assert(!/set \$[a-z_]*pilot_claim/.test(nginx), "local edge must not define synthetic pilot claims");
+assert(/proxy_set_header\s+X-Platform-Claims\s+""/.test(nginx), "local edge must strip X-Platform-Claims");
+assert(!smoke.includes('-H "X-Platform-Smoke-Persona'),"smoke must not rely on synthetic persona claims");
 
 const manifest = json("docs/spec/manifest.json");
 const p16 = manifest.phase_execution?.P16;

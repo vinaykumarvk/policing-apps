@@ -49,7 +49,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
   // Fetch cases for selector
   useEffect(() => {
     setCasesLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/cases?limit=200&sort=created_at:desc`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases?limit=200&sort=created_at:desc`, authHeaders())
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Failed to load cases"))))
       .then((data) => setCases(data.cases || data.rows || []))
       .catch(() => setCases([]))
@@ -64,7 +64,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
     setMeta(null);
 
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/generate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/generate`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ caseId: selectedCaseId, reportType: selectedType }),
       });
@@ -89,7 +89,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline }: Props) {
   const handleDownloadPdf = useCallback(async () => {
     if (!markdown) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/generate/pdf`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/generate/pdf`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({
           markdown,

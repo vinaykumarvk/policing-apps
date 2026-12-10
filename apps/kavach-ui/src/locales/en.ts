@@ -5,6 +5,7 @@ const en: Record<string, string> = {
   "app.skip_to_main": "Skip to main content",
   "app.page_title": "{{page}} · AP KAVACH",
 
+  "nav.allApps": "All apps",
   "nav.dashboard": "Dashboard",
   "nav.map": "Crime map",
   "nav.alerts": "Alerts",

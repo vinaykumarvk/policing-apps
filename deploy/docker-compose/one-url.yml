@@ -1,0 +1,232 @@
+# One-URL local stack (ADR-006 Phase 2, P2-06): the ADR exit criterion on one host.
+#
+#   browser --https--> one-url-tls (nginx, TLS 1.3, ${ONE_URL_PORT:-9443}) --http--> platform-web image = the edge
+#   (D-P2-2, deploy/edge/render-edge.sh) --> platform-api, the four domain UI images and the four domain API images.
+#
+# The TLS terminator stands in for Cloud Run's front end: it forwards everything to the edge with X-Forwarded-Proto
+# https and the client address appended to X-Forwarded-For (EDGE_CLIENT_IP_FROM=xff-last, as in production). Every
+# service is built from its production Dockerfile; databases are migrated by each image's own start command.
+#
+# Run only through deploy/docker-compose/one-url-up.sh / one-url-down.sh (compose project "policing-one-url"). Every
+# credential below is generated per run by one-url-up.sh or taken from the caller's env (ONE_URL_PASSWORD, ONE_URL_OTP);
+# none is committed. The ${VAR:-} defaults only let `down` parse this file without them.
+#
+# Local-stack choices (throwaway data, never a shared database):
+# - one Postgres (deploy/kavach-db image: PG 15 + PostGIS + pgvector + ltree, the Cloud SQL mirror) with one database per
+#   service; every service connects as the superuser, so no DBA role bootstrap is needed.
+# - the domain APIs run NODE_ENV=development (the from-source pilot's mode): production adds DB-login ownership checks
+#   that need the DBA bootstrap and an https JWKS URL, neither of which the journey exercises. platform-api,
+#   platform-web and the UIs run their production images unchanged (Secure cookies, static bundles).
+# - PLATFORM_DEMO_ALLOW_ALL_LAUNCHES=true: the per-app ABAC org check is an exact match, so no single officer passes
+#   every app's launch entitlement (see apps/platform-api/src/migrate-runner.ts ensureDemoScopedUsers). The journey
+#   needs one officer on all four mounts; the override is still recorded as DEMO_LAUNCH_OVERRIDE evidence. Access to
+#   each domain API stays gated by platform_app_role (the token endpoint refuses an audience without a role).
+name: policing-one-url
+
+x-domain-api-env: &domain-api-env
+  NODE_ENV: development
+  PORT: "8080"
+  DATABASE_SSL: "false"
+  JWT_SECRET: ${ONE_URL_JWT_SECRET:-}
+  PII_ENCRYPTION_KEY: ${ONE_URL_PII_KEY:-}
+  ALLOWED_ORIGINS: ${ONE_URL_EDGE_ORIGIN:-}
+  PLATFORM_LOGIN_URL: ${ONE_URL_EDGE_ORIGIN:-}/
+  PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+
+x-api-health: &api-health
+  interval: 5s
+  timeout: 5s
+  retries: 60
+  start_period: 20s
+
+x-ui-health: &ui-health
+  interval: 5s
+  timeout: 3s
+  retries: 24
+
+services:
+  postgres:
+    build: {context: ../.., dockerfile: deploy/kavach-db/Dockerfile}
+    image: policing-one-url/postgres:local
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${ONE_URL_DB_PASSWORD:-}
+      POSTGRES_DB: postgres
+    volumes:
+      - ./one-url-db-init.sql:/docker-entrypoint-initdb.d/10-one-url.sql:ro
+      - one_url_pg:/var/lib/postgresql/data
+    healthcheck:
+      # 127.0.0.1 (TCP): the init phase listens on the unix socket only, so this turns healthy after init completes
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1 -d kavach"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+    networks: [one-url]
+
+  platform-api:
+    build: {context: ../.., dockerfile: Dockerfile.platform-api}
+    image: policing-one-url/platform-api:local
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/platform
+      PLATFORM_SESSION_SECRET: ${ONE_URL_SESSION_SECRET:-}
+      PLATFORM_TOKEN_SIGNING_KEY: ${ONE_URL_SIGNING_KEY:-}
+      PLATFORM_MFA_MODE: otp
+      PLATFORM_OTP_USERS: ${ONE_URL_USER:-oneurl.officer}
+      PLATFORM_OTP_CODE: ${ONE_URL_OTP:-}
+      PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true"
+      PLATFORM_PROJECTION_TTL_SECONDS: "31536000"
+    volumes:
+      - ./one-url-seed-user.cjs:/app/one-url-seed-user.cjs:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/v1/platform/health || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  dopams-api:
+    build: {context: ../.., dockerfile: Dockerfile.dopams-api}
+    image: policing-one-url/dopams-api:local
+    environment:
+      <<: *domain-api-env
+      DOPAMS_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/dopams
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  forensic-api:
+    build: {context: ../.., dockerfile: Dockerfile.forensic-api}
+    image: policing-one-url/forensic-api:local
+    environment:
+      <<: *domain-api-env
+      FORENSIC_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/forensic
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  social-media-api:
+    build: {context: ../.., dockerfile: Dockerfile.social-media-api}
+    image: policing-one-url/social-media-api:local
+    environment:
+      <<: *domain-api-env
+      SM_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/social_media
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  kavach-api:
+    build: {context: ../.., dockerfile: Dockerfile.kavach-api}
+    image: policing-one-url/kavach-api:local
+    environment:
+      <<: *domain-api-env
+      PORT: "8086"
+      KAVACH_MODE: api
+      KAVACH_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/kavach
+      # the query service needs a read connection at start; the throwaway stack points it at the kavach database
+      CCTNS_QUERY_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/kavach
+      IMAGE_POLICY: restricted
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      # Liveness, not /ready: kavach's /ready also requires the CCTNS query dictionary (a CCTNS source with the
+      # kavach_query role) and the MinIO buckets, neither of which is part of the one-URL journey. The process is up,
+      # migrated (the image's migrate step ran first) and verifying platform access tokens when /health answers.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8086/health || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  dopams-ui:
+    build: {context: ../.., dockerfile: Dockerfile.dopams-ui}
+    image: policing-one-url/dopams-ui:local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'X-Platform-Edge: 1' http://127.0.0.1:8080/dopams/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+  forensic-ui:
+    build: {context: ../.., dockerfile: Dockerfile.forensic-ui}
+    image: policing-one-url/forensic-ui:local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'X-Platform-Edge: 1' http://127.0.0.1:8080/forensic/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+  social-media-ui:
+    build: {context: ../.., dockerfile: Dockerfile.social-media-ui}
+    image: policing-one-url/social-media-ui:local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --header 'X-Platform-Edge: 1' http://127.0.0.1:8080/social/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+  kavach-ui:
+    build: {context: ../.., dockerfile: Dockerfile.kavach-ui}
+    image: policing-one-url/kavach-ui:local
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/kavach/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+  # The edge (D-P2-1/D-P2-2): the production platform-web image, rendered from env at start.
+  platform-web:
+    build: {context: ../.., dockerfile: Dockerfile.platform-web}
+    image: policing-one-url/platform-web:local
+    environment:
+      PORT: "8080"
+      PLATFORM_API_HOST: platform-api:8080
+      EDGE_UPSTREAM_SCHEME: http
+      EDGE_CLIENT_IP_FROM: xff-last
+      DOPAMS_UI_HOST: dopams-ui:8080
+      DOPAMS_API_HOST: dopams-api:8080
+      FORENSIC_UI_HOST: forensic-ui:8080
+      FORENSIC_API_HOST: forensic-api:8080
+      SOCIAL_MEDIA_UI_HOST: social-media-ui:8080
+      SOCIAL_MEDIA_API_HOST: social-media-api:8080
+      KAVACH_UI_HOST: kavach-ui:8080
+      KAVACH_API_HOST: kavach-api:8086
+    depends_on:
+      # nginx resolves every upstream name when it starts
+      platform-api: {condition: service_healthy}
+      dopams-api: {condition: service_healthy}
+      forensic-api: {condition: service_healthy}
+      social-media-api: {condition: service_healthy}
+      kavach-api: {condition: service_healthy}
+      dopams-ui: {condition: service_healthy}
+      forensic-ui: {condition: service_healthy}
+      social-media-ui: {condition: service_healthy}
+      kavach-ui: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+  # TLS front (stands in for Cloud Run's HTTPS front end). The only service publishing a host port (loopback only).
+  one-url-tls:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:${ONE_URL_PORT:-9443}:8443"
+    volumes:
+      - ../nginx/one-url-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../tls/certs:/etc/nginx/tls:ro
+    depends_on:
+      platform-web: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null --no-check-certificate https://127.0.0.1:8443/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
+networks:
+  one-url:
+
+volumes:
+  one_url_pg:

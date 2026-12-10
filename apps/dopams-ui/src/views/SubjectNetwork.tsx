@@ -174,7 +174,7 @@ export default function SubjectNetwork({ subjectId, subjectName, authHeaders, is
     if (isOffline) { setLoading(false); return; }
     setLoading(true);
     setError("");
-    fetch(`${apiBaseUrl}/api/v1/graph/subject-network/${subjectId}?depth=2`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/graph/subject-network/${subjectId}?depth=2`, authHeaders())
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
@@ -207,7 +207,7 @@ export default function SubjectNetwork({ subjectId, subjectName, authHeaders, is
     if (isOffline) return;
     setExpandingNode(nodeId);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/graph/network/${nodeId}?depth=1`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/graph/network/${nodeId}?depth=1`, authHeaders());
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: { nodes: ApiNode[]; edges: ApiEdge[] } = await res.json();
       const parent = nodes.get(nodeId);

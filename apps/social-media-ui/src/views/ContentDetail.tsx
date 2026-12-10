@@ -61,21 +61,21 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
   }, []);
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/content/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/content/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
 
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/content/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/content/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/content/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/content/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => {
         const content = data.content || data;
@@ -83,7 +83,7 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
         fetchNotes(); fetchActivity();
         const src = content.content_source_type;
         if (src && src !== "OSINT") {
-          fetch(`${apiBaseUrl}/api/v1/access-justification/check/content/${id}`, authHeaders())
+          fetch(`${apiBaseUrl}/v1/access-justification/check/content/${id}`, authHeaders())
             .then((r) => r.ok ? r.json() : { hasActive: false })
             .then((d) => { if (!d.hasActive) setShowJustification(true); else setJustified(true); })
             .catch(() => {});
@@ -95,7 +95,7 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
 
   // Auto-load classification data
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/classify/content_item/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/classify/content_item/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setClassification(data); })
       .catch(() => {});
@@ -104,7 +104,7 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
   const handleTranslate = async () => {
     setTranslating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/translate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/translate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ entityType: "content_item", entityId: id, targetLanguage: targetLang }),
@@ -116,7 +116,7 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
         } else {
           setTranslatedText(data.translated_text);
           // Refetch content to pick up updated language field
-          const contentRes = await fetch(`${apiBaseUrl}/api/v1/content/${id}`, authHeaders());
+          const contentRes = await fetch(`${apiBaseUrl}/v1/content/${id}`, authHeaders());
           if (contentRes.ok) {
             const cData = await contentRes.json();
             setItem(cData.content || cData);
@@ -131,14 +131,14 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
     setClassifying(true);
     startPipelineProgress();
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/classify/content_item/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/classify/content_item/${id}`, {
         method: "POST", ...authHeaders(),
       });
       if (res.ok) {
         const data = await res.json();
         setClassification(data);
         // Refetch content to get updated pipeline_metadata, threat_score, category_id
-        const contentRes = await fetch(`${apiBaseUrl}/api/v1/content/${id}`, authHeaders());
+        const contentRes = await fetch(`${apiBaseUrl}/v1/content/${id}`, authHeaders());
         if (contentRes.ok) {
           const cData = await contentRes.json();
           setItem(cData.content || cData);
@@ -160,7 +160,7 @@ export default function ContentDetail({ id, authHeaders, isOffline, onBack }: Pr
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/content/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/content/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });

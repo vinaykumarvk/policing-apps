@@ -44,7 +44,7 @@ export default function Dashboard({ authHeaders, isOffline, onNavigate }: Props)
   useEffect(() => {
     if (isOffline) { setLoading(false); return; }
     const h = authHeaders();
-    fetch(`${apiBaseUrl}/api/v1/dashboard/stats`, h)
+    fetch(`${apiBaseUrl}/v1/dashboard/stats`, h)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

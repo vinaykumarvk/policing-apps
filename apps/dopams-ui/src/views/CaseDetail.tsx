@@ -27,20 +27,20 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack }: Props
   const [legalMappings, setLegalMappings] = useState<any[]>([]);
 
   const fetchTransitions = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/transitions`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/transitions`, authHeaders())
       .then((r) => r.ok ? r.json() : { transitions: [] })
       .then((data) => setAvailableTransitions(data.transitions || []))
       .catch(() => setAvailableTransitions([]));
   };
 
   const fetchNotes = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, authHeaders())
       .then((r) => r.ok ? r.json() : { notes: [] })
       .then((data) => setNotes(data.notes || []))
       .catch(() => setNotes([]));
   };
   const fetchActivity = () => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}/activity`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}/activity`, authHeaders())
       .then((r) => r.ok ? r.json() : { events: [] })
       .then((data) => setActivity(data.events || data.activity || []))
       .catch(() => setActivity([]));
@@ -49,7 +49,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack }: Props
     if (!newNote.trim() || isOffline) return;
     setSubmittingNote(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/notes`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/notes`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({ note_text: newNote }),
       });
@@ -62,7 +62,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack }: Props
   };
 
   useEffect(() => {
-    fetch(`${apiBaseUrl}/api/v1/cases/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases/${id}`, authHeaders())
       .then((r) => { if (!r.ok) throw new Error(`API ${r.status}`); return r.json(); })
       .then((data) => { setCaseData(data.case || data); fetchTransitions(); fetchNotes(); fetchActivity(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load case"))
@@ -71,7 +71,7 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack }: Props
 
   useEffect(() => {
     if (!id) return;
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/case/${id}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/legal/mappings/case/${id}`, authHeaders())
       .then(r => r.ok ? r.json() : { mappings: [] })
       .then(data => setLegalMappings(data.mappings || []))
       .catch(() => {});
@@ -81,13 +81,13 @@ export default function CaseDetail({ id, authHeaders, isOffline, onBack }: Props
     if (!selectedTransition || isOffline) return;
     setTransitioning(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/cases/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/cases/${id}/transition`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ transitionId: selectedTransition, remarks }),
       });
       if (!res.ok) throw new Error(`Failed: ${res.status}`);
-      const entityRes = await fetch(`${apiBaseUrl}/api/v1/cases/${id}`, authHeaders());
+      const entityRes = await fetch(`${apiBaseUrl}/v1/cases/${id}`, authHeaders());
       if (entityRes.ok) { const d = await entityRes.json(); setCaseData(d.case || d); }
       setSelectedTransition("");
       setRemarks("");

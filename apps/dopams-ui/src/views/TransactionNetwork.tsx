@@ -119,7 +119,7 @@ export default function TransactionNetwork({ txnType, authHeaders, isOffline, on
   // Load subject list for filter dropdown
   useEffect(() => {
     if (isOffline) return;
-    fetch(`${apiBaseUrl}/api/v1/subjects?limit=100&sortBy=full_name&sortOrder=asc`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/subjects?limit=100&sortBy=full_name&sortOrder=asc`, authHeaders())
       .then((r) => r.ok ? r.json() : { subjects: [] })
       .then((data) => setSubjects(data.subjects || []))
       .catch(() => {});
@@ -139,7 +139,7 @@ export default function TransactionNetwork({ txnType, authHeaders, isOffline, on
     if (filterDateTo) params.set("dateTo", filterDateTo);
     if (filterMinAmount) params.set("minAmount", filterMinAmount);
 
-    fetch(`${apiBaseUrl}/api/v1/graph/transaction-network?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/graph/transaction-network?${params}`, authHeaders())
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

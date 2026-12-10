@@ -25,7 +25,7 @@ export default function AccessJustificationModal({ open, entityType, entityId, o
     if (!reason.trim()) return;
     setSubmitting(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/access-justification`, {
+      const res = await fetch(`${apiBaseUrl}/v1/access-justification`, {
         ...authHeaders(), method: "POST",
         body: JSON.stringify({
           entityType, entityId, justificationType, reasonText: reason,

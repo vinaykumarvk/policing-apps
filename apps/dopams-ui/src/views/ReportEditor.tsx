@@ -73,7 +73,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
 
   const fetchReport = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}`, authHeaders());
       if (!res.ok) throw new Error();
       const data = await res.json();
       const r = data.report as ReportInstance;
@@ -94,7 +94,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
 
   const fetchTransitions = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/transitions`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/transitions`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setTransitions(data.transitions || []);
@@ -104,7 +104,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
 
   const fetchMappings = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/legal-mappings`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/legal-mappings`, authHeaders());
       if (res.ok) {
         const data = await res.json();
         setMappings(data.mappings || []);
@@ -131,7 +131,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
         conclusion,
         recommendations,
       };
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}`, {
         ...authHeaders(),
         method: "PATCH",
         body: JSON.stringify({ content_jsonb }),
@@ -154,7 +154,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
     if (isOffline) return;
     setPopulating(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/populate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/populate`, {
         ...authHeaders(),
         method: "POST",
       });
@@ -175,7 +175,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
   const handleTransition = async (transitionId: string) => {
     if (isOffline) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/transition`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/transition`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ transitionId }),
@@ -196,7 +196,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
   const handleExport = async (format: "pdf" | "docx") => {
     if (isOffline || !isApproved) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/${id}/export?format=${format}`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/${id}/export?format=${format}`, {
         ...authHeaders(),
         method: "POST",
       });
@@ -219,7 +219,7 @@ export default function ReportEditor({ id, authHeaders, isOffline, onBack }: Pro
   /** D-7 / S-7 (API-LEG-007): confirming an AI legal mapping is a sign-off — decision + basis, never rank/node/time. */
   const [confirming, setConfirming] = useState<{ mapping_id: string; act_name?: string; section?: string } | null>(null);
   const submitConfirm = (mappingId: string) => (body: SignoffBody) =>
-    fetch(`${apiBaseUrl}/api/v1/legal/mappings/${mappingId}/confirm`, {
+    fetch(`${apiBaseUrl}/v1/legal/mappings/${mappingId}/confirm`, {
       ...authHeaders(),
       method: "PATCH",
       body: JSON.stringify(body),

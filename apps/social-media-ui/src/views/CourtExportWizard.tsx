@@ -23,7 +23,7 @@ export default function CourtExportWizard({ open, evidenceId, onClose, authHeade
     if (!officerName.trim()) return;
     setExporting(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/evidence/${evidenceId}/court-export`, {
+      const res = await fetch(`${apiBaseUrl}/v1/evidence/${evidenceId}/court-export`, {
         method: "POST",
         ...authHeaders(),
         body: JSON.stringify({ officerName, officerBadge: officerBadge || undefined, caseId: caseId || undefined }),

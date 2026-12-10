@@ -100,6 +100,18 @@ describe("platform app launcher", () => {
     expect(markup).toContain("Blocked");
   });
 
+  it("opens domain tiles in the same tab (D-P2-6): no target or new-window hints on launch links", () => {
+    const markup = renderToStaticMarkup(
+      <AppLauncher apps={registryApps} registryVersion="platform.app_registry.v1" />,
+    );
+
+    expect(markup).not.toMatch(/target=/);
+    expect(markup).not.toMatch(/noopener|noreferrer/);
+    for (const slug of ["dopams", "forensic", "social-media"]) {
+      expect(markup).toMatch(new RegExp(`<a href="/domains/${slug}" class="launch-link"`));
+    }
+  });
+
   it("keeps planned and blocked modules unavailable even if an unsafe URL appears", () => {
     const unsafePlannedApp = platformApp({
       id: "social-media",

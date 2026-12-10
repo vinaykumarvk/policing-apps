@@ -13,6 +13,7 @@ import SignInGate from "./SignInGate";
 import { useTheme } from "./theme";
 import { clearCachedState } from "./cache";
 import { apiBaseUrl } from "./types";
+import { AllAppsLink } from "./components/AllAppsLink";
 
 const Dashboard = lazy(() => import("./views/Dashboard"));
 const CaseList = lazy(() => import("./views/CaseList"));
@@ -116,7 +117,7 @@ export default function App() {
   useEffect(() => {
     if (!auth) return;
     const fetchCount = () => {
-      fetch(`${apiBaseUrl}/api/v1/notifications/count`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/notifications/count`, authHeaders())
         .then((r) => r.ok ? r.json() : { count: 0 })
         .then((data) => setUnreadCount(data.count || 0))
         .catch(() => {});
@@ -141,7 +142,7 @@ export default function App() {
     if (!searchQuery.trim()) { setSearchResults([]); return; }
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchTimerRef.current = setTimeout(() => {
-      fetch(`${apiBaseUrl}/api/v1/search?q=${encodeURIComponent(searchQuery)}&limit=10`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/search?q=${encodeURIComponent(searchQuery)}&limit=10`, authHeaders())
         .then((r) => r.ok ? r.json() : { results: [] })
         .then((data) => setSearchResults(data.results || []))
         .catch(() => setSearchResults([]));
@@ -240,7 +241,7 @@ export default function App() {
 
   const handleNotifToggle = () => {
     if (!notifOpen) {
-      fetch(`${apiBaseUrl}/api/v1/notifications?unread=true&limit=10`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/notifications?unread=true&limit=10`, authHeaders())
         .then((r) => r.ok ? r.json() : { notifications: [] })
         .then((data) => setNotifications(data.notifications || []))
         .catch(() => setNotifications([]));
@@ -249,7 +250,7 @@ export default function App() {
   };
 
   const handleMarkRead = (notifId: string, entityType?: string, entityId?: string) => {
-    fetch(`${apiBaseUrl}/api/v1/notifications/${notifId}/read`, { ...authHeaders(), method: "PATCH" }).catch(() => {});
+    fetch(`${apiBaseUrl}/v1/notifications/${notifId}/read`, { ...authHeaders(), method: "PATCH" }).catch(() => {});
     setNotifications((prev) => prev.filter((n) => n.notification_id !== notifId));
     setUnreadCount((c) => Math.max(0, c - 1));
     setNotifOpen(false);
@@ -347,6 +348,7 @@ export default function App() {
       <a href="#forensic-main" className="skip-link">{t("common.skip_to_main")}</a>
       <header className="app-bar">
         <div className="app-bar__inner">
+          <AllAppsLink />
           <div className="app-bar__brand"><span className="app-bar__brand-name">{t("app.brand")}</span></div>
           <div className="app-bar__search-wrap" ref={searchRef} style={{ position: "relative" }}>
             <input

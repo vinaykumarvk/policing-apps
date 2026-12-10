@@ -22,7 +22,7 @@ export default function SupervisorAudit({ authHeaders, isOffline }: Props) {
     const params = new URLSearchParams();
     if (from) params.set("dateFrom", from);
     if (to) params.set("dateTo", to);
-    fetch(`${apiBaseUrl}/api/v1/supervisor/audit-stats?${params}`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/supervisor/audit-stats?${params}`, authHeaders())
       .then((r) => r.ok ? r.json() : { stats: [] })
       .then((data) => setStats(data.stats || []))
       .catch(() => setStats([]))

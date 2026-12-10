@@ -15,6 +15,7 @@ import { clearCachedState } from "./cache";
 import { apiBaseUrl } from "./types";
 import { SecondaryLanguageProvider } from "./SecondaryLanguageContext";
 import { Bilingual } from "./Bilingual";
+import { AllAppsLink } from "./components/AllAppsLink";
 
 /* ── Lazy imports ── */
 const DashboardHub = lazy(() => import("./views/DashboardHub"));
@@ -182,7 +183,7 @@ export default function App() {
     if (!searchQuery.trim()) { setSearchResults([]); return; }
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchTimerRef.current = setTimeout(() => {
-      fetch(`${apiBaseUrl}/api/v1/search?q=${encodeURIComponent(searchQuery)}&limit=10`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/search?q=${encodeURIComponent(searchQuery)}&limit=10`, authHeaders())
         .then((r) => r.ok ? r.json() : { results: [] })
         .then((data) => setSearchResults(data.results || []))
         .catch(() => setSearchResults([]));
@@ -351,6 +352,7 @@ export default function App() {
       <a href="#sm-main" className="skip-link">{t("common.skip_to_main")}</a>
       <header className="app-bar">
         <div className="app-bar__inner">
+          <AllAppsLink />
           <div className="app-bar__brand"><span className="app-bar__brand-name">{t("app.brand")}</span></div>
           <div className="app-bar__search-wrap" ref={searchRef} style={{ position: "relative" }}>
             <input

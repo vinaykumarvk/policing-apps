@@ -6,6 +6,8 @@
 // ADR-006 P1-07: the redirect carries no token. Before navigating here, the platform shell requests the destination's
 // access token (POST /api/v1/platform/auth/token {audience} sets cookie pp_at_<audience>, D-P1-2); a destination
 // reached without one sends the browser to platform-web /login?return_to=<url>.
+// ADR-006 P2-03 (D-P2-4): dopams, forensic, social-media and kavach redirect to their same-origin mount (/dopams/,
+// /forensic/, /social/, /kavach/); only the external apps (iqw, knowledge) have configurable absolute targets.
 import { randomUUID } from "node:crypto";
 import {
   createAuthorizationDecisionEvidence,
@@ -35,13 +37,39 @@ export function isStepUpLaunch(url: URL): boolean {
   return url.pathname === `${LAUNCH_PREFIX}${STEPUP_APP}` && url.searchParams.get("stepup") === STEPUP_ACTION;
 }
 
+/**
+ * ADR-006 D-P2-4: the four mounted domains launch to their same-origin mount behind the platform-web edge (D-P2-1 mount
+ * table). Fixed in code: no environment variable can point a mounted domain at another host.
+ */
+export const MOUNTED_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
+  dopams: "/dopams/",
+  forensic: "/forensic/",
+  "social-media": "/social/",
+  kavach: "/kavach/",
+};
+
+/** External apps keep their own hosts until ADR phase 6 (D-P2-8); PLATFORM_LAUNCH_TARGETS may override only these. */
 export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
-  dopams: "https://police-dopams.adssoftek.com",
   iqw: "https://police-complaints.adssoftek.com",
-  forensic: "https://police-forensic.adssoftek.com",
-  "social-media": "https://police-smmt.adssoftek.com",
   knowledge: "https://puda-kbase.adssoftek.com",
 };
+
+/** Whether `slug` is one of the four mounted domains whose launch target is fixed in code (D-P2-4). */
+export function isMountedLaunchSlug(slug: string): boolean {
+  return Object.prototype.hasOwnProperty.call(MOUNTED_LAUNCH_TARGETS, slug);
+}
+
+/**
+ * The effective launch targets: the external defaults, then the configured overrides for external apps only, then the
+ * fixed mounts. Configured entries for a mounted domain are dropped (gateway-env.ts warns about them at startup).
+ */
+export function resolveLaunchTargets(configured?: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  const external: Record<string, string> = { ...DEFAULT_LAUNCH_TARGETS };
+  for (const [slug, target] of Object.entries(configured ?? {})) {
+    if (!isMountedLaunchSlug(slug)) external[slug] = target;
+  }
+  return { ...external, ...MOUNTED_LAUNCH_TARGETS };
+}
 
 export interface LaunchRouterOptions {
   apps?: readonly PlatformAppDefinition[];
@@ -67,7 +95,7 @@ export interface LaunchRouter {
 
 export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRouter {
   const apps = options.apps ?? createPlatformAppRegistry();
-  const targets = options.targets ?? DEFAULT_LAUNCH_TARGETS;
+  const targets = resolveLaunchTargets(options.targets);
   const now = options.now ?? (() => new Date());
 
   const handle = async (request: Request, claims: PlatformClaims | null, mfaAtMs?: number): Promise<Response | null> => {

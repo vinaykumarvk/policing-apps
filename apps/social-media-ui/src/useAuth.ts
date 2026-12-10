@@ -50,7 +50,7 @@ export function useAuth() {
   useEffect(() => {
     purgeLegacyKeys();
     let active = true;
-    fetch(`${apiBaseUrl}/api/v1/auth/me`, { credentials: "include", headers: { accept: "application/json" } })
+    fetch(`${apiBaseUrl}/v1/auth/me`, { credentials: "include", headers: { accept: "application/json" } })
       .then(async (res) => {
         if (!active) return;
         if (res.ok) {

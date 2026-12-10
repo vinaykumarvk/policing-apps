@@ -71,9 +71,9 @@ export default function Dashboard({ authHeaders, isOffline, onNavigate }: Props)
     if (filters.priority) params.set("priority", filters.priority);
 
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/dashboard/analytics?${params}`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/heatmap?dateFrom=${filters.dateFrom}`, authHeaders()).then(r => r.ok ? r.json() : null),
-      fetch(`${apiBaseUrl}/api/v1/dashboard/stats?dateFrom=${filters.dateFrom}&dateTo=${filters.dateTo}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/analytics?${params}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/heatmap?dateFrom=${filters.dateFrom}`, authHeaders()).then(r => r.ok ? r.json() : null),
+      fetch(`${apiBaseUrl}/v1/dashboard/stats?dateFrom=${filters.dateFrom}&dateTo=${filters.dateTo}`, authHeaders()).then(r => r.ok ? r.json() : null),
     ])
       .then(([analyticsData, heatmapData, statsData]) => {
         if (analyticsData) setAnalytics(analyticsData);

@@ -10,6 +10,7 @@ const pa: Record<string, string> = {
   "app.page_settings": "ਸੈਟਿੰਗਾਂ",
   "app.page_admin": "ਪ੍ਰਸ਼ਾਸਨ",
 
+  "nav.allApps": "ਸਾਰੀਆਂ ਐਪਾਂ",
   "nav.dashboard": "ਡੈਸ਼ਬੋਰਡ",
   "nav.alerts": "ਅਲਰਟ",
   "nav.leads": "ਲੀਡ",

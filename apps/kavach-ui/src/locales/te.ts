@@ -5,6 +5,7 @@ const te: Record<string, string> = {
   "app.skip_to_main": "ప్రధాన విషయానికి వెళ్లండి",
   "app.page_title": "{{page}} · ఏపీ కవచ్",
 
+  "nav.allApps": "అన్ని యాప్‌లు",
   "nav.dashboard": "డాష్‌బోర్డ్",
   "nav.map": "నేర మ్యాప్",
   "nav.alerts": "హెచ్చరికలు",

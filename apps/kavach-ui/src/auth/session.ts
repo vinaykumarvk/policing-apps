@@ -13,17 +13,21 @@ import {
   type PlatformSessionConfig,
 } from "../../../../packages/shared/src/platform-session";
 
-/** Same-origin API base: `/kavach/api` behind the proxy (LLD FR-007 §3.3). */
-export const API_BASE = `${import.meta.env.BASE_URL}api`;
+/**
+ * Same-origin API base `/api/kavach` (ADR-006 D-P2-5): the edge forwards /api/kavach/* to kavach-api's /api/*, where
+ * the pp_at_kavach cookie (Path=/api/kavach/) is sent. `/kavach/api` is only a deprecated edge alias.
+ */
+export const API_BASE = "/api/kavach";
 /** The platform shell (same origin, `/`). */
 export const PLATFORM_HOME = "/";
 /** This app's service id (the token audience, cookie pp_at_kavach). */
 export const PLATFORM_AUDIENCE = "kavach";
 
+/** platform-web and platform-api share the edge's origin with this UI: "" = same origin (D-P2-5). */
 export const platformSession: PlatformSessionConfig = {
   audience: PLATFORM_AUDIENCE,
-  platformWebUrl: (import.meta.env.VITE_PLATFORM_WEB_URL as string | undefined) ?? "",
-  platformApiUrl: (import.meta.env.VITE_PLATFORM_API_URL as string | undefined) ?? "",
+  platformWebUrl: "",
+  platformApiUrl: "",
 };
 
 export interface PostingClaim {

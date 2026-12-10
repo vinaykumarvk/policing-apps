@@ -186,7 +186,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const loadDossiers = useCallback(() => {
     setLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/dossiers?limit=50`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/dossiers?limit=50`, authHeaders())
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then((data) => {
         setDossiers(data.dossiers || []);
@@ -198,7 +198,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const loadInterrogations = useCallback(() => {
     setLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/interrogation-reports?limit=50`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/interrogation-reports?limit=50`, authHeaders())
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then((data) => {
         setInterrogations(data.reports || []);
@@ -210,7 +210,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const loadMonthly = useCallback(() => {
     setLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/monthly-reports?limit=50`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/monthly-reports?limit=50`, authHeaders())
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
       .then((data) => {
         setMonthlyReports(data.reports || []);
@@ -224,7 +224,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
     (type: string) => {
       setMisLoading(true);
       setMisData(null);
-      fetch(`${apiBaseUrl}/api/v1/reports/mis/${type}`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/reports/mis/${type}`, authHeaders())
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
         .then((data) => {
           const rows = data.rows || data.pipeline || data.metrics || data.funnel
@@ -239,7 +239,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const loadAiCases = useCallback(() => {
     setAiCasesLoading(true);
-    fetch(`${apiBaseUrl}/api/v1/cases?limit=200&sort=created_at:desc`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/cases?limit=200&sort=created_at:desc`, authHeaders())
       .then((r) => (r.ok ? r.json() : { rows: [] }))
       .then((data) => setAiCases(data.rows || data.cases || []))
       .catch(() => setAiCases([]))
@@ -254,7 +254,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
     setAiMeta(null);
 
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/generate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/generate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ caseId: aiCaseId, reportType: aiReportType }),
@@ -280,7 +280,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
   const handleAiDownloadPdf = useCallback(async () => {
     if (!aiMarkdown) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/reports/generate/pdf`, {
+      const res = await fetch(`${apiBaseUrl}/v1/reports/generate/pdf`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({
@@ -326,7 +326,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
   }, [aiMarkdown, aiReportType, aiMeta]);
 
   const loadEcourtConnectors = useCallback(() => {
-    fetch(`${apiBaseUrl}/api/v1/ingestion/connectors`, authHeaders())
+    fetch(`${apiBaseUrl}/v1/ingestion/connectors`, authHeaders())
       .then((r) => (r.ok ? r.json() : { connectors: [] }))
       .then((data) => {
         const all = data.connectors || data.rows || [];
@@ -338,10 +338,10 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
   // Load reference data for create form
   const loadReferenceData = useCallback(() => {
     Promise.all([
-      fetch(`${apiBaseUrl}/api/v1/subjects?limit=200`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/subjects?limit=200`, authHeaders())
         .then((r) => (r.ok ? r.json() : { rows: [] }))
         .then((d) => setSubjects(d.rows || d.subjects || [])),
-      fetch(`${apiBaseUrl}/api/v1/cases?limit=200`, authHeaders())
+      fetch(`${apiBaseUrl}/v1/cases?limit=200`, authHeaders())
         .then((r) => (r.ok ? r.json() : { rows: [] }))
         .then((d) => setCases(d.rows || d.cases || [])),
     ]).catch(() => {});
@@ -366,7 +366,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
       if (selectedSubjectId) body.subjectId = selectedSubjectId;
       if (selectedCaseId) body.caseId = selectedCaseId;
 
-      const res = await fetch(`${apiBaseUrl}/api/v1/dossiers`, {
+      const res = await fetch(`${apiBaseUrl}/v1/dossiers`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify(body),
@@ -387,7 +387,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const handleAssembleDossier = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/dossiers/${id}/assemble`, {
+      const res = await fetch(`${apiBaseUrl}/v1/dossiers/${id}/assemble`, {
         ...authHeaders(),
         method: "POST",
       });
@@ -401,7 +401,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const handleExportDossier = async (id: string, format: "PDF" | "DOCX") => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/dossiers/${id}/export?format=${format}`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/dossiers/${id}/export?format=${format}`, authHeaders());
       if (!res.ok) throw new Error(`${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -417,7 +417,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
 
   const handleExportInterrogation = async (id: string) => {
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/interrogation-reports/${id}/pdf`, authHeaders());
+      const res = await fetch(`${apiBaseUrl}/v1/interrogation-reports/${id}/pdf`, authHeaders());
       if (!res.ok) throw new Error(`${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -435,7 +435,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
     if (!ecourtUrl.trim() || !ecourtName.trim()) return;
     setAddingConnector(true);
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/ingestion/connectors`, {
+      const res = await fetch(`${apiBaseUrl}/v1/ingestion/connectors`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({
@@ -463,7 +463,7 @@ export default function ReportGenerateHub({ authHeaders, isOffline, onNavigate }
   const handleGenerateMonthly = async () => {
     if (!generateMonth) return;
     try {
-      const res = await fetch(`${apiBaseUrl}/api/v1/monthly-reports/generate`, {
+      const res = await fetch(`${apiBaseUrl}/v1/monthly-reports/generate`, {
         ...authHeaders(),
         method: "POST",
         body: JSON.stringify({ month: generateMonth }),
