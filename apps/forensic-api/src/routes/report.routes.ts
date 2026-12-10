@@ -1,12 +1,11 @@
 import { FastifyInstance } from "fastify";
 import { getClient, query } from "../db";
-import { sendError, send404 } from "../errors";
 import { executeTransition, setReportPublishHandler, type TransitionResult } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { STEPUP_AUDIT_USE, writeStepUpAudit } from "../workflow-bridge/audit-writer";
 import { currentStepUp, isStepUpFresh, sendStepUpRequired } from "../middleware/auth";
 import { createPdfGenerator, createDocxGenerator } from "@puda/api-integrations";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 import { LEGACY_SIGNOFF_PROPERTIES, runLegacySignoff, sendOutcome, type Decision } from "@puda/ai-signoff";
 import { auditRaise, legacyDeps } from "../ai-signoff-audit";

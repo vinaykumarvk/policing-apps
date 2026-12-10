@@ -8,7 +8,7 @@
  *   3. Schedule syncToMonitoringProfiles() in connector-scheduler
  */
 
-import { logInfo, logWarn } from "../logger";
+import { logInfo, logWarn } from "@puda/api-core";
 
 export interface NidaanOffenderRecord {
   offenderId: string;

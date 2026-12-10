@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import { createPdfGenerator } from "@puda/api-integrations";
 
 export async function registerInterrogationRoutes(app: FastifyInstance): Promise<void> {

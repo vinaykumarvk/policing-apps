@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo, logWarn } from "../logger";
+import { logInfo, logWarn } from "@puda/api-core";
 
 export interface RetentionStats {
   totalPolicies: number;

@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 
 /** NUMERIC comes back from pg as a string; return numbers (LLD FR-001 FX-09). */
 function toThreshold<T extends { min_score?: unknown; max_score?: unknown }>(r: T): T {

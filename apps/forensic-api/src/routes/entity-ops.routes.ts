@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import { mergeEntities, splitEntity, getEntityTimeline } from "../services/entity-operations";
 
 export async function registerEntityOpsRoutes(app: FastifyInstance): Promise<void> {

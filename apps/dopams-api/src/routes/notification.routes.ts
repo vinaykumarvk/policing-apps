@@ -1,7 +1,6 @@
 import { FastifyInstance } from "fastify";
-import { createNotificationRoutes } from "@puda/api-core";
+import { createNotificationRoutes, send400, send404, sendError } from "@puda/api-core";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
 import { snoozeNotification } from "../services/notification-engine";
 
 // Base notification routes from shared package

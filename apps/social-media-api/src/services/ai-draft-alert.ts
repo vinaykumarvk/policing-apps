@@ -14,7 +14,7 @@ import type { FastifyReply } from "fastify";
 import type { PoolClient } from "pg";
 import { raiseOutput } from "@puda/ai-signoff";
 import { pool, query } from "../db";
-import { logError } from "../logger";
+import { logError } from "@puda/api-core";
 
 const APP = "social-media" as const;
 const MODEL_REF = "legacy:social-media";

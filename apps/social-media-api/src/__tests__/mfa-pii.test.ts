@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { buildTestApp, getAuthToken, authInject, SEED_USERS, TestApp } from "../test-helpers";
-import { redactValue } from "../redact";
+import { redactValue } from "@puda/api-core";
 
 describe("Social Media API — MFA & PII Protection", () => {
   let app: TestApp;

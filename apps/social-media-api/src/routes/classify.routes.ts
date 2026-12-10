@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { classifyEntity, getClassification, overrideClassification } from "../services/classifier";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 import { query } from "../db";
 import { createAlertFromClassification } from "../services/ai-draft-alert";
 

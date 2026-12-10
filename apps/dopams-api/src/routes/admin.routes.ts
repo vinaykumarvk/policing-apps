@@ -1,7 +1,6 @@
-import { createAdminRoutes } from "@puda/api-core";
+import { createAdminRoutes, sendError, send400 } from "@puda/api-core";
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send400 } from "../errors";
 import { syncAllEntities } from "../services/entity-sync";
 
 const baseAdminRoutes = createAdminRoutes({ queryFn: query });

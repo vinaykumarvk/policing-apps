@@ -1,5 +1,5 @@
 import type { ActionHandler, ActionContext } from "@puda/workflow-engine";
-import { logInfo } from "../logger";
+import { logInfo } from "@puda/api-core";
 
 export class ForensicAssignTaskHandler implements ActionHandler {
   readonly actionKey = "ASSIGN_TASK";

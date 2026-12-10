@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import { getUnitTree, resolveUnitHierarchy, refreshCache } from "../services/jurisdiction";
 
 export async function registerJurisdictionRoutes(app: FastifyInstance): Promise<void> {

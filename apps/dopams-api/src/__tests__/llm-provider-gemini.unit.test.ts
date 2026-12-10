@@ -8,7 +8,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockQuery = vi.fn();
 vi.mock("../db", () => ({ query: (...args: unknown[]) => mockQuery(...args) }));
-vi.mock("../logger", () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }));
+vi.mock("@puda/api-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@puda/api-core")>()),
+  logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(),
+}));
 
 import {
   llmComplete, testProvider, invalidateProviderCache, getActiveProvider, geminiThinkingLevel,

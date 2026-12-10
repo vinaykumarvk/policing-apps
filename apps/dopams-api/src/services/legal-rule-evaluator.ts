@@ -1,6 +1,6 @@
 import { query } from "../db";
 import { insertAiMappingWithOutput, legalEntityAliases } from "./legal-mapper";
-import { logInfo, logError } from "../logger";
+import { logInfo, logError } from "@puda/api-core";
 
 // ── DSL Types ──────────────────────────────────────────────────────────
 

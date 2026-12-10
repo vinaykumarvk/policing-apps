@@ -5,9 +5,8 @@
  * Both routes sit behind the app's global auth hook; the create is recorded by the global audit logger.
  */
 import { FastifyInstance } from "fastify";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError } from "@puda/api-core";
 import { query } from "../db";
-import { sendError } from "../errors";
 
 const requireAlertRuleWrite = createRoleGuard(["SUPERVISOR", "ADMINISTRATOR", "PLATFORM_ADMINISTRATOR"]);
 

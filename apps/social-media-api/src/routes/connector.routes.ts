@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send400, send403, send404 } from "../errors";
+import { sendError, send400, send403, send404 } from "@puda/api-core";
 import { deadLetterQueue } from "../connector-scheduler";
 
 export async function registerConnectorRoutes(app: FastifyInstance): Promise<void> {

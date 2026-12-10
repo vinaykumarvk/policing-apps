@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 
 export async function registerSavedSearchRoutes(app: FastifyInstance): Promise<void> {
   /**

@@ -6,7 +6,7 @@ import { legacySignoffBodySchema, runLegacySignoff, sendOutcome, type SignoffBod
 import { legacyDeps } from "../ai-signoff-audit";
 import { evaluateRulesForEntity, testRuleExpression } from "../services/legal-rule-evaluator";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
+import { sendError, send404 } from "@puda/api-core";
 import { resolveEntityTable } from "../services/entity-resolver";
 
 /** Roles allowed to add an officer-authored (MANUAL) legal mapping (security review S-01). */

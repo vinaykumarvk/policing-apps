@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { submitOcrJob, getOcrJob, getOcrJobsByEvidence } from "../services/ocr-processor";
-import { sendError, send400, send404 } from "../errors";
+import { sendError, send400, send404 } from "@puda/api-core";
 
 export async function registerOcrRoutes(app: FastifyInstance): Promise<void> {
   // Submit OCR job for an evidence item

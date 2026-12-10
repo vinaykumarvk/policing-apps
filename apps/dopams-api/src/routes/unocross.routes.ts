@@ -3,7 +3,7 @@ import { legacySignoffBodySchema, raiseAndLink, resolveSignoffPrincipal, runLega
 import { auditRaise, legacyDeps } from "../ai-signoff-audit";
 import { unocrossNodePath, unocrossPayload } from "../ai-signoff-registry";
 import { getClient, query } from "../db";
-import { send404, sendError } from "../errors";
+import { send404, sendError } from "@puda/api-core";
 import {
   generateFinancialAnalysis,
   evaluateRules,

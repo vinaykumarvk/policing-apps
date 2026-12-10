@@ -4,7 +4,7 @@ import {
   checkPoint, getGeofenceEvents,
   createTowerDump, uploadTowerDumpRecords, getTowerDump, getTowerDumpRanked, listTowerDumps
 } from "../services/geofence";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 import { dataScope } from "../scope-filter";
 
 export async function registerGeofenceRoutes(app: FastifyInstance): Promise<void> {

@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { extractAndStore, getEntityGraph, getEntitiesForSource } from "../services/entity-extractor";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
+import { sendError, send404 } from "@puda/api-core";
 import { resolveEntityTable } from "../services/entity-resolver";
 import { decryptDeep } from "../services/pii-field";
 

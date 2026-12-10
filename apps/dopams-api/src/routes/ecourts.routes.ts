@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send400, send404, sendError } from "../errors";
+import { send400, send404, sendError } from "@puda/api-core";
 import { syncCourtCase } from "../services/ecourts-poller";
 
 /** NUMERIC comes back from pg as a string; the API contract and UI type declare a number (LLD FR-001 FX-08). */

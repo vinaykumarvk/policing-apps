@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo } from "../logger";
+import { logInfo } from "@puda/api-core";
 
 // Regex patterns for Indian PII
 const AADHAAR_REGEX = /\b\d{4}\s?\d{4}\s?\d{4}\b/g;

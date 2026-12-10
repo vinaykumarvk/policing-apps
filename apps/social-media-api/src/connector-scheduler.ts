@@ -1,5 +1,5 @@
 import { query, getClient } from "./db";
-import { logInfo, logWarn, logError } from "./logger";
+import { logInfo, logWarn, logError } from "@puda/api-core";
 import { createRetryHandler, createDeadLetterQueue } from "@puda/api-integrations";
 import { RedditConnector } from "./connectors/reddit";
 import { YouTubeConnector } from "./connectors/youtube";

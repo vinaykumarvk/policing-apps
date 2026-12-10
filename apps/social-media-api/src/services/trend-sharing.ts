@@ -1,5 +1,5 @@
 import { query } from "../db";
-import { logInfo } from "../logger";
+import { logInfo } from "@puda/api-core";
 
 /** Generate an anonymized trend snapshot for cross-jurisdiction sharing */
 export async function generateAnonymizedSnapshot(

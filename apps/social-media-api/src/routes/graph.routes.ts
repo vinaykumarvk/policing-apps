@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { analyzeNetwork, getNodeAnalysis, getKingpins } from "../services/graph-analysis";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 
 export async function registerGraphRoutes(app: FastifyInstance): Promise<void> {
   // Run full network analysis

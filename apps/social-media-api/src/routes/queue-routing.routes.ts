@@ -1,6 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send400, send404 } from "../errors";
+import { sendError, send400, send404 } from "@puda/api-core";
 
 /**
  * FR-07 AC-05: Queue routing rules CRUD.

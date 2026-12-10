@@ -9,7 +9,7 @@ import { DopamsTransactionManager } from "./txn-manager";
 import { DopamsAuditWriter } from "./audit-writer";
 import { DopamsTaskManager } from "./task-manager";
 import { DopamsAssignTaskHandler, DopamsNotifyHandler } from "./action-handlers";
-import { logError, logInfo, logWarn } from "../logger";
+import { logError, logInfo, logWarn } from "@puda/api-core";
 
 const logger: EngineLogger = {
   info: (msg, ctx) => logInfo(msg, ctx),

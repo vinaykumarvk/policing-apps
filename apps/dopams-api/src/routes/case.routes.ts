@@ -1,9 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { send404, sendError } from "../errors";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, send404, sendError } from "@puda/api-core";
 import { dataScope, scopeSlot } from "../scope-filter";
 
 export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {

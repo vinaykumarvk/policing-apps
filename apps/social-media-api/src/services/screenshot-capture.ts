@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { query } from "../db";
-import { logInfo, logError } from "../logger";
+import { logInfo, logError } from "@puda/api-core";
 
 // Lazy-loaded puppeteer-core — only imported when service is enabled
 let puppeteer: typeof import("puppeteer-core") | null = null;

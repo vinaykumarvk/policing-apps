@@ -5,7 +5,7 @@ import {
   addEvaluation, getEvaluations,
   logPrediction, getModelPerformanceStats, getVersionHistory
 } from "../services/model-governance";
-import { sendError } from "../errors";
+import { sendError } from "@puda/api-core";
 
 export async function registerModelRoutes(app: FastifyInstance): Promise<void> {
   // Register a new model

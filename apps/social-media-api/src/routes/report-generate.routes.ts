@@ -6,13 +6,12 @@
  */
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError, send404 } from "../errors";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";
 import { raiseGeneratedDraft } from "../services/report-ai-draft";
 import { sendGateError } from "../ai-signoff-audit";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 import { REPORT_PDF_MAX_MARKDOWN, REPORT_PDF_ROLES, renderGatedReportPdf, reportPdfRateLimit } from "../services/report-pdf-gate";
 
 const requireReportPdfRole = createRoleGuard(REPORT_PDF_ROLES);

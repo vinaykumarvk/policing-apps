@@ -1,5 +1,5 @@
 import { pool, query } from "../db";
-import { logInfo, logWarn } from "../logger";
+import { logInfo, logWarn } from "@puda/api-core";
 import { raiseAlertEscalation } from "../ai-signoff-registry";
 
 /**

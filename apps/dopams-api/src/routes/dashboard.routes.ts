@@ -1,8 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
-import { sendError } from "../errors";
 import { buildFilterClauses } from "@puda/api-integrations";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError } from "@puda/api-core";
 import { resolveEntityTable } from "../services/entity-resolver";
 import { dataScope, tableScopedFilter } from "../scope-filter";
 

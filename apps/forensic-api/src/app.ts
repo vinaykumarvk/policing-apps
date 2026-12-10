@@ -10,7 +10,6 @@ import { registerAuthMiddleware, registerMfaEnforcement } from "./middleware/aut
 import { registerForensicPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
 import { registerForensicAiSignoff, registerForensicDelegationAuth } from "./ai-signoff-audit";
-import { setLogContext } from "./log-context";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerCaseRoutes } from "./routes/case.routes";
 import { registerEvidenceRoutes } from "./routes/evidence.routes";
@@ -40,7 +39,7 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -204,7 +203,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
     if (duration > 1000) {
-      const { logWarn } = await import("./logger");
+      const { logWarn } = await import("@puda/api-core");
       logWarn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });

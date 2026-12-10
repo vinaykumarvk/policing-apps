@@ -9,7 +9,6 @@ import swaggerUi from "@fastify/swagger-ui";
 import { registerAuthMiddleware } from "./middleware/auth";
 import { registerDopamsPlatformAuthMiddleware } from "./middleware/platform-auth";
 import { registerAuditLogger } from "./middleware/audit-logger";
-import { setLogContext } from "./log-context";
 import { registerAuthRoutes } from "./routes/auth.routes";
 import { registerAlertRoutes } from "./routes/alert.routes";
 import { registerLeadRoutes } from "./routes/lead.routes";
@@ -57,7 +56,7 @@ import { registerSlangRoutes } from "./routes/slang.routes";
 import { registerQueueRoutingRoutes } from "./routes/queue-routing.routes";
 import { registerReportTemplateRoutes } from "./routes/report-template.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff-audit";
@@ -242,7 +241,7 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
     if (duration > 1000) {
-      const { logWarn } = await import("./logger");
+      const { logWarn } = await import("@puda/api-core");
       logWarn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });

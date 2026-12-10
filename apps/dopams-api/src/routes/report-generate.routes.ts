@@ -9,12 +9,11 @@ import { createHash } from "node:crypto";
 import { nodePathForUnit, raiseOutput, resolveSignoffPrincipal } from "@puda/ai-signoff";
 import { getClient, query } from "../db";
 import { auditRaise, legacyDeps } from "../ai-signoff-audit";
-import { sendError, send404 } from "../errors";
 import { llmComplete, isLlmAvailable } from "../services/llm-provider";
 import type { LlmUseCase } from "../services/llm-provider";
 import { markdownToReportTemplate } from "../services/markdown-to-template";
 import { REPORT_PDF_MAX_MARKDOWN, REPORT_PDF_ROLES, renderGatedReportPdf, reportPdfRateLimit } from "../services/report-pdf-gate";
-import { createRoleGuard } from "@puda/api-core";
+import { createRoleGuard, sendError, send404 } from "@puda/api-core";
 
 // ── System prompts per report type ──────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-import { logError, logWarn } from "../logger";
+import { logError, logWarn } from "@puda/api-core";
 import type { FetchedItem, PlatformConnector } from "./types";
 
 const TWITTER_SEARCH_URL = "https://api.twitter.com/2/tweets/search/recent";
