@@ -38,3 +38,40 @@ Two earlier re-runs in the same session went RED only on known load flakes, each
 social-media `crud.test.ts:55` (500 on GET /api/v1/cases; file alone 14/14, full suite 672/672 via testdb.sh) and
 kavach `events.connector.test.ts > TC-009-50` (60 s timeout under a 565 s full suite; file alone 9/9, 12.8 s).
 Neither app's code is changed by P3-02. The kavach connector suite is flaky under load and should be tracked outside P3-02.
+
+## B-P3-04-1 — platform-api suite RED on a pre-existing sso-cross-domain expectation (hotfix 3617062), not on P3-04 (2026-12-10)
+
+**Condition (_rules.md):** the oracle cannot go GREEN without an edit outside P3-04's files (a test expectation in
+`apps/platform-api/src/__tests__/sso-cross-domain.test.ts`, which P3-04 neither owns nor touches).
+
+**Oracle run** `bash docs/spec/pipeline-adr006-p3/checks/p3-04.sh` (working tree = P3-04 commit below): every line `ok`
+(93) — chassis copies/migrate, `schema.sh verify` GREEN, `schema.sh image` GREEN (all five images build; dopams,
+forensic, social-media, platform, kavach byte-identical to fixtures and idempotent), api-core typecheck + full suite,
+platform-api typecheck, dopams/forensic/social-media migrate + seed + typecheck + full suite, kavach typecheck + full
+suite — except one line:
+`RED  apps/platform-api vitest (full suite)` — Test Files 1 failed | 25 passed (26), Tests 1 failed | 239 passed (240):
+`src/__tests__/sso-cross-domain.test.ts:238` (forensic /auth/me)
+`-   "userId": "user-forensic_analyst"` / `+   "userId": "36ba83c8-5cc1-55dd-92a0-9ca1e71a98f9"`. Deterministic
+(same result in three runs; the oracle's retry also RED).
+
+**Cause (pre-existing, in the Phase 3 base):** hotfix `3617062` "fix(api-core): map platform subs to a UUID actor id
+on first sight" changed `usernameMappedUpsertActor` to insert `platformSubToActorId(sub)`
+(`packages/api-core/src/auth/platform-token-auth.ts:116,144`): `user-<uuid>` → `<uuid>`, anything else → a stable v5
+UUID. The test's sub is `user-forensic_analyst` (not a UUID), its stubbed `INSERT INTO user_account` returns
+`user_id = params[0]` (test lines 33-38), so forensic now reports the v5 UUID while the test still expects the sub
+(comment at line 237: "the actor is inserted with user_id = sub", i.e. the pre-hotfix D-P1-8 contract).
+`git merge-base --is-ancestor 3617062 adr006-p3-base` → true. No P3 oracle before P3-04 runs the platform-api suite
+(`grep platform-api checks/p3-0*.sh` → only p3-04.sh:12 and p3-06.sh), so it surfaced here first.
+P3-04 changes nothing on the test's path: `git diff HEAD --stat` over apps/{dopams,forensic,social-media}-api,
+packages/api-core/src/auth, packages/authz, apps/platform-api/src/auth shows only package.json "migrate" lines and the
+deleted migrate-runner/scripts/migrate copies; the test mocks every domain `db` module and imports `app.ts` (unchanged).
+
+**Operator options**
+1. Authorise updating the expectation in `sso-cross-domain.test.ts` to the hotfix contract (forensic/dopams/
+   social-media actor id = `platformSubToActorId(sub)`, i.e. a UUID; the sub stays asserted via the token claims), in
+   P3-04 or as an operator fix; or
+2. Change the test fixture's platform sub to the platform's real `user-<uuid>` form so the mapping is observable
+   (`userId` = the uuid); or
+3. Accept P3-04 as GREEN on the remaining evidence and fix the test before P3-06 (whose aggregate re-runs p3-04).
+
+P3-04 work itself is committed with this entry.

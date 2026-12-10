@@ -23,6 +23,8 @@ COPY tsconfig.base.json ./
 COPY apps/platform-api/tsconfig.json apps/platform-api/
 COPY apps/platform-api/src/ apps/platform-api/src/
 COPY packages/authz/src/ packages/authz/src/
+# api-core migration driver + entry point (ADR-006 P3 D-P3-4), compiled into dist/packages/api-core/src/migrations
+COPY packages/api-core/src/migrations/ packages/api-core/src/migrations/
 COPY packages/audit-ledger/src/ packages/audit-ledger/src/
 COPY packages/case-core/src/ packages/case-core/src/
 COPY packages/evidence-core/src/ packages/evidence-core/src/
@@ -44,7 +46,7 @@ RUN npm ci --workspace=apps/platform-api --include-workspace-root --omit=dev
 
 COPY --from=build --chown=nodejs:nodejs /app/apps/platform-api/dist/ /app/dist/
 
-# Migration SQL files (read at startup by migrate-runner)
+# Migration SQL files (read at startup by the api-core migration entry point via src/migration-manifest.ts)
 COPY --chown=nodejs:nodejs apps/platform-api/src/migrations/ /app/dist/apps/platform-api/src/migrations/
 
 # AP hierarchy seed (LLD FR-008 §4.1, D-1): the simulator's committed ap-hierarchy.json is the only hierarchy source;
@@ -62,4 +64,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-8080}/health || exit 1
 
-CMD ["sh", "-c", "node dist/apps/platform-api/src/migrate-runner.js && exec node dist/apps/platform-api/src/server.js"]
+CMD ["sh", "-c", "node dist/packages/api-core/src/migrations/cli.js dist/apps/platform-api/src/migration-manifest.js && exec node dist/apps/platform-api/src/server.js"]

@@ -1,9 +1,10 @@
 /**
  * organization_unit.hierarchy_path backfill (LLD FR-008 §10.2; CAV-B04 / FR-012-legacy §6 step 3). DATA REPAIR.
  *
- * Called by each domain app's scripts/migrate.ts (development / test runner) after every migration source, including
- * the ai-signoff files. It is deliberately NOT wired into the deployed src/migrate-runner.ts: running it against a
- * deployed database is an operator action, after the operator has reviewed deploy/hierarchy/org-unit-map.csv (O-3).
+ * Run by the api-core migration driver in dev mode (each domain app's package.json "migrate", manifest
+ * `dev.hierarchyBackfill`) after every migration source, including the ai-signoff files. It deliberately does NOT run
+ * in deployed mode (the Docker CMD): running it against a deployed database is an operator action, after the operator
+ * has reviewed deploy/hierarchy/org-unit-map.csv (O-3).
  *
  * - CSV contract: header `app,unit_key,node_code`; app ∈ dopams|forensic|social-media; unit_key = organization_unit.code
  *   (dopams, forensic) or the unit_id uuid text (social-media, which has no code column); node_code = a `code` in

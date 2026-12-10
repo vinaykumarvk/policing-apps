@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/src/index.js",
     "start:worker": "KAVACH_MODE=worker node dist/src/index.js",
-    "migrate": "tsx scripts/migrate.ts",
+    "migrate": "tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts",
     "sync-prompts": "tsx scripts/sync-prompts.ts",
     "load-eval-sets": "tsx scripts/load-eval-sets.ts",
     "discover-schema": "tsx scripts/discover-schema.ts",

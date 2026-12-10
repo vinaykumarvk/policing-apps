@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cellToParent, latLngToCell } from "h3-js";
 import type { CctnsFirDetail } from "@puda/api-integrations";
 import { buildFirEventRow } from "../events/enrich";
-import { runKavachMigrations } from "../migrate-runner";
+import { runMigrationManifest } from "@puda/api-core";
+import { migrationManifest as kavachMigrations } from "../migration-manifest";
 import { WORKER_JOBS } from "../worker/jobs";
 import { kpiViewsRefreshJob } from "../alerts/rule-sweep-job";
 import { poolFor, provisionEmptyKavachDb, type KavachTestDb } from "./db-env";
@@ -22,7 +23,7 @@ beforeAll(async () => {
   fresh = await provisionEmptyKavachDb(shared.adminBase, `kv_p16_${Date.now().toString(36)}`, shared.passwords);
   const pool = poolFor(fresh.migratorUrl, 2);
   try {
-    await runKavachMigrations(pool, () => undefined);
+    await runMigrationManifest(pool, kavachMigrations, { log: () => undefined });
   } finally {
     await pool.end();
   }

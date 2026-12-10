@@ -5,6 +5,6 @@
     "rootDir": "../..",
     "types": ["node"]
   },
-  "include": ["src"],
+  "include": ["src", "../../packages/api-core/src/migrations/cli.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.spec.ts", "src/__tests__/**", "src/test-global-setup.ts"]
 }

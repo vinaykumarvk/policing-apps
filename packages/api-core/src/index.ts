@@ -179,8 +179,27 @@ export { ensureTestPlatformKey, mintTestAccessToken, refusedTestTokens, TEST_TOK
 export type { TestPlatformKey, TestAccessTokenInput } from "./testing/platform-token";
 
 // Migrations (LLD FR-001 D-1)
-export { runMigrations, SHARED_MIGRATIONS_DIR } from "./migrations/runner";
-export type { MigrationSource, RunMigrationsOptions } from "./migrations/runner";
+export { runMigrations, SHARED_MIGRATIONS_DIR, DEFAULT_LEDGER } from "./migrations/runner";
+export type { MigrationSource, RunMigrationsOptions, RunMigrationsResult, MigrationLedger } from "./migrations/runner";
+// ADR-006 Phase 3 D-P3-4: the one migration driver; services declare a MigrationManifest and run migrations/cli
+export {
+  runMigrationManifest,
+  migrateFromManifest,
+  manifestSources,
+  resolveMigratorUrl,
+  waitForDatabase,
+  isDatabaseStarting,
+  MIGRATE_WAIT_MS,
+} from "./migrations/manifest";
+export type {
+  MigrationManifest,
+  ManifestSource,
+  MigrationDatabase,
+  MigrationHook,
+  MigrationHookContext,
+  RunManifestOptions,
+  RunManifestResult,
+} from "./migrations/manifest";
 
 // FR-008 (AP KAVACH P07): domain data scoping by hierarchy paths, and the organization_unit.hierarchy_path backfill
 export {

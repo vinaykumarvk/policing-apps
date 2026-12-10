@@ -21,7 +21,8 @@ import { syncPrompts } from "../../scripts/sync-prompts";
 import { freshSimDb, q } from "../../src/__tests__/helpers/events";
 import { accessCookie, platformKeys, testConfig, testDb, testJwks, type Platform } from "../../src/__tests__/helpers";
 import { CONTAINER, REPO, poolFor, provisionEmptyKavachDb, type KavachTestDb } from "../../src/__tests__/db-env";
-import { runKavachMigrations } from "../../src/migrate-runner";
+import { runMigrationManifest } from "@puda/api-core";
+import { migrationManifest as kavachMigrations } from "../../src/migration-manifest";
 import { createMemoryObjectStore, type ObjectStore } from "../../src/storage/object-store";
 import { initSqlParser } from "../../src/query/sql-validator";
 
@@ -224,7 +225,7 @@ export async function scratchKavachDb(tag: string): Promise<KavachTestDb> {
   const scratch = await provisionEmptyKavachDb(k.adminBase, name, k.passwords);
   const mig = poolFor(scratch.migratorUrl, 2);
   try {
-    await runKavachMigrations(mig, () => undefined);
+    await runMigrationManifest(mig, kavachMigrations, { log: () => undefined });
     await syncPrompts(mig, { log: () => undefined });
   } finally {
     await mig.end();

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

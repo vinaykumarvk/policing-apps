@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { runPlatformMigrations } from "../migrate-runner";
+import { runMigrationManifest } from "../../../../packages/api-core/src/migrations/manifest";
+import { migrationManifest as platformMigrations } from "../migration-manifest";
 import { seedHierarchy, type HierarchySeedNode } from "../seed/hierarchy-seed";
 import { cloneDb, createUser, fakeClock, harness, NODES, type Harness, type Persona } from "./fr008-helpers";
 
@@ -100,7 +101,7 @@ describe("TC-013 seed idempotent", () => {
         )
       ).rows[0];
     const before = await fingerprint();
-    const applied = await runPlatformMigrations(pool, { log: () => undefined });
+    const { applied } = await runMigrationManifest(pool, platformMigrations, { log: () => undefined });
     expect(applied).toEqual([]);
     expect(await fingerprint()).toEqual(before);
   });

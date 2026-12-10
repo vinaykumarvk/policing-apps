@@ -139,7 +139,7 @@ services:
       CHROMIUM_PATH: /usr/bin/chromium-browser
     volumes:
       - sm_evidence_data:/data/evidence
-    command: ["sh", "-c", "node apps/social-media-api/dist/migrate-runner.js && node apps/social-media-api/dist/index.js"]
+    command: ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/social-media-api/dist/migration-manifest.js && node apps/social-media-api/dist/index.js"]
     depends_on:
       social-media-db:
         condition: service_healthy
@@ -206,7 +206,7 @@ services:
       DATABASE_SSL: "false"
       JWT_SECRET: "${DOPAMS_JWT_SECRET:-dopams-local-dev-secret}"
       ALLOWED_ORIGINS: "http://localhost:3021"
-    command: ["sh", "-c", "node apps/dopams-api/dist/migrate-runner.js && node apps/dopams-api/dist/index.js"]
+    command: ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/dopams-api/dist/migration-manifest.js && node apps/dopams-api/dist/index.js"]
     depends_on:
       dopams-db:
         condition: service_healthy
@@ -273,7 +273,7 @@ services:
       DATABASE_SSL: "false"
       JWT_SECRET: "${FORENSIC_JWT_SECRET:-forensic-local-dev-secret}"
       ALLOWED_ORIGINS: "http://localhost:3022"
-    command: ["sh", "-c", "node apps/forensic-api/dist/migrate-runner.js && node apps/forensic-api/dist/index.js"]
+    command: ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/forensic-api/dist/migration-manifest.js && node apps/forensic-api/dist/index.js"]
     depends_on:
       forensic-db:
         condition: service_healthy

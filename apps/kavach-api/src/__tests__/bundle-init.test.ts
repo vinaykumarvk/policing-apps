@@ -12,7 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loginOf, phaseAlt, phaseDatabases, phaseLogins, withDatabase, assertConsistentLogins, type BundleUrls, type SuperuserConnect } from "../../scripts/bundle-init";
 import { computeExpected } from "../../scripts/rehearsal";
 import { readSetFile } from "../rehearsal/run-files";
-import { runKavachMigrations } from "../migrate-runner";
+import { runMigrationManifest } from "@puda/api-core";
+import { migrationManifest as kavachMigrations } from "../migration-manifest";
 import { discover } from "../query/dictionary";
 import { PORT, REPO } from "./db-env";
 import { testDb } from "./helpers";
@@ -129,7 +130,7 @@ describe("bundle-init phases on a real server (TC-007-06..09)", () => {
     }
     const kp = new Pool({ connectionString: urls.kavachMigrator, max: 2 });
     try {
-      await runKavachMigrations(kp, () => undefined);
+      await runMigrationManifest(kp, kavachMigrations, { log: () => undefined });
     } finally {
       await kp.end();
     }
