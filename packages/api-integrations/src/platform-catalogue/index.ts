@@ -8,6 +8,7 @@ import servicesSchema from "./schemas/services.schema.json";
 import eventsJson from "./events.json";
 import eventsSchema from "./schemas/events.schema.json";
 import envelopeSchema from "./schemas/platform.event-envelope.v1.json";
+import entityObservedSchema from "./schemas/topics/entity.observed.v1.json";
 import entityResolvedSchema from "./schemas/topics/entity.resolved.v1.json";
 import entityLinkedSchema from "./schemas/topics/entity.linked.v1.json";
 import evidenceRegisteredSchema from "./schemas/topics/evidence.registered.v1.json";
@@ -170,6 +171,7 @@ export { servicesSchema as SERVICES_SCHEMA };
 
 export const PLATFORM_TOPICS = [
   "cctns.fir.v1",
+  "entity.observed.v1",
   "entity.resolved.v1",
   "entity.linked.v1",
   "evidence.registered.v1",
@@ -233,6 +235,7 @@ const ENVELOPE_REF = "schemas/platform.event-envelope.v1.json";
 
 /** Payload schemas of the platform-envelope topics, keyed by their schema_ref. */
 const TOPIC_SCHEMAS: Record<string, object> = {
+  "schemas/topics/entity.observed.v1.json": entityObservedSchema,
   "schemas/topics/entity.resolved.v1.json": entityResolvedSchema,
   "schemas/topics/entity.linked.v1.json": entityLinkedSchema,
   "schemas/topics/evidence.registered.v1.json": evidenceRegisteredSchema,

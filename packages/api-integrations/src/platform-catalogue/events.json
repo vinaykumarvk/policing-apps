@@ -5,6 +5,7 @@
     "ADR-006 D5 initial event catalogue. Producers and consumers are services.json ids; schema_ref is relative to platform-catalogue/.",
     "envelope platform: the event is a platform.event-envelope.v1 whose data validates against schema_ref and whose schema equals the topic. envelope legacy: the event is validated by schema_ref as a whole (no envelope) until migrate_in_phase.",
     "Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): cctns.fir.v1 moves onto the platform envelope (data = the thin FIR notification, envelope event_key = <fir_id>:<record_version>); forensic.finding.v1 payload re-cut to the forensic data model (case-level findings; analysis_job_id/evidence_id were never produced). Cloud transport is Google Pub/Sub (topic and <topic>.dlq as Pub/Sub topics), Kafka locally and on-prem; the envelope and keys are identical on both.",
+    "Amendment 1.4.0 (ADR-006 Phase 5, operator decisions 2026-12-11): new topic entity.observed.v1 (producers case-fir, dopams, social-media; identifiers travel only as keyed HMAC fingerprints; the Entity Registry never stores raw identifiers and every merge is officer-reviewed). forensic.finding.v1 adds consumers read-models and search (Case360 findings, finding search). Backends: entity-registry apps/entity-registry-api; read-models and search apps/read-side-api (Case360 moves off fixtures/platform/cases.json).",
     "key: dotted path of the field used as the Kafka message key (partition and per-key ordering). Every topic has a DLQ named <topic>.dlq (D5).",
     "Payloads are minimal and id-based: they carry ids, classification and enum fields only; consumers fetch detail from the owning service (D6)."
   ],
@@ -24,6 +25,17 @@
       "key": "data.fir_id",
       "retention": "replay",
       "dlq": "cctns.fir.v1.dlq"
+    },
+    {
+      "topic": "entity.observed.v1",
+      "description": "A domain service observed a record describing a person (or account, phone, vehicle); identifiers only as keyed HMAC fingerprints. Input of the Entity Registry.",
+      "producers": ["case-fir", "dopams", "social-media"],
+      "consumers": ["entity-registry", "read-models"],
+      "schema_ref": "schemas/topics/entity.observed.v1.json",
+      "envelope": "platform",
+      "key": "data.source_key",
+      "retention": "replay",
+      "dlq": "entity.observed.v1.dlq"
     },
     {
       "topic": "entity.resolved.v1",
@@ -73,7 +85,7 @@
       "topic": "forensic.finding.v1",
       "description": "A forensic analysis finding; replaces the dopams-sync.ts HTTP push from forensic-api to dopams-api.",
       "producers": ["forensic"],
-      "consumers": ["dopams", "entity-registry"],
+      "consumers": ["dopams", "entity-registry", "read-models", "search"],
       "schema_ref": "schemas/topics/forensic.finding.v1.json",
       "envelope": "platform",
       "key": "data.finding_id",

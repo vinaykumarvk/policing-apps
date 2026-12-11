@@ -1,0 +1,390 @@
+# ADR-006 Phase 5 — Entity Registry, Case360 read model and Search. Phased plan (phased-planner), compiled to
+# docs/spec/pipeline-adr006-p5/ (plan-to-pipeline).
+# ADR row 5: "Entity Registry and Case360 read model" — exit "Case360 served from events; one person id resolvable across
+# >= 3 domains". Search (catalogue service `search`, introduced_in_phase 5) is in scope by operator decision.
+# Gate policy: ALL AUTO (operator instruction, standing since 2026-12-07). No phase deploys, touches a shared database or
+# creates cloud resources; the production rollout is a runbook (P5-06) run later with the operator's approval.
+
+meta:
+  adr: docs/adr/006-unified-police-platform-microservices.md
+  phase: 5
+  date: 2026-12-11
+  base: main after the plan commit (Phase 4 live in production 2026-12-11; catalogue amendment 1.4.0 in the plan commit)
+  pipeline: docs/spec/pipeline-adr006-p5/
+  base_tag: adr006-p5-base
+
+operator_decisions:   # 2026-12-11, asked and answered in the session
+  OD-1: >-
+    Every merge is reviewed by an officer. Matching only PROPOSES candidates — an exact phone or Aadhaar match included —
+    and an officer accepts or rejects each one. Every merge is reversible.
+  OD-2: >-
+    Identifiers reach the registry only through a new topic entity.observed.v1, produced by case-fir, dopams and
+    social-media through their outboxes. It carries keyed HMAC-SHA256 fingerprints of normalized phone, national id
+    (Aadhaar) and social handle, plus a name fingerprint and a 5-year age band. The HMAC key is shared by the three
+    producers (Secret Manager). The registry never receives or stores a raw identifier, name or age.
+  OD-3: The exit domains are CCTNS (FIR accused via case-fir), DOPAMS subjects and social-media actors. Forensic comes later.
+  OD-4: Search is in scope. It is an index built from events and filtered by token scope.
+
+catalogue_amendment_1_4_0:   # operator, committed with this plan (packages/api-integrations/src/platform-catalogue, lock 1.4.0)
+  - events.json adds entity.observed.v1, schema schemas/topics/entity.observed.v1.json, with valid and invalid examples:
+    - producers case-fir, dopams, social-media; consumers entity-registry, read-models;
+    - key data.source_key, retention replay, dlq entity.observed.v1.dlq;
+    - data fields:
+      - source_key, `<service>:<record_id>`;
+      - source_ref {service, record_id};
+      - record_version (integer >= 1, monotonic per source record);
+      - entity_type, one of account, person, phone or vehicle;
+      - status, active or withdrawn;
+      - fingerprint_key_id;
+      - fingerprints {phone[], national_id[], handle[], name_key, age_band}; every hash is 64 lowercase hex characters, age_band is a multiple of 5 or null;
+      - optional context_refs[], each shaped like source_ref.
+  - forensic.finding.v1 consumers add read-models and search (Case360 findings and finding search, D-P5-4).
+  - services.json origins:
+    - entity-registry: repo-path apps/entity-registry-api;
+    - search: repo-path apps/read-side-api;
+    - read-models: repo-path apps/read-side-api, with refs apps/platform-api/src/services/case-projection.ts.
+    - Both directories exist as README-only placeholders (the services test requires repo-path origins on disk); conformance
+      reports the three services as failing until P5-03 and P5-04 build them, and the conformance REPORT-mode test excludes
+      them from its "no CF-EVENT-ENVELOPE / CF-AUDIT / CF-NO-CROSS-DB failure" assertion (those phases enforce the rules).
+  - index.ts registers the topic and its schema (PLATFORM_TOPICS, TOPIC_SCHEMAS). The catalogue events test pins 10 topics.
+  - docs/spec/adr006-p0/conformance-baseline.json is regenerated (reason texts only).
+  - The scripts/__tests__/check-platform-conformance.test.mjs coverage test counts only backend directories that exist on disk.
+  - The catalogue events test pins the new forensic.finding.v1 consumers.
+
+baseline_facts:   # observed 2026-12-11 at the base commit (read-only survey)
+  case360: >-
+    apps/platform-api/src/services/case-projection.ts is an in-memory projection of fixtures/platform/cases.json (6 synthetic
+    dopams/iqw cases, 3 links). It is served at GET /api/v1/platform/cases/:id/case360 (routes/case360.routes.ts, response
+    platform.case360.v1) with session ABAC claims (evaluateAbac). subject_identifiers is always []. Tables
+    platform.platform_case / platform_case_link (migration 002) exist but are never read. platform-web has no Case360 UI and no
+    client call. platform-api is a raw node:http server with hand-written routing, not Fastify.
+  tokens: >-
+    The at+jwt access token (packages/authz/src/access-token.ts) carries aud (dopams, forensic, social-media, kavach, iqw,
+    knowledge), roles (platform_app_role entries for that audience; with no roles the response is 403
+    AUDIENCE_NOT_ENTITLED, apps/platform-api/src/auth/token-routes.ts:243) and scope {tenant, nodes: ltree paths}. Domain APIs
+    verify through api-core createPlatformTokenAuth and filter with data-scope.ts. The edge (deploy/edge/nginx.platform.conf)
+    maps /api/<aud>/ to the domain host and needs the cookie pp_at_<aud> or a Bearer token, through per-audience maps.
+  scope_vocabularies: >-
+    Token scope nodes are ltree paths (`ap`, `ap.<...>`). Event-envelope scope nodes are free strings: case-fir emits
+    `ps:<ps_cd>`. apps/cctns-simulator/data/ap-hierarchy.json maps every station (cctns_ps_cd) to its ltree path, and
+    platform-api seeds its hierarchy from that file.
+  person_identifiers:
+    cctns: >-
+      cctns.t_person has name_en, age_yrs, mobile_no and uid_no (synthetic; Verhoeff fails). GET /cctns/v1/firs/:id returns
+      persons with only mobile_no_masked and uid_no_masked (last 4 digits). case-fir never fetches FIR detail; it uses
+      change rows only. kavach fetches getFir for analytics.
+    dopams: >-
+      subject_profile has full_name, father_name, date_of_birth, age, mobile_numbers (jsonb, plaintext), social_handles,
+      aadhaar_hash and pan_number (encrypted by pii-field.ts, AES-GCM + HMAC blind index keyed by PII_ENCRYPTION_KEY),
+      unit_id, is_merged and merged_into_id. It is written by POST /api/v1/subjects (subject.routes.ts:527), PUT
+      /api/v1/subjects/:id (:693) and services/deduplication.ts (merge/unmerge), through pool.query (no transaction). The
+      outbox (public.event_outbox) and src/events/audit-events.ts exist.
+    social_media: >-
+      actor_account (migration 030) has handles jsonb [{platform, handle}], canonical_name and display_name. It has no phone
+      and no unit_id. Its only INSERT is services/actor-aggregator.ts upsertActor, which has NO callers. Routes: POST
+      /api/v1/actors/:id/recalculate-risk and POST /api/v1/actors/link. The outbox (075) and src/events/audit-events.ts exist.
+  search_today: >-
+    dopams and social-media run /api/v1/search (pg_trgm + tsvector) with no scope filter. forensic applies
+    unitPathPredicate. kavach and platform have no search.
+  conformance: >-
+    No conformance requirement has hard_gate_phase 5. CF-TOKEN, CF-SCOPE, CF-HEALTH, CF-EVENT-ENVELOPE, CF-AUDIT and
+    CF-NO-CROSS-DB apply to tiers core and read, so the new services must pass them once they exist.
+  inventory_test: >-
+    scripts/__tests__/adr006-inventory.test.mjs fails 5 assertions at base. The Phase 0 inventory snapshot has been stale
+    since Phase 4. Pre-existing and out of scope (D-P5-7).
+
+decisions:
+  D-P5-1: >-
+    Fingerprint chassis in @puda/api-core (packages/api-core/src/entity/**, exported from the package index). It is the
+    only normalizer / HMAC / observation builder, and the P5-01 probe tests exactly this contract.
+
+    Normalizers:
+    - normalizePhone(raw): remove every non-digit; 12 digits starting 91 → drop the 91; 11 digits starting 0 → drop the 0.
+      Valid only when /^[6-9][0-9]{9}$/, otherwise null.
+    - normalizeNationalId(raw): digits only. Valid only when there are exactly 12 digits and the first is not 0 or 1,
+      otherwise null. No Verhoeff check.
+    - normalizeHandle(platform, handle): platform trimmed and lower case, matching /^[a-z0-9_]+$/; handle trimmed,
+      leading "@" dropped, lower case, non-empty. Returns "<platform>:<handle>", otherwise null.
+    - normalizeName(raw): NFKD, combining marks removed, lower case, every character outside a-z becomes a space; tokens of
+      length >= 2, sorted, joined with one space. Empty → null.
+    - ageBand({age?, dob?, now?}): an integer age 0..120 → floor(age/5)*5. Otherwise the age computed from an ISO date of
+      birth at `now` (default today), the same way. Otherwise null.
+
+    Fingerprinter:
+    - createFingerprinter({key, keyId}) throws unless key has >= 32 characters and keyId matches /^[a-z0-9][a-z0-9-]{0,31}$/.
+    - It returns {keyId, hmac(kind, normalized), fingerprints(input)}.
+    - hmac is lowercase hex HMAC-SHA256, keyed with the UTF-8 bytes of key, over the message "<kind>:<normalized>", for kind
+      in phone | national_id | handle | name.
+    - fingerprints({phones?, nationalIds?, handles?: [{platform, handle}], name?, age?, dob?}) returns
+      {phone, national_id, handle: sorted unique hex arrays of the inputs that normalize, name_key: hex | null,
+      age_band: number | null}.
+    - fingerprinterFromEnv(env): reads ENTITY_FINGERPRINT_KEY and ENTITY_FINGERPRINT_KEY_ID. Both unset → null (the
+      producer logs one "entity observations disabled" line and emits nothing). Only one set, or either invalid → throws.
+
+    Observation builder:
+    - ENTITY_OBSERVED_TOPIC = "entity.observed.v1".
+    - buildObservationEnvelope({producer, sourceRef: {service, record_id}, recordVersion, entityType = "person", status,
+      fingerprints, keyId, contextRefs?, scope: {tenant, nodes}, correlationId, actor}) returns the envelope of
+      entity.observed.v1, validated by the catalogue (EventContractError on any violation).
+    - event_key = "<service>:<record_id>:<recordVersion>" and data.source_key = "<service>:<record_id>".
+    - Nothing in api-core logs, stores or returns the raw inputs.
+
+    Token audiences and roles:
+    - packages/authz access-token audiences add "entity-registry" and "read-models" (the audience of apps/read-side-api; audiences are
+      services.json ids, and the read side hosts read-models and search under it).
+    - platform-api mints tokens for them through the same exchange as the domain audiences, from platform_app_role rows:
+      - entity-registry roles: viewer and reviewer;
+      - read-models roles: viewer.
+    - An idempotent platform-api migration/seed grants reviewer + viewer on entity-registry and viewer on read-models to the
+      bootstrap platform admin.
+  D-P5-2: >-
+    Producers emit entity.observed.v1 through their existing outbox, in the business transaction.
+
+    Common rules:
+    - With no fingerprinter (fingerprinterFromEnv → null) the producer behaves as today and emits nothing.
+    - No raw identifier, name or age may enter an envelope, a log line or a new table.
+
+    CCTNS simulator (the repo's test double of external CCTNS):
+    - New OAuth scope cctns.person.identifiers.read. GET /cctns/v1/firs/:firId adds mobile_no and uid_no (unmasked) to
+      each person only when the token holds that scope; everything else is unchanged.
+    - Only clients registered with the scope get it.
+    - The cctns connector gains an optional scopes parameter. kavach keeps today's scopes.
+
+    case-fir:
+    - When a fingerprinter is configured, it requests cctns.person.identifiers.read in addition to today's scopes.
+    - For every INSERT/UPDATE change it calls getFir(fir_id) before the cursor transaction. A detail-fetch failure is a
+      poll failure: the cursor does not advance and the existing backoff applies.
+    - Inside the same transaction as cctns.fir.v1 and the cursor advance, it enqueues one entity.observed.v1 per person
+      with role_cd ACC (accused only; victims, complainants and witnesses never):
+      - source_ref {case-fir, person:<person_id>}, record_version = change_seq, status active;
+      - fingerprints from mobile_no, uid_no, name_en and age_yrs;
+      - context_refs [{case-fir, fir:<fir_id>}], scope nodes ["ps:<ps_cd>"].
+
+    dopams:
+    - Every subject_profile write path — create, update, merge, unmerge, and any other UPDATE of the identifier columns —
+      runs in one transaction that enqueues entity.observed.v1:
+      - source_ref {dopams, subject:<subject_id>};
+      - record_version = nextval of a new sequence public.entity_observation_seq;
+      - fingerprints from the plaintext values in hand (mobile_numbers, aadhaar, social_handles [{platform, handle}],
+        full_name, age or date_of_birth);
+      - status withdrawn when is_merged;
+      - scope nodes = [hierarchy_path of the subject's unit] or ["ap"] when unmapped.
+    - Operator script apps/dopams-api/scripts/emit-entity-observations.ts backfills one observation per subject
+      (decrypting through pii-field); idempotent per version.
+
+    social-media:
+    - New POST /api/v1/actors {platform, handle, display_name?} upserts an actor by (platform, handle) through
+      upsertActor (permission as the other actor writes). Response 201 created or 200 existing, with {actor_id}.
+    - Every actor_account write path (create/upsert, handles change, link, deactivate) enqueues entity.observed.v1 in its
+      transaction:
+      - source_ref {social-media, actor:<actor_id>};
+      - fingerprints handle from handles[], name from display_name or canonical_name;
+      - status withdrawn when is_active is false;
+      - scope nodes ["ap"] (actors have no unit).
+    - Backfill script apps/social-media-api/scripts/emit-entity-observations.ts.
+  D-P5-3: >-
+    Entity Registry service apps/entity-registry-api.
+
+    Service shape:
+    - Package @puda/entity-registry-api, Dockerfile.entity-registry-api, env prefix ENTITY_ (ENTITY_DATABASE_URL,
+      ENTITY_MIGRATOR_DATABASE_URL), schema entity_registry, port 8080.
+    - api-core createApp, /health and /ready, createPlatformTokenAuth with audience entity-registry (CF-TOKEN), scope
+      through @policing-platform/authz isWithinScope (CF-SCOPE), api-core outbox + relay + /internal/outbox/sweep,
+      audit.event.v1 for every review decision (CF-AUDIT).
+    - Consumer createEventConsumer, consumer id entity-registry, topic entity.observed.v1: the Kafka runner when
+      EVENT_TRANSPORT=kafka, push route /internal/pubsub/entity.observed.v1 when pubsub.
+
+    Storage: no column, log or response may hold a raw identifier, name or age. It holds observations (with their
+    fingerprints, scope nodes, translated scope paths and context refs), entities (uuid, version, merged_into), entity
+    members, merge candidates and merge records (who, when, reason, members moved, reverted_*).
+
+    Scope translation:
+    - A node that matches the ltree path pattern is a path.
+    - "ps:<cd>" becomes the path of that station in apps/cctns-simulator/data/ap-hierarchy.json, copied into the image.
+    - Any other node becomes "ap".
+    - A record is visible when one of its paths is within the token's scope. An entity is visible when one of its active
+      members is visible. A candidate is visible only when both sides are.
+
+    Rules:
+    - An observation applies only if its record_version is higher than the stored one; otherwise it is acknowledged and
+      ignored (idempotent).
+    - Each new active source record becomes its own entity (version 1) → entity.resolved.v1, resolution_method
+      deterministic, confidence 1.
+    - Candidates (OD-1, never an automatic merge) are proposed between two distinct unmerged entities:
+      - strong: they share a phone, national_id or handle fingerprint; score 0.9; basis lists the shared kinds;
+      - weak: otherwise, the same name_key and age bands at most 5 apart; score 0.5; basis ["name_age"].
+    - A rejected pair is not reopened unless a later observation adds a fingerprint the two did not share before.
+    - An open candidate publishes entity.linked.v1 (link_id = candidate_id, link_type same_as_candidate, status active,
+      confidence = score, basis_refs = the two source refs). Closing it (accepted, rejected or superseded) publishes the
+      same link_id at the next link_version with status retracted.
+    - Accept:
+      - the survivor is the earlier-created entity (tie: the lower uuid); the members move;
+      - survivor version + 1 → entity.resolved.v1 (resolution_method manual, confidence = score, source_refs = all members,
+        merged_entity_ids = [merged]); the merged entity's merged_into is set;
+      - audit.event.v1, action entity.merge, actor = the officer; the merged entity's open candidates are recomputed.
+    - Reject: the candidate closes (retracted link event); audit.event.v1, action entity.candidate.reject.
+    - Revert: restores the merged entity with its original members; both versions + 1 and entity.resolved.v1 for each;
+      audit.event.v1, action entity.merge.revert.
+    - A withdrawn observation leaves its entity (version + 1 and a resolved event when members remain; otherwise the entity
+      is retired with no event). Open candidates involving it are superseded.
+
+    API (Bearer or edge cookie for audience entity-registry; any role reads, role reviewer decides, otherwise 403
+    ENTITY_REVIEW_FORBIDDEN; an invisible id → 404; JSON never includes fingerprints):
+    - GET /api/v1/candidates?status=open|accepted|rejected (default open)&basis=strong|weak|all (default strong)&limit=1..200 (default 50) →
+      {candidates: [{candidate_id, status, score, basis[], entity_a, entity_b, records_a: [{service, record_id}],
+      records_b: [...]}]}.
+    - POST /api/v1/candidates/:id/accept {reason: 3..500 chars} → 200 {merge_id, survivor_entity_id, merged_entity_id,
+      entity_version}; 409 CANDIDATE_NOT_OPEN.
+    - POST /api/v1/candidates/:id/reject {reason} → 200 {candidate_id, status: "rejected"}; 409 when not open.
+    - POST /api/v1/merges/:id/revert {reason} → 200 {merge_id, entity_ids: [survivor, restored]}; 409 MERGE_ALREADY_REVERTED.
+    - GET /api/v1/entities/:id and GET /api/v1/entities/by-source/:service/:recordId → {entity_id, entity_type, version,
+      merged_into, records: [{service, record_id, status}]}. records are the visible members; a merged entity resolves to
+      its survivor in by-source.
+  D-P5-4: >-
+    Read side apps/read-side-api (catalogue services read-models and search).
+
+    Service shape:
+    - Package @puda/read-side-api, Dockerfile.read-side-api, env prefix READSIDE_ (READSIDE_DATABASE_URL,
+      READSIDE_MIGRATOR_DATABASE_URL), schema read_side, audience read-models, the same chassis rules as D-P5-3 (CF-TOKEN,
+      CF-SCOPE, CF-HEALTH, outbox + relay + audit.event.v1 for every Case360 read and search query, CF-NO-CROSS-DB).
+    - Consumers (consumer id read-models, one per topic, idempotent by event_key and by version):
+      - cctns.fir.v1 → case rows, case_id "fir:<fir_id>", fir_reg_num, ps_cd, scope path via the hierarchy file, last
+        change type and version;
+      - forensic.finding.v1 → findings attached to case "fir:<fir_id>" when fir_id is present, keeping dopams_case_ref and
+        case_number;
+      - entity.observed.v1 → person-on-case rows from context_refs, storing source_ref and status only, never
+        fingerprints;
+      - entity.resolved.v1 → entity membership; the highest entity_version wins and merged entities are dropped;
+      - entity.linked.v1 → the open-candidate count per entity.
+    - Push routes /internal/pubsub/<topic> when EVENT_TRANSPORT=pubsub.
+
+    Case360 — GET /api/v1/case360/:caseId (404 CASE_NOT_FOUND when absent or outside scope) →
+    {case360_version: "platform.case360.v2", case: {case_id, fir_id, fir_reg_num, ps_cd, last_change_type,
+    record_version, updated_at}, findings: [{finding_id, finding_type, severity, state, case_number, dopams_case_ref}],
+    persons: [{source_ref, status, entity_id | null, open_candidates, other_records: [{service, record_id}]}], degraded: []}.
+    other_records = the other visible members of the person's confirmed entity (records in another domain only after an
+    officer's merge).
+
+    Search:
+    - The search_document index (kinds fir, finding, entity) is built from the same events. Text = fir_reg_num, fir_id,
+      ps_cd, case_number, finding_type, entity_id. No names (events carry none). It stores the scope paths.
+    - GET /api/v1/search?q=<1..100 chars>&kind=fir|finding|entity&limit=1..50 → {results: [{kind, id, title, case_id?,
+      entity_id?, score}]}. Scope-filtered in SQL: a hit outside the token's scope is never counted or returned.
+
+    platform-api:
+    - The fixture projection is removed: services/case-projection.ts, routes/case360.routes.ts and their dispatch,
+      fixtures/platform/cases.json and their tests. The removed tests are named in the commit.
+    - Tables platform.platform_case and platform_case_link stay (no drop migration in this phase, D-P5-7).
+  D-P5-5: >-
+    Shell and edge.
+    - The edge (deploy/edge/nginx.platform.conf + render) routes /api/entity-registry/ and /api/read-models/ to
+      ENTITY_REGISTRY_API_HOST and READ_MODELS_API_HOST like the domain routes: cookie pp_at_entity-registry or
+      pp_at_read-models, or a Bearer token, else 401.
+    - platform-web obtains those tokens through the existing per-audience exchange.
+    - New views in the platform-web shell, which routes by hash (SHELL_ROUTES in src/routes.tsx: #apps, #routes,
+      #audit), following the platform-web conventions (policing-ui-conventions):
+      - Search (#search);
+      - Case360 (#cases/<caseId>);
+      - Entity review queue (#entities/review): candidate list, accept or reject with a reason;
+      - Entity detail (#entities/<id>): records and merge history, revert with a reason.
+    - Pages show service and record ids with deep links into the owning domain app; they never show fingerprints.
+    - Navigation entries appear only when the user holds a role on the audience.
+  D-P5-6: >-
+    Exit.
+    - The one-URL stack (deploy/docker-compose/one-url.yml, up/down scripts, db-init):
+      - adds entity-registry-api and read-side-api (databases entity_registry and read_side);
+      - generates one ENTITY_FINGERPRINT_KEY per run in the up script, given to case-fir, dopams and social-media;
+      - registers the simulator case-fir client with cctns.person.identifiers.read;
+      - has the up script print ENTITY_REGISTRY_URL=... and READ_MODELS_URL=... (host ports) before EDGE_URL.
+      - gives the journey officer (one-url-seed-user.cjs) platform_app_role reviewer and viewer on entity-registry and viewer
+        on read-models, and one ACTIVE posting at the state node "ap" (the token scope is resolved from postings; with
+        none it is empty and the registry shows nothing). The P2–P4 journeys must stay green with that posting.
+    - The oracle's journey proves the exit criterion on real images. Documents:
+      - docs/spec/adr006-p5/deploy-runbook.md (topics + DLQs, subscriptions, databases, secret entity-fingerprint-key,
+        simulator client scope, backfills, Cloud Scheduler sweeps, verification, rollback);
+      - docs/spec/adr006-p5/exit-report.md;
+      - the ADR row 5 status note.
+  D-P5-7: >-
+    Out of scope:
+    - forensic extracted entities as observations;
+    - vehicle and account entity types beyond the schema;
+    - probabilistic auto-merge (OD-1 forbids any auto-merge);
+    - dashboards (read-models dashboard_view);
+    - dropping platform.platform_case tables;
+    - the stale adr006-inventory test (5 failures at base);
+    - the pre-existing api-core rate-limit scoping issue (deploy record 2026-12-11);
+    - any cloud resource or deploy.
+
+global_rules:
+  G-P5-001: Never edit packages/api-integrations/src/platform-catalogue/** (amendment 1.4.0 is in the plan commit).
+  G-P5-002: Never edit or delete an existing migration file. Add new migration files only (apps/*/migrations, apps/platform-api/src/migrations, packages/*/migrations).
+  G-P5-003: Never deploy, call gcloud, connect to a shared database or cloud resource, or run docker / psql directly. Use the oracles and testdb.sh only.
+  G-P5-004: Never weaken or skip a test. Move tests with the code they cover. Delete a test only when its behaviour is removed, and name it in the commit.
+  G-P5-005: No key, secret, password or token literal outside test fixtures.
+  G-P5-006: Never edit docs/spec/pipeline-adr006-p5/** (the oracle is pinned by checks/oracle.sha256).
+  G-P5-007: No service-to-service HTTP write may be added. Reads only, one hop, with a timeout (ADR D5).
+  G-P5-008: No raw phone number, national id, handle, person name or age in any event envelope, log line, registry or read-side table, or registry / read-side API response (OD-2).
+
+phases:
+  - id: P5-01
+    name: 'Fingerprint chassis in api-core; entity-registry and read-models token audiences'
+    decisions: [D-P5-1]
+    files_expected: 'packages/api-core/src/entity/** (+ tests), packages/api-core/src/index.ts, packages/authz/src (audiences + tests), apps/platform-api/src (token audiences, app-role seed/migration, tests)'
+    tests: 'api-core, authz and platform-api suites'
+    exit: 'checks/p5-01.sh (_entity_probe.mjs chassis computes every HMAC independently and validates envelopes with the catalogue; authz audiences; platform-api, authz and api-core suites)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P5-02
+    name: 'Producers — case-fir (FIR accused), DOPAMS subjects, social-media actors emit entity.observed.v1'
+    decisions: [D-P5-2]
+    files_expected: 'apps/cctns-simulator/src (identifiers scope + tests), packages/api-integrations/src/connectors/cctns-connector.ts (scopes option), apps/case-fir-api/src (+ tests), apps/dopams-api/src subject write paths + new migration (entity_observation_seq) + scripts/emit-entity-observations.ts, apps/social-media-api/src actor paths + POST /api/v1/actors + scripts/emit-entity-observations.ts, tests in each'
+    exit: 'checks/p5-02.sh (case-fir image against the oracle CCTNS stub with identifiers; observations on Kafka with independently computed fingerprints, accused only, no raw values; dopams, social-media, case-fir, cctns-simulator suites)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P5-03
+    name: 'Entity Registry service (observations, officer-reviewed candidates, reversible merges)'
+    decisions: [D-P5-3]
+    files_expected: 'apps/entity-registry-api/** (package.json, src, migrations, migrations-grants, tests, manifest), Dockerfile.entity-registry-api, root package.json workspaces/scripts, package-lock.json'
+    exit: 'checks/p5-03.sh (registry image with Postgres + Kafka; _entity_probe.mjs registry publishes observations, checks candidates, no auto-merge, accept/reject/revert, scope, roles, events, audit, no raw values in the database; conformance CF-TOKEN/CF-SCOPE/CF-HEALTH/CF-EVENT-ENVELOPE/CF-AUDIT/CF-NO-CROSS-DB for entity-registry; suite)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P5-04
+    name: 'Read side — Case360 and Search from events; platform fixture Case360 removed'
+    decisions: [D-P5-4]
+    files_expected: 'apps/read-side-api/** , Dockerfile.read-side-api, root package.json, package-lock.json, apps/platform-api/src (fixture Case360 removed), fixtures/platform/cases.json (deleted)'
+    exit: 'checks/p5-04.sh (read-side image with Postgres + Kafka; _entity_probe.mjs readside publishes FIR, finding, observation and resolved events and checks Case360 + Search shape, scope filtering, versions and audit; conformance for read-models and search; fixture gone; platform-api + read-side suites)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P5-05
+    name: 'Shell and edge — Search, Case360, entity review and entity detail pages; /api/entity-registry and /api/read-models routes'
+    decisions: [D-P5-5]
+    files_expected: 'apps/platform-web/src (pages, client, nav, tests), deploy/edge/** (routes, maps), Dockerfile.platform-web if needed'
+    exit: 'checks/p5-05.sh (edge config renders and answers 401 without a token for both new prefixes; platform-web typecheck, tests and build; static checks that pages call the new APIs and never render fingerprints)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P5-06
+    name: 'Exit — one person id across CCTNS, DOPAMS and social media on the one-URL stack; runbook, exit report, ADR record'
+    decisions: [D-P5-6, D-P5-7]
+    files_expected: 'deploy/docker-compose/one-url.yml (+ up/down/db-init/seed scripts), docs/spec/adr006-p5/deploy-runbook.md, docs/spec/adr006-p5/exit-report.md, ADR row 5 status note'
+    exit: 'checks/p5-06.sh (one-URL stack; _entity_probe.mjs journey: FIR accused + DOPAMS subject + social actor → candidates only → officer accepts → by-source resolves one entity with case-fir, dopams and social-media records; Case360 shows them; Search finds the FIR; revert splits; no raw identifier in the registry or read-side databases or any outbox; P2–P4 journeys still green; aggregate re-run of p5-01..05)'
+    rollback: git reset --hard <phase snapshot>
+
+dependencies: {P5-01: [], P5-02: [P5-01], P5-03: [P5-02], P5-04: [P5-03], P5-05: [P5-04], P5-06: [P5-05]}
+parallelizable: none (shared api-core exports, package-lock and root workspaces; run sequentially)
+
+risks:
+  R-P5-1: >-
+    Real CCTNS may not expose unmasked identifiers. Mitigation: the identifiers scope is a simulator contract recorded as
+    an integration requirement in the runbook. Without it, case-fir still emits name and age-band observations, which give
+    weak candidates only.
+  R-P5-2: >-
+    Fingerprints are pseudonymous personal data, and a 10-digit phone space can be brute-forced if the key leaks.
+    Mitigation: the keyed HMAC key lives only in Secret Manager, in the three producers (never in the registry or the read
+    side); key id in every observation; rotation = new key id plus a producer backfill.
+  R-P5-3: >-
+    The candidate volume can swamp reviewers (100 000 FIRs of accused). Mitigation: the queue lists strong-basis candidates by
+    default; weak candidates appear only with ?basis=weak|all; volume is measured in the exit report.
+  R-P5-4: >-
+    Scope vocabulary drift between envelope nodes (ps:<cd>) and token paths. Mitigation: one translation from the
+    committed hierarchy file, tested by the probes; an unknown node maps to "ap" (state level only).
+  R-P5-5: >-
+    Read-side rebuild needs replay. Mitigation: topics on replay retention (31 d on Pub/Sub); the runbook documents a
+    seek-based rebuild and the producer backfills.
+  R-P5-6: >-
+    A wrong merge exposes another domain's record id to a Case360 reader. Mitigation: records only (ids, no content);
+    cross-domain records appear only after an officer's accept; revert restores them; every decision is audited.

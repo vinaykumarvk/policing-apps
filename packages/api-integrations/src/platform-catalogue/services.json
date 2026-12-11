@@ -108,11 +108,11 @@
       "name": "Person & Entity Registry",
       "tier": "core",
       "owns": ["account", "entity_link", "person", "phone", "vehicle"],
-      "origin": { "kind": "new", "from": "accused/person, phone, vehicle and account models duplicated in each domain app" },
+      "origin": { "kind": "repo-path", "ref": "apps/entity-registry-api" },
       "language": "ts",
       "deployable_unit": "core-records",
       "introduced_in_phase": 5,
-      "notes": "Canonical ids and reviewed, reversible merges (ADR-006 Negative consequences)."
+      "notes": "Canonical ids and reviewed, reversible merges (ADR-006 Negative consequences). Backend apps/entity-registry-api (amendment 1.4.0, ADR-006 Phase 5): consumes entity.observed.v1 (HMAC fingerprints only), every merge officer-reviewed, publishes entity.resolved.v1 / entity.linked.v1."
     },
     {
       "id": "evidence",
@@ -129,11 +129,11 @@
       "name": "Search",
       "tier": "core",
       "owns": ["search_document"],
-      "origin": { "kind": "new", "from": "per-app search endpoints; index built from platform events" },
+      "origin": { "kind": "repo-path", "ref": "apps/read-side-api" },
       "language": "ts",
       "deployable_unit": "read-side",
       "introduced_in_phase": 5,
-      "notes": "Index entries are derived from events and filtered by token scope."
+      "notes": "Index entries are derived from events and filtered by token scope. Backend apps/read-side-api, shared with read-models (deployable read-side, amendment 1.4.0)."
     },
     {
       "id": "dopams",
@@ -203,11 +203,11 @@
       "name": "Case360 and dashboards",
       "tier": "read",
       "owns": ["case360_view", "dashboard_view"],
-      "origin": { "kind": "repo-path", "ref": "apps/platform-api/src/services/case-projection.ts" },
+      "origin": { "kind": "repo-path", "ref": "apps/read-side-api", "refs": ["apps/platform-api/src/services/case-projection.ts"] },
       "language": "ts",
       "deployable_unit": "read-side",
       "introduced_in_phase": 5,
-      "notes": "Moves Case360 off fixtures/platform/cases.json onto event-built read models (D6)."
+      "notes": "Moves Case360 off fixtures/platform/cases.json onto event-built read models (D6). Backend apps/read-side-api (amendment 1.4.0); the platform-api fixture projection is removed in Phase 5."
     }
   ],
   "excluded": [

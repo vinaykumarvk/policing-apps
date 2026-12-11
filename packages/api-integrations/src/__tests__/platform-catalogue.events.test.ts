@@ -49,7 +49,7 @@ describe("platform-catalogue events.json", () => {
     expect(cat.envelope_ref).toBe("schemas/platform.event-envelope.v1.json");
   });
 
-  it("has exactly the 9 ADR-006 D5 topics, unique, named per the regex, each with <topic>.dlq", () => {
+  it("has exactly the 10 catalogue topics (9 ADR-006 D5 + entity.observed.v1, amendment 1.4.0), unique, named per the regex, each with <topic>.dlq", () => {
     const names = loadEventCatalogue().topics.map((t) => t.topic);
     expect(new Set(names).size).toBe(names.length);
     expect([...names].sort()).toEqual([...PLATFORM_TOPICS].sort());
@@ -82,7 +82,11 @@ describe("platform-catalogue events.json", () => {
       expect(getEventTopic(t).producers).toEqual(["evidence"]);
       expect(getEventTopic(t).consumers).toEqual(["audit-ledger", "dopams", "forensic"]);
     }
-    expect(getEventTopic("forensic.finding.v1")).toMatchObject({ producers: ["forensic"], consumers: ["dopams", "entity-registry"] });
+    // amendment 1.4.0 (ADR-006 Phase 5): fingerprint-only observations from the three exit domains
+    expect(getEventTopic("entity.observed.v1")).toMatchObject({
+      producers: ["case-fir", "dopams", "social-media"], consumers: ["entity-registry", "read-models"], key: "data.source_key",
+    });
+    expect(getEventTopic("forensic.finding.v1")).toMatchObject({ producers: ["forensic"], consumers: ["dopams", "entity-registry", "read-models", "search"] });
     expect(getEventTopic("social.post.flagged.v1")).toMatchObject({ producers: ["social-media"], consumers: ["dopams", "entity-registry", "kavach"] });
     const domains = loadServiceCatalogue().services.filter((s) => s.tier === "domain").map((s) => s.id).sort();
     expect(getEventTopic("alert.raised.v1").producers).toEqual(domains);

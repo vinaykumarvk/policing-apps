@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,7 +84,9 @@ test("default REPORT mode exits 0 despite known gaps", () => {
   // replica is external since catalogue amendment 1.3.0.
   assert.match(r.stdout, /FAIL \S+ CF-TRACE/);
   assert.doesNotMatch(r.stdout, /FAIL \S+ CF-NO-LOCAL-LOGIN/);
-  assert.doesNotMatch(r.stdout, /FAIL \S+ CF-(EVENT-ENVELOPE|AUDIT|NO-CROSS-DB)/);
+  // Phase 5 services (catalogue 1.4.0) are placeholders until P5-03 / P5-04 build them; those phases enforce these rules
+  // for entity-registry, read-models and search in their own CI --enforce step.
+  assert.doesNotMatch(r.stdout, /FAIL (?!entity-registry |read-models |search )\S+ CF-(EVENT-ENVELOPE|AUDIT|NO-CROSS-DB)/);
 });
 
 // ---------------------------------------------------------------- baseline facts
@@ -100,7 +102,9 @@ test("every baseline row is a catalogue service with a valid result for every CF
 test("baseline covers every in-repo backend service in services.json", () => {
   const backend = /^apps\/[^/]+-api$|^apps\/platform-api$/;
   const refs = (s) => [].concat(s.origin?.ref ?? [], s.origin?.refs ?? []);
-  for (const s of services.services.filter((x) => x.origin?.kind === "repo-path" && refs(x).some((r) => backend.test(r))))
+  // a backend counts once its directory exists (catalogue 1.4.0 registers Phase 5 backends before they are built)
+  const exists = (r) => existsSync(join(REPO, r));
+  for (const s of services.services.filter((x) => x.origin?.kind === "repo-path" && refs(x).some((r) => backend.test(r) && exists(r))))
     assert.ok(row(base, s.id), s.id);
 });
 

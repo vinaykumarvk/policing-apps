@@ -17,24 +17,12 @@
       "service_id": "documents-ocr"
     },
     {
-      "reason": "New service with no code yet (introduced in phase 5).",
-      "service_id": "entity-registry"
-    },
-    {
       "reason": "No deployable backend directory among its origins (packages/evidence-core); assessed once it becomes a service (phase 4).",
       "service_id": "evidence"
     },
     {
       "reason": "New service with no code yet (introduced in phase 4).",
       "service_id": "notifications"
-    },
-    {
-      "reason": "No deployable backend directory among its origins (apps/platform-api/src/services/case-projection.ts); assessed once it becomes a service (phase 5).",
-      "service_id": "read-models"
-    },
-    {
-      "reason": "New service with no code yet (introduced in phase 5).",
-      "service_id": "search"
     }
   ],
   "services": [
@@ -55,7 +43,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/case-fir-api/src/app.ts:7",
-            "packages/api-core/src/app-builder.ts:207",
+            "packages/api-core/src/app-builder.ts:210",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -177,6 +165,55 @@
         "CF-TRACE": "fail"
       },
       "service_id": "dopams"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "No liveness and readiness route pair found."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/entity-registry-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "fail",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "fail",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "entity-registry"
     },
     {
       "details": {
@@ -389,7 +426,7 @@
             "apps/kavach-api/src/app.ts:6",
             "apps/kavach-api/src/worker/health-server.ts:32",
             "apps/kavach-api/src/worker/health-server.ts:33",
-            "packages/api-core/src/app-builder.ts:207",
+            "packages/api-core/src/app-builder.ts:210",
             "packages/api-core/src/routes/health-routes.ts:32"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
@@ -502,6 +539,104 @@
     {
       "details": {
         "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "No liveness and readiness route pair found."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/read-side-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "fail",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "fail",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "read-models"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [],
+          "reason": "No liveness and readiness route pair found."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [],
+          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [],
+          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+        },
+        "CF-SCOPE": {
+          "evidence": [],
+          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+        },
+        "CF-TOKEN": {
+          "evidence": [],
+          "reason": "No import of the @policing-platform/authz platform-token verifier."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/read-side-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "fail",
+        "CF-NO-CROSS-DB": "unknown",
+        "CF-NO-LOCAL-LOGIN": "unknown",
+        "CF-SCOPE": "fail",
+        "CF-TOKEN": "fail",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "search"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
           "evidence": [
             "apps/social-media-api/src/events/audit-events.ts:21"
           ],
@@ -578,21 +713,21 @@
   ],
   "summary": {
     "CF-AUDIT": {
-      "fail": 0,
+      "fail": 3,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 6,
       "unknown": 2
     },
     "CF-EVENT-ENVELOPE": {
-      "fail": 0,
+      "fail": 3,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 6,
       "unknown": 2
     },
     "CF-HEALTH": {
-      "fail": 0,
+      "fail": 3,
       "hard_gate_phase": 3,
       "n/a": 0,
       "pass": 6,
@@ -603,31 +738,31 @@
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 5,
-      "unknown": 3
+      "unknown": 6
     },
     "CF-NO-LOCAL-LOGIN": {
       "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 1,
       "pass": 4,
-      "unknown": 3
+      "unknown": 6
     },
     "CF-SCOPE": {
-      "fail": 4,
+      "fail": 7,
       "hard_gate_phase": 1,
       "n/a": 0,
       "pass": 2,
       "unknown": 2
     },
     "CF-TOKEN": {
-      "fail": 1,
+      "fail": 4,
       "hard_gate_phase": 1,
       "n/a": 0,
       "pass": 5,
       "unknown": 2
     },
     "CF-TRACE": {
-      "fail": 6,
+      "fail": 9,
       "hard_gate_phase": 7,
       "n/a": 0,
       "pass": 0,

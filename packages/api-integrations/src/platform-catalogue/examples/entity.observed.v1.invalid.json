@@ -1,0 +1,45 @@
+{
+  "event_id": "0b6f6a1e-0000-4000-8000-000000000102",
+  "event_key": "case-fir:person:7700123:104",
+  "schema": "entity.observed.v1",
+  "occurred_at": "2026-12-11T10:15:00.000Z",
+  "producer": "case-fir",
+  "correlation_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "actor": {
+    "sub": "case-fir",
+    "kind": "service"
+  },
+  "scope": {
+    "tenant": "ap-police",
+    "nodes": [
+      "ps:PS0412"
+    ]
+  },
+  "data_classification": "synthetic",
+  "data": {
+    "source_key": "case-fir:person:7700123",
+    "source_ref": {
+      "service": "case-fir",
+      "record_id": "person:7700123"
+    },
+    "record_version": 104,
+    "entity_type": "person",
+    "status": "active",
+    "fingerprints": {
+      "phone": [
+        "9876543210"
+      ],
+      "national_id": [],
+      "handle": [],
+      "name_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "age_band": 30
+    },
+    "fingerprint_key_id": "fp-2026-12",
+    "context_refs": [
+      {
+        "service": "case-fir",
+        "record_id": "fir:104231"
+      }
+    ]
+  }
+}
