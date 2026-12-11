@@ -40,7 +40,7 @@ export interface OutboxSweepRouteOptions {
 export function registerOutboxSweepRoute(app: FastifyInstance, o: OutboxSweepRouteOptions): void {
   const audience = (o.audience ?? "").trim() || null;
   const guard = internalOidcGuard(audience, o.verifyToken ?? googleOidcVerifier);
-  app.post(o.path ?? OUTBOX_SWEEP_PATH, { preHandler: guard }, async (_request, reply) => {
+  app.post(o.path ?? OUTBOX_SWEEP_PATH, { preHandler: guard, config: { rateLimit: false } }, async (_request, reply) => {
     const r = await o.sweep();
     if (r === null) return reply.code(503).send({ error: { code: "RELAY_DISABLED", message: "EVENT_TRANSPORT is not set" } });
     return r;

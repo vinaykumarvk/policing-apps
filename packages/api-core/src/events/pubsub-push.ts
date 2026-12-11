@@ -79,7 +79,7 @@ function isPushBody(b: unknown): b is PushBody {
 export function registerPubSubPush(app: FastifyInstance, consumer: EventConsumer, opts: PubSubPushOptions): { path: string } {
   const verify = opts.verifyToken ?? googleOidcVerifier;
   const log = opts.logger ?? defaultEventLogger;
-  app.post(opts.path, async (request, reply) => {
+  app.post(opts.path, { config: { rateLimit: false } }, async (request, reply) => {
     const auth = request.headers.authorization;
     const m = typeof auth === "string" ? /^Bearer\s+(\S+)\s*$/i.exec(auth) : null;
     if (!m) return reply.code(401).header("WWW-Authenticate", "Bearer").send({ error: { code: "PUSH_TOKEN_MISSING", message: "OIDC bearer token required" } });

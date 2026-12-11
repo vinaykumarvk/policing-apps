@@ -124,7 +124,10 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
 
   // Stricter rate limits for mutation endpoints
   app.addHook("onRoute", (routeOptions) => {
+    // config.rateLimit === false: the route opts out of every limiter (OIDC-authenticated machine routes, whose callers
+    // share the proxy's IP and pace themselves: Pub/Sub push, Cloud Scheduler triggers)
     if (
+      (routeOptions.config as { rateLimit?: unknown } | undefined)?.rateLimit === false ||
       routeOptions.config?.rateLimit ||
       routeOptions.url === "/health" ||
       routeOptions.url === "/ready"

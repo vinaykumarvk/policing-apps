@@ -54,11 +54,11 @@ export async function buildCaseFirApp(o: CaseFirAppOptions): Promise<FastifyInst
       compression: false,
       swaggerUi: false,
       domainRoutes: async (app) => {
-        app.post("/internal/cctns/poll", { preHandler: guard }, async () => {
+        app.post("/internal/cctns/poll", { preHandler: guard, config: { rateLimit: false } }, async () => {
           const status = await o.ingestion.pollNow();
           return { connector: "cctns", status };
         });
-        app.post("/internal/outbox/sweep", { preHandler: guard }, async (_request, reply) => {
+        app.post("/internal/outbox/sweep", { preHandler: guard, config: { rateLimit: false } }, async (_request, reply) => {
           const r = await o.ingestion.sweepNow();
           if (r === null) return reply.code(503).send({ error: { code: "RELAY_DISABLED", message: "EVENT_TRANSPORT is not set" } });
           return r;
