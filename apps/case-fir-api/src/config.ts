@@ -1,7 +1,9 @@
 // case-fir runtime configuration (ADR-006 P4-02, D-P4-2). The image starts with exactly: PORT, NODE_ENV,
 // CCTNS_DATABASE_URL, DATABASE_SSL, EVENT_TRANSPORT, KAFKA_BROKERS, CONNECTOR_MODE_CCTNS, CCTNS_SIM_BASE_URL,
 // CCTNS_SIM_CLIENT_ID, CCTNS_SIM_CLIENT_SECRET, CASE_FIR_POLL_INTERVAL_MS, OUTBOX_RELAY_INTERVAL_MS,
-// INTERNAL_OIDC_AUDIENCE. FATAL messages name the variable, never its value.
+// INTERNAL_OIDC_AUDIENCE. FATAL messages name the variable, never its value. ADR-006 P5 (D-P5-2): optional
+// ENTITY_FINGERPRINT_KEY + ENTITY_FINGERPRINT_KEY_ID, read by api-core fingerprinterFromEnv in index.ts (both unset →
+// no entity observations).
 import { resolveConnectorMode, type ConnectorMode } from "@puda/api-integrations";
 
 export type EventTransportKind = "kafka" | "pubsub" | "memory";

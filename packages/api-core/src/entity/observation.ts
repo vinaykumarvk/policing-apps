@@ -39,6 +39,23 @@ export interface ObservationEnvelopeInput {
   occurredAt?: Date | string;
 }
 
+const FINGERPRINT_KEY_ORDER = ["phone", "national_id", "handle", "name_key", "age_band"] as const;
+
+/**
+ * The envelope with data.fingerprints in the D-P5-1 key order (phone, national_id, handle, name_key, age_band). The
+ * outbox stores envelopes as jsonb, which reorders object keys; the relay applies this before publishing so the wire
+ * form of entity.observed.v1 is the one the chassis built. Other keys and other topics are returned unchanged.
+ */
+export function withCanonicalFingerprints<T>(envelope: T): T {
+  const env = envelope as { data?: { fingerprints?: Record<string, unknown> } } | null;
+  const fp = env?.data?.fingerprints;
+  if (!fp || typeof fp !== "object" || Array.isArray(fp)) return envelope;
+  const ordered: Record<string, unknown> = {};
+  for (const k of FINGERPRINT_KEY_ORDER) if (k in fp) ordered[k] = fp[k];
+  for (const [k, v] of Object.entries(fp)) if (!(k in ordered)) ordered[k] = v;
+  return { ...(envelope as object), data: { ...env!.data, fingerprints: ordered } } as T;
+}
+
 /** event_key "<service>:<record_id>:<recordVersion>", data.source_key "<service>:<record_id>". */
 export function buildObservationEnvelope(input: ObservationEnvelopeInput): PlatformEventEnvelope<EntityObservedData> {
   const { service, record_id } = input.sourceRef;

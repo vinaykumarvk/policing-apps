@@ -6,7 +6,12 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, ScryptOptions } from "node:crypto";
 import type pg from "pg";
 
-export const SCOPES = ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"] as const;
+/**
+ * cctns.person.identifiers.read (ADR-006 P5 D-P5-2): GET /firs/{firId} adds unmasked mobile_no / uid_no to each person.
+ * Only clients registered with it (CCTNS_SIM_CLIENTS) can obtain it.
+ */
+export const PERSON_IDENTIFIERS_SCOPE = "cctns.person.identifiers.read";
+export const SCOPES = ["cctns.fir.read", "cctns.person.read", "cctns.changes.read", PERSON_IDENTIFIERS_SCOPE] as const;
 export type Scope = (typeof SCOPES)[number];
 export const CLIENT_ID_RE = /^[a-z0-9][a-z0-9_-]{2,63}$/;
 

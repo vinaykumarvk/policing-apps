@@ -130,12 +130,15 @@ describe("generator against a database (TH-DB-READY)", () => {
     for (const c of ["occ_lat", "occ_long", "occ_geo_prec_cd"]) expect(cols).toContain(c);
   });
 
-  it("TC-010 / TC-041 migrations are idempotent: second run applies 0, _migrations has 001-005", async () => {
+  it("TC-010 / TC-041 migrations are idempotent: second run applies 0, _migrations has 001-006", async () => {
     const lines: string[] = [];
     await runMigrations(db.migrator, (s) => lines.push(s));
     expect(lines).toContain("[MIGRATE] Applied 0 new migration(s)");
     const rows = await q(db.migrator, "SELECT filename FROM _migrations ORDER BY filename");
-    expect(rows.map((r) => r.filename)).toEqual(["001_cctns_schema.sql", "002_fir_child_bump.sql", "003_data_dictionary_comments.sql", "004_outbox_txid.sql", "005_oauth_client.sql"]);
+    expect(rows.map((r) => r.filename)).toEqual([
+      "001_cctns_schema.sql", "002_fir_child_bump.sql", "003_data_dictionary_comments.sql", "004_outbox_txid.sql", "005_oauth_client.sql",
+      "006_person_identifiers_scope.sql",
+    ]);
   });
 
   it("TC-029 the same seed/profile again exits 3 and changes nothing", async () => {

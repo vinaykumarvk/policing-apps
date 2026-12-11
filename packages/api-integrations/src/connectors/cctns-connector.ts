@@ -5,6 +5,8 @@
 import type { ConnectorItem, ConnectorMode, ConnectorResult, ExternalConnector } from "./types";
 
 export const CCTNS_SCOPES = "cctns.changes.read cctns.fir.read";
+/** D-P5-2: unmasked person identifiers in GET /firs/:id (only clients registered with it may request it). */
+export const CCTNS_PERSON_IDENTIFIERS_SCOPE = "cctns.person.identifiers.read";
 export const CCTNS_PAGE_LIMIT = 500;
 export const CCTNS_REQUEST_TIMEOUT_MS = 10_000;
 /** Refresh the token this many seconds before it expires (INT-CCTNS-CONNECTOR auth). */
@@ -81,6 +83,8 @@ export interface CctnsConnectorConfig {
   pageLimit?: number;
   /** default 10000 */
   requestTimeoutMs?: number;
+  /** OAuth scopes requested with the token (space separated). Default CCTNS_SCOPES. */
+  scopes?: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -136,6 +140,7 @@ export class CctnsConnector implements ExternalConnector {
   private readonly baseUrl: string;
   private readonly pageLimit: number;
   private readonly timeoutMs: number;
+  private readonly scopes: string;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private token: { value: string; expiresAtMs: number } | null = null;
@@ -146,6 +151,7 @@ export class CctnsConnector implements ExternalConnector {
     this.baseUrl = cfg.baseUrl.replace(/\/+$/, "");
     this.pageLimit = cfg.pageLimit ?? CCTNS_PAGE_LIMIT;
     this.timeoutMs = cfg.requestTimeoutMs ?? CCTNS_REQUEST_TIMEOUT_MS;
+    this.scopes = cfg.scopes?.trim() ? cfg.scopes.trim() : CCTNS_SCOPES;
     this.fetchImpl = cfg.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.now = cfg.now ?? Date.now;
   }
@@ -173,7 +179,7 @@ export class CctnsConnector implements ExternalConnector {
     const res = await this.send(`${this.baseUrl}/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}`, Accept: "application/json" },
-      body: `grant_type=client_credentials&scope=${encodeURIComponent(CCTNS_SCOPES)}`,
+      body: `grant_type=client_credentials&scope=${encodeURIComponent(this.scopes)}`,
     });
     if (res.status === 200) {
       const body = (await res.json()) as { access_token?: unknown; expires_in?: unknown };

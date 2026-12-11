@@ -4,8 +4,8 @@
  * - CCTNS_SIM_DATABASE_URL set (container image, compose, CI with real config): runs the compiled server as is.
  * - Not set and NODE_ENV != production (local developer / phase check): uses the persistent throwaway local container
  *   p03-cctns-sim-dev (scripts/local-env.ts): bootstrap + migrate (idempotent), loads D-SIM-1K
- *   (`--seed 42 --firs 1000 --profile train`) once, and derives the token secret and the three OAuth clients
- *   (kavach-connector, contract-test, contract-test-limited) from the container's secret — nothing is written to
+ *   (`--seed 42 --firs 1000 --profile train`) once, and derives the token secret and the OAuth clients
+ *   (kavach-connector, contract-test, contract-test-limited, case-fir) from the container's secret — nothing is written to
  *   disk or printed. The contract suite derives the same client secrets (test/contract/global-setup.ts).
  */
 import path from "node:path";
@@ -15,6 +15,8 @@ const DEV_CLIENTS: { client_id: string; scopes: string[] }[] = [
   { client_id: "kavach-connector", scopes: ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"] },
   { client_id: "contract-test", scopes: ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"] },
   { client_id: "contract-test-limited", scopes: ["cctns.fir.read"] },
+  // ADR-006 P5 D-P5-2: case-fir is the only dev client registered with the unmasked person identifiers scope
+  { client_id: "case-fir", scopes: ["cctns.fir.read", "cctns.changes.read", "cctns.person.identifiers.read"] },
 ];
 
 async function localDevEnv(): Promise<void> {

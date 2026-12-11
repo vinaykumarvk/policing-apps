@@ -1,6 +1,6 @@
 // LLD FR-009 tests TC-009-05..09 (INT-CCTNS-CONNECTOR auth + error mapping) with a mocked fetchImpl.
 import { describe, expect, it } from "vitest";
-import { CctnsConnector, CctnsHttpError } from "../connectors/cctns-connector";
+import { CctnsConnector, CctnsHttpError, CCTNS_PERSON_IDENTIFIERS_SCOPE, CCTNS_SCOPES } from "../connectors/cctns-connector";
 import page1 from "./fixtures/cctns/changes-page-1.json";
 
 const SECRET = "test-secret-0123456789abcdef0123456789";
@@ -53,6 +53,19 @@ describe("CctnsConnector token handling", () => {
     const api = m.calls.filter((x) => !x.url.endsWith("/oauth/token"));
     expect(api.map((x) => x.url)).toEqual(["http://sim.test/cctns/v1/changes?after=0&limit=500", "http://sim.test/cctns/v1/changes?after=3&limit=500"]);
     expect((api[0].init.headers as Record<string, string>).Authorization).toMatch(/^Bearer tok-/);
+  });
+
+  it("D-P5-2: the scopes option replaces the requested scopes; default stays CCTNS_SCOPES", async () => {
+    const m = mock((url) => (url.endsWith("/oauth/token") ? tokenOk(900) : json(200, page1)));
+    const c = new CctnsConnector({
+      baseUrl: "http://sim.test/cctns/v1", clientId: "case-fir", clientSecret: SECRET, mode: "simulator", fetchImpl: m.fetchImpl,
+      scopes: `${CCTNS_SCOPES} ${CCTNS_PERSON_IDENTIFIERS_SCOPE}`,
+    });
+    await c.listChanges(0n);
+    expect(m.calls[0].init.body).toBe("grant_type=client_credentials&scope=cctns.changes.read%20cctns.fir.read%20cctns.person.identifiers.read");
+    const d = mock((url) => (url.endsWith("/oauth/token") ? tokenOk(900) : json(200, page1)));
+    await connector(d.fetchImpl).listChanges(0n);
+    expect(d.calls[0].init.body).toBe(`grant_type=client_credentials&scope=${encodeURIComponent(CCTNS_SCOPES)}`);
   });
 
   it("TC-009-05: concurrent callers share one in-flight token request (single-flight)", async () => {

@@ -3,7 +3,7 @@
  */
 import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DbUrls, TEST_SECRET, freshDb, q, testServer, tokenFor, withClient } from "./helpers";
+import { CLIENT_SECRETS, DbUrls, FORM, IDENTIFIERS_SCOPE, TEST_SECRET, basicAuth, freshDb, q, testServer, tokenFor, withClient } from "./helpers";
 
 let db: DbUrls;
 let app: Awaited<ReturnType<typeof testServer>>;
@@ -144,6 +144,39 @@ describe("GET /cctns/v1/firs/{firId} (cctnsGetFir)", () => {
     }
     const full12 = await q(db.migrator, "SELECT p.uid_no FROM cctns.t_fir_person fp JOIN cctns.t_person p USING (person_id) WHERE fp.fir_id = $1 AND p.uid_no IS NOT NULL", [firId]);
     for (const u of full12) expect(text).not.toContain(u.uid_no);
+  });
+
+  it("D-P5-2: cctns.person.identifiers.read adds unmasked mobile_no / uid_no per person; nothing else changes", async () => {
+    const ident = await tokenFor(app, "identifiers-test", `cctns.fir.read%20${IDENTIFIERS_SCOPE}`);
+    const withIds = await get(`/cctns/v1/firs/${firId}`, ident);
+    expect(withIds.statusCode).toBe(200);
+    const plain = (await get(`/cctns/v1/firs/${firId}`, full)).json();
+    const b = withIds.json();
+    const raw = await q(db.migrator, "SELECT p.person_id, p.mobile_no, p.uid_no FROM cctns.t_fir_person fp JOIN cctns.t_person p USING (person_id) WHERE fp.fir_id = $1", [firId]);
+    const byId = new Map(raw.map((x) => [Number(x.person_id), x]));
+    expect(b.persons.length).toBe(plain.persons.length);
+    for (const [i, p] of b.persons.entries()) {
+      expect(p.mobile_no).toBe(byId.get(p.person_id)?.mobile_no ?? null);
+      expect(p.uid_no).toBe(byId.get(p.person_id)?.uid_no ?? null);
+      const { mobile_no: _m, uid_no: _u, ...rest } = p;
+      expect(rest).toEqual(plain.persons[i]);
+    }
+    expect({ ...b, persons: undefined }).toEqual({ ...plain, persons: undefined });
+    // the same client without the scope in its token: masked only
+    const noIdent = await tokenFor(app, "identifiers-test", "cctns.fir.read");
+    expect((await get(`/cctns/v1/firs/${firId}`, noIdent)).body).not.toMatch(/"uid_no"|"mobile_no"/);
+  });
+
+  it("D-P5-2: a client not registered with cctns.person.identifiers.read cannot obtain it (400 invalid_scope)", async () => {
+    for (const id of ["kavach-connector", "contract-test", "contract-test-limited"] as const) {
+      const r = await app.inject({
+        method: "POST", url: "/cctns/v1/oauth/token",
+        headers: { ...FORM, authorization: basicAuth(id, CLIENT_SECRETS[id]) },
+        payload: `grant_type=client_credentials&scope=cctns.fir.read%20${IDENTIFIERS_SCOPE}`,
+      });
+      expect(r.statusCode, id).toBe(400);
+      expect(r.json().error, id).toBe("invalid_scope");
+    }
   });
 
   it("TC-018 If-None-Match = ETag -> 304 with an empty body", async () => {

@@ -229,6 +229,54 @@ describe("cursor poller (SM-CONNECTOR-CURSOR) with an outbox sink", () => {
     expect(p.status()).toMatchObject({ state: "IDLE", lastErrorCode: null });
   });
 
+  it("D-P5-2: sink.fetch runs per change before the page transaction and its result reaches prepare", async () => {
+    const db = fakeDb();
+    const out = fakeOutbox();
+    const seen: Array<{ key: string; inTx: boolean; detail?: unknown }> = [];
+    const sink: CursorPollerSink<Ev, string> = {
+      async fetch(change) {
+        seen.push({ key: `${change.fir_id}:${change.record_version}`, inTx: db.st.inTx });
+        return `detail-${change.change_seq}`;
+      },
+      prepare(change, mode, detail) {
+        seen.find((s) => s.key === `${change.fir_id}:${change.record_version}` && s.detail === undefined)!.detail = detail;
+        return out.sink.prepare(change, mode);
+      },
+      enqueue: (c, items) => out.sink.enqueue(c, items),
+    };
+    const t = deps({ pages: [{ ...P1, has_more: false }], pool: db.pool, sink });
+    await createCursorPoller(t.d).runOnce();
+    expect(seen.map((s) => s.key)).toEqual(["104231:1", "104232:1", "104231:2"]);
+    expect(seen.every((s) => s.inTx === false)).toBe(true);
+    expect(seen.map((s) => s.detail)).toEqual(P1.items.map((c) => `detail-${c.change_seq}`));
+    expect(db.st.cursor).toBe("3");
+    expect(out.rows).toHaveLength(3);
+  });
+
+  it("D-P5-2: a failing sink.fetch fails the poll after the retry budget: nothing enqueued, cursor stays, dead letter, DEGRADED", async () => {
+    const db = fakeDb();
+    const out = fakeOutbox();
+    let n = 0;
+    const sink: CursorPollerSink<Ev, never> = {
+      async fetch() {
+        n++;
+        throw new CctnsHttpError(503, "CCTNS_UNAVAILABLE", "CCTNS /firs/{id} failed: HTTP 503 CCTNS_UNAVAILABLE");
+      },
+      prepare: (change, mode) => out.sink.prepare(change, mode),
+      enqueue: (c, items) => out.sink.enqueue(c, items),
+    };
+    const t = deps({ pages: [{ ...P1, has_more: false }], pool: db.pool, sink });
+    const p = createCursorPoller(t.d);
+    await p.runOnce();
+    expect(n).toBe(4);
+    expect(db.st.committed).toBe(0);
+    expect(db.st.cursor).toBe("0");
+    expect(out.rows).toHaveLength(0);
+    expect(t.dead).toHaveLength(1);
+    expect(t.dead[0].item).toMatchObject({ externalId: String(P1.items[0].change_seq), source: "cctns-changes" });
+    expect(p.status()).toMatchObject({ state: "DEGRADED", lastErrorCode: "CCTNS_UNAVAILABLE", cursor: "0" });
+  });
+
   it("TC-009-15: the next tick after DEGRADED is scheduled ≥ 30 s later (T-CC-09)", async () => {
     const db = fakeDb();
     const t = deps({

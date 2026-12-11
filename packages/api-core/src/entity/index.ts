@@ -12,5 +12,5 @@ export {
   ENTITY_FINGERPRINT_KEY_ID_ENV,
 } from "./fingerprint";
 export type { Fingerprinter, FingerprintKind, FingerprintInput, EntityFingerprints } from "./fingerprint";
-export { ENTITY_OBSERVED_TOPIC, buildObservationEnvelope } from "./observation";
+export { ENTITY_OBSERVED_TOPIC, buildObservationEnvelope, withCanonicalFingerprints } from "./observation";
 export type { ObservationEnvelopeInput, EntityObservedData, SourceRef } from "./observation";
