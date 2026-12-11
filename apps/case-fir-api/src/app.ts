@@ -8,6 +8,9 @@ import { createApp, googleOidcVerifier, logWarn, type AuditLogger, type AuthMidd
 import type { Ingestion } from "./ingestion";
 import { readiness } from "./health";
 
+
+/** @fastify/rate-limit per-route opt-out (OIDC machine routes; the plugin's config typing is not in this closure). */
+const NO_RATE_LIMIT = { rateLimit: false } as Record<string, unknown>;
 export interface CaseFirAppOptions {
   pool: Pool;
   ingestion: Ingestion;
@@ -54,11 +57,11 @@ export async function buildCaseFirApp(o: CaseFirAppOptions): Promise<FastifyInst
       compression: false,
       swaggerUi: false,
       domainRoutes: async (app) => {
-        app.post("/internal/cctns/poll", { preHandler: guard, config: { rateLimit: false } }, async () => {
+        app.post("/internal/cctns/poll", { preHandler: guard, config: NO_RATE_LIMIT }, async () => {
           const status = await o.ingestion.pollNow();
           return { connector: "cctns", status };
         });
-        app.post("/internal/outbox/sweep", { preHandler: guard, config: { rateLimit: false } }, async (_request, reply) => {
+        app.post("/internal/outbox/sweep", { preHandler: guard, config: NO_RATE_LIMIT }, async (_request, reply) => {
           const r = await o.ingestion.sweepNow();
           if (r === null) return reply.code(503).send({ error: { code: "RELAY_DISABLED", message: "EVENT_TRANSPORT is not set" } });
           return r;
