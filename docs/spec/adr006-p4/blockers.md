@@ -142,3 +142,7 @@ try. Final line: `== RED — P4-06 not complete ==`. The only REDs were the thre
   catalogue retention classes.
 - `exit-report.md`: §2 "oracle runs" is still a placeholder for the GREEN run; §7 residual risks is written.
 - ADR row 4 status note.
+
+**B-P4-06-2 RESOLVED (operator amendment, 2026-12-11):** `_events_probe.mjs` now sends the oracle finding with
+`actor: { sub: "forensic", kind: "service" }`, matching `producer: "forensic"`; `oracle.sha256` re-pinned. No catalogue
+change. P4-06 reset for a re-run.
