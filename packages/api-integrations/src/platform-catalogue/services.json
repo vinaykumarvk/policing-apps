@@ -203,11 +203,11 @@
       "name": "Case360 and dashboards",
       "tier": "read",
       "owns": ["case360_view", "dashboard_view"],
-      "origin": { "kind": "repo-path", "ref": "apps/read-side-api", "refs": ["apps/platform-api/src/services/case-projection.ts"] },
+      "origin": { "kind": "repo-path", "ref": "apps/read-side-api", "refs": ["apps/read-side-api/src/projections.ts"] },
       "language": "ts",
       "deployable_unit": "read-side",
       "introduced_in_phase": 5,
-      "notes": "Moves Case360 off fixtures/platform/cases.json onto event-built read models (D6). Backend apps/read-side-api (amendment 1.4.0); the platform-api fixture projection is removed in Phase 5."
+      "notes": "Moves Case360 off fixtures/platform/cases.json onto event-built read models (D6). Backend apps/read-side-api (amendment 1.4.0); the platform-api fixture projection was removed in Phase 5 (P5-04); amendment 1.4.1 points the origin ref at the read-side projections."
     }
   ],
   "excluded": [
