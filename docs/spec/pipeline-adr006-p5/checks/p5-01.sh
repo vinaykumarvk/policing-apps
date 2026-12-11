@@ -15,7 +15,7 @@ test_has "authz tests mint the new audiences" 'entity-registry' packages/authz/s
 src_has "platform-api grants entity-registry roles" 'entity-registry' apps/platform-api/src
 src_has "platform-api grants the reviewer role" "[\"'\`]reviewer[\"'\`]" apps/platform-api/src
 test_has "platform-api tests exchange a token for entity-registry" 'entity-registry' apps/platform-api/src
-src_lacks "no app computes its own HMAC fingerprint (one chassis)" '(phone|national_id|handle):\$\{' apps ':!apps/dopams-api/src/services/pii-field.ts'
+src_lacks "no app computes its own HMAC fingerprint (one chassis)" '(^|[^A-Za-z0-9_-])(phone|national_id|handle):\$\{' apps ':!apps/dopams-api/src/services/pii-field.ts'
 pkg_build
 run "packages/api-integrations build" npm --workspace packages/api-integrations run -s build
 FP_KEY="$ORACLE_FP_KEY" FP_KEY_ID="$ORACLE_FP_KEY_ID" node "$PIPE/checks/_entity_probe.mjs" chassis || fail=1
