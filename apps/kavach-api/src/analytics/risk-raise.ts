@@ -91,7 +91,7 @@ export function createRiskScoringJob(deps: RiskScoringDeps = {}): WorkerJob {
         [RISK_AUDIT_ACTION, RISK_ACTOR, date],
       );
       if (done.rowCount) return;
-      const audit = createAuditWriter((text, params) => pool.query(text, params));
+      const audit = createAuditWriter(pool);
       const base = { actorUserId: RISK_ACTOR, action: RISK_AUDIT_ACTION, resource: `analytics:risk_score:${RISK_NODE}`, scopePaths: [RISK_NODE] };
       const client = clientOf();
       let resp: RiskScoreResponse;

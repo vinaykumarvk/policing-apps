@@ -214,6 +214,36 @@ export interface DomainSignoffConfig {
   authz: DelegationAuthFactories;
   /** process env for the platform token keys (default process.env) */
   env?: NodeJS.ProcessEnv;
+  /** ADR-006 D-P4-4: emit audit.event.v1 for every audit row this adapter writes, in the row's transaction */
+  auditEvents?: DomainAuditEvents;
+}
+
+/** One audit row written by the sign-off adapter, as the app's audit.event.v1 enqueue needs it. */
+export interface DomainAuditRow {
+  auditId: string;
+  /** SIGNOFF_SUBMIT | SIGNOFF_DENIED | AI_OUTPUT_TYPE_UPDATE | AI_OUTPUT_RAISE | AI_OUTPUT_EXPIRE */
+  eventType: string;
+  /** signoff.submit | ai_output_type.update | ai_output.raise | ai_output.expire */
+  action: string;
+  outcome: "ALLOWED" | "DENIED" | "ERROR";
+  entityType: "ai_output";
+  entityId: string;
+  /** the principal's platform username / local user id; null → the service acted */
+  actor: string | null;
+  scopePaths: string[];
+  requestId: string | null;
+}
+
+/**
+ * The app's audit-event hook: `inTransaction` makes the audit row and the outbox row commit together (a pool → own
+ * transaction; a client → savepoint in the caller's transaction); `enqueue` writes audit.event.v1 on that client.
+ */
+export interface DomainAuditEvents {
+  /** primary key column of the audit table (dopams / social-media audit_id, forensic audit_event_id) */
+  idColumn: string;
+  inTransaction<T>(db: Queryable | Pick<Pool, "query">, fn: (client: Queryable) => Promise<T>): Promise<T>;
+  enqueue(client: Queryable, row: DomainAuditRow): Promise<unknown>;
+  afterCommit?(): void;
 }
 
 type ErrorLog = { error(obj: object, msg?: string): void };
@@ -253,12 +283,37 @@ export function createDomainSignoff(cfg: DomainSignoffConfig): DomainSignoff {
   const { app: APP, pool } = cfg;
   if (!DOMAIN_AUDIT_TABLES.includes(cfg.auditTable)) throw new Error("createDomainSignoff: unknown audit table");
   const T = cfg.auditTable;
+  const ev = cfg.auditEvents;
+  if (ev && !/^[a-z_][a-z0-9_]{0,62}$/.test(ev.idColumn)) throw new Error("createDomainSignoff: invalid auditEvents.idColumn");
+
+  /**
+   * One audit row. With cfg.auditEvents the row (RETURNING its id) and its audit.event.v1 commit together; the relay is
+   * kicked after a transaction this adapter owns (inside the caller's transaction the caller's commit decides).
+   */
+  async function insertAudit(
+    db: Queryable | Pick<Pool, "query">,
+    sql: string,
+    params: unknown[],
+    row: Omit<DomainAuditRow, "auditId">,
+    ownTx: boolean,
+  ): Promise<void> {
+    if (!ev) {
+      await db.query(sql, params);
+      return;
+    }
+    await ev.inTransaction(db, async (client) => {
+      const r = await client.query(`${sql} RETURNING ${ev.idColumn} AS audit_id`, params);
+      await ev.enqueue(client, { ...row, auditId: String(r.rows[0].audit_id) });
+    });
+    if (ownTx) ev.afterCommit?.();
+  }
 
   async function writeSignoffAudit(e: SignoffAuditEntry, db: Pick<Pool, "query">): Promise<void> {
     const resourceId = e.resource.split(":").slice(1).join(":");
     const entityId = UUID_RE.test(resourceId) ? resourceId : ZERO_UUID;
     const status = e.outcome === "ALLOWED" ? 200 : e.outcome === "ERROR" ? 500 : 403;
-    await db.query(
+    await insertAudit(
+      db,
       `INSERT INTO ${T} (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, ip_address, request_id, actor_role, response_status, created_at)
        VALUES ('ai_output', $1::uuid, $2, 'OFFICER',
                COALESCE((SELECT user_id FROM user_account WHERE username = $3 LIMIT 1), $4::uuid),
@@ -272,20 +327,26 @@ export function createDomainSignoff(cfg: DomainSignoffConfig): DomainSignoff {
         e.requestId,
         status,
       ],
+      { eventType: eventTypeOf(e), action: e.action, outcome: e.outcome, entityType: "ai_output", entityId, actor: e.actorUserId || null, scopePaths: e.scopePaths ?? [], requestId: e.requestId ?? null },
+      db === pool,
     );
   }
 
-  async function writeRaiseAudit(r: RaiseAudit, db: Queryable): Promise<void> {
-    await db.query(
+  async function writeRaiseAudit(r: RaiseAudit, db: Queryable, ownTx: boolean): Promise<void> {
+    const actorUserId = r.actorUserId && UUID_RE.test(r.actorUserId) ? r.actorUserId : null;
+    await insertAudit(
+      db,
       `INSERT INTO ${T} (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, request_id, response_status, created_at)
        VALUES ('ai_output', $1::uuid, 'AI_OUTPUT_RAISE', 'OFFICER', COALESCE($2::uuid, $3::uuid), $4::jsonb, $5, 200, NOW())`,
       [
         r.outputId,
-        r.actorUserId && UUID_RE.test(r.actorUserId) ? r.actorUserId : null,
+        actorUserId,
         ZERO_UUID,
         JSON.stringify({ action: "ai_output.raise", outputType: r.outputType, subjectRef: r.subjectRef, requestedBy: r.requestedBy }),
         r.requestId,
       ],
+      { eventType: "AI_OUTPUT_RAISE", action: "ai_output.raise", outcome: "ALLOWED", entityType: "ai_output", entityId: r.outputId, actor: actorUserId ?? (r.requestedBy || null), scopePaths: [], requestId: r.requestId ?? null },
+      ownTx,
     );
   }
 
@@ -305,12 +366,12 @@ export function createDomainSignoff(cfg: DomainSignoffConfig): DomainSignoff {
   return {
     auditSignoff,
     async auditRaise(r, db = pool) {
-      await writeRaiseAudit(r, db).catch((err: unknown) => logAuditFailure(APP, "ai_output.raise", err));
+      await writeRaiseAudit(r, db, db === pool).catch((err: unknown) => logAuditFailure(APP, "ai_output.raise", err));
     },
     async auditRaiseInTx(r, client) {
       await client.query("SAVEPOINT ai_output_raise_audit");
       try {
-        await writeRaiseAudit(r, client);
+        await writeRaiseAudit(r, client, false);
         await client.query("RELEASE SAVEPOINT ai_output_raise_audit");
       } catch (err) {
         await client.query("ROLLBACK TO SAVEPOINT ai_output_raise_audit");
@@ -318,13 +379,14 @@ export function createDomainSignoff(cfg: DomainSignoffConfig): DomainSignoff {
       }
     },
     async auditExpired(n) {
-      await pool
-        .query(
-          `INSERT INTO ${T} (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, response_status, created_at)
+      await insertAudit(
+        pool,
+        `INSERT INTO ${T} (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, response_status, created_at)
            VALUES ('ai_output', $1::uuid, 'AI_OUTPUT_EXPIRE', 'SYSTEM', $1::uuid, $2::jsonb, 200, NOW())`,
-          [ZERO_UUID, JSON.stringify({ action: "ai_output.expire", expired: n })],
-        )
-        .catch((err: unknown) => logAuditFailure(APP, "ai_output.expire", err));
+        [ZERO_UUID, JSON.stringify({ action: "ai_output.expire", expired: n })],
+        { eventType: "AI_OUTPUT_EXPIRE", action: "ai_output.expire", outcome: "ALLOWED", entityType: "ai_output", entityId: ZERO_UUID, actor: null, scopePaths: [], requestId: null },
+        true,
+      ).catch((err: unknown) => logAuditFailure(APP, "ai_output.expire", err));
     },
     legacyDeps(registry = cfg.registry) {
       return { app: APP, pool, legacyStateRegistry: registry, audit: (e) => auditSignoff(e) };

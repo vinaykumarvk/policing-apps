@@ -26,4 +26,22 @@ export type {
 export { createEventConsumer, runKafkaConsumer } from "./consumer";
 export type { ConsumeOutcome, EventConsumer, EventConsumerOptions, HandleMessageMeta, RunKafkaConsumerOptions } from "./consumer";
 export { registerPubSubPush, googleOidcVerifier } from "./pubsub-push";
+export { OUTBOX_SWEEP_PATH, internalOidcGuard, registerOutboxSweepRoute } from "./internal-routes";
+export type { OutboxSweepRouteOptions } from "./internal-routes";
+export {
+  AUDIT_EVENT_TOPIC,
+  AUDIT_EVENT_TOPICS,
+  PLATFORM_EVENT_ENVELOPE_SCHEMA,
+  DEFAULT_AUDIT_TENANT,
+  auditEventId,
+  auditAction,
+  auditResourceType,
+  auditResourceId,
+  auditOutcomeOfStatus,
+  auditCorrelationId,
+  auditPrincipal,
+  buildAuditEnvelope,
+  inAuditTransaction,
+} from "./audit";
+export type { AuditEventData, AuditEventSource, AuditEventInput, AuditEventOutcome, AuditPrincipalLike, AuditDb } from "./audit";
 export type { PubSubPushOptions, PushTokenVerifier } from "./pubsub-push";

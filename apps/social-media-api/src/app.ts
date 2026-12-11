@@ -48,11 +48,24 @@ import { registerPlatformCooperationRoutes } from "./routes/platform-cooperation
 import { registerLlmRoutes } from "./routes/llm.routes";
 import { registerPipelineRoutes } from "./routes/pipeline.routes";
 import { registerReportGenerateRoutes } from "./routes/report-generate.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerHealthRoutes, PLATFORM_PUBLIC_ROUTES, registerOutboxSweepRoute, type PushTokenVerifier } from "@puda/api-core";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
+import { sweepOutbox } from "./events/event-relay";
 
-export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
+/** Event overrides (tests): environment (INTERNAL_OIDC_AUDIENCE) and the OIDC token verifier of the internal routes. */
+export interface SmEventOptions {
+  env?: NodeJS.ProcessEnv;
+  verifyToken?: PushTokenVerifier;
+}
+
+/** ADR-006 D-P4-4: Cloud Scheduler trigger for one outbox relay sweep (OIDC, not a user token). */
+export const OUTBOX_SWEEP_ROUTE = "/internal/outbox/sweep";
+
+export async function buildApp(
+  logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true,
+  events: SmEventOptions = {},
+): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -197,7 +210,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   registerSmDelegationAuth(app);
   // ADR-006 D-P3-2: platform access tokens only (aud "social-media", pp_at_social-media cookie or Bearer); /health and
   // /ready public; D-P1-8 username-mapped actors. Sessions, refresh, logout and MFA live in platform-api.
-  registerPlatformAuth(app, { audience: "social-media", queryFn: query });
+  // ADR-006 D-P4-4 / R-P4-5: the outbox sweep route authenticates the Cloud Scheduler OIDC token itself.
+  registerPlatformAuth(app, { audience: "social-media", queryFn: query, publicRoutes: [...PLATFORM_PUBLIC_ROUTES, OUTBOX_SWEEP_ROUTE] });
   registerSocialMediaPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -266,6 +280,14 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // Config governance routes
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });
   await registerConfigGovernanceRoutes(app);
+
+  // ADR-006 D-P4-4: POST /internal/outbox/sweep — 401 without a valid OIDC bearer for INTERNAL_OIDC_AUDIENCE
+  registerOutboxSweepRoute(app, {
+    path: OUTBOX_SWEEP_ROUTE,
+    audience: (events.env ?? process.env).INTERNAL_OIDC_AUDIENCE,
+    ...(events.verifyToken ? { verifyToken: events.verifyToken } : {}),
+    sweep: sweepOutbox,
+  });
 
   return app;
 }

@@ -3,12 +3,14 @@
  * Moved from apps/kavach-api/scripts with the poller (ADR-006 P4-02); the cursor lives in case_fir.connector_cursor.
  *   npx tsx apps/case-fir-api/scripts/reset-connector-cursor.ts --connector cctns --to <n> --mode simulator|real --actor <id>
  * OPERATOR ACTION on any deployed stack. Requires the poller to be stopped: it takes pg_try_advisory_lock(7100009) and
- * exits 1 if the lock is held. Writes one audit row `connector.cursor.reset` (case_fir.audit_event).
+ * exits 1 if the lock is held. Writes one audit row `connector.cursor.reset` (case_fir.audit_event) and its
+ * audit.event.v1 (case_fir.event_outbox) in the same transaction; the relay publishes it when case-fir runs again.
  * Database: CCTNS_DATABASE_URL.
  */
 import type { Pool } from "pg";
 import { CCTNS_POLLER_LOCK_KEY } from "@puda/api-integrations";
 import { createCaseFirPool } from "../src/db";
+import { writeAuditEvent } from "../src/audit";
 
 export interface ResetArgs {
   connector: string;
@@ -49,11 +51,14 @@ export async function resetConnectorCursor(pool: Pick<Pool, "connect">, a: Reset
         await c.query("INSERT INTO case_fir.connector_cursor (connector, mode, cursor_value) VALUES ($1, $3, $2)", [a.connector, a.to, a.mode]);
       }
       const previous = prev.rowCount ? { cursor: prev.rows[0].cursor_value as string, mode: prev.rows[0].mode as string } : null;
-      await c.query(
-        `INSERT INTO case_fir.audit_event (actor_user_id, action, resource, outcome, detail)
-         VALUES ($1, 'connector.cursor.reset', $2, 'ALLOWED', $3::jsonb)`,
-        [a.actor, `connector:${a.connector}`, JSON.stringify({ to: a.to, mode: a.mode, previous })],
-      );
+      // ADR-006 D-P4-4: the audit row and its audit.event.v1 commit with the cursor change
+      await writeAuditEvent(c, {
+        actorUserId: a.actor,
+        action: "connector.cursor.reset",
+        resource: `connector:${a.connector}`,
+        outcome: "ALLOWED",
+        detail: { to: a.to, mode: a.mode, previous },
+      });
       await c.query("COMMIT");
       return { previous };
     } catch (e) {

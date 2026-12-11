@@ -39,6 +39,8 @@ async function main() {
       stopSlaScheduler();
       if (expirySweep) await expirySweep.stop();
       await app.close();
+      const { stopOutboxRelay } = await import("./events/event-relay");
+      await stopOutboxRelay();
       const { pool } = await import("./db");
       await pool.end();
       clearTimeout(forceExit);
@@ -73,6 +75,10 @@ async function main() {
     const { startExpirySweep } = await import("@puda/ai-signoff");
     const { pool } = await import("./db");
     expirySweep = startExpirySweep(pool, { app: "social-media", log: app.log, onExpired: (n) => auditExpired(n) });
+
+    // ADR-006 D-P4-4: audit.event.v1 outbox relay in-process (EVENT_TRANSPORT unset → disabled, logged once)
+    const { startOutboxRelay } = await import("./events/event-relay");
+    startOutboxRelay({ pool });
 
     const { startConnectorScheduler } = await import("./connector-scheduler");
     startConnectorScheduler();

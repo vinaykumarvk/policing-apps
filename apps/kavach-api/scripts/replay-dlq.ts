@@ -13,7 +13,8 @@
  */
 import type { Kafka } from "kafkajs";
 import type { Pool } from "pg";
-import { kafkaTransport, type EventMessage } from "@puda/api-core";
+import { inAuditTransaction, kafkaTransport, type EventMessage } from "@puda/api-core";
+import { enqueueKavachAudit } from "../src/events/audit-events";
 import { FIR_DLQ_TOPIC, FIR_TOPIC, createKafka } from "@puda/api-integrations";
 import { createKavachPool } from "../src/db";
 
@@ -130,11 +131,15 @@ export async function replayDlq(kafka: Kafka, brokers: string[], pool: Pick<Pool
   }
   const filters = { key: o.key ?? null, from_offset: o.fromOffset?.toString() ?? null, to_offset: o.toOffset?.toString() ?? null, dry_run: !!o.dryRun };
   if (!o.dryRun) {
-    await pool.query(
-      `INSERT INTO kavach.audit_event (actor_user_id, action, resource, outcome, detail)
-       VALUES ($1, 'dlq.replay', 'kafka:cctns.fir.v1.dlq', 'ALLOWED', $2::jsonb)`,
-      [o.actor, JSON.stringify({ replayed, skipped, filters })],
-    );
+    // ADR-006 D-P4-4: the audit row and its audit.event.v1 (kavach.event_outbox) commit together
+    await inAuditTransaction(pool, async (client) => {
+      const r = await client.query(
+        `INSERT INTO kavach.audit_event (actor_user_id, action, resource, outcome, detail)
+         VALUES ($1, 'dlq.replay', 'kafka:cctns.fir.v1.dlq', 'ALLOWED', $2::jsonb) RETURNING audit_id`,
+        [o.actor, JSON.stringify({ replayed, skipped, filters })],
+      );
+      await enqueueKavachAudit(client, { auditId: String(r.rows[0].audit_id), actorUserId: o.actor, action: "dlq.replay", resource: "kafka:cctns.fir.v1.dlq", scopePaths: [], outcome: "ALLOWED" });
+    });
   }
   return { replayed, skipped, matched };
 }

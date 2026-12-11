@@ -15,7 +15,10 @@ import { createHash, randomUUID } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { SignoffError, usablePayload } from "@puda/ai-signoff";
 import { createPdfGenerator, type ReportTemplate } from "@puda/api-integrations";
+import { auditPrincipal, inAuditTransaction } from "@puda/api-core";
 import { pool, query } from "../db";
+import { enqueueAuditEvent } from "../events/audit-events";
+import { kickOutboxRelay } from "../events/event-relay";
 
 export const REPORT_PDF_ROLES = ["INTELLIGENCE_ANALYST", "SUPERVISORY_OFFICER", "ADMINISTRATOR"];
 export const REPORT_PDF_MAX_MARKDOWN = 100_000;
@@ -85,9 +88,12 @@ export interface ReportPdfAudit {
 /** Writes the REPORT_PDF_GENERATE audit row. Throws on failure (the caller refuses the request). */
 export async function writeReportPdfAudit(a: ReportPdfAudit): Promise<void> {
   const user = a.request.authUser!;
-  await query(
+  // ADR-006 D-P4-4: the audit row and its audit.event.v1 commit together (a failure of either throws, as before).
+  await inAuditTransaction(pool, async (client) => {
+    const r = await client.query(
     `INSERT INTO audit_event (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, ip_address, request_id, actor_role, response_status, created_at)
-     VALUES ('report_pdf', $1::uuid, 'REPORT_PDF_GENERATE', 'OFFICER', $2::uuid, $3::jsonb, $4, $5, $6, 200, $7::timestamptz)`,
+     VALUES ('report_pdf', $1::uuid, 'REPORT_PDF_GENERATE', 'OFFICER', $2::uuid, $3::jsonb, $4, $5, $6, 200, $7::timestamptz)
+     RETURNING audit_id`,
     [
       a.generationId,
       user.userId,
@@ -107,7 +113,18 @@ export async function writeReportPdfAudit(a: ReportPdfAudit): Promise<void> {
       (user.roles ?? []).join(",") || null,
       a.requestedAt,
     ],
-  );
+    );
+    await enqueueAuditEvent(client, {
+      auditId: String(r.rows[0].audit_id),
+      action: "report.pdf.generate",
+      outcome: "success",
+      resourceType: "report_pdf",
+      resourceId: a.generationId,
+      ...auditPrincipal(user),
+      correlationId: String(a.request.id),
+    });
+  });
+  kickOutboxRelay();
 }
 
 type TemplateBuilder = (

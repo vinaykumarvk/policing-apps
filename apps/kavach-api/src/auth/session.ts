@@ -26,9 +26,10 @@ export const KAVACH_APP_ID = "kavach";
 export const KAVACH_USER_TYPE = "PLATFORM_USER";
 /**
  * Routes reachable without a platform token (auth-matrix: public). The cctns.fir.v1 Pub/Sub push route (mounted only
- * with EVENT_TRANSPORT=pubsub; ADR-006 D-P4-2) authenticates the Google OIDC push token itself (R-P4-5).
+ * with EVENT_TRANSPORT=pubsub; ADR-006 D-P4-2) authenticates the Google OIDC push token itself (R-P4-5), and so does
+ * the Cloud Scheduler outbox sweep (POST /internal/outbox/sweep, ADR-006 D-P4-4; INTERNAL_OIDC_AUDIENCE).
  */
-export const PUBLIC_ROUTES: readonly string[] = ["/health", "/ready", "/internal/pubsub/cctns.fir.v1"];
+export const PUBLIC_ROUTES: readonly string[] = ["/health", "/ready", "/internal/pubsub/cctns.fir.v1", "/internal/outbox/sweep"];
 /** FR-012 / TS-FR012-INT-02: a delegation token presented here is refused with 403 DELEGATION_TOKEN_AUDIENCE. */
 export const AI_OUTPUTS_PREFIX = "/api/v1/ai-outputs"; // asserted explicitly by TS-FR012-INT-02
 

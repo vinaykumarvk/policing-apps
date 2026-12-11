@@ -36,6 +36,8 @@ async function main() {
       stopSlaScheduler();
       if (sweep) await sweep.stop();
       if (findingRunner) await findingRunner.stop();
+      const { stopOutboxRelay } = await import("./events/event-relay");
+      await stopOutboxRelay();
       await app.close();
       const { pool } = await import("./db");
       await pool.end();
@@ -74,6 +76,10 @@ async function main() {
     // ADR-006 D-P4-3: EVENT_TRANSPORT=kafka → forensic.finding.v1 consumer in this process (pubsub: push route in app.ts)
     const { startForensicFindingKafkaRunner } = await import("./events/forensic-finding-consumer");
     findingRunner = startForensicFindingKafkaRunner({ pool });
+
+    // ADR-006 D-P4-4: audit.event.v1 relay (EVENT_TRANSPORT unset → disabled, one startup log line)
+    const { startOutboxRelay } = await import("./events/event-relay");
+    startOutboxRelay({ pool });
   } catch (err) {
     app.log.error(err);
     process.exit(1);

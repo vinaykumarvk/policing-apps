@@ -252,7 +252,11 @@ describe("TS-FR009-INT-01 connector (SM-CONNECTOR-CURSOR) in case-fir against th
     expect(
       await one("SELECT count(*) AS n FROM case_fir.connector_dead_letter d, case_fir.connector_cursor c WHERE c.connector = 'cctns' AND d.connector_name = 'cctns' AND d.external_id ~ '^[0-9]+$' AND d.external_id::bigint <= c.cursor_value::bigint"),
     ).toBe(0);
-    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox WHERE event_key !~ '^[0-9]+:[0-9]+$' OR topic <> 'cctns.fir.v1' OR split_part(event_key, ':', 1) <> ordering_key")).toBe(0);
-    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox")).toBeGreaterThan(0);
+    // ADR-006 D-P4-4: the outbox also carries audit.event.v1 (the TC-009-23 cursor reset above); FIR rows keep their key
+    // invariant, audit rows are keyed by data.audit_id, and nothing else is in the outbox.
+    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox WHERE topic NOT IN ('cctns.fir.v1', 'audit.event.v1')")).toBe(0);
+    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox WHERE topic = 'cctns.fir.v1' AND (event_key !~ '^[0-9]+:[0-9]+$' OR split_part(event_key, ':', 1) <> ordering_key)")).toBe(0);
+    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox WHERE topic = 'audit.event.v1' AND (event_key <> envelope->'data'->>'audit_id' OR ordering_key <> event_key)")).toBe(0);
+    expect(await one("SELECT count(*) AS n FROM case_fir.event_outbox WHERE topic = 'cctns.fir.v1'")).toBeGreaterThan(0);
   });
 });

@@ -59,6 +59,11 @@ import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustPr
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { pool, query } from "./db";
 import { eventTransportKind, FINDING_PUSH_PATH, registerForensicFindingPush } from "./events/forensic-finding-consumer";
+import { sweepOutbox } from "./events/event-relay";
+import { registerOutboxSweepRoute } from "@puda/api-core";
+
+/** Cloud Scheduler trigger for one outbox relay sweep (ADR-006 D-P4-4). */
+export const OUTBOX_SWEEP_ROUTE = "/internal/outbox/sweep";
 import { registerDopamsAiSignoff, registerDopamsDelegationAuth } from "./ai-signoff";
 
 
@@ -238,8 +243,9 @@ export async function buildApp(
   // ADR-006 D-P3-2: platform access tokens only (aud "dopams", pp_at_dopams cookie or Bearer); /health and /ready
   // public; D-P1-8 username-mapped actors. Sessions, refresh, logout and step-up live in platform-api.
   // ADR-006 D-P4-3 / R-P4-5: the Pub/Sub push route authenticates the push OIDC token itself (not a user token).
+  // ADR-006 D-P4-4: POST /internal/outbox/sweep (Cloud Scheduler) checks its own OIDC token too.
   const pushPublic = eventTransportKind(events.env ?? process.env) === "pubsub" ? [FINDING_PUSH_PATH] : [];
-  registerPlatformAuth(app, { audience: "dopams", queryFn: query, ...(pushPublic.length ? { publicRoutes: [...PLATFORM_PUBLIC_ROUTES, ...pushPublic] } : {}) });
+  registerPlatformAuth(app, { audience: "dopams", queryFn: query, publicRoutes: [...PLATFORM_PUBLIC_ROUTES, OUTBOX_SWEEP_ROUTE, ...pushPublic] });
   registerDopamsPlatformAuthMiddleware(app);
   registerAuditLogger(app);
 
@@ -320,6 +326,14 @@ export async function buildApp(
   // ADR-006 D-P4-3: EVENT_TRANSPORT=pubsub → forensic.finding.v1 arrives on the push route (OIDC, not a user token)
   const findingPush = registerForensicFindingPush(app, { pool, ...(events.env ? { env: events.env } : {}), ...(events.verifyToken ? { verifyToken: events.verifyToken } : {}), ...(events.dlq ? { dlq: events.dlq } : {}) });
   if (findingPush) app.addHook("onClose", async () => findingPush.close());
+
+  // ADR-006 D-P4-4: one outbox relay sweep on demand (Google OIDC for INTERNAL_OIDC_AUDIENCE; 401 otherwise)
+  registerOutboxSweepRoute(app, {
+    path: OUTBOX_SWEEP_ROUTE,
+    audience: (events.env ?? process.env).INTERNAL_OIDC_AUDIENCE,
+    ...(events.verifyToken ? { verifyToken: events.verifyToken } : {}),
+    sweep: sweepOutbox,
+  });
 
   return app;
 }

@@ -43,7 +43,7 @@ function validateEntry(e: ManifestEntry): string | null {
 export async function runIngestCorpus(dir: string, d: { kavachPool: Pool; store: ObjectStore; llm: LlmProvider }, print: (line: string) => void = console.log): Promise<{ ok: number; duplicate: number; failed: number }> {
   const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as ManifestEntry[];
   if (!Array.isArray(manifest)) throw new Error("manifest.json must be an array");
-  const audit = createAuditWriter((t, p) => d.kavachPool.query(t, p));
+  const audit = createAuditWriter(d.kavachPool);
   const tally = { ok: 0, duplicate: 0, failed: 0 };
   for (const e of manifest) {
     const requestId = `cli-${randomUUID()}`;

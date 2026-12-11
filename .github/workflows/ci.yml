@@ -240,6 +240,15 @@ jobs:
       - name: ADR-006 conformance enforce (single sign-on, no local login or token, chassis health)
         run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN,CF-HEALTH --services dopams,forensic,social-media,kavach,identity-postings
 
+      # ADR-006 P4-04 (D-P4-4) event-backbone gate: every producer wraps its events in the platform envelope, emits its
+      # audit trail as audit.event.v1 (outbox, same transaction as the local audit row) and touches only its own database.
+      # case-fir (no user API, CF-TOKEN out of scope) joins the chassis health gate here.
+      - name: ADR-006 conformance enforce (event envelope, audit.event.v1, no cross-database access)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB --services dopams,forensic,social-media,kavach,identity-postings,case-fir
+
+      - name: ADR-006 conformance enforce (case-fir chassis health)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-HEALTH --services case-fir
+
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
 

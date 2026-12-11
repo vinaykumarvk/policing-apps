@@ -3,7 +3,7 @@
 // 3600, integer 300..86400 — validated at worker start, FATAL naming the variable) → ABORTED, one audit
 // `evaluation.abort` per run (actor system:evaluation-watchdog, detail {reason: TIMEOUT}) and a warn log
 // EVALUATION_RUN_ABORTED. Runs as kavach_worker (SELECT + UPDATE (status, finished_at) on evaluation_run).
-import { createAuditWriter } from "../audit";
+import { createAuditWriter, txClient } from "../audit";
 import type { WorkerJob } from "../worker/job-registry";
 
 export const EVALUATION_WATCHDOG_JOB = "evaluation-watchdog";
@@ -39,7 +39,7 @@ export function createEvaluationWatchdogJob(deps: { timeoutS?: () => number } = 
             [timeout],
           )
         ).rows;
-        const audit = createAuditWriter((text, params) => client.query(text, params));
+        const audit = createAuditWriter(txClient(client)); // rows + events join this transaction (savepoint)
         for (const r of rows) {
           await audit({
             actorUserId: "system:evaluation-watchdog",

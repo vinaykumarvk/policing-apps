@@ -147,6 +147,12 @@ GRANT SELECT ON analytics.v_risk_score_usable TO kavach_api_runtime, kavach_work
 GRANT SELECT, UPDATE (output_id) ON analytics.risk_score TO kavach_worker_runtime;
 -- audit (both modes append)
 GRANT SELECT, INSERT ON kavach.audit_event TO kavach_api_runtime, kavach_worker_runtime;
+-- ADR-006 P4-04 (D-P4-4): audit.event.v1 outbox (migration 018) — both modes enqueue; the relay marks rows published
+DO $$ DECLARE outbox regclass := to_regclass('kavach.event_outbox'); BEGIN
+  IF outbox IS NOT NULL THEN
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON %s TO kavach_api_runtime, kavach_worker_runtime', outbox);
+  END IF;
+END $$;
 -- FR-004 (query service), FR-005 (documents), FR-006 (images), FR-007 (rehearsal)
 GRANT SELECT, INSERT ON kavach.query_log, kavach.document, kavach.document_chunk, kavach.image_upload TO kavach_api_runtime;
 GRANT SELECT ON kavach.eval_question TO kavach_api_runtime;

@@ -4,6 +4,8 @@
 // is ALERT_AUTO_CLOSE_DAYS (1..90, default 7) or more ago are closed by 'system', one audit row each, in one transaction.
 import type { Pool } from "pg";
 import type { WorkerContext, WorkerJob } from "../worker/job-registry";
+import { enqueueKavachAudit } from "../events/audit-events";
+import { kickOutboxRelay } from "../events/outbox-relay";
 
 /** ALERT_AUTO_CLOSE_DAYS (env-contract): integer 1..90, default 7; anything else → FATAL naming the variable. */
 export function alertAutoCloseDays(env: NodeJS.ProcessEnv = process.env): number {
@@ -38,13 +40,23 @@ export async function autoCloseAlerts(pool: Pool, days: number): Promise<Array<{
       [days],
     );
     for (const row of r.rows as Array<{ alert_id: string; node_path: string; last_activity: Date }>) {
-      await c.query(
+      const a = await c.query(
         `INSERT INTO kavach.audit_event (actor_user_id, action, resource, scope_paths, outcome, request_id, detail)
-         VALUES ('system', 'alert.auto_close', $1, ARRAY[$2]::ltree[], 'ALLOWED', NULL, $3::jsonb)`,
+         VALUES ('system', 'alert.auto_close', $1, ARRAY[$2]::ltree[], 'ALLOWED', NULL, $3::jsonb) RETURNING audit_id`,
         [`alert:${row.alert_id}`, row.node_path, JSON.stringify({ lastActivityAt: row.last_activity.toISOString(), days })],
       );
+      // ADR-006 D-P4-4: the row's audit.event.v1 in the same transaction
+      await enqueueKavachAudit(c, {
+        auditId: String(a.rows[0].audit_id),
+        actorUserId: "system",
+        action: "alert.auto_close",
+        resource: `alert:${row.alert_id}`,
+        scopePaths: [row.node_path],
+        outcome: "ALLOWED",
+      });
     }
     await c.query("COMMIT");
+    if (r.rows.length > 0) kickOutboxRelay();
     return r.rows.map((x: { alert_id: string; last_activity: Date }) => ({ alertId: x.alert_id, lastActivity: x.last_activity }));
   } catch (e) {
     await c.query("ROLLBACK").catch(() => undefined);

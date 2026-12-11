@@ -92,7 +92,7 @@ export type { StepUpContext, StepUpRule } from "./auth/step-up";
 
 // Middleware
 export { createAuditLogger } from "./middleware/audit-logger";
-export type { AuditLogger, AuditLoggerConfig } from "./middleware/audit-logger";
+export type { AuditLogger, AuditLoggerConfig, AuditLoggerEvents } from "./middleware/audit-logger";
 export { createIdempotencyMiddleware } from "./middleware/idempotency";
 export { createRoleGuard } from "./middleware/role-guard";
 export type { RoleGuardDenial } from "./middleware/role-guard";

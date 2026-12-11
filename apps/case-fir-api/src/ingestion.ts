@@ -3,7 +3,7 @@
 // api-core outbox relay publishes them (kicked after each commit, on OUTBOX_RELAY_INTERVAL_MS, and on POST
 // /internal/outbox/sweep). Without a transport the relay is disabled and the events wait in the outbox.
 import type { Pool } from "pg";
-import { createOutboxRelay, type EventTransport, type OutboxRelay, type SweepResult } from "@puda/api-core";
+import { AUDIT_EVENT_TOPICS, createOutboxRelay, type EventTransport, type OutboxRelay, type SweepResult } from "@puda/api-core";
 import {
   createCursorPoller,
   createDeadLetterQueue,
@@ -13,6 +13,9 @@ import {
   type PollerStatus,
 } from "@puda/api-integrations";
 import { CASE_FIR_SCHEMA, FIR_TOPICS, outboxSink } from "./fir-events";
+
+/** Every topic case-fir produces (cctns.fir.v1, audit.event.v1) and their DLQs: created before the relay publishes. */
+export const CASE_FIR_TOPICS: readonly string[] = [...FIR_TOPICS, ...AUDIT_EVENT_TOPICS];
 
 type LogFn = (message: string, fields?: Record<string, unknown>) => void;
 export interface Logger {
@@ -75,11 +78,11 @@ export function createIngestion(d: IngestionDeps): Ingestion {
     if (!relay || !d.transport) return;
     for (let attempt = 0; !stopping; attempt++) {
       try {
-        await d.transport.ensureTopics(FIR_TOPICS);
+        await d.transport.ensureTopics([...CASE_FIR_TOPICS]);
         break;
       } catch (e) {
         const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
-        d.log.warn("event transport ensureTopics failed; retrying", { topics: FIR_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
+        d.log.warn("event transport ensureTopics failed; retrying", { topics: CASE_FIR_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
         await new Promise((r) => setTimeout(r, delay).unref?.());
       }
     }
@@ -95,7 +98,7 @@ export function createIngestion(d: IngestionDeps): Ingestion {
     relay,
     async start() {
       stopping = false;
-      if (!relay) d.log.info("case-fir outbox relay disabled: EVENT_TRANSPORT is not set; cctns.fir.v1 events stay in case_fir.event_outbox", { schema: CASE_FIR_SCHEMA });
+      if (!relay) d.log.info("case-fir outbox relay disabled: EVENT_TRANSPORT is not set; cctns.fir.v1 and audit.event.v1 events stay in case_fir.event_outbox", { schema: CASE_FIR_SCHEMA });
       topicsLoop = startRelay().catch((e) => d.log.error("case-fir outbox relay start failed", { error: (e as Error).message }));
       if (d.pollIntervalMs > 0) await poller.start();
       d.log.info("case-fir ingestion started", { connector: "cctns", mode: d.connector.mode, poll_interval_ms: d.pollIntervalMs, relay: relay ? "enabled" : "disabled" });

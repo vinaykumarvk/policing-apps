@@ -3,7 +3,11 @@
 // disabled (logged once at startup) and the events wait in the outbox.
 import type { Pool } from "pg";
 import { createOutboxRelay, logError, logInfo, logWarn, transportFromEnv, type EventTransport, type OutboxRelay, type SweepResult } from "@puda/api-core";
+import { AUDIT_EVENT_TOPICS } from "@puda/api-core";
 import { FINDING_TOPICS, FORENSIC_EVENT_SCHEMA } from "./finding-events";
+
+/** Every topic forensic produces (and its DLQ): forensic.finding.v1 (D-P4-3) and audit.event.v1 (D-P4-4). */
+export const RELAY_TOPICS: readonly string[] = [...FINDING_TOPICS, ...AUDIT_EVENT_TOPICS];
 
 let relay: OutboxRelay | null = null;
 let transport: EventTransport | null = null;
@@ -37,7 +41,7 @@ export function startOutboxRelay(opts: StartRelayOptions): void {
   const env = opts.env ?? process.env;
   if (relay) return;
   if (!opts.transport && !(env.EVENT_TRANSPORT ?? "").trim()) {
-    logInfo("forensic outbox relay disabled: EVENT_TRANSPORT is not set; forensic.finding.v1 events stay in public.event_outbox", { schema: FORENSIC_EVENT_SCHEMA });
+    logInfo("forensic outbox relay disabled: EVENT_TRANSPORT is not set; forensic.finding.v1 and audit.event.v1 events stay in public.event_outbox", { schema: FORENSIC_EVENT_SCHEMA });
     return;
   }
   const t = opts.transport ?? transportFromEnv(env);
@@ -49,11 +53,11 @@ export function startOutboxRelay(opts: StartRelayOptions): void {
   starting = (async () => {
     for (let attempt = 0; !stopping; attempt++) {
       try {
-        await t.ensureTopics(FINDING_TOPICS);
+        await t.ensureTopics([...RELAY_TOPICS]);
         break;
       } catch (e) {
         const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
-        logWarn("event transport ensureTopics failed; retrying", { topics: FINDING_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
+        logWarn("event transport ensureTopics failed; retrying", { topics: RELAY_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
         await new Promise((res) => setTimeout(res, delay).unref?.());
       }
     }

@@ -15,6 +15,7 @@ import type { PoolClient } from "pg";
 import { raiseOutput } from "@puda/ai-signoff";
 import { pool, query } from "../db";
 import { logError } from "@puda/api-core";
+import { insertAuditRow } from "../events/audit-events";
 
 const APP = "social-media" as const;
 const MODEL_REF = "legacy:social-media";
@@ -185,10 +186,14 @@ export async function resolveDraftAlerts(
           [classificationId, actorUserId, basis],
         );
   for (const a of r.rows) {
-    await client.query(
+    const eventType = outcome === "SIGNED_OFF" ? "AI_DRAFT_SIGNED_OFF" : "AI_DRAFT_REJECTED";
+    // ADR-006 D-P4-4: the row and its audit.event.v1 commit with the sign-off transaction
+    await insertAuditRow(
+      client,
       `INSERT INTO audit_log (entity_type, entity_id, event_type, from_state, to_state, actor_type, actor_id, remarks)
-       VALUES ('sm_alert', $1, $2, 'AI_DRAFT', $3, 'OFFICER', $4, $5)`,
-      [a.alert_id, outcome === "SIGNED_OFF" ? "AI_DRAFT_SIGNED_OFF" : "AI_DRAFT_REJECTED", a.state_id, actorUserId, `classification_result:${classificationId}`],
+       VALUES ('sm_alert', $1, $2, 'AI_DRAFT', $3, 'OFFICER', $4, $5) RETURNING audit_id`,
+      [a.alert_id, eventType, a.state_id, actorUserId, `classification_result:${classificationId}`],
+      { entityType: "sm_alert", entityId: a.alert_id, eventType, actorSub: actorUserId },
     );
   }
   return r.rows.map((a: { alert_id: string }) => a.alert_id);
