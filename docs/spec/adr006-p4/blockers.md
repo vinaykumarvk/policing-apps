@@ -61,3 +61,10 @@ oracle runs so far the static checks were ok: guards, the URL-env scan, the four
 database. The document checks were RED only because the first run started before the documents existed; the stack
 part of both runs failed on platform-api only. Both oracle runs were stopped after the stack failure, before the
 aggregate re-run of p4-01..05.
+
+**Follow-up narrowing (read-only, 2026-12-11):** `Dockerfile.platform-api:18,54` install `packages/api-core` in both the
+build and the `--omit=dev` production stage. In `package-lock.json`, `fastify` 5.7.4, `pg` 8.18.0, `kafkajs` 2.2.4 and
+`@google-cloud/pubsub` 6.5.0 are top-level entries with no `dev`/`devOptional`/`peer` flag, and `node_modules/@puda/api-core`
+is a workspace link (`"link": true`). So `--omit=dev` alone should not drop api-core's runtime closure; the likelier cause
+is the filtered `npm ci` not materialising the workspace link (or its peers) in the production stage. The missing
+module's name was cut from the captured log; the `docker run ... require("@puda/api-core")` check above names it.
