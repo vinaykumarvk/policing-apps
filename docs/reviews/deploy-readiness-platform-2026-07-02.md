@@ -556,7 +556,7 @@ in retention).
 - No raw values (OD-2): every table of `entity_registry` and `read_side` scanned for 10-digit phone-like and 12-digit
   Aadhaar-like runs outside 64-hex fingerprints. The only hits were the all-digit last group of seeded DOPAMS subject
   UUIDs (`subject:########-aaaa-####-aaaa-############`, a record id), inspected with digits masked.
-- DLQs: `entity.{observed,resolved,linked}.v1.dlq-inspect` and `cctns.fir.v1.dlq-inspect` empty (the `forensic.finding.v1` pull had not returned when this was written). No 5xx on any API; the only ERROR lines are the failed first
+- DLQs: `entity.{observed,resolved,linked}.v1.dlq-inspect`, `cctns.fir.v1.dlq-inspect` and `forensic.finding.v1.dlq-inspect` empty. No 5xx on any API; the only ERROR lines are the failed first
   revisions of deviation 1.
 - **Open (needs a user):** grant officers `entity-registry` reviewer/viewer and `read-models` viewer in the platform
   admin UI (§10.3; officers need an active posting for scope), then the §11.4/11.5 browser journey — `#entities/review`,
