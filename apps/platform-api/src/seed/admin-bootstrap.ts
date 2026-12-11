@@ -266,6 +266,37 @@ export async function bootstrapAdmin(pool: Pool): Promise<void> {
   }
 }
 
+/**
+ * ADR-006 D-P5-1: the bootstrap platform admin holds reviewer + viewer on entity-registry and viewer on read-models
+ * (platform_app_role, the source of the access token's roles). Runs on every migration entry point after bootstrapAdmin;
+ * idempotent (ON CONFLICT DO NOTHING keeps the first granted_at); a no-op when that user does not exist.
+ */
+export const ADMIN_ENTITY_ROLES: ReadonlyArray<readonly [audience: string, roleKey: string]> = [
+  ["entity-registry", "reviewer"],
+  ["entity-registry", "viewer"],
+  ["read-models", "viewer"],
+];
+export const ADMIN_ENTITY_ROLES_GRANTED_BY = "bootstrap:adr006-p5";
+
+export async function ensureAdminEntityRoles(pool: Pool): Promise<number> {
+  const username = process.env.PLATFORM_ADMIN_USERNAME ?? "platform-admin";
+  let granted = 0;
+  for (const [audience, roleKey] of ADMIN_ENTITY_ROLES) {
+    const result = await pool.query(
+      `INSERT INTO platform.platform_app_role (user_id, audience, role_key, granted_by)
+       SELECT u.user_id, $2, $3, $4 FROM platform.platform_user u
+        WHERE u.username = $1 AND u.persona = 'platform_admin'
+       ON CONFLICT (user_id, audience, role_key) DO NOTHING`,
+      [username, audience, roleKey, ADMIN_ENTITY_ROLES_GRANTED_BY],
+    );
+    granted += result.rowCount ?? 0;
+  }
+  if (granted > 0) {
+    console.log(`migrate-runner: granted ${granted} entity-registry/read-models role(s) to bootstrap admin`);
+  }
+  return granted;
+}
+
 async function ensureAdminUserManage(pool: Pool): Promise<void> {
   // Idempotent upgrade path: the bootstrap admin on databases seeded before
   // user management existed gains the user:manage permission.

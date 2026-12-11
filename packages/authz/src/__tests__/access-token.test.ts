@@ -77,12 +77,27 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url")
 const verify = (token: unknown, audience = "dopams", now = NOW) => verifyAccessToken(token, { audience, jwks, now });
 
 describe("access token constants (D-P1-1, D-P1-2)", () => {
-  it("pins typ, lifetimes, tolerance and the six audiences", () => {
+  it("pins typ, lifetimes, tolerance and the audiences (six domains + entity-registry, read-models)", () => {
     expect(ACCESS_TOKEN_TYP).toBe("at+jwt");
     expect(ACCESS_TOKEN_TTL_SECONDS).toBe(300);
     expect(ACCESS_TOKEN_MAX_AGE_SECONDS).toBe(300);
     expect(ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS).toBe(30);
-    expect([...ACCESS_TOKEN_AUDIENCES].sort()).toEqual(["dopams", "forensic", "iqw", "kavach", "knowledge", "social-media"]);
+    expect([...ACCESS_TOKEN_AUDIENCES].sort()).toEqual(
+      ["dopams", "entity-registry", "forensic", "iqw", "kavach", "knowledge", "read-models", "social-media"],
+    );
+    // D-P5-1: audiences are services.json ids; the read side is "read-models", never "read-side".
+    expect(ACCESS_TOKEN_AUDIENCES as readonly string[]).not.toContain("read-side");
+  });
+
+  it("D-P5-1: mints and verifies entity-registry (reviewer, viewer) and read-models (viewer) tokens", async () => {
+    for (const [aud, roles] of [["entity-registry", ["reviewer", "viewer"]], ["read-models", ["viewer"]]] as const) {
+      const minted = await mintAccessToken(sk, input({ aud, roles: [...roles] }), NOW);
+      const r = await verify(minted.token, aud);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.claims).toMatchObject({ aud, roles: [...roles] });
+      expect(await verify(minted.token, "dopams")).toEqual({ ok: false, code: "TOKEN_AUDIENCE" });
+    }
+    await expect(mintAccessToken(sk, input({ aud: "read-side" as never }), NOW)).rejects.toThrow();
   });
 
   it("names the cookie pp_at_<audience> with the hyphen kept", () => {

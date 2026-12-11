@@ -1,5 +1,5 @@
 // Platform-held domain roles (ADR-006 Phase 1, D-P1-4): platform.platform_app_role is the source of the roles[] claim
-// of the per-audience access token (D-P1-1). Each audience is one of the six service ids; a role_key is the domain's
+// of the per-audience access token (D-P1-1). Each audience is an ACCESS_TOKEN_AUDIENCES service id; a role_key is the domain's
 // own role key (e.g. dopams "INVESTIGATOR"). Every statement is parameterised.
 import type { Pool } from "pg";
 import { isAccessTokenAudience, type AccessTokenAudience } from "../../../../packages/authz/src";
@@ -37,9 +37,20 @@ export class AppRoleInputError extends Error {
   }
 }
 
+/**
+ * ADR-006 D-P5-1: the platform audiences have fixed role keys (migration 010 enforces the same in the table). The six
+ * domain audiences keep the domain's own role keys (ROLE_KEY_PATTERN only).
+ */
+export const PLATFORM_AUDIENCE_ROLES: Readonly<Record<string, readonly string[]>> = {
+  "entity-registry": ["viewer", "reviewer"],
+  "read-models": ["viewer"],
+};
+
 function assertInput(audience: string, roleKey: string): void {
   if (!isAccessTokenAudience(audience)) throw new AppRoleInputError("AUDIENCE_UNKNOWN");
   if (!ROLE_KEY_PATTERN.test(roleKey)) throw new AppRoleInputError("ROLE_KEY_INVALID");
+  const fixed = PLATFORM_AUDIENCE_ROLES[audience];
+  if (fixed && !fixed.includes(roleKey)) throw new AppRoleInputError("ROLE_KEY_INVALID");
 }
 
 interface GrantRow {

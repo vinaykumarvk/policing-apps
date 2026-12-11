@@ -9,9 +9,9 @@
   "properties": {
     "iss": { "description": "Issuer; always platform-api.", "type": "string", "const": "platform-api" },
     "aud": {
-      "description": "Exactly one service id from services.json. An array (even of one) is refused.",
+      "description": "Exactly one service id from services.json. An array (even of one) is refused. entity-registry and read-models added by ADR-006 D-P5-1.",
       "type": "string",
-      "enum": ["dopams", "forensic", "social-media", "kavach", "iqw", "knowledge"]
+      "enum": ["dopams", "forensic", "social-media", "kavach", "iqw", "knowledge", "entity-registry", "read-models"]
     },
     "sub": { "description": "Platform user id (platform.platform_user.user_id).", "type": "string", "minLength": 1, "maxLength": 255 },
     "preferred_username": { "description": "Platform username.", "type": "string", "minLength": 1, "maxLength": 255 },

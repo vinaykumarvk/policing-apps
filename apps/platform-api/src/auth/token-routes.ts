@@ -2,7 +2,8 @@
 //
 //   POST    /api/v1/platform/auth/token  {audience}
 //     401 AUTH_REQUIRED          no platform session, or its sid is unknown / revoked (D-P1-3)
-//     400 AUDIENCE_UNKNOWN       audience is not one of the six service ids of D-P1-1
+//     400 AUDIENCE_UNKNOWN       audience is not an ACCESS_TOKEN_AUDIENCES service id (the six of D-P1-1, plus
+//                                entity-registry and read-models, D-P5-1)
 //     403 AUDIENCE_NOT_ENTITLED  the user holds no platform_app_role for that audience (D-P1-4)
 //     200 {audience, expires_at} + Set-Cookie pp_at_<audience>=<at+jwt>; HttpOnly; SameSite=Strict;
 //         Path=/api/<audience>/; Max-Age=300 [; Secure in production]  (D-P1-2, host-only and path-scoped by D-P2-3)
@@ -156,7 +157,7 @@ export function accessTokenClearCookie(name: string, settings: CookieSettings): 
   return accessCookie(name, "", 0, settings);
 }
 
-/** Every pp_at_* cookie to clear at logout: the six audiences plus any other pp_at_* name the browser sent. */
+/** Every pp_at_* cookie to clear at logout: every ACCESS_TOKEN_AUDIENCES audience plus any other pp_at_* name the browser sent. */
 export function accessCookieNamesToClear(cookieHeader: string | null): string[] {
   const names = new Set<string>(ACCESS_TOKEN_AUDIENCES.map((aud) => accessTokenCookieName(aud)));
   for (const part of (cookieHeader ?? "").split(";")) {
