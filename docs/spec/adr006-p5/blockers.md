@@ -64,3 +64,28 @@ fix is a catalogue change, G-P5-001).
   oracle amendment if `catalogue.lock.json` is pinned. Then re-run `p5-06.sh`; no further P5-06 change is expected.
 - State: the P5-06 files (stack, seed, injector, runbook, exit report, ADR note) are in the working tree, uncommitted,
   per `_rules.md` (a phase commits on GREEN).
+
+## B-P5-06-3 (2026-12-11, P5-06): the frozen-catalogue guard reads operator amendment 1.4.1 as a phase edit — every oracle RED
+
+Escalation (`_rules.md`: the oracle cannot go GREEN without breaking a constraint; the fix is an oracle change).
+
+- B-P5-04-1 / B-P5-06-2 is fixed by `61d63b5` (catalogue amendment 1.4.1): `npm --workspace packages/api-integrations run test`
+  → `Tests 64 passed (64)`.
+- But `checks/_lib.sh:42,59-62` (`frozen_guard`) diffs `packages/api-integrations/src/platform-catalogue` against
+  `BASE=adr006-p5-base` (`3a387e2`, `_lib.sh:10`). `61d63b5` changes `catalogue.lock.json` and `services.json` after the
+  base, so every oracle prints
+  `RED  platform catalogue files changed (G-P5-001): .../catalogue.lock.json` / `.../services.json`.
+  Unlike `oracle.sha256` (`_lib.sh:49-54` accepts commits whose subject starts `adr006-p5 oracle amendment (operator):`),
+  the catalogue guard has no exemption for operator catalogue amendments.
+- `bash docs/spec/pipeline-adr006-p5/checks/p5-06.sh`, run 5 (2026-12-11 ~18:10–19:00): the guard is the **only** RED
+  line. Everything else is GREEN: static section (runbook, exit report, ADR row 5), the stack (every service
+  `running healthy`), P2/P3 journey, `Playwright one-URL journey green`, the P4 event journey, the whole entity journey
+  (`6. ADR exit: one person id resolves across case-fir (CCTNS), dopams and social-media`, Case360 + Search from events,
+  `after revert the dopams subject is its own entity again`, no raw value in `entity_registry`, `read_side`, 703 + 1 + 1
+  outbox rows or 705 `entity.observed.v1` messages, merges and reads audited), log scans, `down script removed the stack`.
+  Aggregate: p5-01..05 each `RED`, and each one's only RED line (first run and retry) is the same guard line.
+- Fix (operator, oracle amendment): let `frozen_guard` accept catalogue changes made by commits whose subject starts
+  `adr006-p5 catalogue amendment (operator):` (as `oracle.sha256` already does), or ignore the catalogue diff those
+  commits introduce; then update `oracle.sha256` and re-run `p5-06.sh`. No further P5-06 change is expected.
+- State: the P5-06 files (stack, seed, injector, runbook, exit report, ADR note) are in the working tree, uncommitted
+  (a phase commits on GREEN).
