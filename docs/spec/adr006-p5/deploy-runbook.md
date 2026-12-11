@@ -254,7 +254,9 @@ done   # record each digest gcr.io/policing-apps/<svc>@sha256:...
 The only full env/secret lists in this runbook (two new services). `PLATFORM_TOKEN_JWKS_URL` is platform-api's JWKS on
 the one URL (https, required with `NODE_ENV=production`, `packages/authz/src/delegation.ts:324-331`). Intervals 0: no
 in-process timers on Cloud Run (R-P4-2); the relay runs after each commit and on the scheduler sweep (section 8).
-`INTERNAL_OIDC_AUDIENCE` = the service's own run.app URL, set in a second update once the URL exists.
+`INTERNAL_OIDC_AUDIENCE` = the service's own run.app URL, which is deterministic
+(`https://<svc>-ik2uvb7epq-as.a.run.app`): set it **on the first deploy** — with `EVENT_TRANSPORT=pubsub` the services
+exit at start without it (deviation 1 of the 2026-12-11 rollout). Set `INTERNAL_OIDC_ALLOWED_EMAILS` there too.
 
 ```bash
 EDGE=https://police-case-history.adssoftek.com

@@ -3,3 +3,5 @@
 .git
 #!include:.gitignore
 !apps/kavach-ui/public/tiles/ap.pmtiles
+.claude/worktrees
+.git_policing_backup

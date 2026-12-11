@@ -491,3 +491,76 @@ seeded at 100000 = `kavach.connector_cursor` (one `connector.cursor.reset` audit
 **Pre-existing, reported:** the same per-IP limiter means every user of a service behind Cloud Run shares one
 100 requests/min budget, and the intended 30/min mutation limit never applies (`@fastify/rate-limit` reads route
 config before api-core's `onRoute` hook sets it). Not changed in this window.
+
+## Addendum 2026-12-11 — ADR-006 Phase 5 (Entity Registry, Case360, Search) production rollout
+
+Approved by the user on 2026-12-11. Executed per `docs/spec/adr006-p5/deploy-runbook.md` from `main` `099d823`
+(merge of `adr006-p5-run`; P5-06 oracle GREEN, 190 checks). Images built by Cloud Build from that commit.
+
+| Service | Serving before | Serving after | Image |
+|---|---|---|---|
+| entity-registry-api | (new) | entity-registry-api-00002-tbm | `sha256:77be5713ecfb…` |
+| read-side-api | (new) | read-side-api-00002-d2b | `sha256:09b57112042e…` |
+| cctns-simulator | cctns-simulator-00005-pb6 | cctns-simulator-00006-gux | `sha256:4908eb417137…` |
+| platform-api | platform-api-00025-qah | platform-api-00027-saz | `sha256:68fa070dbbd4…` |
+| case-fir-api | case-fir-api-00003-kob | case-fir-api-00005-dip | `sha256:087ee21e4b8f…` |
+| dopams-api | dopams-api-00055-pex | dopams-api-00057-xoy | `sha256:a8fa2a19e1ee…` |
+| social-media-api | social-media-api-00039-jur | social-media-api-00041-qow | `sha256:068747bdbf67…` |
+| platform-web | platform-web-00018-geb | platform-web-00020-xom | `sha256:8165d5ada4ad…` |
+
+Every existing service got a `--no-traffic --tag p5entity` revision, was probed on the tag, then received 100 %.
+
+**Created:** topics `entity.observed.v1`, `entity.resolved.v1`, `entity.linked.v1` (31 d) and their `.dlq` (7 d);
+push subscriptions `entity-registry-observed`, `read-side-{observed,resolved,linked,fir,finding}` (ordering, 5
+attempts → DLQ, no expiry) and three `.dlq-inspect` pull subscriptions; service accounts `entity-registry-run`,
+`read-side-run`, **`dopams-run`, `social-media-run`** (see deviation 2); databases `entity_registry`, `read_side` (owner
+`<db>_migrator`, runtime `<db>_api` ∈ `<db>_runtime`) and their two URL secrets each; secret `entity-fingerprint-key`
+(key id `fpk-2026-12`, readable only by `case-fir-run`, `dopams-run`, `social-media-run`); `cctns-sim-clients` v3
+(client `case-fir` + `cctns.person.identifiers.read`; `kavach-connector` unchanged and refused it with
+`invalid_scope` on the tag); scheduler jobs `entity-registry-api-outbox-sweep`, `read-side-api-outbox-sweep`.
+
+**Migrations:** entity_registry 001/002 and read_side 001/002 from the operator machine (second runs 0); cctns-sim 006
+from the operator machine (the service runs without its migrate step); at start platform 010 (bootstrap admin got
+the 3 new role keys), dopams 074, social-media 076.
+
+**Backfill and replay:** dopams `emit-entity-observations` emitted 24 of 24 subjects; social-media had 0 actors.
+`read-side-fir` / `read-side-finding` were sought back 31 d: 512 FIRs reached `read_side.case_view` (0 findings were
+in retention).
+
+**Deviations from the runbook:**
+
+1. **`INTERNAL_OIDC_AUDIENCE` on the first deploy.** Runbook §4 sets it in a second update, but both new services
+   refuse to start without it when `EVENT_TRANSPORT=pubsub` (`FATAL: INTERNAL_OIDC_AUDIENCE is required`). The
+   first revisions (`-00001`) never served; the second update set the audience (the deterministic
+   `https://<svc>-ik2uvb7epq-as.a.run.app`) together with `INTERNAL_OIDC_ALLOWED_EMAILS`.
+2. **Own runtime SAs for dopams-api and social-media-api.** Both ran as the default compute account, which 12 other
+   services share; granting it the fingerprint key would have exposed the key to all of them (runbook §2.3). They now
+   run as `dopams-run` / `social-media-run` with exactly their former secrets, `cloudsql.client`, `logging.logWriter`
+   and Pub/Sub publisher/viewer on the Phase 4 topics plus `entity.observed.v1`.
+3. **`.gcloudignore`** now excludes `.claude/worktrees` and `.git_policing_backup` (the upload had grown to 1.3 GiB /
+   102 k files; now ~3.6 k files). No effect on image contents.
+4. Rollback targets: the runbook's §0.2 command reads `status.traffic[0]`, which is a 0 % tagged revision on services
+   with tags; the "serving before" column above lists the revisions that actually held 100 %.
+
+**Verification (runbook §11):**
+- Probes on every tag before the switch: `/health` 200, `/ready` 200 (`ok`), `/internal/outbox/sweep` and
+  `/internal/pubsub/*` 401 without an OIDC token, new user APIs 401 `TOKEN_MISSING`; social-media `POST /api/v1/actors`
+  401; platform-api JWKS unchanged (`plat-20261208`), fixture `/api/v1/platform/case360/*` 404. Startup logs of the
+  three producers: no `entity observations disabled`, no FATAL.
+- Edge: `https://police-case-history.adssoftek.com/` 200; `/api/entity-registry/v1/candidates` and
+  `/api/read-models/v1/search` 401 without a cookie; the four domain mounts unchanged (401 `TOKEN_MISSING`).
+- Flow: 24 `entity.observed.v1` pushes to the registry and to the read side, 24 `entity.resolved.v1` to the read side,
+  557 `cctns.fir.v1` (replay) — all 204; registry 24 observations / 24 entities / 0 candidates / 0 merges
+  (OD-1: nothing merged by itself); read side 512 cases, 24 person records, 536 search documents.
+- Outbox backlog 0 in dopams, case_fir, entity_registry and read_side; scheduler sweep jobs of all five services OK.
+- No raw values (OD-2): every table of `entity_registry` and `read_side` scanned for 10-digit phone-like and 12-digit
+  Aadhaar-like runs outside 64-hex fingerprints. The only hits were the all-digit last group of seeded DOPAMS subject
+  UUIDs (`subject:########-aaaa-####-aaaa-############`, a record id), inspected with digits masked.
+- DLQs: the five `.dlq-inspect` subscriptions empty. No 5xx on any API; the only ERROR lines are the failed first
+  revisions of deviation 1.
+- **Open (needs a user):** grant officers `entity-registry` reviewer/viewer and `read-models` viewer in the platform
+  admin UI (§10.3; officers need an active posting for scope), then the §11.4/11.5 browser journey — `#entities/review`,
+  accept and revert a candidate with a reason, `#cases/fir:<id>`, `#search`. Production has no candidates yet: the 24
+  DOPAMS subjects share no fingerprint, and the 512 replayed FIRs produce no observations until they change again
+  (case-fir observes accused on the next change; a cursor reset is an operator decision, runbook §9). Still open from
+  Phase 4: browser sign-in, the audit / finding checks and the rate-limit scoping issue.
