@@ -1,8 +1,6 @@
 export * from "./app";
 export * from "./app-registry";
-export * from "./routes/case360.routes";
 export * from "./routes/platform.routes";
-export * from "./services/case-projection";
 export {
   DEFAULT_EVIDENCE_PROJECTION_TTL_SECONDS,
   EVIDENCE_PROJECTION_SERVICE_VERSION,

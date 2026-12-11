@@ -5,7 +5,8 @@ import { decodeJwt } from "jose";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_TOKEN_AUDIENCES } from "../../../../packages/authz/src";
-import { AppRoleInputError, createPgAppRoleStore, type AppRoleStore } from "../auth/app-role-store";
+import { AppRoleInputError, createPgAppRoleStore, PLATFORM_AUDIENCE_ROLES, type AppRoleStore } from "../auth/app-role-store";
+import { ADMIN_ENTITY_ROLES_GRANTED_BY, ensureAdminEntityRoles } from "../seed/admin-bootstrap";
 import { cloneDb, createUser, fakeClock, harness, insertPosting, NODES, type Harness, type Persona } from "./fr008-helpers";
 
 const clock = fakeClock();
@@ -49,13 +50,18 @@ describe("migration 007 platform.platform_app_role", () => {
     expect(r.rows[0].cols).toBe("user_id,audience,role_key");
   });
 
-  it("audience CHECK accepts exactly the six service ids", async () => {
+  it("audience CHECK accepts exactly the access-token audiences (six domains + entity-registry, read-models)", async () => {
     for (const audience of ACCESS_TOKEN_AUDIENCES) {
       await pool.query(
-        "INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, $2, 'CHECK_PROBE')",
-        [other.userId, audience],
+        "INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, $2, $3)",
+        [other.userId, audience, PLATFORM_AUDIENCE_ROLES[audience]?.[0] ?? "CHECK_PROBE"],
       );
     }
+    await expect(
+      pool.query("INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, 'read-side', 'viewer')", [
+        other.userId,
+      ]),
+    ).rejects.toMatchObject({ code: "23514" });
     await expect(
       pool.query("INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, 'social_media', 'X')", [
         other.userId,
@@ -78,6 +84,73 @@ describe("migration 007 platform.platform_app_role", () => {
     await pool.query("DELETE FROM platform.platform_user_entitlement WHERE user_id = $1", [temp.userId]);
     await pool.query("DELETE FROM platform.platform_user WHERE user_id = $1", [temp.userId]);
     expect(await rows(temp.userId)).toEqual([]);
+  });
+});
+
+describe("migration 010 (ADR-006 D-P5-1): entity-registry / read-models role keys", () => {
+  it("entity-registry takes viewer | reviewer, read-models takes viewer only; anything else is refused by the table", async () => {
+    for (const [audience, role] of [["entity-registry", "viewer"], ["entity-registry", "reviewer"], ["read-models", "viewer"]]) {
+      await pool.query("INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, $2, $3)", [
+        other.userId,
+        audience,
+        role,
+      ]);
+    }
+    for (const [audience, role] of [["entity-registry", "admin"], ["entity-registry", "VIEWER"], ["read-models", "reviewer"]]) {
+      await expect(
+        pool.query("INSERT INTO platform.platform_app_role (user_id, audience, role_key) VALUES ($1, $2, $3)", [
+          other.userId,
+          audience,
+          role,
+        ]),
+      ).rejects.toMatchObject({ code: "23514" });
+    }
+    await pool.query("DELETE FROM platform.platform_app_role WHERE user_id = $1", [other.userId]);
+  });
+
+  it("the store refuses other role keys for the platform audiences (ROLE_KEY_INVALID) and grants the listed ones", async () => {
+    await expect(store.grant(other.userId, "entity-registry", "SUPERVISOR", null)).rejects.toMatchObject({ code: "ROLE_KEY_INVALID" });
+    await expect(store.grant(other.userId, "read-models", "reviewer", null)).rejects.toMatchObject({ code: "ROLE_KEY_INVALID" });
+    expect(await store.grant(other.userId, "entity-registry", "reviewer", null)).toBe("GRANTED");
+    expect(await store.grant(other.userId, "read-models", "viewer", null)).toBe("GRANTED");
+    expect(await store.listRolesFor(other.userId, "entity-registry")).toEqual(["reviewer"]);
+    expect(await store.listRolesFor(other.userId, "read-models")).toEqual(["viewer"]);
+    await pool.query("DELETE FROM platform.platform_app_role WHERE user_id = $1", [other.userId]);
+  });
+
+  it("ensureAdminEntityRoles grants the bootstrap admin reviewer + viewer (entity-registry) and viewer (read-models), idempotently", async () => {
+    const saved = process.env.PLATFORM_ADMIN_USERNAME;
+    process.env.PLATFORM_ADMIN_USERNAME = "ar-bootstrap-admin";
+    try {
+      // No such user yet: a no-op.
+      expect(await ensureAdminEntityRoles(pool)).toBe(0);
+      // A non-admin persona with the bootstrap username gets nothing.
+      const impostor = await createUser(pool, "ar-bootstrap-admin", "ap_officer");
+      expect(await ensureAdminEntityRoles(pool)).toBe(0);
+      expect(await rows(impostor.userId)).toEqual([]);
+      await pool.query("DELETE FROM platform.platform_user_entitlement WHERE user_id = $1", [impostor.userId]);
+      await pool.query("DELETE FROM platform.platform_user WHERE user_id = $1", [impostor.userId]);
+
+      const bootstrap = await createUser(pool, "ar-bootstrap-admin", "platform_administrator");
+      expect(await ensureAdminEntityRoles(pool)).toBe(3);
+      const first = await rows(bootstrap.userId);
+      expect(first.map((r) => [r.audience, r.role_key, r.granted_by])).toEqual([
+        ["entity-registry", "reviewer", ADMIN_ENTITY_ROLES_GRANTED_BY],
+        ["entity-registry", "viewer", ADMIN_ENTITY_ROLES_GRANTED_BY],
+        ["read-models", "viewer", ADMIN_ENTITY_ROLES_GRANTED_BY],
+      ]);
+      expect(await ensureAdminEntityRoles(pool)).toBe(0);
+      expect(await rows(bootstrap.userId)).toEqual(first);
+      expect(await store.listRolesFor(bootstrap.userId, "entity-registry")).toEqual(["reviewer", "viewer"]);
+      expect(await store.listRolesFor(bootstrap.userId, "read-models")).toEqual(["viewer"]);
+      // Domain audiences untouched.
+      for (const aud of ["dopams", "forensic", "social-media", "kavach", "iqw", "knowledge"]) {
+        expect(await store.listRolesFor(bootstrap.userId, aud)).toEqual([]);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.PLATFORM_ADMIN_USERNAME;
+      else process.env.PLATFORM_ADMIN_USERNAME = saved;
+    }
   });
 });
 

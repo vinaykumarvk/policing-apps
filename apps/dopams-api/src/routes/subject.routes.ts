@@ -1,5 +1,7 @@
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { getClient, query } from "../db";
+import { enqueueSubjectObservation } from "../events/entity-observations";
+import { kickOutboxRelay } from "../events/event-relay";
 import { executeTransition } from "../workflow-bridge";
 import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { createRoleGuard, send400, send404, sendError } from "@puda/api-core";
@@ -548,112 +550,126 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     const { fullName, aliases, identifiers } = body as { fullName: string; aliases?: string[]; identifiers?: Record<string, unknown> };
     const { userId } = request.authUser!;
     const unitId = request.authUser?.unitId || null;
-    const refResult = await query(`SELECT 'DOP-SUBJ-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('dopams_subject_ref_seq')::text, 6, '0') AS ref`);
-    const subjectRef = refResult.rows[0].ref;
+    // ADR-006 D-P5-2: the INSERT and its entity.observed.v1 commit together
+    const tx = await getClient();
+    let result;
+    try {
+      await tx.query("BEGIN");
+      const refResult = await tx.query(`SELECT 'DOP-SUBJ-' || EXTRACT(YEAR FROM NOW())::text || '-' || LPAD(nextval('dopams_subject_ref_seq')::text, 6, '0') AS ref`);
+      const subjectRef = refResult.rows[0].ref;
 
-    const result = await query(
-      `INSERT INTO subject_profile (
-        subject_ref, full_name, aliases, identifiers, created_by, unit_id,
-        father_name, mother_name, spouse_name, date_of_birth, gender, height_cm, weight_kg,
-        complexion, distinguishing_marks, blood_group, nationality, religion, caste,
-        education, occupation, marital_status, known_languages, mobile_numbers, email_addresses,
-        social_handles, monitoring_status, threat_level, source_system, cctns_id,
-        district, police_station, crime_number, section_of_law, age,
-        residential_address, native_or_permanent_address, native_state,
-        ration_card_number, vehicle_rc_details, driving_license_details, passport_details, visa_details,
-        bank_account_details, transaction_mode, bank_statement_available,
-        cdr_status, cdat_links, dopams_links,
-        offender_status, offender_role, drug_procurement_method, drug_delivery_method,
-        pd_act_details, history_sheet_details, fit_for_68f, fit_for_pitndps_act,
-        whatsapp_chat_references, social_media_chat_references, source_document_references,
-        extraction_confidence_score,
-        full_name_local, place_of_birth, build, eye_color, hair_color, facial_hair,
-        scars, tattoos, handedness, speech_pattern,
-        fingerprint_nfn, dna_profile_id, nidaan_id, interpol_notice_ref, ncb_reference,
-        drug_types_dealt, primary_drug, supply_chain_position, operational_level,
-        territory_description, territory_districts, territory_states,
-        typical_quantity, quantity_category, concealment_methods, transport_routes,
-        communication_methods, known_code_words,
-        total_convictions, total_acquittals, last_arrested_at, is_recidivist,
-        custody_status, jail_name, is_proclaimed_offender, is_habitual_offender)
-       VALUES (
-        $1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11, $12, $13,
-        $14, $15, $16, $17, $18, $19,
-        $20, $21, $22, $23, $24, $25,
-        $26, $27, $28, $29, $30,
-        $31, $32, $33, $34::text[], $35,
-        $36, $37, $38,
-        $39, $40, $41, $42, $43,
-        $44, $45, $46,
-        $47, $48::text[], $49::text[],
-        $50, $51::text[], $52, $53,
-        $54, $55, $56, $57,
-        $58::text[], $59::text[], $60::text[],
-        $61,
-        $62, $63, $64, $65, $66, $67,
-        $68, $69, $70, $71,
-        $72, $73, $74, $75, $76,
-        $77::text[], $78, $79, $80,
-        $81, $82::text[], $83::text[],
-        $84, $85, $86::text[], $87::jsonb,
-        $88::text[], $89::jsonb,
-        $90, $91, $92, $93,
-        $94, $95, $96, $97)
-       RETURNING subject_id, subject_ref, full_name, aliases, identifiers, state_id, unit_id, created_by, created_at`,
-      [
-        subjectRef, fullName, JSON.stringify(aliases || []), JSON.stringify(encryptIdentifiers(identifiers || {})), userId, unitId,
-        body.fatherName || null, body.motherName || null, body.spouseName || null,
-        body.dateOfBirth || null, body.gender || null, body.heightCm || null, body.weightKg || null,
-        body.complexion || null, body.distinguishingMarks || null, body.bloodGroup || null,
-        body.nationality || null, body.religion || null, body.caste || null,
-        body.education || null, body.occupation || null, body.maritalStatus || null,
-        JSON.stringify(body.knownLanguages || []), JSON.stringify(body.mobileNumbers || []),
-        JSON.stringify(body.emailAddresses || []),
-        JSON.stringify(body.socialHandles || []),
-        body.monitoringStatus || "NONE", body.threatLevel || "UNKNOWN",
-        body.sourceSystem || null, body.cctnsId || null,
-        /* 061 new columns */
-        body.district || null, body.policeStation || null, body.crimeNumber || null,
-        body.sectionOfLaw || [], body.age || null,
-        body.residentialAddress || null, body.nativeOrPermanentAddress || null, body.nativeState || null,
-        body.rationCardNumber || null,
-        JSON.stringify(body.vehicleRcDetails || []),
-        body.drivingLicenseDetails ? JSON.stringify(body.drivingLicenseDetails) : null,
-        body.passportDetails ? JSON.stringify(body.passportDetails) : null,
-        body.visaDetails ? JSON.stringify(body.visaDetails) : null,
-        JSON.stringify(encryptBankDetails(body.bankAccountDetails || [])),
-        body.transactionMode || null, body.bankStatementAvailable ?? false,
-        body.cdrStatus || "NOT_REQUESTED",
-        body.cdatLinks || [], body.dopamsLinks || [],
-        body.offenderStatus || "UNKNOWN",
-        body.offenderRole || [],
-        body.drugProcurementMethod || null, body.drugDeliveryMethod || null,
-        body.pdActDetails || null, body.historySheetDetails || null,
-        body.fitFor68f ?? false, body.fitForPitndpsAct ?? false,
-        body.whatsappChatReferences || [], body.socialMediaChatReferences || [],
-        body.sourceDocumentReferences || [],
-        body.extractionConfidenceScore ?? null,
-        /* 062 new columns */
-        body.fullNameLocal || null, body.placeOfBirth || null,
-        body.build || null, body.eyeColor || null, body.hairColor || null, body.facialHair || null,
-        body.scars ? JSON.stringify(body.scars) : '[]',
-        body.tattoos ? JSON.stringify(body.tattoos) : '[]',
-        body.handedness || null, body.speechPattern || null,
-        body.fingerprintNfn || null, body.dnaProfileId || null,
-        body.nidaanId || null, body.interpolNoticeRef || null, body.ncbReference || null,
-        body.drugTypesDealt || [], body.primaryDrug || null,
-        body.supplyChainPosition || null, body.operationalLevel || null,
-        body.territoryDescription || null, body.territoryDistricts || [], body.territoryStates || [],
-        body.typicalQuantity || null, body.quantityCategory || null,
-        body.concealmentMethods || [], JSON.stringify(body.transportRoutes || []),
-        body.communicationMethods || [], JSON.stringify(body.knownCodeWords || []),
-        body.totalConvictions ?? null, body.totalAcquittals ?? null,
-        body.lastArrestedAt || null, body.isRecidivist ?? false,
-        body.custodyStatus || null, body.jailName || null,
-        body.isProclaimedOffender ?? false, body.isHabitualOffender ?? false,
-      ],
-    );
+      result = await tx.query(
+        `INSERT INTO subject_profile (
+          subject_ref, full_name, aliases, identifiers, created_by, unit_id,
+          father_name, mother_name, spouse_name, date_of_birth, gender, height_cm, weight_kg,
+          complexion, distinguishing_marks, blood_group, nationality, religion, caste,
+          education, occupation, marital_status, known_languages, mobile_numbers, email_addresses,
+          social_handles, monitoring_status, threat_level, source_system, cctns_id,
+          district, police_station, crime_number, section_of_law, age,
+          residential_address, native_or_permanent_address, native_state,
+          ration_card_number, vehicle_rc_details, driving_license_details, passport_details, visa_details,
+          bank_account_details, transaction_mode, bank_statement_available,
+          cdr_status, cdat_links, dopams_links,
+          offender_status, offender_role, drug_procurement_method, drug_delivery_method,
+          pd_act_details, history_sheet_details, fit_for_68f, fit_for_pitndps_act,
+          whatsapp_chat_references, social_media_chat_references, source_document_references,
+          extraction_confidence_score,
+          full_name_local, place_of_birth, build, eye_color, hair_color, facial_hair,
+          scars, tattoos, handedness, speech_pattern,
+          fingerprint_nfn, dna_profile_id, nidaan_id, interpol_notice_ref, ncb_reference,
+          drug_types_dealt, primary_drug, supply_chain_position, operational_level,
+          territory_description, territory_districts, territory_states,
+          typical_quantity, quantity_category, concealment_methods, transport_routes,
+          communication_methods, known_code_words,
+          total_convictions, total_acquittals, last_arrested_at, is_recidivist,
+          custody_status, jail_name, is_proclaimed_offender, is_habitual_offender)
+         VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, $12, $13,
+          $14, $15, $16, $17, $18, $19,
+          $20, $21, $22, $23, $24, $25,
+          $26, $27, $28, $29, $30,
+          $31, $32, $33, $34::text[], $35,
+          $36, $37, $38,
+          $39, $40, $41, $42, $43,
+          $44, $45, $46,
+          $47, $48::text[], $49::text[],
+          $50, $51::text[], $52, $53,
+          $54, $55, $56, $57,
+          $58::text[], $59::text[], $60::text[],
+          $61,
+          $62, $63, $64, $65, $66, $67,
+          $68, $69, $70, $71,
+          $72, $73, $74, $75, $76,
+          $77::text[], $78, $79, $80,
+          $81, $82::text[], $83::text[],
+          $84, $85, $86::text[], $87::jsonb,
+          $88::text[], $89::jsonb,
+          $90, $91, $92, $93,
+          $94, $95, $96, $97)
+         RETURNING subject_id, subject_ref, full_name, aliases, identifiers, state_id, unit_id, created_by, created_at`,
+        [
+          subjectRef, fullName, JSON.stringify(aliases || []), JSON.stringify(encryptIdentifiers(identifiers || {})), userId, unitId,
+          body.fatherName || null, body.motherName || null, body.spouseName || null,
+          body.dateOfBirth || null, body.gender || null, body.heightCm || null, body.weightKg || null,
+          body.complexion || null, body.distinguishingMarks || null, body.bloodGroup || null,
+          body.nationality || null, body.religion || null, body.caste || null,
+          body.education || null, body.occupation || null, body.maritalStatus || null,
+          JSON.stringify(body.knownLanguages || []), JSON.stringify(body.mobileNumbers || []),
+          JSON.stringify(body.emailAddresses || []),
+          JSON.stringify(body.socialHandles || []),
+          body.monitoringStatus || "NONE", body.threatLevel || "UNKNOWN",
+          body.sourceSystem || null, body.cctnsId || null,
+          /* 061 new columns */
+          body.district || null, body.policeStation || null, body.crimeNumber || null,
+          body.sectionOfLaw || [], body.age || null,
+          body.residentialAddress || null, body.nativeOrPermanentAddress || null, body.nativeState || null,
+          body.rationCardNumber || null,
+          JSON.stringify(body.vehicleRcDetails || []),
+          body.drivingLicenseDetails ? JSON.stringify(body.drivingLicenseDetails) : null,
+          body.passportDetails ? JSON.stringify(body.passportDetails) : null,
+          body.visaDetails ? JSON.stringify(body.visaDetails) : null,
+          JSON.stringify(encryptBankDetails(body.bankAccountDetails || [])),
+          body.transactionMode || null, body.bankStatementAvailable ?? false,
+          body.cdrStatus || "NOT_REQUESTED",
+          body.cdatLinks || [], body.dopamsLinks || [],
+          body.offenderStatus || "UNKNOWN",
+          body.offenderRole || [],
+          body.drugProcurementMethod || null, body.drugDeliveryMethod || null,
+          body.pdActDetails || null, body.historySheetDetails || null,
+          body.fitFor68f ?? false, body.fitForPitndpsAct ?? false,
+          body.whatsappChatReferences || [], body.socialMediaChatReferences || [],
+          body.sourceDocumentReferences || [],
+          body.extractionConfidenceScore ?? null,
+          /* 062 new columns */
+          body.fullNameLocal || null, body.placeOfBirth || null,
+          body.build || null, body.eyeColor || null, body.hairColor || null, body.facialHair || null,
+          body.scars ? JSON.stringify(body.scars) : '[]',
+          body.tattoos ? JSON.stringify(body.tattoos) : '[]',
+          body.handedness || null, body.speechPattern || null,
+          body.fingerprintNfn || null, body.dnaProfileId || null,
+          body.nidaanId || null, body.interpolNoticeRef || null, body.ncbReference || null,
+          body.drugTypesDealt || [], body.primaryDrug || null,
+          body.supplyChainPosition || null, body.operationalLevel || null,
+          body.territoryDescription || null, body.territoryDistricts || [], body.territoryStates || [],
+          body.typicalQuantity || null, body.quantityCategory || null,
+          body.concealmentMethods || [], JSON.stringify(body.transportRoutes || []),
+          body.communicationMethods || [], JSON.stringify(body.knownCodeWords || []),
+          body.totalConvictions ?? null, body.totalAcquittals ?? null,
+          body.lastArrestedAt || null, body.isRecidivist ?? false,
+          body.custodyStatus || null, body.jailName || null,
+          body.isProclaimedOffender ?? false, body.isHabitualOffender ?? false,
+        ],
+      );
+      await enqueueSubjectObservation(tx, result.rows[0].subject_id as string, { actorSub: userId, correlationId: String(request.id) });
+      await tx.query("COMMIT");
+    } catch (err) {
+      await tx.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      tx.release();
+    }
+    kickOutboxRelay();
     const newSubjectId = result.rows[0].subject_id as string;
     const sourceSystem = (body.sourceSystem as string) || "MANUAL";
 
@@ -759,14 +775,30 @@ export async function registerSubjectRoutes(app: FastifyInstance): Promise<void>
     sets.push(`updated_at = NOW()`);
     params.push(id);
 
-    const result = await query(
-      `UPDATE subject_profile SET ${sets.join(", ")} WHERE subject_id = $${idx}
-       RETURNING subject_id, full_name, aliases, state_id, source_system, updated_at`,
-      params,
-    );
+    // ADR-006 D-P5-2: the UPDATE and its entity.observed.v1 commit together
+    const tx = await getClient();
+    let result;
+    try {
+      await tx.query("BEGIN");
+      result = await tx.query(
+        `UPDATE subject_profile SET ${sets.join(", ")} WHERE subject_id = $${idx}
+         RETURNING subject_id, full_name, aliases, state_id, source_system, updated_at`,
+        params,
+      );
+      if (result.rows.length > 0) {
+        await enqueueSubjectObservation(tx, id, { actorSub: request.authUser?.userId, correlationId: String(request.id) });
+      }
+      await tx.query("COMMIT");
+    } catch (err) {
+      await tx.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      tx.release();
+    }
     if (result.rows.length === 0) {
       return send404(reply, "SUBJECT_NOT_FOUND", "Subject not found");
     }
+    kickOutboxRelay();
 
     // FR-04 AC-05 / BR-01/BR-02: Detect assertion conflicts when sources differ
     const sourceSystem = body.sourceSystem as string | undefined;

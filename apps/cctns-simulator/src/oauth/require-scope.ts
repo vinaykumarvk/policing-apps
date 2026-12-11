@@ -10,6 +10,8 @@ import { verifyToken } from "./token";
 declare module "fastify" {
   interface FastifyRequest {
     clientId?: string;
+    /** Scopes of the verified bearer token (set by the guard). */
+    tokenScopes?: string[];
   }
 }
 
@@ -65,7 +67,8 @@ export function requireScope(deps: GuardDeps, scope: string) {
       return cctnsError(reply, 401, "CCTNS_TOKEN_INVALID", "Access token is invalid or expired");
     }
     req.clientId = claims.sub;
-    if (!claims.scope.split(" ").includes(scope)) {
+    req.tokenScopes = claims.scope.split(" ");
+    if (!req.tokenScopes.includes(scope)) {
       reply.header("WWW-Authenticate", `Bearer error="insufficient_scope", scope="${scope}"`);
       return cctnsError(reply, 403, "CCTNS_SCOPE_INSUFFICIENT", `Scope ${scope} required`);
     }

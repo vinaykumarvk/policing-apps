@@ -3839,6 +3839,7 @@ components:
             cctns.fir.read: Read FIRs
             cctns.person.read: Read persons
             cctns.changes.read: Read the changed-since feed
+            cctns.person.identifiers.read: Unmasked person mobile_no and uid_no in FIR detail (registered clients only)
   parameters:
     PageSize: {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
     PageToken: {name: page_token, in: query, description: opaque keyset token, schema: {type: string, maxLength: 200}}
@@ -3974,6 +3975,8 @@ components:
         uid_no_masked: {type: [string, "null"], description: "last 4 only"}
         mobile_no_masked: {type: [string, "null"], description: "last 4 only"}
         role_cd: {type: string, enum: [ACC, VIC, COMP, WIT]}
+        mobile_no: {type: [string, "null"], description: "unmasked; GET /firs/{firId} only, and only for a token holding cctns.person.identifiers.read (ADR-006 P5 D-P5-2)"}
+        uid_no: {type: [string, "null"], description: "unmasked; GET /firs/{firId} only, and only for a token holding cctns.person.identifiers.read (ADR-006 P5 D-P5-2)"}
     CctnsPersonPage:
       allOf:
         - {$ref: "#/components/schemas/CctnsPage"}

@@ -11,7 +11,7 @@ export { createDeadLetterQueue } from "./connectors/dead-letter";
 
 // CCTNS connector, cursor poller, cctns.fir.v1 events, Kafka factory (AP KAVACH FR-009)
 export { resolveConnectorMode, connectorModeVar } from "./connectors/connector-mode";
-export { CctnsConnector, CctnsHttpError, CCTNS_PAGE_LIMIT, CCTNS_SCOPES } from "./connectors/cctns-connector";
+export { CctnsConnector, CctnsHttpError, CCTNS_PAGE_LIMIT, CCTNS_PERSON_IDENTIFIERS_SCOPE, CCTNS_SCOPES } from "./connectors/cctns-connector";
 export type { CctnsConnectorConfig, CctnsChange, CctnsChangesPage, CctnsFirDetail, CctnsFirRecord, CctnsStation, CctnsPerson } from "./connectors/cctns-connector";
 export {
   FIR_TOPIC,

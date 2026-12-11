@@ -28,8 +28,13 @@ export interface CursorPollerConnector {
  * outside the transaction (a throw is a VALIDATION_ERROR: the page is not passed); `enqueue` stores a page's prepared
  * events on the poll transaction's client and returns how many were new (a re-scanned key is not).
  */
-export interface CursorPollerSink<T = unknown> {
-  prepare(change: CctnsChange, mode: ConnectorMode): T;
+export interface CursorPollerSink<T = unknown, D = unknown> {
+  /**
+   * Optional (ADR-006 D-P5-2): per-change detail fetched BEFORE the page transaction, with the poller's retry budget.
+   * A failure is a poll failure: the page is not passed and the cursor stays. The result is handed to `prepare`.
+   */
+  fetch?(change: CctnsChange): Promise<D>;
+  prepare(change: CctnsChange, mode: ConnectorMode, detail?: D): T;
   enqueue(client: Pick<PoolClient, "query">, items: T[]): Promise<number>;
 }
 
@@ -215,11 +220,24 @@ export function createCursorPoller(deps: CursorPollerDeps) {
       return false;
     }
 
+    // D-P5-2: per-change detail before the transaction; a failure fails the poll (cursor stays, existing backoff)
+    const details: unknown[] = [];
+    if (deps.sink.fetch) {
+      const fetchDetail = deps.sink.fetch.bind(deps.sink);
+      for (const change of page.items) {
+        try {
+          details.push(await withRetry(() => fetchDetail(change)));
+        } catch (e) {
+          throw new PollFailure("cctns-changes", String(change.change_seq), codeOf(e, "INTERNAL_ERROR"), [eventKey(change.fir_id, change.record_version)], (e as Error).message);
+        }
+      }
+    }
+
     state = "PUBLISHING"; // T-CC-02: build + validate every event before anything is written
     const prepared: unknown[] = [];
-    for (const change of page.items) {
+    for (const [i, change] of page.items.entries()) {
       try {
-        prepared.push(deps.sink.prepare(change, mode));
+        prepared.push(deps.sink.fetch ? deps.sink.prepare(change, mode, details[i]) : deps.sink.prepare(change, mode));
       } catch (e) {
         // a builder/feed defect must never reach the outbox; the page is not passed (cursor stays)
         const key = eventKey(change.fir_id, change.record_version);

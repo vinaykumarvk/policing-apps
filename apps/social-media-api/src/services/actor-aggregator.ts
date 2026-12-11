@@ -1,4 +1,6 @@
-import { query } from "../db";
+import { getClient, query } from "../db";
+import { enqueueActorObservation, type ObservationContext } from "../events/entity-observations";
+import { kickOutboxRelay } from "../events/event-relay";
 
 export interface Actor {
   actor_id: string;
@@ -12,42 +14,69 @@ export interface Actor {
   created_at: string;
 }
 
+export interface UpsertActorResult {
+  actorId: string;
+  /** true when a new actor_account row was inserted */
+  created: boolean;
+}
+
 /**
  * Find an existing actor by matching the given platform+handle in the handles JSONB array.
- * If not found, create a new actor record. Returns the actor_id.
+ * If not found, create a new actor record. Returns the actor_id and whether it was created.
+ * ADR-006 D-P5-2: one transaction (serialised per platform+handle by a transaction advisory lock) that also enqueues
+ * entity.observed.v1 when the actor's identity changed (created, or display_name set for the first time).
  */
 export async function upsertActor(
   platform: string,
   handle: string,
   name?: string,
-): Promise<string> {
-  // Search for existing actor with this handle on this platform
-  const existing = await query(
-    `SELECT actor_id FROM actor_account
-     WHERE handles @> $1::jsonb`,
-    [JSON.stringify([{ platform, handle }])],
-  );
+  ctx: ObservationContext = {},
+): Promise<UpsertActorResult> {
+  const client = await getClient();
+  let out: UpsertActorResult;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`actor-handle:${platform}:${handle}`]);
+    // Search for existing actor with this handle on this platform
+    const existing = await client.query(
+      `SELECT actor_id, display_name FROM actor_account
+       WHERE handles @> $1::jsonb
+       ORDER BY first_seen_at, actor_id LIMIT 1`,
+      [JSON.stringify([{ platform, handle }])],
+    );
 
-  if (existing.rows.length > 0) {
-    // Update display_name if provided and not already set
-    if (name) {
-      await query(
-        `UPDATE actor_account SET display_name = COALESCE(display_name, $1), last_seen_at = NOW()
-         WHERE actor_id = $2`,
-        [name, existing.rows[0].actor_id],
+    if (existing.rows.length > 0) {
+      const actorId = existing.rows[0].actor_id as string;
+      // Update display_name if provided and not already set
+      if (name) {
+        await client.query(
+          `UPDATE actor_account SET display_name = COALESCE(display_name, $1), last_seen_at = NOW()
+           WHERE actor_id = $2`,
+          [name, actorId],
+        );
+        if (existing.rows[0].display_name == null) await enqueueActorObservation(client, actorId, ctx);
+      }
+      out = { actorId, created: false };
+    } else {
+      // Create new actor
+      const result = await client.query(
+        `INSERT INTO actor_account (handles, display_name, first_seen_at, last_seen_at)
+         VALUES ($1, $2, NOW(), NOW())
+         RETURNING actor_id`,
+        [JSON.stringify([{ platform, handle }]), name || null],
       );
+      out = { actorId: result.rows[0].actor_id as string, created: true };
+      await enqueueActorObservation(client, out.actorId, ctx);
     }
-    return existing.rows[0].actor_id as string;
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
   }
-
-  // Create new actor
-  const result = await query(
-    `INSERT INTO actor_account (handles, display_name, first_seen_at, last_seen_at)
-     VALUES ($1, $2, NOW(), NOW())
-     RETURNING actor_id`,
-    [JSON.stringify([{ platform, handle }]), name || null],
-  );
-  return result.rows[0].actor_id as string;
+  kickOutboxRelay();
+  return out;
 }
 
 /**
@@ -89,8 +118,8 @@ export async function updateActorStats(actorId: string): Promise<{ totalFlaggedP
  * Survivor is chosen by earliest first_seen_at. FK references on content_item are reassigned.
  * ActorIdB is soft-deleted (is_active = false).
  */
-export async function crossPlatformLink(actorIdA: string, actorIdB: string): Promise<{ survivorId: string; absorbedId: string }> {
-  const client = await (await import("../db")).getClient();
+export async function crossPlatformLink(actorIdA: string, actorIdB: string, ctx: ObservationContext = {}): Promise<{ survivorId: string; absorbedId: string }> {
+  const client = await getClient();
   try {
     await client.query("BEGIN");
 
@@ -148,7 +177,12 @@ export async function crossPlatformLink(actorIdA: string, actorIdB: string): Pro
       [absorbedId],
     );
 
+    // ADR-006 D-P5-2: survivor with the merged handles, absorbed actor withdrawn — in the link transaction
+    await enqueueActorObservation(client, survivorId, ctx);
+    await enqueueActorObservation(client, absorbedId, ctx);
+
     await client.query("COMMIT");
+    kickOutboxRelay();
     return { survivorId, absorbedId };
   } catch (err) {
     await client.query("ROLLBACK");

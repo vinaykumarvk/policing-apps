@@ -68,13 +68,25 @@ export async function q<T = any>(url: string, sql: string, params: unknown[] = [
 }
 
 export const TEST_SECRET = "test-token-secret-0123456789abcdef-0123456789";
-export const CLIENT_SECRETS = { "kavach-connector": "kc-secret-test-value", "contract-test": "ct-secret-test-value", "contract-test-limited": "ctl-secret-test-value" } as const;
+export const CLIENT_SECRETS = {
+  "kavach-connector": "kc-secret-test-value",
+  "contract-test": "ct-secret-test-value",
+  "contract-test-limited": "ctl-secret-test-value",
+  "identifiers-test": "it-secret-test-value",
+} as const;
+export const IDENTIFIERS_SCOPE = "cctns.person.identifiers.read";
 
 export async function testClients() {
   return [
     { client_id: "kavach-connector", client_secret_hash: await hashSecret(CLIENT_SECRETS["kavach-connector"]), scopes: ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"] as any },
     { client_id: "contract-test", client_secret_hash: await hashSecret(CLIENT_SECRETS["contract-test"]), scopes: ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"] as any },
     { client_id: "contract-test-limited", client_secret_hash: await hashSecret(CLIENT_SECRETS["contract-test-limited"]), scopes: ["cctns.fir.read"] as any },
+    // D-P5-2: the only test client registered with the identifiers scope
+    {
+      client_id: "identifiers-test",
+      client_secret_hash: await hashSecret(CLIENT_SECRETS["identifiers-test"]),
+      scopes: ["cctns.fir.read", "cctns.changes.read", IDENTIFIERS_SCOPE] as any,
+    },
   ];
 }
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import claimFixtures from "../../../../docs/spec/auth-claim-fixtures.json";
-import casesFixture from "../../../../fixtures/platform/cases.json";
 import denialsFixture from "../../../../fixtures/platform/denials.json";
 import evidenceFixture from "../../../../fixtures/platform/evidence.json";
 import usersFixture from "../../../../fixtures/platform/users.json";
@@ -29,21 +28,6 @@ interface PilotUsersFixture {
   synthetic_data: boolean;
   claim_schema_version: string;
   personas: PilotPersona[];
-}
-
-interface PilotCase {
-  case_id: string;
-  source_system: string;
-  linked_case_ids: string[];
-}
-
-interface PilotCasesFixture {
-  synthetic_data: boolean;
-  cases: PilotCase[];
-  case_links: Array<{
-    left_case_id: string;
-    right_case_id: string;
-  }>;
 }
 
 interface PilotEvidence {
@@ -90,7 +74,6 @@ type JsonObject = Record<string, unknown>;
 const NOW = "2026-07-01T18:45:00Z";
 const typedClaimFixtures = claimFixtures as AuthClaimFixtures;
 const typedUsers = usersFixture as PilotUsersFixture;
-const typedCases = casesFixture as PilotCasesFixture;
 const typedEvidence = evidenceFixture as PilotEvidenceFixture;
 const typedScenarios = denialsFixture as DecisionScenariosFixture;
 
@@ -128,13 +111,12 @@ function isRecord(value: unknown): value is JsonObject {
 }
 
 function fixtureText(): string {
-  return JSON.stringify([typedUsers, typedCases, typedEvidence, typedScenarios]);
+  return JSON.stringify([typedUsers, typedEvidence, typedScenarios]);
 }
 
 describe("P4 pilot personas and control-plane fixtures", () => {
   it("keeps all pilot fixtures synthetic and free from live-data markers", () => {
     expect(typedUsers.synthetic_data).toBe(true);
-    expect(typedCases.synthetic_data).toBe(true);
     expect(typedEvidence.synthetic_data).toBe(true);
     expect(typedScenarios.synthetic_data).toBe(true);
 
@@ -161,23 +143,8 @@ describe("P4 pilot personas and control-plane fixtures", () => {
     });
   });
 
-  it("links one DOPAMS case projection to one IQW case projection", () => {
-    const dopams = typedCases.cases.find((entry) => entry.case_id === "CASE-DOPAMS-001");
-    const iqw = typedCases.cases.find((entry) => entry.case_id === "CASE-IQW-001");
-
-    expect(dopams?.source_system).toBe("dopams");
-    expect(iqw?.source_system).toBe("iqw");
-    expect(dopams?.linked_case_ids).toContain("CASE-IQW-001");
-    expect(iqw?.linked_case_ids).toContain("CASE-DOPAMS-001");
-    expect(typedCases.case_links).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          left_case_id: "CASE-DOPAMS-001",
-          right_case_id: "CASE-IQW-001",
-        }),
-      ]),
-    );
-  });
+  // ADR-006 P5-04 (D-P5-4) removed fixtures/platform/cases.json and its DOPAMS↔IQW case link with the fixture Case360;
+  // the case-link test went with it. Case360 is now built from events by apps/read-side-api.
 
   it("keeps central evidence metadata storage-location free", () => {
     // Exact set, still strict: fixtures/platform/evidence.json gained the KL/TG pilot entries in 3fba837

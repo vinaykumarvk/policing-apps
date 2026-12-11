@@ -12,6 +12,7 @@ import {
   type CursorPollerConnector,
   type PollerStatus,
 } from "@puda/api-integrations";
+import { ENTITY_TOPICS, type FirObservationSource } from "./entity-observations";
 import { CASE_FIR_SCHEMA, FIR_TOPICS, outboxSink } from "./fir-events";
 
 /** Every topic case-fir produces (cctns.fir.v1, audit.event.v1) and their DLQs: created before the relay publishes. */
@@ -36,6 +37,8 @@ export interface IngestionDeps {
   log: Logger;
   /** tests shorten the poller's backoff */
   retry?: { calculateDelay(attempt: number): number };
+  /** D-P5-2: fingerprinter + getFir → entity.observed.v1 for FIR accused; null/undefined → no observations */
+  observations?: FirObservationSource | null;
 }
 
 export interface Ingestion {
@@ -58,10 +61,11 @@ export function createIngestion(d: IngestionDeps): Ingestion {
   let ready = false;
   let stopping = false;
   let topicsLoop: Promise<void> | null = null;
+  const topics: string[] = [...CASE_FIR_TOPICS, ...(d.observations ? ENTITY_TOPICS : [])];
   const poller = createCursorPoller({
     connector: d.connector,
     schema: CASE_FIR_SCHEMA,
-    sink: outboxSink(),
+    sink: outboxSink({ observations: d.observations ?? null, pool: d.pool }),
     // a kick before the topics exist would only burn publish attempts; the interval / first sweep picks those rows up
     afterCommit: () => {
       if (ready) relay?.kick();
@@ -78,11 +82,11 @@ export function createIngestion(d: IngestionDeps): Ingestion {
     if (!relay || !d.transport) return;
     for (let attempt = 0; !stopping; attempt++) {
       try {
-        await d.transport.ensureTopics([...CASE_FIR_TOPICS]);
+        await d.transport.ensureTopics(topics);
         break;
       } catch (e) {
         const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
-        d.log.warn("event transport ensureTopics failed; retrying", { topics: CASE_FIR_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
+        d.log.warn("event transport ensureTopics failed; retrying", { topics, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
         await new Promise((r) => setTimeout(r, delay).unref?.());
       }
     }

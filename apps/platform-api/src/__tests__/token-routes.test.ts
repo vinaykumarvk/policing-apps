@@ -231,6 +231,50 @@ describe("POST /api/v1/platform/auth/token — response codes", () => {
   });
 });
 
+describe("ADR-006 D-P5-1: token exchange for the entity-registry and read-models audiences", () => {
+  const entityRoles = memoryRoles({
+    [ANALYST]: { forensic: ["FORENSIC_ANALYST"], "entity-registry": ["viewer", "reviewer"], "read-models": ["viewer"] },
+  });
+
+  it("200 for entity-registry and read-models: at+jwt with the platform_app_role keys, cookie Path=/api/<aud>/", async () => {
+    const g = await build({}, { appRoleStore: entityRoles });
+    const cookie = await signIn("forensic_analyst", g);
+    for (const [audience, roles] of [["entity-registry", ["reviewer", "viewer"]], ["read-models", ["viewer"]]] as const) {
+      const response = await requestToken(cookie, audience, {}, g);
+      expect(response?.status).toBe(200);
+      expect(await response!.clone().json()).toEqual({ audience, expires_at: at(300).toISOString() });
+      const claims = await claimsOf(response, audience);
+      expect(claims).toMatchObject({ aud: audience, roles: [...roles], sub: ANALYST });
+      const [line] = setCookies(response);
+      expect(line).toMatch(new RegExp(`^pp_at_${audience}=[^;]+; HttpOnly; SameSite=Strict; Path=/api/${audience}/; Max-Age=300$`));
+      // A token for one platform audience is refused by every other audience.
+      expect(await verifyAccessToken(tokenOf(response, audience), { audience: "dopams", jwks, now: clock })).toEqual({
+        ok: false,
+        code: "TOKEN_AUDIENCE",
+      });
+    }
+  });
+
+  it("403 AUDIENCE_NOT_ENTITLED without a role on the audience (same entitlement rule as the domain audiences)", async () => {
+    const officer = await signIn("investigating_officer");
+    const analyst = await signIn();
+    for (const cookie of [officer, analyst]) {
+      for (const audience of ["entity-registry", "read-models"]) {
+        const response = await requestToken(cookie, audience);
+        expect(response?.status).toBe(403);
+        expect(await errorCode(response)).toBe("AUDIENCE_NOT_ENTITLED");
+        expect(setCookies(response)).toEqual([]);
+      }
+    }
+  });
+
+  it("400 AUDIENCE_UNKNOWN for read-side (audiences are services.json ids)", async () => {
+    const response = await requestToken(await signIn(), "read-side");
+    expect(response?.status).toBe(400);
+    expect(await errorCode(response)).toBe("AUDIENCE_UNKNOWN");
+  });
+});
+
 describe("D-P2-3 cookie attributes (host-only, Path=/api/<aud>/)", () => {
   it("development: pp_at_<aud>=<token>; HttpOnly; SameSite=Strict; Path=/api/forensic/; Max-Age=300 — no Secure, no Domain", async () => {
     const response = await requestToken(await signIn(), "forensic");

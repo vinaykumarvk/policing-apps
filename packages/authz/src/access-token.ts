@@ -23,8 +23,20 @@ export const ACCESS_TOKEN_TYP = "at+jwt";
 export const ACCESS_TOKEN_TTL_SECONDS = 300;
 export const ACCESS_TOKEN_MAX_AGE_SECONDS = 300;
 export const ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS = 30;
-/** The six service ids of D-P1-1 (services.json). */
-export const ACCESS_TOKEN_AUDIENCES = ["dopams", "forensic", "social-media", "kavach", "iqw", "knowledge"] as const;
+/**
+ * Service ids (services.json): the six domain audiences of D-P1-1, plus entity-registry and read-models (ADR-006 D-P5-1;
+ * read-models is the audience of apps/read-side-api, which also hosts search).
+ */
+export const ACCESS_TOKEN_AUDIENCES = [
+  "dopams",
+  "forensic",
+  "social-media",
+  "kavach",
+  "iqw",
+  "knowledge",
+  "entity-registry",
+  "read-models",
+] as const;
 export type AccessTokenAudience = (typeof ACCESS_TOKEN_AUDIENCES)[number];
 export const ACCESS_TOKEN_COOKIE_PREFIX = "pp_at_";
 /** Upper bound on the compact serialisation accepted by the verifier (a real token is well under 2 KiB). */

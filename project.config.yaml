@@ -266,6 +266,75 @@ services:
       OUTBOX_RELAY_INTERVAL_MS: "0"            # kick after commit + Cloud Scheduler -> POST /internal/outbox/sweep
     # Set at first deploy (runbook): PUBSUB_PROJECT_ID, CCTNS_SIM_BASE_URL, CCTNS_SIM_CLIENT_ID, INTERNAL_OIDC_AUDIENCE
 
+  # ---------------- Entity Registry (deployable core-records; ADR-006 D-P5-3) ----------------
+  # Consumes entity.observed.v1 (HMAC fingerprints only), proposes officer-reviewed merge candidates (never merges by
+  # itself), serves the review / merge / revert API for audience entity-registry and publishes entity.resolved.v1,
+  # entity.linked.v1 and audit.event.v1. Machine routes: POST /internal/pubsub/entity.observed.v1 (Pub/Sub push) and
+  # POST /internal/outbox/sweep (Cloud Scheduler), OIDC only. NOT DEPLOYED YET: first deploy follows
+  # docs/spec/adr006-p5/deploy-runbook.md (phase P5-06).
+  - app_dir: apps/entity-registry-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.entity-registry-api
+    cloud_run_service: entity-registry-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 1                           # decisions and observations are serialised by an advisory lock anyway
+    migrations: on-startup                     # CMD runs packages/api-core/dist/migrations/cli.js + the entity-registry manifest
+    login_field: null                          # platform access tokens only (audience entity-registry)
+    secrets:
+      ENTITY_DATABASE_URL: entity-registry-database-url
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      EVENT_TRANSPORT: pubsub
+      OUTBOX_RELAY_INTERVAL_MS: "0"            # kick after commit + Cloud Scheduler -> POST /internal/outbox/sweep
+    # Set at first deploy (runbook): PUBSUB_PROJECT_ID, PLATFORM_TOKEN_JWKS_URL, ALLOWED_ORIGINS, INTERNAL_OIDC_AUDIENCE,
+    # INTERNAL_OIDC_ALLOWED_EMAILS
+
+  # ---------------- Read side (deployable read-side: read-models + search; ADR-006 D-P5-4) ----------------
+  # Builds Case360 v2 (GET /api/v1/case360/:caseId) and a scope-filtered search index (GET /api/v1/search) purely from
+  # cctns.fir.v1, forensic.finding.v1, entity.observed.v1, entity.resolved.v1 and entity.linked.v1 (consumer id
+  # read-models); audience read-models; every read emits audit.event.v1. Machine routes: POST /internal/pubsub/<topic>
+  # (Pub/Sub push, one per consumed topic) and POST /internal/outbox/sweep (Cloud Scheduler), OIDC only. Replaces the
+  # platform-api fixture Case360 (removed in P5-04). NOT DEPLOYED YET: first deploy follows
+  # docs/spec/adr006-p5/deploy-runbook.md (phase P5-06).
+  - app_dir: apps/read-side-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.read-side-api
+    cloud_run_service: read-side-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 2
+    migrations: on-startup                     # CMD runs packages/api-core/dist/migrations/cli.js + the read-side manifest
+    login_field: null                          # platform access tokens only (audience read-models)
+    secrets:
+      READSIDE_DATABASE_URL: read-side-database-url
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      EVENT_TRANSPORT: pubsub
+      OUTBOX_RELAY_INTERVAL_MS: "0"            # kick after each audited read + Cloud Scheduler -> POST /internal/outbox/sweep
+    # Set at first deploy (runbook): PUBSUB_PROJECT_ID, PLATFORM_TOKEN_JWKS_URL, PLATFORM_LOGIN_URL, ALLOWED_ORIGINS,
+    # INTERNAL_OIDC_AUDIENCE, INTERNAL_OIDC_ALLOWED_EMAILS
+
   # ---------------- Platform (control plane + shell) ----------------
   - app_dir: apps/platform-api
     type: api
@@ -342,6 +411,8 @@ local:
     apps/forensic-api: 3012
     apps/social-media-api: 3004
     apps/case-fir-api: 3013
+    apps/entity-registry-api: 3014
+    apps/read-side-api: 3015
     apps/api: 3001
   frontend_ports:
     apps/platform-web: 5176
@@ -413,6 +484,8 @@ commands:
     social-media: npm run test:social-media
     platform: npm --workspace apps/platform-api run test && npm --workspace apps/platform-web run test
     case-fir: npm --workspace apps/case-fir-api run test   # needs CCTNS_DATABASE_URL + KAFKA_BROKERS (docs/spec/pipeline-adr006-p4/checks/testdb.sh case-fir)
+    entity-registry: npm --workspace apps/entity-registry-api run test   # needs ENTITY_DATABASE_URL + KAFKA_BROKERS (docs/spec/pipeline-adr006-p5/checks/testdb.sh entity-registry)
+    read-side: npm --workspace apps/read-side-api run test   # needs READSIDE_DATABASE_URL + KAFKA_BROKERS (docs/spec/pipeline-adr006-p5/checks/testdb.sh read-side)
     puda-api: npm run test:api
     citizen-unit: npm run test:citizen:unit
     workflow-engine: npm run test:workflow-engine
@@ -425,6 +498,8 @@ commands:
     social-media: npm --workspace apps/social-media-api run migrate
     platform: npm --workspace apps/platform-api run migrate
     case-fir: npm --workspace apps/case-fir-api run migrate
+    entity-registry: npm --workspace apps/entity-registry-api run migrate
+    read-side: npm --workspace apps/read-side-api run migrate
     puda: npm --workspace apps/api run migrate
   seed:
     dopams: npm --workspace apps/dopams-api run seed

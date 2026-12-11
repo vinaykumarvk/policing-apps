@@ -1,4 +1,3 @@
-import casesFixture from "../../../../fixtures/platform/cases.json";
 import evidenceFixture from "../../../../fixtures/platform/evidence.json";
 import {
   type AbacDecision,
@@ -23,10 +22,15 @@ import {
   validatePlatformEvidenceProjection,
 } from "../../../../packages/evidence-core/src";
 import type { PlatformCaseJurisdiction } from "../../../../packages/case-core/src";
-import { DEFAULT_CASE_PROJECTION_TTL_SECONDS, type CaseProjectionAssignment } from "./case-projection";
+import {
+  DEFAULT_PILOT_PROJECTION_TTL_SECONDS,
+  PILOT_CASE_CONTEXTS,
+  type PilotAssignment as CaseProjectionAssignment,
+  type PilotCaseContext as PilotCaseFixture,
+} from "./evidence-case-context";
 
 export const EVIDENCE_PROJECTION_SERVICE_VERSION = "platform.evidence_projection.service.v1";
-export const DEFAULT_EVIDENCE_PROJECTION_TTL_SECONDS = DEFAULT_CASE_PROJECTION_TTL_SECONDS;
+export const DEFAULT_EVIDENCE_PROJECTION_TTL_SECONDS = DEFAULT_PILOT_PROJECTION_TTL_SECONDS;
 
 export interface EvidenceProjectionReadInput {
   claimInput: unknown;
@@ -97,18 +101,6 @@ export interface EvidenceProjectionServiceOptions {
   records?: readonly PlatformEvidenceProjectionRecord[];
   links?: readonly PlatformEvidenceLinkRecord[];
   projectionTtlSeconds?: number;
-}
-
-interface PilotCasesFixture {
-  cases: PilotCaseFixture[];
-}
-
-interface PilotCaseFixture {
-  case_id: string;
-  org_id: string;
-  unit_id: string;
-  jurisdiction: PlatformCaseJurisdiction;
-  assignment: CaseProjectionAssignment;
 }
 
 interface PilotEvidenceFixtureDocument {
@@ -223,7 +215,7 @@ export function recordsFromFixture(
   projectionTtlSeconds = DEFAULT_EVIDENCE_PROJECTION_TTL_SECONDS,
 ): PlatformEvidenceProjectionRecord[] {
   const fixture = evidenceFixture as PilotEvidenceFixtureDocument;
-  const caseContextById = new Map((casesFixture as PilotCasesFixture).cases.map((entry) => [entry.case_id, entry]));
+  const caseContextById = new Map(PILOT_CASE_CONTEXTS.map((entry) => [entry.case_id, entry]));
   return fixture.evidence.map((entry) => {
     const caseContext = caseContextById.get(entry.case_id);
     if (!caseContext) {

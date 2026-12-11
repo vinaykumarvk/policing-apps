@@ -58,8 +58,17 @@ oracle_guard(){
 MIG_PATHS=('apps/*/migrations/*' 'apps/platform-api/src/migrations/*' 'apps/*/src/migrations/*' 'domains/*/migrations/*' 'packages/*/migrations/*')
 frozen_guard(){
   local cf mig
-  cf="$(changed "$CAT")"
-  [ -z "$cf" ] && grn "platform catalogues untouched (G-P5-001)" || red "platform catalogue files changed (G-P5-001): $cf"
+  # Operator catalogue amendments (subject '^adr006-p5 catalogue amendment <ver> (operator):', touching only the catalogue
+  # and the conformance baseline) move the freeze point; anything else that changes the catalogue stays RED.
+  local cbase="$BASE" c files
+  for c in $(git log --format=%H "$BASE..HEAD" -- "$CAT"); do
+    git log -1 --format=%s "$c" | grep -qE '^adr006-p5 catalogue amendment [0-9]+\.[0-9]+\.[0-9]+ \(operator\):' || { cbase="$BASE"; break; }
+    files="$(git show --name-only --format= "$c" | grep -vE "^$CAT/|^docs/spec/adr006-p0/conformance-baseline.json$")"
+    [ -z "$files" ] || { cbase="$BASE"; break; }
+    [ "$cbase" = "$BASE" ] && cbase="$c"   # newest qualifying amendment (git log lists newest first)
+  done
+  cf="$({ git diff --name-only "$cbase" -- "$CAT"; git ls-files --others --exclude-standard -- "$CAT"; } | sort -u)"
+  [ -z "$cf" ] && grn "platform catalogues untouched since ${cbase:0:7} (G-P5-001)" || red "platform catalogue files changed (G-P5-001): $cf"
   run "catalogue check" node scripts/check-platform-catalogue.mjs
   mig="$(git diff --name-status "$BASE" -- "${MIG_PATHS[@]}" | grep -vE '^A[[:space:]]' | head -5)"
   [ -z "$mig" ] && grn "no existing migration edited, renamed or deleted (G-P5-002)" || red "existing migration files changed (G-P5-002): $mig"

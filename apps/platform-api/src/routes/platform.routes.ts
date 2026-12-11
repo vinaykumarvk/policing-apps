@@ -19,8 +19,6 @@ import {
   type PlatformAppView,
   validateAppRegistry,
 } from "../app-registry";
-import { case360CaseId, handleCase360Route } from "./case360.routes";
-import type { CaseProjectionService } from "../services/case-projection";
 import type { EvidenceProjectionService } from "../services/evidence-projection";
 
 export type HealthStatus = "ok" | "degraded" | "down";
@@ -47,7 +45,6 @@ export interface PlatformRouteContext {
   apps: readonly PlatformAppDefinition[];
   evidenceSink: DecisionEvidenceSink;
   healthChecks: readonly PlatformHealthCheck[];
-  caseProjectionService: CaseProjectionService;
   evidenceProjectionService: EvidenceProjectionService;
   now: () => Date;
   expectedSourceVersion?: string;
@@ -94,10 +91,6 @@ export async function handlePlatformRoute(request: Request, context: PlatformRou
     if (method === "GET" && PUBLIC_READY_PATHS.has(url.pathname)) {
       const body = await readinessResponse(context);
       return jsonResponse(body, body.ready ? 200 : 503);
-    }
-
-    if (method === "GET" && case360CaseId(url.pathname)) {
-      return handleCase360Route(request, context);
     }
 
     if (method === "GET" && url.pathname === "/api/v1/platform/me") {

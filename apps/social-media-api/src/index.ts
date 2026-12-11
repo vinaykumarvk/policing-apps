@@ -7,6 +7,9 @@ dotenv.config({ path: path.resolve(__dirname, "..", "..", "..", ".env") });
 async function main() {
   // FR-015 D-8 / AMB-21: fail closed before anything else is loaded or any port is opened.
   await assertSecurityConfigAtStartup({ appId: "social-media", requiresPlatformLoginUrl: true });
+  // ADR-006 D-P5-2: ENTITY_FINGERPRINT_KEY/_ID (a half or invalid configuration fails start; unset → one disabled line)
+  const { initEntityObservations } = await import("./events/entity-observations");
+  initEntityObservations(process.env);
   const { buildApp } = await import("./app");
   const app = await buildApp(true);
   // FR-012-legacy §4.2 startup check: every trg_gate table needs a LegacyStateHandler, else exit 1 before listening.

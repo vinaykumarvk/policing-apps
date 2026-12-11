@@ -15,6 +15,7 @@ import {
   type SweepResult,
 } from "@puda/api-core";
 import { DOPAMS_EVENT_SCHEMA } from "./audit-events";
+import { ENTITY_OBSERVED_TOPICS, entityObservationsEnabled } from "./entity-observations";
 
 /** Topics dopams produces (each with its DLQ). */
 export const DOPAMS_PRODUCED_TOPICS: readonly string[] = [...AUDIT_EVENT_TOPICS];
@@ -60,14 +61,16 @@ export function startOutboxRelay(opts: StartRelayOptions): void {
   const r = createOutboxRelay({ pool: opts.pool, transport: t, schema: DOPAMS_EVENT_SCHEMA, intervalMs, logger: log });
   relay = r;
   stopping = false;
+  // ADR-006 D-P5-2: entity.observed.v1 (+ DLQ) only when a fingerprinter is configured
+  const topics = [...DOPAMS_PRODUCED_TOPICS, ...(entityObservationsEnabled() ? ENTITY_OBSERVED_TOPICS : [])];
   starting = (async () => {
     for (let attempt = 0; !stopping; attempt++) {
       try {
-        await t.ensureTopics([...DOPAMS_PRODUCED_TOPICS]);
+        await t.ensureTopics(topics);
         break;
       } catch (e) {
         const delay = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
-        logWarn("event transport ensureTopics failed; retrying", { topics: DOPAMS_PRODUCED_TOPICS, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
+        logWarn("event transport ensureTopics failed; retrying", { topics, attempt: attempt + 1, delay_ms: delay, error: (e as Error).message });
         await new Promise((res) => setTimeout(res, delay).unref?.());
       }
     }

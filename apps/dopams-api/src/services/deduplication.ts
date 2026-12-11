@@ -1,4 +1,6 @@
 import { query } from "../db";
+import { enqueueSubjectObservation } from "../events/entity-observations";
+import { kickOutboxRelay } from "../events/event-relay";
 
 export interface DedupCandidate {
   candidate_id: string;
@@ -252,7 +254,12 @@ export async function mergeSubjects(
       [userId, survivorId, mergedId],
     );
 
+    // ADR-006 D-P5-2: the survivor's new identifiers and the merged subject's withdrawal, in the merge transaction
+    await enqueueSubjectObservation(client, survivorId, { actorSub: userId });
+    await enqueueSubjectObservation(client, mergedId, { actorSub: userId });
+
     await client.query("COMMIT");
+    kickOutboxRelay();
     return { survivorId, mergedId, mergeHistoryId };
   } catch (err) {
     await client.query("ROLLBACK");
@@ -325,7 +332,11 @@ export async function unmergeSubjects(
       [survivorId, mergedId, JSON.stringify({ reason, originalMergeId: mergeHistoryId }), userId],
     );
 
+    // ADR-006 D-P5-2: the restored subject is active again, in the unmerge transaction
+    await enqueueSubjectObservation(client, mergedId, { actorSub: userId });
+
     await client.query("COMMIT");
+    kickOutboxRelay();
     return { survivorId, restoredId: mergedId };
   } catch (err) {
     await client.query("ROLLBACK");

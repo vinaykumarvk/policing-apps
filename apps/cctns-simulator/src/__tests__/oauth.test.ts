@@ -151,6 +151,13 @@ describe("migrations 004/005 (TC-041)", () => {
     await expect(q(db.migrator, "INSERT INTO cctns_api.oauth_client (client_id, client_secret_hash, scopes) VALUES ('abc', $1, '{cctns.admin}')", [h])).rejects.toMatchObject({ code: "23514" });
     const rows = await q(db.migrator, "SELECT client_secret_hash FROM cctns_api.oauth_client");
     for (const r of rows) expect(r.client_secret_hash).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
-    expect(await q(db.migrator, "SELECT client_id FROM cctns_api.oauth_client WHERE NOT (scopes <@ ARRAY['cctns.fir.read','cctns.person.read','cctns.changes.read'])")).toEqual([]);
+    expect(await q(db.migrator, "SELECT client_id FROM cctns_api.oauth_client WHERE NOT (scopes <@ ARRAY['cctns.fir.read','cctns.person.read','cctns.changes.read','cctns.person.identifiers.read'])")).toEqual([]);
+  });
+
+  it("migration 006 (D-P5-2): the scopes CHECK accepts cctns.person.identifiers.read and still rejects unknown scopes", async () => {
+    const h = await hashSecret("x-test");
+    await q(db.migrator, "INSERT INTO cctns_api.oauth_client (client_id, client_secret_hash, scopes, active) VALUES ('ident-check', $1, '{cctns.person.identifiers.read}', false)", [h]);
+    await q(db.migrator, "DELETE FROM cctns_api.oauth_client WHERE client_id = 'ident-check'");
+    await expect(q(db.migrator, "INSERT INTO cctns_api.oauth_client (client_id, client_secret_hash, scopes) VALUES ('abd', $1, '{cctns.person.identifiers.write}')", [h])).rejects.toMatchObject({ code: "23514" });
   });
 });

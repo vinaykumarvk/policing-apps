@@ -180,7 +180,7 @@ describe("GET /cctns/v1/changes (cctnsListChanges)", () => {
   it("FR-003 SQL invariants (each 0 rows)", async () => {
     for (const sql of [
       "SELECT change_seq FROM cctns_outbox.fir_change WHERE txid IS NULL",
-      "SELECT client_id FROM cctns_api.oauth_client WHERE NOT (scopes <@ ARRAY['cctns.fir.read','cctns.person.read','cctns.changes.read'])",
+      "SELECT client_id FROM cctns_api.oauth_client WHERE NOT (scopes <@ ARRAY['cctns.fir.read','cctns.person.read','cctns.changes.read','cctns.person.identifiers.read'])",
       "SELECT o.change_seq FROM cctns_outbox.fir_change o LEFT JOIN cctns.t_fir_registration f USING (fir_id) WHERE f.fir_id IS NULL",
       "SELECT fir_id FROM cctns_outbox.fir_change GROUP BY fir_id HAVING max(record_version) <> count(*) OR min(record_version) <> 1",
     ])

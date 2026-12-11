@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { logError, logWarn } from "../logging/logger";
 import type { PlatformEventEnvelope } from "./catalogue";
 import { envelopeHeaders, orderingKeyOf, validatePlatformEvent } from "./envelope";
+import { ENTITY_OBSERVED_TOPIC, withCanonicalFingerprints } from "../entity/observation";
 import type { EventTransport } from "./transports";
 
 export interface EventLogger {
@@ -146,8 +147,10 @@ export function createOutboxRelay(opts: OutboxRelayOptions): OutboxRelay {
         const k = `${row.topic}\u0000${row.ordering_key}`;
         if (held.has(k)) continue;
         try {
+          // jsonb reorders keys: entity.observed.v1 fingerprints go out in the D-P5-1 order
+          const wire = row.topic === ENTITY_OBSERVED_TOPIC ? withCanonicalFingerprints(row.envelope) : row.envelope;
           await opts.transport.publish(row.topic, [
-            { key: row.ordering_key, orderingKey: row.ordering_key, value: Buffer.from(JSON.stringify(row.envelope)), headers: envelopeHeaders(row.envelope) },
+            { key: row.ordering_key, orderingKey: row.ordering_key, value: Buffer.from(JSON.stringify(wire)), headers: envelopeHeaders(row.envelope) },
           ]);
           await client.query(`UPDATE ${s}.event_outbox SET published_at = now() WHERE id = $1`, [row.id]);
           published++;

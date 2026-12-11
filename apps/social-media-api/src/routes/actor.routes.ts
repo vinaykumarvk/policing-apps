@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { query } from "../db";
 import { send400, send404, sendError } from "@puda/api-core";
-import { crossPlatformLink } from "../services/actor-aggregator";
+import { crossPlatformLink, upsertActor } from "../services/actor-aggregator";
 import { classifyContentWithTaxonomy } from "../services/classifier";
 
 export async function registerActorRoutes(app: FastifyInstance): Promise<void> {
@@ -223,6 +223,39 @@ export async function registerActorRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
+   * POST /api/v1/actors — ADR-006 D-P5-2: upsert an actor by (platform, handle) through upsertActor (same permission as
+   * the other actor writes). 201 {actor_id} when created, 200 {actor_id} when the handle already belonged to an actor.
+   * The write and its entity.observed.v1 commit together (actor-aggregator); the handle is never logged.
+   */
+  app.post("/api/v1/actors", {
+    schema: {
+      body: {
+        type: "object",
+        additionalProperties: false,
+        required: ["platform", "handle"],
+        properties: {
+          platform: { type: "string", minLength: 1, maxLength: 64, pattern: "\\S" },
+          handle: { type: "string", minLength: 1, maxLength: 256, pattern: "\\S" },
+          display_name: { type: "string", minLength: 1, maxLength: 256 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    try {
+      const { platform, handle, display_name } = request.body as { platform: string; handle: string; display_name?: string };
+      const r = await upsertActor(platform.trim(), handle.trim(), display_name?.trim() || undefined, {
+        actorSub: request.authUser?.userId,
+        correlationId: String(request.id),
+      });
+      reply.code(r.created ? 201 : 200);
+      return { actor_id: r.actorId };
+    } catch (err: unknown) {
+      request.log.error({ err: { message: (err as Error)?.message, code: (err as { code?: string })?.code } }, "Failed to upsert actor");
+      return sendError(reply, 500, "INTERNAL_ERROR", "An internal error occurred");
+    }
+  });
+
+  /**
    * POST /api/v1/actors/link
    * Cross-platform link: merge two actor records. Survivor is chosen by earliest first_seen_at.
    */
@@ -246,7 +279,7 @@ export async function registerActorRoutes(app: FastifyInstance): Promise<void> {
         return send400(reply, "SAME_ACTOR", "actorIdA and actorIdB must be different");
       }
 
-      const result = await crossPlatformLink(actorIdA, actorIdB);
+      const result = await crossPlatformLink(actorIdA, actorIdB, { actorSub: request.authUser?.userId, correlationId: String(request.id) });
       return { link: result };
     } catch (err: unknown) {
       const e = err as Error & { code?: string };

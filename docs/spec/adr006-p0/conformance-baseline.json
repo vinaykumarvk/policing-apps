@@ -51,9 +51,9 @@
         },
         "CF-NO-CROSS-DB": {
           "evidence": [
-            "apps/case-fir-api/src/config.ts:12 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/config.ts:14 CCTNS_DATABASE_URL (owner case-fir)",
             "apps/case-fir-api/src/config.ts:2 CCTNS_DATABASE_URL (owner case-fir)",
-            "apps/case-fir-api/src/config.ts:47 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/config.ts:49 CCTNS_DATABASE_URL (owner case-fir)",
             "apps/case-fir-api/src/migration-manifest.ts:11 CCTNS_DATABASE_URL (owner case-fir)",
             "apps/case-fir-api/src/migration-manifest.ts:11 CCTNS_MIGRATOR_DATABASE_URL (owner case-fir)"
           ],
@@ -169,32 +169,53 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/entity-registry-api/src/events.ts:15"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/entity-registry-api/src/events.ts:2"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
-          "evidence": [],
-          "reason": "No liveness and readiness route pair found."
+          "evidence": [
+            "apps/entity-registry-api/src/app.ts:8",
+            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [],
           "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
         },
         "CF-NO-LOCAL-LOGIN": {
-          "evidence": [],
-          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+          "evidence": [
+            "apps/entity-registry-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267"
+          ],
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
-          "evidence": [],
-          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+          "evidence": [
+            "apps/entity-registry-api/src/scope.ts:11"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/entity-registry-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/authz/src/access-token.ts:270",
+            "packages/authz/src/access-token.ts:276"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -204,13 +225,13 @@
       "kind": "in-repo",
       "path": "apps/entity-registry-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
-        "CF-HEALTH": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
+        "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "unknown",
-        "CF-NO-LOCAL-LOGIN": "unknown",
-        "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "entity-registry"
@@ -307,8 +328,8 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/platform-api/src/routes/platform.routes.ts:82",
-            "apps/platform-api/src/routes/platform.routes.ts:83"
+            "apps/platform-api/src/routes/platform.routes.ts:79",
+            "apps/platform-api/src/routes/platform.routes.ts:80"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -324,8 +345,7 @@
         },
         "CF-SCOPE": {
           "evidence": [
-            "apps/platform-api/src/services/case-projection.ts:2",
-            "apps/platform-api/src/services/evidence-projection.ts:3"
+            "apps/platform-api/src/services/evidence-projection.ts:2"
           ],
           "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
@@ -334,8 +354,8 @@
             "apps/platform-api/src/auth/delegation-routes.ts:17",
             "apps/platform-api/src/auth/gateway-env.ts:9",
             "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
-            "packages/authz/src/access-token.ts:258",
-            "packages/authz/src/access-token.ts:264"
+            "packages/authz/src/access-token.ts:270",
+            "packages/authz/src/access-token.ts:276"
           ],
           "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
         },
@@ -463,8 +483,8 @@
             "apps/kavach-api/src/auth/session.ts:20",
             "packages/api-core/src/auth/platform-token-auth.ts:18",
             "packages/api-core/src/auth/platform-token-auth.ts:267",
-            "packages/authz/src/access-token.ts:258",
-            "packages/authz/src/access-token.ts:264"
+            "packages/authz/src/access-token.ts:270",
+            "packages/authz/src/access-token.ts:276"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -539,32 +559,53 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/read-side-api/src/events.ts:21"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/read-side-api/src/events.ts:4"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
-          "evidence": [],
-          "reason": "No liveness and readiness route pair found."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [],
           "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
         },
         "CF-NO-LOCAL-LOGIN": {
-          "evidence": [],
-          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267"
+          ],
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
-          "evidence": [],
-          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+          "evidence": [
+            "apps/read-side-api/src/scope.ts:12"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/authz/src/access-token.ts:270",
+            "packages/authz/src/access-token.ts:276"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -574,13 +615,13 @@
       "kind": "in-repo",
       "path": "apps/read-side-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
-        "CF-HEALTH": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
+        "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "unknown",
-        "CF-NO-LOCAL-LOGIN": "unknown",
-        "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "read-models"
@@ -588,32 +629,53 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/read-side-api/src/events.ts:21"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/read-side-api/src/events.ts:4"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
-          "evidence": [],
-          "reason": "No liveness and readiness route pair found."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
           "evidence": [],
           "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
         },
         "CF-NO-LOCAL-LOGIN": {
-          "evidence": [],
-          "reason": "No local login markers found, but no platform verifier either; cannot tell how callers are authenticated."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267"
+          ],
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
         },
         "CF-SCOPE": {
-          "evidence": [],
-          "reason": "No @policing-platform/authz scope-enforcement helper is imported; scope is enforced (if at all) by app-local code."
+          "evidence": [
+            "apps/read-side-api/src/scope.ts:12"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
         },
         "CF-TOKEN": {
-          "evidence": [],
-          "reason": "No import of the @policing-platform/authz platform-token verifier."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/authz/src/access-token.ts:270",
+            "packages/authz/src/access-token.ts:276"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
           "evidence": [],
@@ -623,13 +685,13 @@
       "kind": "in-repo",
       "path": "apps/read-side-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
-        "CF-HEALTH": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
+        "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "unknown",
-        "CF-NO-LOCAL-LOGIN": "unknown",
-        "CF-SCOPE": "fail",
-        "CF-TOKEN": "fail",
+        "CF-NO-LOCAL-LOGIN": "pass",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
         "CF-TRACE": "fail"
       },
       "service_id": "search"
@@ -713,24 +775,24 @@
   ],
   "summary": {
     "CF-AUDIT": {
-      "fail": 3,
+      "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 6,
+      "pass": 9,
       "unknown": 2
     },
     "CF-EVENT-ENVELOPE": {
-      "fail": 3,
+      "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 6,
+      "pass": 9,
       "unknown": 2
     },
     "CF-HEALTH": {
-      "fail": 3,
+      "fail": 0,
       "hard_gate_phase": 3,
       "n/a": 0,
-      "pass": 6,
+      "pass": 9,
       "unknown": 2
     },
     "CF-NO-CROSS-DB": {
@@ -744,21 +806,21 @@
       "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 1,
-      "pass": 4,
-      "unknown": 6
+      "pass": 7,
+      "unknown": 3
     },
     "CF-SCOPE": {
-      "fail": 7,
-      "hard_gate_phase": 1,
-      "n/a": 0,
-      "pass": 2,
-      "unknown": 2
-    },
-    "CF-TOKEN": {
       "fail": 4,
       "hard_gate_phase": 1,
       "n/a": 0,
       "pass": 5,
+      "unknown": 2
+    },
+    "CF-TOKEN": {
+      "fail": 1,
+      "hard_gate_phase": 1,
+      "n/a": 0,
+      "pass": 8,
       "unknown": 2
     },
     "CF-TRACE": {

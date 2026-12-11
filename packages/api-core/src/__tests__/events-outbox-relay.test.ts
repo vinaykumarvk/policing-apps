@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Pool } from "pg";
 import { buildEnvelope, createOutboxRelay, enqueueEvent, memoryTransport, type EventTransport } from "../events";
+import { buildObservationEnvelope, createFingerprinter } from "../entity";
 import { fakePool, inTx, type FakePool } from "./events-fake-pg";
 import { firArgs } from "./events-fixtures";
 
@@ -25,6 +26,28 @@ describe("enqueueEvent", () => {
     const bad = { ...buildEnvelope(firArgs(910002)), producer: "dopams" };
     await expect(inTx(p, (c) => enqueueEvent(c as never, bad as never, { schema: S }))).rejects.toMatchObject({ code: "EVENT_CONTRACT_INVALID" });
     expect(p.store.outbox).toHaveLength(0);
+  });
+});
+
+describe("createOutboxRelay: entity.observed.v1 wire order (D-P5-1)", () => {
+  it("publishes data.fingerprints in the chassis key order even after jsonb reordered the stored envelope", async () => {
+    const p = fakePool();
+    const fp = createFingerprinter({ key: "k".repeat(40), keyId: "unit-k1" });
+    const env = buildObservationEnvelope({
+      producer: "case-fir", sourceRef: { service: "case-fir", record_id: "person:1" }, recordVersion: 7, status: "active",
+      fingerprints: fp.fingerprints({ phones: ["9876543210"], name: "Unit Person", age: 41 }), keyId: fp.keyId,
+      scope: { tenant: "ap-police", nodes: ["ps:1"] }, correlationId: "a".repeat(32), actor: { sub: "case-fir", kind: "service" },
+    });
+    await inTx(p, (c) => enqueueEvent(c as never, env, { schema: S }));
+    // what Postgres jsonb hands back: shorter keys first
+    const stored = p.store.outbox[0].envelope as { data: { fingerprints: Record<string, unknown> } };
+    const f = stored.data.fingerprints;
+    stored.data.fingerprints = { phone: f.phone, handle: f.handle, age_band: f.age_band, name_key: f.name_key, national_id: f.national_id };
+    const t = memoryTransport();
+    expect(await createOutboxRelay({ pool: asPool(p), transport: t, schema: S }).sweep()).toEqual({ published: 1, failed: 0 });
+    const wire = JSON.parse(t.published[0].value.toString());
+    expect(Object.keys(wire.data.fingerprints)).toEqual(["phone", "national_id", "handle", "name_key", "age_band"]);
+    expect(JSON.stringify(wire.data.fingerprints)).toBe(JSON.stringify(env.data.fingerprints));
   });
 });
 

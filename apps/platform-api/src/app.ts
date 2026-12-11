@@ -11,10 +11,6 @@ import {
   registryHealthCheck,
 } from "./routes/platform.routes";
 import {
-  createCaseProjectionService,
-  type CaseProjectionService,
-} from "./services/case-projection";
-import {
   createEvidenceProjectionService,
   type EvidenceProjectionService,
 } from "./services/evidence-projection";
@@ -23,7 +19,6 @@ export interface PlatformApiOptions {
   apps?: readonly PlatformAppDefinition[];
   evidenceSink?: DecisionEvidenceSink;
   healthChecks?: readonly PlatformHealthCheck[];
-  caseProjectionService?: CaseProjectionService;
   evidenceProjectionService?: EvidenceProjectionService;
   now?: () => Date;
   expectedSourceVersion?: string;
@@ -53,7 +48,6 @@ export function createPlatformApp(options: PlatformApiOptions = {}): PlatformApi
     registryHealthCheck(apps),
     ...(options.healthChecks ?? []),
   ];
-  const caseProjectionService = options.caseProjectionService ?? createCaseProjectionService();
   const evidenceProjectionService = options.evidenceProjectionService ?? createEvidenceProjectionService();
   const expectedSourceVersion = options.expectedSourceVersion ?? "idp-seed-v1";
 
@@ -62,7 +56,6 @@ export function createPlatformApp(options: PlatformApiOptions = {}): PlatformApi
       apps,
       evidenceSink,
       healthChecks,
-      caseProjectionService,
       evidenceProjectionService,
       now,
       expectedSourceVersion,

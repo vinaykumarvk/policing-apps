@@ -8,6 +8,9 @@ CREATE DATABASE kavach;
 -- ADR-006 Phase 4 (P4-06): the Case / FIR service and the synthetic CCTNS source it polls
 CREATE DATABASE case_fir;
 CREATE DATABASE cctns_sim;
+-- ADR-006 Phase 5 (P5-06, D-P5-6): the Person & Entity Registry and the read side (Case360, Search)
+CREATE DATABASE entity_registry;
+CREATE DATABASE read_side;
 
 -- kavach: the extensions and schemas the DBA creates before the first migrate (as in
 -- apps/kavach-api/src/__tests__/db-env.ts provisionEmptyKavachDb and deploy/db-roles/bootstrap.sql).

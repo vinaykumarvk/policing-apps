@@ -236,3 +236,6 @@ export type { PgRateLimitStoreOptions } from "./security/pg-rate-limit-store";
 
 // ADR-006 D-P4-1: the platform event chassis (the only outbox / relay / consumer implementation)
 export * from "./events";
+
+// ADR-006 D-P5-1: the entity fingerprint chassis (the only normalizer / HMAC / entity.observed.v1 builder)
+export * from "./entity";

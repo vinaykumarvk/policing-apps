@@ -78,7 +78,21 @@ export interface FakeFeed {
   push(...changes: Array<Partial<CctnsChange> & { fir_id: number }>): CctnsChange[];
   setRule(r: FeedRule | null): void;
   hits: Array<{ path: string; status: number }>;
+  /** D-P5-2: persons served by GET /firs/{firId}; mobile_no / uid_no only for a token with cctns.person.identifiers.read */
+  setPersons(firId: number, persons: FeedPerson[]): void;
+  /** scope parameter of every token request, in order */
+  tokenScopes: string[];
   close(): Promise<void>;
+}
+
+export interface FeedPerson {
+  person_id: number;
+  name_en: string;
+  age_yrs: number | null;
+  gender_cd: string;
+  role_cd: "ACC" | "VIC" | "COMP" | "WIT";
+  mobile_no: string | null;
+  uid_no: string | null;
 }
 
 export async function startFakeFeed(): Promise<FakeFeed> {
@@ -86,23 +100,52 @@ export async function startFakeFeed(): Promise<FakeFeed> {
   let rule: FeedRule | null = null;
   let seq = 0;
   const hits: Array<{ path: string; status: number }> = [];
-  const token = `t-${randomBytes(8).toString("hex")}`;
+  const persons = new Map<number, FeedPerson[]>();
+  const tokenScopes: string[] = [];
+  const tokens = new Map<string, string[]>();
   const clientSecret = randomBytes(24).toString("hex");
   const send = (res: http.ServerResponse, p: string, status: number, body: unknown, headers: Record<string, string> = {}) => {
     hits.push({ path: p, status });
     res.writeHead(status, { "content-type": "application/json", ...headers });
     res.end(JSON.stringify(body));
   };
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const u = new URL(req.url ?? "/", "http://x");
     const p = u.pathname.replace(/^\/cctns\/v1/, "");
     const r = rule ? rule({ method: req.method ?? "GET", path: p }) : null;
     if (r) return send(res, p, r.status, r.body, r.headers);
     if (req.method === "POST" && p === "/oauth/token") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
       if (!/^Basic /.test(req.headers.authorization ?? "")) return send(res, p, 401, { error: "invalid_client" });
-      return send(res, p, 200, { access_token: token, token_type: "Bearer", expires_in: 3600, scope: "cctns.fir.read cctns.person.read cctns.changes.read" });
+      const asked = (new URLSearchParams(body).get("scope") ?? "").trim();
+      tokenScopes.push(asked);
+      const scopes = asked ? asked.split(/\s+/) : ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"];
+      const token = `t-${randomBytes(8).toString("hex")}`;
+      tokens.set(token, scopes);
+      return send(res, p, 200, { access_token: token, token_type: "Bearer", expires_in: 3600, scope: scopes.join(" ") });
     }
-    if (req.headers.authorization !== `Bearer ${token}`) return send(res, p, 401, { error: { code: "UNAUTHORIZED" } });
+    const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
+    const scopes = bearer ? tokens.get(bearer) : undefined;
+    if (!scopes) return send(res, p, 401, { error: { code: "UNAUTHORIZED" } });
+    const fm = /^\/firs\/(\d+)$/.exec(p);
+    if (req.method === "GET" && fm) {
+      const id = Number(fm[1]);
+      const last = [...feed].reverse().find((c) => c.fir_id === id);
+      if (!last) return send(res, p, 404, { error: "CCTNS_NOT_FOUND" });
+      const full = scopes.includes("cctns.person.identifiers.read");
+      return send(res, p, 200, {
+        fir: { fir_id: id, fir_reg_num: last.fir_reg_num, ps_cd: last.ps_cd, fir_reg_dt: last.changed_at, occ_from_dt: null, occ_lat: null, occ_long: null, occ_geo_prec_cd: "N", record_version: last.record_version },
+        station: { ps_cd: last.ps_cd, ps_lat: null, ps_long: null },
+        crime_details: null,
+        persons: (persons.get(id) ?? []).map(({ mobile_no, uid_no, ...rest }) => ({
+          ...rest,
+          uid_no_masked: uid_no ? uid_no.slice(-4) : null,
+          mobile_no_masked: mobile_no ? mobile_no.slice(-4) : null,
+          ...(full ? { mobile_no, uid_no } : {}),
+        })),
+      });
+    }
     if (req.method === "GET" && p === "/changes") {
       const after = Number(u.searchParams.get("after") ?? "0");
       const limit = Number(u.searchParams.get("limit") ?? "500");
@@ -140,6 +183,8 @@ export async function startFakeFeed(): Promise<FakeFeed> {
       rule = r;
     },
     hits,
+    setPersons: (firId, list) => void persons.set(firId, list),
+    tokenScopes,
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
 }

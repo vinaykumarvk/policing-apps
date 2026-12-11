@@ -6,6 +6,8 @@
 #   EDGE_CLIENT_IP_FROM      unset -> rate-limit key $binary_remote_addr; xff-last -> right-most X-Forwarded-For entry
 #   <D>_UI_HOST, <D>_API_HOST for D in DOPAMS FORENSIC SOCIAL_MEDIA KAVACH: a domain's routes are rendered only when
 #                            both are set; with none set the edge still serves platform-web and platform-api.
+#   ENTITY_REGISTRY_API_HOST, READ_MODELS_API_HOST: API-only routes /api/entity-registry/ and /api/read-models/
+#                            (D-P5-5), each rendered only when its variable is set.
 # Usage: render-edge.sh [--no-exec]   (--no-exec renders and returns; used to inspect the result)
 set -eu
 MODE="${1:-}"
@@ -63,6 +65,19 @@ render_domain DOPAMS dopams dopams "${DOPAMS_UI_HOST:-}" "${DOPAMS_API_HOST:-}"
 render_domain FORENSIC forensic forensic "${FORENSIC_UI_HOST:-}" "${FORENSIC_API_HOST:-}"
 render_domain SOCIAL_MEDIA social-media social "${SOCIAL_MEDIA_UI_HOST:-}" "${SOCIAL_MEDIA_API_HOST:-}"
 render_domain KAVACH kavach kavach "${KAVACH_UI_HOST:-}" "${KAVACH_API_HOST:-}"
+
+# render_api <env prefix> <audience> <API host>: API-only services (ADR-006 Phase 5, D-P5-5) — no UI mount; rendered
+# only when the host variable is set, with the same headers, request id, claim stripping and token rule as domain APIs.
+render_api() {
+  [ -n "$3" ] || return 0
+  valid_host "$3" || die "$1_API_HOST must be host or host:port without scheme (got '$3')"
+  D_AUD="$2" D_API_HOST="$3" D_TOK="\$edge_tok_$(printf '%s' "$2" | tr '-' '_')" \
+    envsubst '$D_AUD $D_API_HOST $D_TOK $EDGE_UPSTREAM_SCHEME' \
+    < "$EDGE_DIR/api-routes.conf.template" >> "$routes"
+  rendered="$rendered $2"
+}
+render_api ENTITY_REGISTRY entity-registry "${ENTITY_REGISTRY_API_HOST:-}"
+render_api READ_MODELS read-models "${READ_MODELS_API_HOST:-}"
 
 echo "render-edge: upstream scheme $EDGE_UPSTREAM_SCHEME; domains routed:${rendered:- none}" >&2
 

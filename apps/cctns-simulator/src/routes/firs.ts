@@ -4,6 +4,7 @@
 import type { FastifyInstance, preHandlerHookHandler } from "fastify";
 import type pg from "pg";
 import { cctnsError } from "../errors";
+import { PERSON_IDENTIFIERS_SCOPE } from "../oauth/client-store";
 import { PageTokenError, decodeToken, encodeToken } from "../paging";
 
 export const DT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})?$/;
@@ -90,6 +91,8 @@ export async function firRoutes(app: FastifyInstance, deps: { pool: pg.Pool; gua
     if (!/^[0-9]{1,19}$/.test(raw) || BigInt(raw) < 1n || BigInt(raw) > 9223372036854775807n) {
       return cctnsError(reply, 400, "VALIDATION_ERROR", "firId must be an integer >= 1", { details: { field: "firId", rule: "integer >= 1" } });
     }
+    // D-P5-2: unmasked mobile_no / uid_no per person only for a token holding cctns.person.identifiers.read
+    const identifiers = (req.tokenScopes ?? []).includes(PERSON_IDENTIFIERS_SCOPE);
     const c = await deps.pool.connect();
     let body: Record<string, unknown> | null = null;
     try {
@@ -108,7 +111,7 @@ export async function firRoutes(app: FastifyInstance, deps: { pool: pg.Pool; gua
         const sec = await c.query("SELECT act_cd, section_cd FROM cctns.t_fir_act_section WHERE fir_id = $1 ORDER BY act_cd, section_cd", [raw]);
         const per = await c.query(
           `SELECT p.person_id, p.name_en, p.name_te, p.gender_cd, p.age_yrs, p.dist_cd,
-                  right(p.uid_no, 4) AS uid_no_masked, right(p.mobile_no, 4) AS mobile_no_masked, fp.role_cd
+                  right(p.uid_no, 4) AS uid_no_masked, right(p.mobile_no, 4) AS mobile_no_masked, fp.role_cd${identifiers ? ", p.mobile_no, p.uid_no" : ""}
              FROM cctns.t_fir_person fp JOIN cctns.t_person p USING (person_id) WHERE fp.fir_id = $1 ORDER BY fp.role_cd, p.person_id`,
           [raw],
         );
