@@ -34,3 +34,6 @@ Environment, not code. Blocks the P5-06 oracle (and its aggregate re-runs); need
 - State at the time: the P5-06 stack files, `deploy-runbook.md`, a draft `exit-report.md` (run results pending) and the
   ADR row 5 note are in the working tree, uncommitted. The run's static section passed except the then-missing
   documents; the down script removed the stack (`ok down script removed the stack`).
+- Run 2 (retry after run 1's teardown, 10:09): worse — `postgres initdb: could not create directory ".../pg_wal": No
+  space left on device`, kafka `Error while writing meta.properties ... No space left on device`, every UI as before.
+  Tearing down the stack does not free enough; only a Docker prune by the operator can.
