@@ -117,7 +117,10 @@ edit.
 - Fix in `deploy/docker-compose/one-url.yml`: the worker's command now first runs
   `node apps/kavach-api/dist/scripts/load-station-scope.js --file apps/cctns-simulator/data/ap-hierarchy.json`. That is
   the idempotent loader that `deploy/kavach-demo/install.sh:142` runs as step 7e.
-- Not yet re-run: the next run is pointless until the probe is amended.
+- **Verified** by the fourth oracle run (2026-12-11): `ok stack: kavach worker applied every injected FIR to
+  analytics.fir_event (3/3)`. In that run the only RED lines were again the two B-P4-06-2 lines. The run also showed
+  every outbox backlog clear, the stack removed, and `p4-01`..`p4-05 still GREEN` in the aggregate. It ended
+  `== RED — P4-06 not complete ==`. After the probe amendment, P4-06 should go GREEN with no further change to P4-06.
 
 **Green in the same run:**
 - Static checks: documents, ADR, URL-env scan, compose services, `case_fir`.
