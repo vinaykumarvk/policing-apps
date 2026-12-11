@@ -2514,3 +2514,487 @@ button {
     width: auto;
   }
 }
+
+/* ==========================================================================================================
+   ADR-006 Phase 5 workspace views (D-P5-5): Search, Case360, entity review queue, entity detail.
+   Mobile-first: base rules are the phone layout (tables render as labelled cards); 48rem adds the desktop table.
+   ========================================================================================================== */
+.visually-hidden {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.ws-page {
+  min-height: 60dvh;
+  padding: var(--space-6) 0 max(var(--space-8), env(safe-area-inset-bottom));
+}
+
+.ws-title {
+  font-size: clamp(1.25rem, 1.05rem + 1vw, 1.75rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ws-code-inline,
+.ws-page code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.ws-lead {
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  margin: 0 0 var(--space-4);
+  max-width: 65ch;
+}
+
+.ws-back {
+  margin: 0 0 var(--space-4);
+}
+
+.ws-stack {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.ws-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.ws-card h3 {
+  font-size: clamp(1.05rem, 1rem + 0.4vw, 1.2rem);
+  line-height: 1.2;
+  margin: 0 0 var(--space-3);
+}
+
+.ws-card h4 {
+  font-size: 0.875rem;
+  margin: 0 0 var(--space-2);
+}
+
+/* Forms: single column on phones, 16px inputs (no iOS zoom). */
+.ws-search,
+.ws-filters {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.ws-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ws-field label {
+  font-weight: 700;
+}
+
+.ws-input,
+.ws-reason-input {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  width: 100%;
+}
+
+.ws-reason-input {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.ws-input:focus-visible,
+.ws-reason-input:focus-visible {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus), transparent 78%);
+  outline: none;
+}
+
+.ws-hint {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+/* Buttons and link-buttons: >= 2.75rem targets (3rem for primary actions on phones), :hover paired with :active. */
+.ws-button {
+  align-items: center;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 var(--space-5);
+  width: 100%;
+}
+
+.ws-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ws-button--primary {
+  background: var(--color-gov-navy);
+  border: 1px solid var(--color-gov-navy);
+  color: var(--color-text-on-brand);
+}
+
+.ws-button--primary:not(:disabled):hover,
+.ws-button--primary:not(:disabled):active {
+  background: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
+}
+
+.ws-button--secondary {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.ws-button--secondary:not(:disabled):hover,
+.ws-button--secondary:not(:disabled):active {
+  background: var(--color-bg-elevated);
+}
+
+.ws-link-button,
+.ws-record--link {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--color-brand);
+  display: inline-flex;
+  flex-wrap: wrap;
+  font-weight: 700;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-1);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.ws-link-button:hover,
+.ws-link-button:active,
+.ws-record--link:hover,
+.ws-record--link:active {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-hover);
+}
+
+.ws-actions {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Records: "<service> <record id>". */
+.ws-record {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ws-record__service {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-subtle);
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 0 var(--space-2);
+  text-decoration: none;
+}
+
+.ws-record-list {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* States */
+.ws-state {
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  display: grid;
+  gap: var(--space-2);
+  justify-items: center;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.ws-state h3,
+.ws-state p {
+  margin: 0;
+  max-width: 65ch;
+}
+
+.ws-state--error {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger);
+  border-style: solid;
+  color: var(--color-danger);
+}
+
+.ws-state--error .ws-button {
+  width: auto;
+}
+
+.ws-banner {
+  border-radius: var(--radius-md);
+  margin: 0 0 var(--space-4);
+  overflow-wrap: anywhere;
+  padding: var(--space-3) var(--space-4);
+}
+
+.ws-banner--success {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ws-banner--warning {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+/* Chips (read-only, not interactive) */
+.ws-chip {
+  background: var(--color-brand-soft);
+  border-radius: var(--radius-sm);
+  color: var(--color-brand-hover);
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: var(--space-1) var(--space-2);
+}
+
+.ws-chip--muted {
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-subtle);
+}
+
+.ws-chip[data-status="accepted"] {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.ws-chip[data-status="rejected"] {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ws-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Candidate cards */
+.ws-candidates {
+  display: grid;
+  gap: var(--space-4);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ws-candidate__head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ws-score {
+  font-weight: 800;
+}
+
+.ws-meta {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: var(--space-2) 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.ws-sides {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ws-side {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+}
+
+/* Facts */
+.ws-facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.ws-facts div {
+  min-width: 0;
+}
+
+.ws-facts dt {
+  color: var(--color-text-subtle);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.ws-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Tables: labelled cards on phones (data-label), a table from 48rem. */
+.ws-table-wrap {
+  min-width: 0;
+}
+
+.ws-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.ws-table thead {
+  display: none;
+}
+
+.ws-table tr {
+  border-bottom: 1px solid var(--color-border);
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+}
+
+.ws-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.ws-table th,
+.ws-table td {
+  display: grid;
+  font-size: 0.875rem;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-1) 0;
+  text-align: left;
+}
+
+.ws-table th::before,
+.ws-table td::before {
+  color: var(--color-text-subtle);
+  content: attr(data-label);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+@media (min-width: 48rem) {
+  .ws-search {
+    align-items: end;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) auto;
+  }
+
+  .ws-filters {
+    grid-template-columns: repeat(2, minmax(0, 16rem));
+  }
+
+  .ws-button {
+    min-height: 2.75rem;
+    width: auto;
+  }
+
+  .ws-actions {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+
+  .ws-card {
+    padding: var(--space-5);
+  }
+
+  .ws-sides {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ws-facts {
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  }
+
+  .ws-table-wrap {
+    overflow-x: auto;
+  }
+
+  .ws-table thead {
+    display: table-header-group;
+  }
+
+  .ws-table tr {
+    display: table-row;
+  }
+
+  .ws-table th,
+  .ws-table td {
+    border-bottom: 1px solid var(--color-border);
+    display: table-cell;
+    padding: var(--space-3) var(--space-4);
+    vertical-align: top;
+  }
+
+  .ws-table thead th {
+    background: var(--color-surface-muted);
+    color: var(--color-text-subtle);
+    font-size: 0.75rem;
+    font-weight: 800;
+  }
+
+  .ws-table tbody tr:last-child th,
+  .ws-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .ws-table th::before,
+  .ws-table td::before {
+    content: none;
+  }
+}

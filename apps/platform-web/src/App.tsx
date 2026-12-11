@@ -8,7 +8,9 @@ import { LoginScreen } from "./components/LoginScreen";
 import { ReverifyDialog, readReverifyRequest } from "./components/ReverifyDialog";
 import { UsersPanel } from "./components/UsersPanel";
 import { intlLocale } from "./i18n";
-import { RouteTable, SHELL_ROUTES } from "./routes";
+import { WorkspaceOutlet } from "./components/workspace/WorkspaceOutlet";
+import { resetAudienceTokens, resolveWorkspaceAccess, type WorkspaceAccess } from "./entity-api";
+import { RouteTable, parseWorkspaceHash, visibleShellRoutes } from "./routes";
 import {
   canManageUsers,
   continueAfterReverify,
@@ -35,6 +37,14 @@ type Handoff =
   | { status: "signing-in"; target: ReturnToTarget }
   | { status: "failed"; reason: string };
 
+function currentHash(): string {
+  try {
+    return window.location.hash;
+  } catch {
+    return ""; // no location (non-browser render)
+  }
+}
+
 function initialHandoff(): Handoff {
   try {
     return readReturnToRequest(window.location.search) ? { status: "checking" } : { status: "none" };
@@ -58,6 +68,36 @@ export default function App(): JSX.Element {
   const [session, setSession] = useState<SessionState>({ status: "checking" });
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [handoff, setHandoff] = useState<Handoff>(initialHandoff);
+  const [hash, setHash] = useState(currentHash);
+  // D-P5-5: which workspace audiences the user holds a role on (null while the token exchanges run).
+  const [access, setAccess] = useState<WorkspaceAccess | null>(null);
+
+  useEffect(() => {
+    const update = () => setHash(currentHash());
+    try {
+      window.addEventListener("hashchange", update);
+    } catch {
+      return; // no window (non-browser render)
+    }
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+
+  useEffect(() => {
+    // Not while a domain hand-off is still navigating away (the shell is not shown then).
+    if (session.status !== "signed-in" || (handoff.status !== "none" && handoff.status !== "failed")) {
+      return;
+    }
+    let active = true;
+    setAccess(null);
+    resolveWorkspaceAccess().then((result) => {
+      if (active) {
+        setAccess(result);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [session.status, handoff.status]);
 
   // return_to is honoured only under D-P2-4 (a same-origin path, or an absolute URL platform-api's allowlist accepts);
   // otherwise it is ignored and the shell at "/" shows.
@@ -176,6 +216,8 @@ export default function App(): JSX.Element {
 
   const handleSignOut = useCallback(() => {
     void platformLogout().finally(() => {
+      resetAudienceTokens();
+      setAccess(null);
       setSession({ status: "signed-out" });
       setLoadState({ status: "loading" });
     });
@@ -194,9 +236,11 @@ export default function App(): JSX.Element {
     );
   }
 
+  const workspaceView = parseWorkspaceHash(hash);
+
   return (
     <div className="app-shell">
-      {session.status === "signed-in" ? <ShellHeader user={session.user} onSignOut={handleSignOut} /> : <GovBanner />}
+      {session.status === "signed-in" ? <ShellHeader user={session.user} onSignOut={handleSignOut} access={access} /> : <GovBanner />}
 
       {session.status === "checking" ? <StatusPanel title={t("shell.checking_session")} /> : null}
       {session.status === "signed-in" ? (
@@ -206,9 +250,10 @@ export default function App(): JSX.Element {
               {t("handoff.failed", { reason: handoff.reason })}
             </p>
           ) : null}
-          {loadState.status === "loading" ? <StatusPanel title={t("shell.loading_registry")} /> : null}
-          {loadState.status === "failed" ? <FailureState reason={loadState.reason} /> : null}
-          {loadState.status === "ready" ? <ShellDashboard data={loadState.data} /> : null}
+          {workspaceView ? <WorkspaceOutlet view={workspaceView} access={access} /> : null}
+          {!workspaceView && loadState.status === "loading" ? <StatusPanel title={t("shell.loading_registry")} /> : null}
+          {!workspaceView && loadState.status === "failed" ? <FailureState reason={loadState.reason} /> : null}
+          {!workspaceView && loadState.status === "ready" ? <ShellDashboard data={loadState.data} /> : null}
           {reverify ? <ReverifyDialog next={reverify.next} onCancel={dismissReverify} /> : null}
         </>
       ) : null}
@@ -219,9 +264,12 @@ export default function App(): JSX.Element {
 export function ShellHeader({
   user,
   onSignOut,
+  access = null,
 }: {
   user: PlatformSessionUser;
   onSignOut: () => void;
+  /** D-P5-5: workspace entries show only for audiences the user holds a role on. */
+  access?: WorkspaceAccess | null;
 }): JSX.Element {
   const { t } = useTranslation();
   const initials = user.display_name
@@ -241,7 +289,7 @@ export function ShellHeader({
         </div>
       </div>
       <nav className="app-bar__nav" aria-label={t("shell.nav_label")}>
-        {SHELL_ROUTES.map((route) => (
+        {visibleShellRoutes(access).map((route) => (
           <a key={route.id} href={route.path}>
             {t(route.labelKey)}
           </a>

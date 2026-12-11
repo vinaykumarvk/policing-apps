@@ -1,4 +1,10 @@
 import { useTranslation } from "react-i18next";
+import {
+  ENTITY_REGISTRY_AUDIENCE,
+  READ_MODELS_AUDIENCE,
+  type WorkspaceAccess,
+  type WorkspaceAudience,
+} from "./entity-api";
 import type { PlatformAppState, PlatformAppView } from "./platform-api";
 
 export interface ShellRoute {
@@ -22,6 +28,63 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { id: "routes", labelKey: "shell.nav_routes", path: "#routes" },
   { id: "audit", labelKey: "shell.nav_audit", path: "#audit" },
 ];
+
+/**
+ * Workspace views (ADR-006 Phase 5, D-P5-5). Each needs a role on its audience: the navigation entry shows only when
+ * the per-audience token exchange succeeds (403 AUDIENCE_NOT_ENTITLED hides it). Case360 (#cases/<caseId>) and
+ * entity detail (#entities/<id>) are opened from these pages.
+ */
+export interface WorkspaceRoute extends ShellRoute {
+  audience: WorkspaceAudience;
+}
+
+export const WORKSPACE_ROUTES: readonly WorkspaceRoute[] = [
+  { id: "search", labelKey: "shell.nav_search", path: "#search", audience: READ_MODELS_AUDIENCE },
+  { id: "entity-review", labelKey: "shell.nav_entity_review", path: "#entities/review", audience: ENTITY_REGISTRY_AUDIENCE },
+];
+
+/** The navigation entries for this user: the shell routes plus the workspace routes whose audience they hold. */
+export function visibleShellRoutes(access: Partial<WorkspaceAccess> | null): ShellRoute[] {
+  return [...SHELL_ROUTES, ...WORKSPACE_ROUTES.filter((route) => access?.[route.audience] === true)];
+}
+
+export type WorkspaceView =
+  | { view: "search" }
+  | { view: "case360"; caseId: string }
+  | { view: "entity-review" }
+  | { view: "entity"; entityId: string };
+
+/** The audience a workspace view reads from. */
+export function workspaceAudience(view: WorkspaceView): WorkspaceAudience {
+  return view.view === "search" || view.view === "case360" ? READ_MODELS_AUDIENCE : ENTITY_REGISTRY_AUDIENCE;
+}
+
+function decodeSegment(value: string): string | null {
+  try {
+    const decoded = decodeURIComponent(value);
+    return decoded.length > 0 && decoded.length <= 200 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "#search" | "#cases/<caseId>" | "#entities/review" | "#entities/<id>" → the view; anything else → null (dashboard). */
+export function parseWorkspaceHash(hash: string): WorkspaceView | null {
+  const raw = (hash.startsWith("#") ? hash.slice(1) : hash).replace(/^\//, "").split("?")[0];
+  if (raw === "search") return { view: "search" };
+  if (raw === "entities/review") return { view: "entity-review" };
+  const caseMatch = /^cases\/(.+)$/.exec(raw);
+  if (caseMatch) {
+    const caseId = decodeSegment(caseMatch[1]);
+    return caseId ? { view: "case360", caseId } : null;
+  }
+  const entityMatch = /^entities\/([^/]+)$/.exec(raw);
+  if (entityMatch) {
+    const entityId = decodeSegment(entityMatch[1]);
+    return entityId ? { view: "entity", entityId } : null;
+  }
+  return null;
+}
 
 export function moduleRouteRowsFromRegistry(apps: readonly PlatformAppView[]): ModuleRouteRow[] {
   return apps.map((app) => {

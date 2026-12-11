@@ -1,0 +1,8 @@
+# ---- API-only service ${D_AUD}: /api/${D_AUD}/ -> ${D_API_HOST} /api/ (ADR-006 Phase 5, D-P5-5; no UI mount) ----
+location /api/${D_AUD}/ {
+    include /etc/nginx/edge/api-proxy.inc;
+    default_type application/json;
+    if (${D_TOK} = 0) { return 401 '{"error":{"code":"TOKEN_MISSING"}}'; }
+    proxy_set_header Host ${D_API_HOST};
+    proxy_pass ${EDGE_UPSTREAM_SCHEME}://${D_API_HOST}/api/;
+}

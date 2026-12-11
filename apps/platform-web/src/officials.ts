@@ -1,5 +1,5 @@
 // Dignitaries shown on the login screen. Photographs live under
-// src/assets/officials/ and are imported so Vite fingerprints + bundles them.
+// src/assets/officials/ and are imported so Vite content-hashes + bundles them.
 // Names/photos current as of the 2026 Kerala (UDF) government.
 import cmPhoto from "./assets/officials/chief-minister.jpg";
 import homePhoto from "./assets/officials/home-minister.jpg";
