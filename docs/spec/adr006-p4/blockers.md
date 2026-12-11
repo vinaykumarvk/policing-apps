@@ -68,3 +68,8 @@ build and the `--omit=dev` production stage. In `package-lock.json`, `fastify` 5
 is a workspace link (`"link": true`). So `--omit=dev` alone should not drop api-core's runtime closure; the likelier cause
 is the filtered `npm ci` not materialising the workspace link (or its peers) in the production stage. The missing
 module's name was cut from the captured log; the `docker run ... require("@puda/api-core")` check above names it.
+
+**RESOLVED (operator, 2026-12-11):** the missing module was `fastify` (api-core's peer dependency, required eagerly by
+`packages/api-core/dist/app-builder.js`). Fix: `fastify ^5.7.4` added to `apps/platform-api/package.json`
+dependencies (lockfile workspace entry only; the resolved version stays 5.7.4). Verified: a rebuilt image runs
+`require("@puda/api-core")` and `require("@puda/api-integrations")` from `/app` without error. P4-06 reset for a re-run.
