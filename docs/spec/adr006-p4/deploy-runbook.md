@@ -1,6 +1,6 @@
 # ADR-006 Phase 4 — event backbone production runbook (Pub/Sub, case-fir-api, five API redeploys)
 
-Status: authored in P4-06; **nothing here has been run.** No gcloud command, database statement or deploy was executed
+Status: **executed 2026-12-11** (deviations and results: `docs/reviews/deploy-readiness-platform-2026-07-02.md`, addendum 2026-12-11 — case-fir-api runs `node apps/case-fir-api/dist/index.js`, migrations from the operator machine; `INTERNAL_OIDC_ALLOWED_EMAILS` on every service). Authored in P4-06; No gcloud command, database statement or deploy was executed
 while writing it (G-P4-003). A human operator executes it in one window and records revisions, digests and results in
 `docs/reviews/deploy-readiness-platform-2026-07-02.md` as a new addendum.
 

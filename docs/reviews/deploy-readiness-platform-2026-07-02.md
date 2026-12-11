@@ -428,3 +428,66 @@ Open:
 | Origin lists trimmed | `PLATFORM_APP_ORIGINS` = `https://police-case-history.adssoftek.com` only (platform-api-00021-lug); `ALLOWED_ORIGINS` = the same on dopams-api-00051-bir, forensic-api-00030-sin, social-media-api-00035-tan (old hosts, run.app UI origins and the second project-number URLs removed). Deviation from the runbook: IQW / Knowledge origins **not** added — they never call the token endpoint, and listing them would grant them credentialed CORS there. Token-endpoint preflight: edge origin allowed, police-dopams refused. |
 | Old host mappings | **Kept.** police-dopams / -forensic / -smmt still 301 to the mounts; retire after their 301 traffic stops (check `gcloud logging read 'resource.labels.service_name=~"(dopams|forensic|social-media)-ui" AND httpRequest.status=301' --freshness=7d`). |
 | policing-deploy skill | §5 rewritten for the edge, §6 Phase 2 note, §7 api-core migration driver + named-revision traffic + proxy port 15436, §8 edge probes. |
+
+## Addendum 2026-12-11 — ADR-006 Phase 4 (event backbone) production rollout
+
+Runbook: `docs/spec/adr006-p4/deploy-runbook.md`. Final build commit `737069a` (merge `ca5f3a2` plus the three
+fixes below). Project `policing-apps`, region `asia-southeast1`.
+
+**Revisions (rollback target → live, 100 %):**
+
+| Service | Before | Live | Image |
+|---|---|---|---|
+| kavach-api | kavach-api-00002-fub | kavach-api-00010-daj | `sha256:3fab0bc744ee…` |
+| dopams-api | dopams-api-00043-kap | dopams-api-00055-pex | `sha256:9b6dc24b325c…` |
+| forensic-api | forensic-api-00022-kij | forensic-api-00034-rex | `sha256:12e2db495805…` |
+| social-media-api | social-media-api-00027-tid | social-media-api-00039-jur | `sha256:75e5df812f5d…` |
+| platform-api | platform-api-00017-waz | platform-api-00025-qah | `sha256:ae1859c14e17…` |
+| case-fir-api | (new) | case-fir-api-00003-kob | `sha256:98fb240a7711…` |
+| cctns-simulator | cctns-simulator-00004-qjx | cctns-simulator-00005-pb6 | unchanged image; `cctns-sim-clients` v2 adds client `case-fir` |
+
+**Created:** topics `cctns.fir.v1`, `forensic.finding.v1`, `audit.event.v1` (31 d) and their `.dlq` topics (7 d);
+push subscriptions `kavach-fir`, `dopams-forensic-finding` (ordering, 5 attempts → DLQ); three `<topic>.dlq-inspect`
+pull subscriptions; service accounts `pubsub-push-invoker`, `outbox-scheduler`, `case-fir-run` (cloudsql.client,
+secretAccessor on its two secrets, Pub/Sub publisher/viewer on the six topics); database `case_fir` (owner
+`case_fir_migrator`, runtime `case_fir_api` ∈ `case_fir_runtime`); secrets `case-fir-migrator-database-url`,
+`case-fir-database-url`, `case-fir-cctns-client-secret`; seven Cloud Scheduler jobs (`case-fir-cctns-poll`, six
+`<svc>-outbox-sweep`, every minute, OIDC as `outbox-scheduler`).
+
+**Migrations:** case_fir 001/002 from the operator machine (second run 0); kavach 017/018 (100 000 of 100 000
+`consumed_event` keys copied); at start dopams 072/073, forensic 053, social-media 075, platform 009. case-fir cursor
+seeded at 100000 = `kavach.connector_cursor` (one `connector.cursor.reset` audit row + event).
+
+**Deviations from the runbook, found during the window:**
+
+1. **case-fir-api start command.** The image CMD runs migrations first; the runtime login has no CREATE on the database
+   (`[MIGRATE] FAILED permission denied for database case_fir`, reproduced from the operator machine). As for kavach-api,
+   the service runs `node apps/case-fir-api/dist/index.js` and migrations run as `case_fir_migrator` from the operator
+   machine. Own runtime SA `case-fir-run` instead of the default compute account.
+2. **Security fix `e77bf6e` (OIDC caller allowlist).** `googleOidcVerifier` checked only signature and audience; any
+   Google service account of any project can mint an ID token for any audience, so the push routes (forged FIRs /
+   findings) and the sweep/poll triggers were open. The verifier now requires the token's verified `email` to be in
+   `INTERNAL_OIDC_ALLOWED_EMAILS` (fails closed when unset). Set on all six services to
+   `pubsub-push-invoker@…,outbox-scheduler@…`. The vulnerable revisions served about 50 minutes; push logs show only
+   Pub/Sub (`APIs-Google`) and Scheduler callers on the push and internal routes in that period.
+3. **Rate-limit fix `e2d544b` + `737069a`.** The api-core global limiter (100/min per IP) counts every caller under the
+   Cloud Run proxy IP, so kavach-api answered Pub/Sub pushes and sweeps with 429 and 37 `cctns.fir.v1` messages
+   dead-lettered. Push, sweep and poll routes now opt out (`config.rateLimit = false`). Both subscriptions were
+   switched to pull while fixed, then back to push; the 37 DLQ messages (re-scans of FIRs 99001–99500, already applied)
+   were replayed and answered as duplicates.
+
+**Verification (runbook §10):**
+- Scheduler: every poll and sweep job 200 on all six services after the fix.
+- Outbox: backlog 0 and no failing rows in platform, dopams, forensic, social_media, kavach and case_fir.
+- `cctns.fir.v1` end to end: `inject.ts --count 2` → `COMMITTED 100001 5`, `COMMITTED 100002 5`; next poll moved
+  `case_fir.connector_cursor` to 100010, all ten versions published, consumed by kavach in order within ~20 s
+  (`kavach.event_consumed`), both FIRs in `analytics.fir_event`; `kavach.connector_cursor` unchanged since 2026-12-08.
+- DLQs: all three `.dlq-inspect` subscriptions empty after the replay.
+- No ERROR log lines on the six APIs since the rollout; custom domains answer (case-history 200, old hosts 301 to the one URL).
+- **Open (needs a user):** §10.3 a platform sign-in producing a published `audit.event.v1` (platform outbox has had no
+  sign-in since the rollout), §10.4 an officer confirming a forensic finding into `forensic_finding_link`, and the
+  Phase 3 browser acceptance (sign in once, open the four domains, sign out).
+
+**Pre-existing, reported:** the same per-IP limiter means every user of a service behind Cloud Run shares one
+100 requests/min budget, and the intended 30/min mutation limit never applies (`@fastify/rate-limit` reads route
+config before api-core's `onRoute` hook sets it). Not changed in this window.
