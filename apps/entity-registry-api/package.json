@@ -1,0 +1,29 @@
+{
+  "name": "@puda/entity-registry-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Person & Entity Registry (ADR-006 Phase 5, deployable core-records): consumes entity.observed.v1 (HMAC fingerprints only), proposes officer-reviewed merge candidates and serves scoped review, merge and revert APIs that publish entity.resolved.v1 / entity.linked.v1.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts --dev"
+  },
+  "dependencies": {
+    "@policing-platform/authz": "^0.1.0",
+    "@puda/api-core": "^0.1.0",
+    "fastify": "^5.7.4",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.10.9",
+    "kafkajs": "^2.2.4",
+    "tsx": "^4.7.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.0"
+  }
+}

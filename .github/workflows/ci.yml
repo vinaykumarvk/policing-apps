@@ -249,6 +249,11 @@ jobs:
       - name: ADR-006 conformance enforce (case-fir chassis health)
         run: node scripts/check-platform-conformance.mjs --enforce CF-HEALTH --services case-fir
 
+      # ADR-006 P5-03 (D-P5-3): the Entity Registry is a core service with a user API and an event producer: platform
+      # tokens, authz scope, chassis health, the platform envelope, audit.event.v1 and its own database only.
+      - name: ADR-006 conformance enforce (entity-registry)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-SCOPE,CF-HEALTH,CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB --services entity-registry
+
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
 
