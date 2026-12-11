@@ -12,7 +12,13 @@
 //   UNKNOWN_TOPIC         a *_TOPIC constant, or a kafka topic literal (`topic: "a.b.v1"`, `topics: [...]`,
 //                         `original_topic: "..."`) in apps|packages|domains/**/src is not a topic of events.json; the
 //                         DLQ topics are derived from events.json (`<topic>.dlq` / the declared dlq field)
-//   UNLISTED_HTTP_ENV     process.env.*_API_URL / *_BASE_URL in apps|packages|domains/**/src is not in http-allowlist.json
+//   UNLISTED_HTTP_ENV     (D-P4-5) a *_URL environment read in apps|packages|domains/**/src (outside tests, mocks and
+//                         fixtures) is not an http-allowlist.json entry whose used_by lists the reading file, or a
+//                         directory prefix ending in "/" that contains it. Read forms: process.env.X, env.X,
+//                         process.env["X"], env["X"], destructuring from process.env / env, and config helpers such as
+//                         optUrl(env, "X") / need("X") (HTTP_ENV_HELPERS). Not HTTP egress, so excluded: *DATABASE_URL,
+//                         *JWKS_URL, *REDIS_URL, VITE_* (browser bundles) and PLATFORM_LOGIN_URL (a browser redirect).
+//   ALLOWLIST_STALE       an allowlist used_by entry no longer matches any file that reads that entry's env
 //   ALLOWLIST_EXPIRED     an allowlist entry's expires_in_phase <= the allowlist's current_phase (the exemption ran out)
 //   LOCK_STALE            sha256 of services.json, events.json, conformance.json or http-allowlist.json differs from
 //                         catalogue.lock.json, or the lock lists a different file set: bump catalogue_version and re-lock
@@ -32,7 +38,7 @@ export const CAT = "packages/api-integrations/src/platform-catalogue";
 export const LOCK_PATH = `${CAT}/catalogue.lock.json`;
 export const ALLOWLIST_PATH = `${CAT}/http-allowlist.json`;
 export const LOCKED_FILES = ["conformance.json", "events.json", "http-allowlist.json", "services.json"];
-export const REASONS = ["ALLOWLIST_EXPIRED", "LOCK_NO_BUMP", "LOCK_STALE", "UNKNOWN_TOPIC", "UNLISTED_HTTP_ENV", "UNREGISTERED_BACKEND"];
+export const REASONS = ["ALLOWLIST_EXPIRED", "ALLOWLIST_STALE", "LOCK_NO_BUMP", "LOCK_STALE", "UNKNOWN_TOPIC", "UNLISTED_HTTP_ENV", "UNREGISTERED_BACKEND"];
 const SCAN_TOPS = ["apps", "packages", "domains"];
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".git", ".turbo", ".next", "out"]);
 const SRC_EXT = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
@@ -100,15 +106,31 @@ const TOPIC_KEY = /\b(?:topic|original_topic)\s*:\s*(['"`])([^'"`\n]*)\1/g;
 const TOPICS_ARRAY = /\btopics\s*:\s*\[([^\]]*)\]/g;
 const STRING_LIT = /(['"`])([^'"`\n]*)\1/g;
 const KAFKA_LIKE = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/; // dotted lowercase: a kafka topic name, not prose
-const ENV_ACCESS = /process\.env(?:\.([A-Za-z0-9_]+)|\[\s*['"`]([A-Za-z0-9_]+)['"`]\s*\])/g;
-const ENV_DESTRUCT = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*process\.env\b/g;
-const HTTP_ENV = /_(?:API|BASE)_URL$/;
+// D-P4-5 URL env reads. `env` covers process.env and any `env` parameter or alias (config(env = process.env)).
+const ENV_ACCESS = /\benv\??\.([A-Za-z_][A-Za-z0-9_]*)|\benv(?:\?\.)?\[\s*(['"`])([A-Za-z_][A-Za-z0-9_]*)\2\s*\]/g;
+const ENV_DESTRUCT = /\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:process\.)?env\b/g;
+// Config helpers that read an env var by name: helper("X") or helper(env, "X") (first argument any identifier path).
+export const HTTP_ENV_HELPERS = [
+  "optUrl", "reqUrl", "needUrl", "envUrl", "urlEnv",
+  "need", "opt", "req", "optional", "required", "requireEnv", "mustEnv", "readEnv", "getEnv", "envOr", "envVar",
+];
+const ENV_HELPER = new RegExp(`\\b(${HTTP_ENV_HELPERS.join("|")})\\s*\\(\\s*(?:[A-Za-z_$][\\w$.]*\\s*,\\s*)?(['"\`])([A-Za-z_][A-Za-z0-9_]*)\\2`, "g");
+const URL_ENV = /^[A-Z][A-Z0-9_]*_URL$/;
+/** D-P4-5: an env name that is HTTP egress (a *_URL that is not a database, JWKS, Redis, browser-bundle or login-redirect URL). */
+export const isHttpEnv = (name) =>
+  URL_ENV.test(name) && !/DATABASE_URL$/.test(name) && !/JWKS_URL$/.test(name) && !/REDIS_URL$/.test(name) && !/^VITE_/.test(name) && name !== "PLATFORM_LOGIN_URL";
+// Tests, mocks and fixtures under src/ stub env freely; they are not runtime egress.
+const NOT_RUNTIME_DIR = /(?:^|\/)(?:__tests__|__mocks__|__fixtures__|fixtures)\//;
+const NOT_RUNTIME_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
+export const isRuntimeSource = (rel) => !NOT_RUNTIME_DIR.test(rel) && !NOT_RUNTIME_FILE.test(rel);
+/** used_by match: an exact file path, or a directory prefix ending in "/" that contains the file. */
+export const usedByCovers = (usedBy, rel) => (usedBy.endsWith("/") ? rel.startsWith(usedBy) : rel === usedBy);
 // Allowlist kinds. external: egress outside the platform. service-to-service: temporary event-first exemption (expires).
 // Amendment 1.3.0 (ADR-006 Phase 4): delegated-command = a user's command executed one hop on the user's behalf with an
 // on-behalf-of token (ADR D5 note); identity = calls to the token issuer; intra-domain = a service's own sidecar.
 export const ALLOWLIST_KINDS = ["external", "service-to-service", "delegated-command", "identity", "intra-domain"];
 
-/** Topic literals and *_API_URL / *_BASE_URL env reads in one file's text. */
+/** Topic literals and HTTP *_URL env reads (D-P4-5) in one file's text. */
 export function scanText(text) {
   const topics = [];
   const envs = [];
@@ -126,15 +148,19 @@ export function scanText(text) {
     }
   }
   for (ENV_ACCESS.lastIndex = 0; (m = ENV_ACCESS.exec(text)); ) {
-    const name = m[1] ?? m[2];
-    if (HTTP_ENV.test(name)) envs.push({ name, line: lineOf(text, m.index) });
+    const name = m[1] ?? m[3];
+    if (isHttpEnv(name)) envs.push({ name, line: lineOf(text, m.index), via: m[1] ? `env.${name}` : `env["${name}"]` });
   }
   for (ENV_DESTRUCT.lastIndex = 0; (m = ENV_DESTRUCT.exec(text)); ) {
     for (const part of m[1].split(",")) {
       const name = part.split(/[:=]/)[0].trim();
-      if (HTTP_ENV.test(name)) envs.push({ name, line: lineOf(text, m.index) });
+      if (isHttpEnv(name)) envs.push({ name, line: lineOf(text, m.index), via: `{ ${name} } = env` });
     }
   }
+  for (ENV_HELPER.lastIndex = 0; (m = ENV_HELPER.exec(text)); ) {
+    if (isHttpEnv(m[3])) envs.push({ name: m[3], line: lineOf(text, m.index), via: `${m[1]}("${m[3]}")` });
+  }
+  envs.sort((a, b) => a.line - b.line || a.name.localeCompare(b.name));
   return { topics, envs };
 }
 
@@ -152,6 +178,9 @@ function loadCatalogue(root) {
     }
     if (e.kind === "delegated-command" && !(typeof e.guard === "string" && e.guard.length >= 10)) {
       throw new InputError(`${ALLOWLIST_PATH}: delegated-command entry ${e.env} needs a guard (on-behalf-of token, one hop, timeout)`);
+    }
+    if (!Array.isArray(e.used_by) || e.used_by.length === 0 || !e.used_by.every((u) => typeof u === "string" && u.length > 0)) {
+      throw new InputError(`${ALLOWLIST_PATH}: entry ${e.env} needs used_by[] (reading files, or directory prefixes ending in "/")`);
     }
     if (e.kind === "service-to-service" && !Number.isInteger(e.expires_in_phase)) {
       throw new InputError(`${ALLOWLIST_PATH}: service-to-service entry ${e.env} needs integer expires_in_phase`);
@@ -214,15 +243,35 @@ export function checkTree(root) {
   const files = sourceFiles(root);
   let topicRefs = 0;
   let envRefs = 0;
+  const readers = new Map(); // env name -> Set(reading file)
   for (const rel of files) {
     const { topics, envs } = scanText(readFileSync(path.join(root, rel), "utf8"));
     topicRefs += topics.length;
-    envRefs += envs.length;
     for (const t of topics) {
       if (!known.has(t.value)) problems.push({ code: "UNKNOWN_TOPIC", where: `${rel}:${t.line}`, detail: `${t.via} "${t.value}" is not a topic (or derived DLQ) in ${CAT}/events.json` });
     }
+    if (!isRuntimeSource(rel)) continue;
+    envRefs += envs.length;
     for (const e of envs) {
-      if (!allowed.has(e.name)) problems.push({ code: "UNLISTED_HTTP_ENV", where: `${rel}:${e.line}`, detail: `process.env.${e.name} is not in ${ALLOWLIST_PATH}` });
+      if (!readers.has(e.name)) readers.set(e.name, new Set());
+      readers.get(e.name).add(rel);
+      const entry = allowed.get(e.name);
+      if (!entry) {
+        problems.push({ code: "UNLISTED_HTTP_ENV", where: `${rel}:${e.line}`, detail: `${e.via}: ${e.name} is not in ${ALLOWLIST_PATH}` });
+      } else if (!entry.used_by.some((u) => usedByCovers(u, rel))) {
+        problems.push({
+          code: "UNLISTED_HTTP_ENV",
+          where: `${rel}:${e.line}`,
+          detail: `${e.via}: ${e.name} (${entry.kind}) may only be read by its used_by [${entry.used_by.join(", ")}] in ${ALLOWLIST_PATH}; move the read there`,
+        });
+      }
+    }
+  }
+  for (const e of allowlist.entries) {
+    for (const u of e.used_by) {
+      if (![...(readers.get(e.env) ?? [])].some((rel) => usedByCovers(u, rel))) {
+        problems.push({ code: "ALLOWLIST_STALE", where: ALLOWLIST_PATH, detail: `${e.env} used_by ${u} no longer reads ${e.env}; drop it in a catalogue amendment` });
+      }
     }
   }
   for (const e of allowlist.entries) {
@@ -278,7 +327,7 @@ function main() {
     }
     console.log(
       `check-platform-catalogue: OK — ${stats.backends} backend dirs registered; ${stats.topicRefs} topic refs in ${stats.files} source files match ${stats.topics} catalogue topics; ` +
-        `${stats.envRefs} HTTP env reads allowlisted (${stats.allowlisted} entries); lock matches ${LOCKED_FILES.length} files`,
+        `${stats.envRefs} HTTP *_URL env reads allowlisted with matching used_by (${stats.allowlisted} entries); lock matches ${LOCKED_FILES.length} files`,
     );
     return 0;
   } catch (e) {

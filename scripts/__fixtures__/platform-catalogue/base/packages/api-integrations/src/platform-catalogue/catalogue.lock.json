@@ -3,7 +3,7 @@
   "files": {
     "conformance.json": "dcd5fc62000aae74cf76afe939781ec04a372d7920655624a56e3206ddde338e",
     "events.json": "e0503c8f9309d28dbfa851cdc55f77ac312f2edc01abbc32a5ed92c36ec7f057",
-    "http-allowlist.json": "9d095262bee27d6cb38c30a63cd31ccc4247dee8c35a98ad5a6945fba5968f31",
+    "http-allowlist.json": "2d01bca7cb42823df51bd46f4621dfd196d54286e33a3c3effd83350f4b9be24",
     "services.json": "e67c4271b9023572756af5d7331e1becd5da6012a5361dd34ebc55a68a48ccab"
   }
 }
