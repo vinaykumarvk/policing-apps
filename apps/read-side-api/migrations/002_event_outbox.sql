@@ -1,0 +1,4 @@
+-- read_side.event_outbox + read_side.event_consumed (ADR-006 D-P4-1, D-P5-4). The marker below is replaced by
+-- outboxDdl('read_side') from @puda/api-core when the migration runs (src/migration-manifest.ts), so the table
+-- definition exists in exactly one place.
+-- @outbox-ddl read_side

@@ -254,6 +254,11 @@ jobs:
       - name: ADR-006 conformance enforce (entity-registry)
         run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-SCOPE,CF-HEALTH,CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB --services entity-registry
 
+      # ADR-006 P5-04 (D-P5-4): the read side (apps/read-side-api hosts read-models and search) — platform tokens, scope
+      # filtered in SQL, chassis health, the platform envelope, audit.event.v1 for every read and its own database only.
+      - name: ADR-006 conformance enforce (read-models, search)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-SCOPE,CF-HEALTH,CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB --services read-models,search
+
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
 

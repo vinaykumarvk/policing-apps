@@ -1,0 +1,29 @@
+{
+  "name": "@puda/read-side-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read side (ADR-006 Phase 5, deployable read-side; catalogue services read-models and search): builds Case360 v2 and a scope-filtered search index purely from cctns.fir.v1, forensic.finding.v1, entity.observed.v1, entity.resolved.v1 and entity.linked.v1, and audits every read as audit.event.v1.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts --dev"
+  },
+  "dependencies": {
+    "@policing-platform/authz": "^0.1.0",
+    "@puda/api-core": "^0.1.0",
+    "fastify": "^5.7.4",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.10.9",
+    "kafkajs": "^2.2.4",
+    "tsx": "^4.7.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.0"
+  }
+}

@@ -10,7 +10,6 @@ import { createPgIdentityStore } from "./auth/pg-identity-store";
 import { createPgPostingStore } from "./auth/pg-posting-store";
 import { createPgAppRoleStore } from "./auth/app-role-store";
 import { createPgSessionStore } from "./auth/session-store";
-import { createCaseProjectionService } from "./services/case-projection";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 import { disabledRelay, startOutboxRelay, type PlatformRelay } from "./events/event-relay";
 import { handleOutboxSweep } from "./events/outbox-sweep";
@@ -76,7 +75,6 @@ const projectionTtlSeconds = Number(process.env.PLATFORM_PROJECTION_TTL_SECONDS 
 const projectionOverrides =
   Number.isFinite(projectionTtlSeconds) && projectionTtlSeconds > 0
     ? {
-        caseProjectionService: createCaseProjectionService({ projectionTtlSeconds }),
         evidenceProjectionService: createEvidenceProjectionService({ projectionTtlSeconds }),
       }
     : {};

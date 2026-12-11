@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import claimFixtures from "../../../../docs/spec/auth-claim-fixtures.json";
-import casesFixture from "../../../../fixtures/platform/cases.json";
 import denialsFixture from "../../../../fixtures/platform/denials.json";
 import evidenceFixture from "../../../../fixtures/platform/evidence.json";
 import usersFixture from "../../../../fixtures/platform/users.json";
 import { type AbacOptions, type AbacRequest, evaluateAbac } from "../../../../packages/authz/src/abac";
 import type { PlatformClaims } from "../../../../packages/authz/src/claims";
+import { PILOT_CASE_CONTEXTS } from "../services/evidence-case-context";
 
 interface ClaimFixture {
   id: string;
@@ -26,18 +26,6 @@ interface UsersFixture extends FixtureHeader {
     claim_persona_id: string;
     user_id: string;
     pilot_flows: string[];
-  }>;
-}
-
-interface CasesFixture extends FixtureHeader {
-  cases: Array<{
-    case_id: string;
-    source_system: string;
-    source_version: string;
-    projection_version: string;
-    default_redaction_decision: {
-      storage_uri_exposed: boolean;
-    };
   }>;
 }
 
@@ -76,7 +64,6 @@ type JsonObject = Record<string, unknown>;
 
 const typedClaimFixtures = claimFixtures as AuthClaimFixtures;
 const typedUsers = usersFixture as UsersFixture;
-const typedCases = casesFixture as CasesFixture;
 const typedEvidence = evidenceFixture as EvidenceFixture;
 const typedDecisions = denialsFixture as DecisionFixture;
 
@@ -115,17 +102,15 @@ function isRecord(value: unknown): value is JsonObject {
 
 describe("platform API pilot fixture contract", () => {
   it("loads only versioned synthetic fixture documents", () => {
-    [typedUsers, typedCases, typedEvidence, typedDecisions].forEach((fixture) => {
+    [typedUsers, typedEvidence, typedDecisions].forEach((fixture) => {
       expect(fixture.schema_version).toMatch(/^platform\./);
       expect(fixture.synthetic_data).toBe(true);
     });
   });
 
+  // ADR-006 P5-04 removed fixtures/platform/cases.json with the fixture Case360; the evidence projection's pilot case
+  // context (services/evidence-case-context.ts) now carries the case ids the evidence fixture must stay within.
   it("keeps fixture scope bounded to DOPAMS and IQW pilot projections per state", () => {
-    expect([...new Set(typedCases.cases.map((entry) => entry.source_system))].sort()).toEqual([
-      "dopams",
-      "iqw",
-    ]);
     const expectedCaseIds = [
       "CASE-DOPAMS-001",
       "CASE-DOPAMS-KL-001",
@@ -134,21 +119,18 @@ describe("platform API pilot fixture contract", () => {
       "CASE-IQW-KL-001",
       "CASE-IQW-TG-001",
     ];
-    expect(typedCases.cases.map((entry) => entry.case_id).sort()).toEqual(expectedCaseIds);
+    expect(PILOT_CASE_CONTEXTS.map((entry) => entry.case_id).sort()).toEqual(expectedCaseIds);
     expect(typedEvidence.evidence.map((entry) => entry.case_id).sort()).toEqual(expectedCaseIds);
     expect(typedUsers.personas.flatMap((entry) => entry.pilot_flows)).toEqual(
       expect.arrayContaining(["allow_dopams_case_read", "allow_iqw_case_redacted"]),
     );
   });
 
-  it("does not expose storage locations in case or evidence fixtures", () => {
-    typedCases.cases.forEach((entry) => {
-      expect(entry.default_redaction_decision.storage_uri_exposed).toBe(false);
-    });
+  it("does not expose storage locations in evidence fixtures", () => {
     typedEvidence.evidence.forEach((entry) => {
       expect(entry.storage_uri_present).toBe(false);
     });
-    expect(JSON.stringify([typedCases, typedEvidence])).not.toContain("://");
+    expect(JSON.stringify([PILOT_CASE_CONTEXTS, typedEvidence])).not.toContain("://");
   });
 
   it("maps each platform decision scenario to ABAC inputs and expected evidence", () => {
