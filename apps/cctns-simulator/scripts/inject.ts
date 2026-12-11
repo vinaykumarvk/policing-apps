@@ -2,8 +2,9 @@
  * Live injector (LLD FR-002 §5.13; used by FR-009 tests and NFR-2).
  *   inject.ts --count <n> --per-minute <r> [--update-ratio 0.2] [--rollback-ratio 0.05] [--seed 7]
  * Connects as CCTNS_SIM_DATABASE_URL (cctns_writer, triggers active). Each tick is one transaction:
- *  - insert: a new FIR (ids from sequences, today's IST date-time, background rules, one new accused person, crime
- *    details, section) — every child insert bumps the FIR version (D-9);
+ *  - insert: a new FIR (ids from sequences, today's IST date-time, background rules, one new accused person with a
+ *    synthetic valid mobile number — ADR-006 P5-06 — crime details, section) — every child insert bumps the FIR
+ *    version (D-9);
  *  - update (--update-ratio): a random UI FIR -> CS plus a t_final_report;
  *  - rollback (--rollback-ratio): the insert, then ROLLBACK; prints `ROLLED_BACK <fir_reg_num>`.
  * Prints `COMMITTED <fir_id> <record_version>` for every committed change.
@@ -69,13 +70,15 @@ async function insertFir(c: pg.Client, rng: Rng): Promise<{ firId: number; regNu
   );
   const g2 = rng.pick(m.names.male);
   const h2 = rng.pick(m.names.house);
-  const acc = await c.query("INSERT INTO cctns.t_person (name_en, name_te, gender_cd, age_yrs, dist_cd) VALUES ($1, $2, 'M', $3, $4) RETURNING person_id", [
-    `${h2[0]} ${g2[0]}`,
-    `${h2[1]} ${g2[1]}`,
-    rng.int(18, 65),
-    st.dist_cd,
-  ]);
+  const accAge = rng.int(18, 65);
   const mo = rng.pick(m.mo[leaf.crime_head_cd]);
+  // ADR-006 P5-06 (D-P5-6): the accused gets a synthetic mobile number that normalizes (10 digits starting 6-9), so the
+  // entity journey can match it across domains. Drawn after every earlier draw, so the rest of a seeded run is unchanged.
+  const accMobile = String(rng.int(6, 9)) + String(rng.int(0, 999999999)).padStart(9, "0");
+  const acc = await c.query(
+    "INSERT INTO cctns.t_person (name_en, name_te, gender_cd, age_yrs, dist_cd, mobile_no) VALUES ($1, $2, 'M', $3, $4, $5) RETURNING person_id",
+    [`${h2[0]} ${g2[0]}`, `${h2[1]} ${g2[1]}`, accAge, st.dist_cd, accMobile],
+  );
   await c.query(
     `INSERT INTO cctns.t_fir_registration (fir_id, fir_reg_num, ps_cd, fir_reg_dt, info_receipt_dt, occ_place_text, occ_geo_prec_cd, complainant_id, brief_facts, fir_status_cd)
      VALUES ($1, $2, $3, $4::timestamp, $4::timestamp, $5, 'S', $6, $7, 'UI')`,

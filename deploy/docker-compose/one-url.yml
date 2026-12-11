@@ -30,6 +30,16 @@
 # its token secret and the two OAuth clients (case-fir, kavach-worker) are generated per run by one-url-up.sh.
 # case-fir-api (database case_fir) is the single CCTNS ingestion point; kavach-worker consumes cctns.fir.v1 into
 # analytics.fir_event. deploy/docker-compose/one-url-fir-inject.sh <count> commits FIR changes in the simulator.
+#
+# ADR-006 Phase 5 (P5-06, D-P5-6): the Person & Entity Registry and the read side. entity-registry-api (database
+# entity_registry) consumes entity.observed.v1 and publishes entity.resolved.v1 / entity.linked.v1; read-side-api
+# (database read_side, audience read-models) builds Case360 and Search from cctns.fir.v1, forensic.finding.v1 and the
+# entity topics. Both verify platform access tokens against platform-api's JWKS like the domain APIs (hence
+# NODE_ENV=development: an http JWKS URL is accepted only outside production) and the edge routes /api/entity-registry/
+# and /api/read-models/ to them. Each also publishes a loopback host port (picked per run by one-url-up.sh, printed as
+# ENTITY_REGISTRY_URL / READ_MODELS_URL). The three producers (case-fir-api, dopams-api, social-media-api), and only
+# they, get the per-run fingerprint key (D-P5-1, R-P5-2); the registry and the read side never see it. case-fir's
+# simulator client carries cctns.person.identifiers.read (registered in one-url-up.sh).
 name: policing-one-url
 
 x-domain-api-env: &domain-api-env
@@ -47,6 +57,27 @@ x-events: &events
   EVENT_TRANSPORT: kafka
   KAFKA_BROKERS: kafka:19092
   OUTBOX_RELAY_INTERVAL_MS: "2000"
+
+# D-P5-6: the per-run entity fingerprint key, for the three producers only (case-fir, dopams, social-media)
+x-fingerprint: &fingerprint
+  ENTITY_FINGERPRINT_KEY: ${ONE_URL_ENTITY_FINGERPRINT_KEY:-}
+  ENTITY_FINGERPRINT_KEY_ID: ${ONE_URL_ENTITY_FINGERPRINT_KEY_ID:-}
+
+# D-P5-6: the two Phase 5 services (no PII key, no fingerprint key)
+x-entity-svc-env: &entity-svc-env
+  NODE_ENV: development
+  PORT: "8080"
+  DATABASE_SSL: "false"
+  ALLOWED_ORIGINS: ${ONE_URL_EDGE_ORIGIN:-}
+  PLATFORM_LOGIN_URL: ${ONE_URL_EDGE_ORIGIN:-}/
+  PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+
+x-node-ready: &node-ready
+  test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+  interval: 5s
+  timeout: 5s
+  retries: 60
+  start_period: 20s
 
 # CCTNS simulator endpoint (case-fir poller, kavach worker FIR detail reads)
 x-cctns-client: &cctns-client
@@ -111,7 +142,7 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.dopams-api}
     image: policing-one-url/dopams-api:local
     environment:
-      <<: [*domain-api-env, *events]
+      <<: [*domain-api-env, *events, *fingerprint]
       DOPAMS_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/dopams
     depends_on:
       postgres: {condition: service_healthy}
@@ -139,7 +170,7 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.social-media-api}
     image: policing-one-url/social-media-api:local
     environment:
-      <<: [*domain-api-env, *events]
+      <<: [*domain-api-env, *events, *fingerprint]
       SM_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/social_media
     depends_on:
       postgres: {condition: service_healthy}
@@ -264,7 +295,7 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.case-fir-api}
     image: policing-one-url/case-fir-api:local
     environment:
-      <<: [*events, *cctns-client]
+      <<: [*events, *cctns-client, *fingerprint]
       NODE_ENV: development
       PORT: "8080"
       DATABASE_SSL: "false"
@@ -315,6 +346,38 @@ services:
       <<: *api-health
     networks: [one-url]
 
+  # ---- ADR-006 Phase 5 (D-P5-6): Person & Entity Registry and the read side ---------------------------------------
+  # Both images migrate first (api-core driver), then serve; the Kafka runner consumes in process (EVENT_TRANSPORT=kafka).
+  entity-registry-api:
+    build: {context: ../.., dockerfile: Dockerfile.entity-registry-api}
+    image: policing-one-url/entity-registry-api:local
+    environment:
+      <<: [*entity-svc-env, *events]
+      ENTITY_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/entity_registry
+    ports:
+      - "127.0.0.1:${ONE_URL_ENTITY_REGISTRY_PORT:-18081}:8080"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      platform-api: {condition: service_healthy}
+    healthcheck: *node-ready
+    networks: [one-url]
+
+  read-side-api:
+    build: {context: ../.., dockerfile: Dockerfile.read-side-api}
+    image: policing-one-url/read-side-api:local
+    environment:
+      <<: [*entity-svc-env, *events]
+      READSIDE_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/read_side
+    ports:
+      - "127.0.0.1:${ONE_URL_READ_MODELS_PORT:-18082}:8080"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      platform-api: {condition: service_healthy}
+    healthcheck: *node-ready
+    networks: [one-url]
+
   # The edge (D-P2-1/D-P2-2): the production platform-web image, rendered from env at start.
   platform-web:
     build: {context: ../.., dockerfile: Dockerfile.platform-web}
@@ -332,6 +395,8 @@ services:
       SOCIAL_MEDIA_API_HOST: social-media-api:8080
       KAVACH_UI_HOST: kavach-ui:8080
       KAVACH_API_HOST: kavach-api:8086
+      ENTITY_REGISTRY_API_HOST: entity-registry-api:8080
+      READ_MODELS_API_HOST: read-side-api:8080
     depends_on:
       # nginx resolves every upstream name when it starts
       platform-api: {condition: service_healthy}
@@ -343,12 +408,15 @@ services:
       forensic-ui: {condition: service_healthy}
       social-media-ui: {condition: service_healthy}
       kavach-ui: {condition: service_healthy}
+      entity-registry-api: {condition: service_healthy}
+      read-side-api: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       <<: *ui-health
     networks: [one-url]
 
-  # TLS front (stands in for Cloud Run's HTTPS front end). The only service publishing a host port (loopback only).
+  # TLS front (stands in for Cloud Run's HTTPS front end): the browser's origin, on a loopback port (kafka,
+  # entity-registry-api and read-side-api also publish loopback ports, for operator tools and the oracle).
   one-url-tls:
     image: nginx:1.27-alpine
     ports:

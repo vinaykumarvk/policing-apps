@@ -15,6 +15,11 @@
 # stderr). The Phase 4 services (kafka, cctns-simulator, case-fir-api, kavach-worker) get their CCTNS token secret and
 # OAuth client secrets generated here as well. Inject FIR changes with one-url-fir-inject.sh <count>. Tear down with
 # deploy/docker-compose/one-url-down.sh.
+# ADR-006 Phase 5 (P5-06, D-P5-6): also starts entity-registry-api and read-side-api, generates one entity fingerprint
+# key per run (ENTITY_FINGERPRINT_KEY + ENTITY_FINGERPRINT_KEY_ID, given to case-fir-api, dopams-api and
+# social-media-api only; never printed, never written to disk), registers the simulator's case-fir client with
+# cctns.person.identifiers.read, and prints ENTITY_REGISTRY_URL=http://127.0.0.1:<port> and
+# READ_MODELS_URL=http://127.0.0.1:<port> before KAFKA_BROKERS=... and EDGE_URL=... (still the last line).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -61,11 +66,24 @@ ONE_URL_CCTNS_CLIENTS="$(node -e '
   const { scryptSync, randomBytes } = require("crypto");
   const h = (s) => { const salt = randomBytes(16); return `scrypt$16384$8$1$${salt.toString("base64")}$${scryptSync(s, salt, 32, { N: 16384, r: 8, p: 1 }).toString("base64")}`; };
   const all = ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"];
+  // D-P5-6: only the case-fir client may read unmasked person identifiers (entity observations of FIR accused)
   console.log(JSON.stringify([
-    { client_id: "case-fir", client_secret_hash: h(process.env.ONE_URL_CCTNS_CASE_FIR_SECRET), scopes: all },
+    { client_id: "case-fir", client_secret_hash: h(process.env.ONE_URL_CCTNS_CASE_FIR_SECRET), scopes: [...all, "cctns.person.identifiers.read"] },
     { client_id: "kavach-worker", client_secret_hash: h(process.env.ONE_URL_CCTNS_WORKER_SECRET), scopes: all },
   ]));')" || die "could not hash the CCTNS simulator client secrets"
 export ONE_URL_CCTNS_CLIENTS
+
+# ---- ADR-006 Phase 5 (P5-06, D-P5-6): fingerprint key and the registry / read-side host ports -------------------
+# One HMAC key per run (64 hex characters) with a per-run key id. one-url.yml passes it as ENTITY_FINGERPRINT_KEY /
+# ENTITY_FINGERPRINT_KEY_ID to case-fir-api, dopams-api and social-media-api only (R-P5-2). Never printed.
+ONE_URL_ENTITY_FINGERPRINT_KEY="$(openssl rand -hex 32)"
+ONE_URL_ENTITY_FINGERPRINT_KEY_ID="one-url-$(openssl rand -hex 4)"
+export ONE_URL_ENTITY_FINGERPRINT_KEY ONE_URL_ENTITY_FINGERPRINT_KEY_ID
+free_port() { node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
+ONE_URL_ENTITY_REGISTRY_PORT="$(free_port)" || die "could not pick a free port for entity-registry-api"
+ONE_URL_READ_MODELS_PORT="$(free_port)" || die "could not pick a free port for read-side-api"
+[ "$ONE_URL_ENTITY_REGISTRY_PORT" != "$ONE_URL_READ_MODELS_PORT" ] || ONE_URL_READ_MODELS_PORT="$(free_port)"
+export ONE_URL_ENTITY_REGISTRY_PORT ONE_URL_READ_MODELS_PORT
 
 # ---- TLS certificate (git-ignored deploy/tls/certs, SAN localhost) --------------------------------------------------
 if [ ! -s deploy/tls/certs/tls.crt ] || [ ! -s deploy/tls/certs/tls.key ] \
@@ -84,7 +102,7 @@ log "starting the stack and waiting for every service to be healthy"
 if ! dc up -d --wait --wait-timeout 1500 >&2; then
   log "the stack did not become healthy; service states and recent logs follow"
   dc ps -a >&2 || true
-  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api platform-web one-url-tls; do
+  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api entity-registry-api read-side-api platform-web one-url-tls; do
     echo "----- $s -----" >&2
     dc logs --no-color --tail 40 "$s" >&2 || true
   done
@@ -102,7 +120,7 @@ if ! dc up -d --wait --wait-timeout 1500 >&2; then
 fi
 
 # ---- the journey officer -------------------------------------------------------------------------------------------
-log "creating platform user $ONE_URL_USER with roles for dopams, forensic, social-media, kavach"
+log "creating platform user $ONE_URL_USER with roles for dopams, forensic, social-media, kavach, entity-registry, read-models and a state posting"
 dc exec -T -e ONE_URL_USER -e ONE_URL_PASSWORD platform-api node /app/one-url-seed-user.cjs >&2 \
   || die "seeding the platform user failed"
 
@@ -128,7 +146,18 @@ for m in dopams forensic social kavach; do
   code="$(curl -sk -o /dev/null -w '%{http_code}' "$ONE_URL_EDGE_ORIGIN/$m/")"
   [ "$code" = "200" ] || die "edge mount /$m/ answered $code"
 done
+# D-P5-5: the edge's registry and read-side routes are live (no token -> 401 from the service), and the host ports answer
+for a in entity-registry read-models; do
+  code="$(curl -sk -o /dev/null -w '%{http_code}' "$ONE_URL_EDGE_ORIGIN/api/$a/v1/candidates")"
+  [ "$code" = "401" ] || die "edge route /api/$a/ answered $code without a token (want 401)"
+done
+for p in "$ONE_URL_ENTITY_REGISTRY_PORT" "$ONE_URL_READ_MODELS_PORT"; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/health")"
+  [ "$code" = "200" ] || die "http://127.0.0.1:$p/health answered $code"
+done
 log "stack healthy"
-# D-P4-6: the broker's loopback listener, then the edge origin as the last line
+# D-P5-6: the registry and read-side host ports; D-P4-6: the broker's loopback listener; the edge origin last
+echo "ENTITY_REGISTRY_URL=http://127.0.0.1:$ONE_URL_ENTITY_REGISTRY_PORT"
+echo "READ_MODELS_URL=http://127.0.0.1:$ONE_URL_READ_MODELS_PORT"
 echo "KAFKA_BROKERS=127.0.0.1:$ONE_URL_KAFKA_PORT"
 echo "EDGE_URL=$ONE_URL_EDGE_ORIGIN"
