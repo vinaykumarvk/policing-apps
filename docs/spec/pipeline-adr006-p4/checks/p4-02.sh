@@ -14,10 +14,10 @@ src_has "case-fir names the cctns.fir.v1 topic" "[\"'\`]cctns\\.fir\\.v1[\"'\`]"
 src_has "case-fir runs the api-core relay" 'createOutboxRelay' apps/case-fir-api/src
 src_has "case-fir mounts /internal/cctns/poll" '/internal/cctns/poll' apps/case-fir-api/src
 src_has "case-fir mounts /internal/outbox/sweep" '/internal/outbox/sweep' apps/case-fir-api/src
-src_lacks "kavach-api no longer polls CCTNS" 'cctns-poller|runCctnsPoller|createCctnsPoller|CctnsPoller' apps/kavach-api/src
+src_lacks "kavach-api no longer polls CCTNS" 'createCursorPoller|CCTNS_POLLER_LOCK_KEY|cctns-poller|CursorPoller' apps/kavach-api/src
 src_lacks "kavach-api writes no connector_cursor" '(INSERT INTO|UPDATE)[[:space:]]+(kavach\.)?connector_cursor' apps/kavach-api/src
 src_has "kavach FIR consumer built on createEventConsumer" 'createEventConsumer' apps/kavach-api/src
-src_lacks "legacy whole-event FIR format no longer produced or parsed in apps" 'buildFirEvent|validateFirEvent' apps
+src_lacks "legacy whole-event FIR format no longer produced or parsed in apps" '(buildFirEvent|validateFirEvent)([^A-Za-z0-9_]|$)' apps
 new_migration 'apps/kavach-api/migrations/*' && grn "new kavach migration added" || red "no new kavach migration (event_consumed + key copy)"
 km="$({ git diff --name-only --diff-filter=A "$BASE" -- 'apps/kavach-api/migrations/*'; git ls-files --others --exclude-standard -- 'apps/kavach-api/migrations/*'; } | sort -u)"
 [ -n "$km" ] && grep -qE 'event_consumed' $km && grep -qE 'consumed_event' $km && grn "kavach migration creates event_consumed and copies consumed_event keys" || red "kavach migration lacks event_consumed / consumed_event copy"

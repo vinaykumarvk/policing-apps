@@ -281,7 +281,7 @@ async function journey() {
   if (fsch) {
     const fid = randomUUID(), cid = randomUUID(), eid = randomUUID();
     const env = { event_id: eid, event_key: `${fid}:1`, schema: "forensic.finding.v1", occurred_at: new Date().toISOString(), producer: "forensic",
-      correlation_id: randomBytes(16).toString("hex"), actor: { sub: "oracle", kind: "service" }, scope: { tenant: "ap-police", nodes: ["ps:PS0412"] },
+      correlation_id: randomBytes(16).toString("hex"), actor: { sub: "forensic", kind: "service" }, scope: { tenant: "ap-police", nodes: ["ps:PS0412"] },
       data_classification: "synthetic", data: { finding_id: fid, case_id: cid, finding_type: "oracle_probe", severity: "high", confidence: 0.9, state: "CONFIRMED", case_number: "ORACLE-1" } };
     const v = catalogue.validatePlatformEvent("forensic.finding.v1", env);
     check(v.ok, "oracle finding envelope is catalogue-valid", v.errors);

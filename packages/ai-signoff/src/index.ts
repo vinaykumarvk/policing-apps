@@ -84,6 +84,8 @@ export {
 export type {
   DomainAppId,
   DomainAuditTable,
+  DomainAuditEvents,
+  DomainAuditRow,
   DomainSignoff,
   DomainSignoffConfig,
   DelegationAuthFactories,

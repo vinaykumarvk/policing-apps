@@ -3,7 +3,8 @@
 // FR-004 §4.4 step 3 (query, documents, images/config, map/alerts/dashboards, ai-signoff, evaluation, recommendations).
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
-import { createApp, createLlmProvider, createPgRateLimitStore, logWarn, type AuditLogger, type AuthMiddleware, type LlmProvider, type NlQueryRouteDeps } from "@puda/api-core";
+import { createApp, createLlmProvider, createPgRateLimitStore, logWarn, registerOutboxSweepRoute, type AuditLogger, type AuthMiddleware, type LlmProvider, type NlQueryRouteDeps, type PushTokenVerifier, type SweepResult } from "@puda/api-core";
+import { sweepOutbox } from "./events/outbox-relay";
 import { createJwksResolver, type JwksResolver } from "@policing-platform/authz";
 import type { KavachConfig } from "./config";
 import { createKavachPool, createQueryPool } from "./db";
@@ -32,6 +33,7 @@ import { createKafka } from "@puda/api-integrations";
 import { analyticsClientFromEnv, type AnalyticsClient } from "./analytics/client";
 import { cctnsCrimeHeadSource, createCrimeHeadService, type CrimeHeadSource } from "./geo/crime-heads";
 import { consumerLag } from "./health/readiness";
+import { buildFirPushConsumer } from "./worker";
 import { registerMapRoutes } from "./routes/map.routes";
 import { registerKavachConfigRoutes } from "./routes/kavach-config.routes";
 import { registerAlertRuleRoutes } from "./routes/alert-rules.routes";
@@ -41,6 +43,8 @@ import { registerAnalyticsReadRoutes } from "./routes/analytics-read.routes";
 import { registerRecommendationRoutes } from "./routes/recommendations.routes";
 
 export interface KavachAppOverrides {
+  /** ADR-006 D-P4-4 POST /internal/outbox/sweep seams (audience default INTERNAL_OIDC_AUDIENCE, Google OIDC verifier, the relay) */
+  outboxSweep?: { audience?: string | null; verifyToken?: PushTokenVerifier; sweep?: () => Promise<SweepResult | null> };
   now?: () => Date;
   logger?: boolean;
   kavachPool?: Pool;
@@ -79,6 +83,8 @@ export interface KavachAppOverrides {
     crimeHeadSource?: CrimeHeadSource;
     consumerLag?: (() => Promise<{ consumerLagSeconds: number | null; dlqSize: number | null }>) | null;
   };
+  /** ADR-006 D-P4-2 push-route seams (env, OIDC verifier, DLQ transport, worker pool, alert hook); default process.env */
+  firPush?: Parameters<typeof buildFirPushConsumer>[1];
 }
 
 /** Decorated on the app as `app.kavach` (FR-012 reads `delegationStore`; tests read the pools). */
@@ -134,7 +140,8 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
   const jwks = overrides.jwks !== undefined ? overrides.jwks : jwksFromConfig(config);
   // D-P1-1: only platform access tokens for audience kavach (production without a JWKS refuses to start)
   const tokenAuth = createKavachTokenAuth({ jwks, now, nodeEnv: config.nodeEnv });
-  const audit = createAuditWriter((text, params) => kavachPool.query(text, params));
+  // ADR-006 D-P4-4: each audit row and its audit.event.v1 (kavach.event_outbox) in one transaction
+  const audit = createAuditWriter(kavachPool);
   const kavachQueryFn = (text: string, params?: unknown[]) => kavachPool.query(text, params);
 
   // FR-004 §4.4 steps 1-2: gateway, AST parser, live data dictionary (a failed first build fails closed, D-4.9)
@@ -266,6 +273,17 @@ export async function buildKavachApp(config: KavachConfig, overrides: KavachAppO
         await registerAnalyticsReadRoutes(instance, { pool: kavachPool, crimeHeads, now });
         // FR-014 (LLD §5, FR-004 §4.4 step 3 order: … recommendations): API-KAV-REC-001..004 over AN-005
         await registerRecommendationRoutes(instance, { pool: kavachPool, analytics: () => analytics, now });
+        // ADR-006 D-P4-2: EVENT_TRANSPORT=pubsub → cctns.fir.v1 arrives on the push route (worker database login)
+        const push = buildFirPushConsumer(instance, overrides.firPush ?? {});
+        if (push) instance.addHook("onClose", async () => push.close());
+        // ADR-006 D-P4-4: Cloud Scheduler outbox sweep (Google OIDC for INTERNAL_OIDC_AUDIENCE; public to the user-token hook)
+        const os = overrides.outboxSweep ?? {};
+        registerOutboxSweepRoute(instance, {
+          path: "/internal/outbox/sweep",
+          audience: os.audience !== undefined ? os.audience : process.env.INTERNAL_OIDC_AUDIENCE,
+          ...(os.verifyToken ? { verifyToken: os.verifyToken } : {}),
+          sweep: os.sweep ?? sweepOutbox,
+        });
       },
     },
     overrides.logger ?? true,

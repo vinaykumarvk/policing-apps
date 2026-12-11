@@ -80,7 +80,13 @@ async function main(): Promise<void> {
   if (!probe.ok && "fatal" in probe) fatal(probe.fatal);
   if (!probe.ok && "warning" in probe) console.warn(`[KAVACH] ${probe.warning}: retrieval is checked again on first use`);
   await app.listen({ host: "0.0.0.0", port: config.port });
-  installShutdown(() => app.close());
+  // ADR-006 D-P4-4: audit.event.v1 outbox relay (EVENT_TRANSPORT unset → disabled, logged once; the api still starts)
+  const { startOutboxRelay, stopOutboxRelay } = await import("./events/outbox-relay");
+  startOutboxRelay({ pool: app.kavach.kavachPool });
+  installShutdown(async () => {
+    await stopOutboxRelay();
+    await app.close();
+  });
 }
 
 main().catch((err) => fatal((err as Error).message));

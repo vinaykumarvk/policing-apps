@@ -18,21 +18,12 @@ import path from "node:path";
 import { Kafka, Partitioners, logLevel, type Producer } from "kafkajs";
 import pg, { Pool } from "pg";
 import { expect, inject } from "vitest";
-import {
-  CctnsConnector,
-  FIR_DLQ_TOPIC,
-  FIR_TOPIC,
-  FIR_TOPICS,
-  createCursorPoller,
-  createDeadLetterQueue,
-  createIdempotentProducer,
-  createKafka,
-  createRetryHandler,
-  type CursorPoller,
-} from "@puda/api-integrations";
+import { buildEnvelope, kafkaTransport, runKafkaConsumer, type EventTransport, type PlatformEventEnvelope } from "@puda/api-core";
+import { CctnsConnector, FIR_DLQ_TOPIC, FIR_TOPIC, FIR_TOPICS, createKafka, type CctnsChange } from "@puda/api-integrations";
 import { CONTAINER, REPO } from "../db-env";
 import { noopAlertHook, type AlertRuleHook } from "../../events/alert-hook";
-import { createFirConsumer } from "../../events/fir-consumer";
+import { createFirEventConsumer } from "../../events/fir-consumer";
+import { initGroupOffsets } from "../../worker";
 import { loadStationScope } from "../../../scripts/load-station-scope";
 
 export const HIERARCHY_FILE = path.join(REPO, "apps/cctns-simulator/data/ap-hierarchy.json");
@@ -159,7 +150,7 @@ export async function resetKavach(): Promise<void> {
   const u = kavachUrls();
   await q(
     u.admin,
-    "TRUNCATE analytics.fir_event, analytics.fir_accused_event, kavach.consumed_event, kavach.connector_cursor, connector_dead_letter, kavach.station_scope",
+    "TRUNCATE analytics.fir_event, analytics.fir_accused_event, kavach.consumed_event, kavach.event_consumed, kavach.station_scope",
   );
   const pool = new Pool({ connectionString: u.worker, max: 2 });
   try {
@@ -455,10 +446,91 @@ export async function maxChangeSeq(simApiUrl: string): Promise<bigint> {
   return BigInt(r[0].m);
 }
 
-// ───────────── in-process pipeline (poller + consumer as kavach_worker) ─────────────
+// ───────────── test upstream: what case-fir publishes (ADR-006 D-P4-2) ─────────────
+// kavach no longer polls CCTNS; case-fir (apps/case-fir-api, its own suite) is the producer of cctns.fir.v1. These
+// suites stand in for it with a minimal in-process upstream that reads the simulator's change feed and publishes the
+// same platform envelope (producer case-fir, event_key <fir_id>:<record_version>, Kafka key fir_id) straight to Kafka.
+
+/** The cctns.fir.v1 envelope case-fir publishes for one change (catalogue-validated by buildEnvelope). */
+export function firEnvelopeOf(change: Pick<CctnsChange, "fir_id" | "record_version" | "ps_cd" | "changed_at"> & Partial<CctnsChange>): PlatformEventEnvelope {
+  return buildEnvelope({
+    topic: FIR_TOPIC,
+    producer: "case-fir",
+    eventKey: `${change.fir_id}:${change.record_version}`,
+    data: {
+      fir_id: change.fir_id,
+      record_version: change.record_version,
+      change_seq: change.change_seq ?? 1,
+      change_type: change.change_type ?? (change.record_version > 1 ? "UPDATE" : "INSERT"),
+      fir_reg_num: change.fir_reg_num ?? null,
+      ps_cd: change.ps_cd,
+      changed_at: change.changed_at,
+      source: { connector: "cctns", mode: "simulator" },
+    },
+    actor: { sub: "case-fir", kind: "service" },
+    scope: { tenant: "ap-police", nodes: [`ps:${change.ps_cd}`] },
+    correlationId: randomBytes(16).toString("hex"),
+    dataClassification: "synthetic",
+    occurredAt: change.changed_at,
+  });
+}
+
+/** Kafka message of an envelope as case-fir's relay sends it (key = ordering key = fir_id). */
+export function firMessage(env: PlatformEventEnvelope, partition?: number): { key: string; value: string; partition?: number } {
+  const key = String((env.data as { fir_id: number }).fir_id);
+  return { key, value: JSON.stringify(env), ...(partition !== undefined ? { partition } : {}) };
+}
+
+export interface Upstream {
+  /** event_keys published so far */
+  published: string[];
+  stop(): Promise<void>;
+}
+
+/** Polls the simulator feed from `fromSeq` every `intervalMs` and publishes each change once (in-memory cursor). */
+export async function startUpstream(o: { sim: { baseUrl: string; clientId: string; clientSecret: string }; fromSeq: bigint; intervalMs?: number }): Promise<Upstream> {
+  const connector = new CctnsConnector({ baseUrl: o.sim.baseUrl, clientId: o.sim.clientId, clientSecret: o.sim.clientSecret, mode: "simulator" });
+  const transport: EventTransport = kafkaTransport({ brokers: kafkaBrokers().split(","), clientId: `kavach-test-upstream-${randomBytes(2).toString("hex")}`, retry: { retries: 2 } });
+  let cursor = o.fromSeq;
+  let stopped = false;
+  const published: string[] = [];
+  const loop = (async () => {
+    while (!stopped) {
+      try {
+        const page = await connector.listChanges(cursor, 200);
+        const envs = page.items.map((c) => firEnvelopeOf(c));
+        if (envs.length) {
+          await transport.publish(
+            FIR_TOPIC,
+            envs.map((e) => {
+              const key = String((e.data as { fir_id: number }).fir_id);
+              return { key, orderingKey: key, value: Buffer.from(JSON.stringify(e)), headers: { schema: FIR_TOPIC, producer: "case-fir", event_id: e.event_id } };
+            }),
+          );
+          published.push(...envs.map((e) => e.event_key));
+        }
+        cursor = BigInt(page.next_after);
+        if (page.has_more) continue;
+      } catch {
+        // broker or feed unavailable: the same page is retried next tick (nothing skipped)
+      }
+      await new Promise((r) => setTimeout(r, o.intervalMs ?? 500));
+    }
+  })();
+  return {
+    published,
+    async stop() {
+      stopped = true;
+      await loop;
+      await transport.close().catch(() => undefined);
+    },
+  };
+}
+
+// ───────────── in-process pipeline (upstream + the envelope consumer as kavach_worker) ─────────────
 
 export interface Pipeline {
-  poller: CursorPoller;
+  upstream: Upstream | null;
   logs: LogLine[];
   pool: Pool;
   connector: CctnsConnector;
@@ -468,49 +540,37 @@ export interface Pipeline {
 export async function startPipeline(o: {
   kafka: Kafka;
   sim: { baseUrl: string; clientId: string; clientSecret: string };
+  /** simulator database (the upstream starts at its current max change_seq) */
+  simApiUrl: string;
   groupId: string;
   intervalMs?: number;
   alertHook?: AlertRuleHook;
   consumer?: boolean;
-  poller?: boolean;
+  upstream?: boolean;
   retryDelay?: (i: number) => number;
-  mode?: "simulator" | "real";
 }): Promise<Pipeline> {
   const cap = capture();
   const pool = new Pool({ connectionString: kavachUrls().worker, max: 8 });
-  const connector = new CctnsConnector({ baseUrl: o.sim.baseUrl, clientId: o.sim.clientId, clientSecret: o.sim.clientSecret, mode: o.mode ?? "simulator" });
-  const producer = createIdempotentProducer(o.kafka);
-  const dlqProducer = o.kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
-  await producer.connect();
-  await dlqProducer.connect();
-  const poller = createCursorPoller({
-    connector,
-    producer,
-    pool,
-    deadLetter: createDeadLetterQueue({ queryFn: (t, p) => pool.query(t, p) }),
-    retry: createRetryHandler({ maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000, jitterFactor: 0.5 }),
-    intervalMs: o.intervalMs ?? 1000,
-    log: cap.log,
-  });
-  const consumer =
-    o.consumer === false
-      ? null
-      : createFirConsumer({ kafka: o.kafka, pool, connector, dlqProducer, alertHook: o.alertHook ?? noopAlertHook, log: cap.log, groupId: o.groupId, retryDelay: o.retryDelay, sessionTimeout: 10000 });
-  if (consumer) {
-    await consumer.start();
-    await waitFor(async () => consumer.joined(), 60_000, "consumer group join");
+  const connector = new CctnsConnector({ baseUrl: o.sim.baseUrl, clientId: o.sim.clientId, clientSecret: o.sim.clientSecret, mode: "simulator" });
+  const brokers = kafkaBrokers().split(",");
+  const dlq = kafkaTransport({ brokers, clientId: "kavach-test-dlq" });
+  let runner: { stop(): Promise<void> } | null = null;
+  if (o.consumer !== false) {
+    const consumer = createFirEventConsumer({ pool, connector, dlq, alertHook: o.alertHook ?? noopAlertHook, log: cap.log, ...(o.retryDelay ? { retryDelay: o.retryDelay } : {}) });
+    await initGroupOffsets(o.kafka, o.groupId);
+    runner = await runKafkaConsumer(consumer, { brokers, groupId: o.groupId, topics: [FIR_TOPIC], clientId: `kavach-test-${o.groupId}`, fromBeginning: false, logger: cap.log });
   }
-  if (o.poller !== false) await poller.start();
+  // the upstream (case-fir stand-in) starts at the feed's current end, so each suite sees only its own changes
+  const upstream = o.upstream === false ? null : await startUpstream({ sim: o.sim, fromSeq: await maxChangeSeq(o.simApiUrl), intervalMs: o.intervalMs ?? 500 });
   return {
-    poller,
+    upstream,
     logs: cap.lines,
     pool,
     connector,
     async stop() {
-      await poller.stop().catch(() => undefined);
-      if (consumer) await consumer.stop().catch(() => undefined);
-      await producer.disconnect().catch(() => undefined);
-      await dlqProducer.disconnect().catch(() => undefined);
+      await upstream?.stop().catch(() => undefined);
+      await runner?.stop().catch(() => undefined);
+      await dlq.close().catch(() => undefined);
       await pool.end().catch(() => undefined);
     },
   };
@@ -568,27 +628,22 @@ export function workerEnv(sim: { baseUrl: string; clientId: string; clientSecret
     CCTNS_SIM_BASE_URL: sim.baseUrl,
     CCTNS_SIM_CLIENT_ID: sim.clientId,
     CCTNS_SIM_CLIENT_SECRET: sim.clientSecret,
-    CCTNS_POLL_INTERVAL_MS: "1000",
     ...extra,
   };
 }
 
 // ───────────── SQL invariants (lld/FR-009-tests.md, must hold after every integration test) ─────────────
 
-export async function assertInvariants(simApiUrl: string): Promise<void> {
+// Invariants 5 and 7 (connector cursor / connector dead letters) moved to case-fir with the poller (ADR-006 D-P4-2;
+// apps/case-fir-api/src/__tests__/cctns-simulator.int.test.ts). Consumed keys live in kavach.event_consumed.
+export async function assertInvariants(_simApiUrl: string): Promise<void> {
   const u = kavachUrls().admin;
-  const maxSeq = await maxChangeSeq(simApiUrl);
   const one = async (sql: string, params: unknown[] = []) => Number((await q<{ n: string }>(u, sql, params))[0].n);
-  expect(await one(`SELECT count(*) AS n FROM analytics.fir_event e WHERE NOT EXISTS (SELECT 1 FROM kavach.consumed_event c WHERE split_part(c.event_key, ':', 1)::bigint = e.fir_id)`), "invariant 1").toBe(0);
+  expect(await one(`SELECT count(*) AS n FROM analytics.fir_event e WHERE NOT EXISTS (SELECT 1 FROM kavach.event_consumed c WHERE c.consumer = 'kavach-fir' AND split_part(c.event_key, ':', 1)::bigint = e.fir_id)`), "invariant 1").toBe(0);
   expect(await one(`SELECT count(*) AS n FROM analytics.fir_event WHERE (geo_precision = 'NONE') <> (geom IS NULL)`), "invariant 2").toBe(0);
   expect(await one(`SELECT count(*) AS n FROM analytics.fir_event e LEFT JOIN kavach.station_scope s ON s.ps_cd = e.ps_cd WHERE s.ps_cd IS NULL OR s.node_path <> e.node_path`), "invariant 3").toBe(0);
   expect(await one(`SELECT count(*) AS n FROM analytics.fir_event WHERE geom IS NOT NULL AND NOT (ST_Y(geom) BETWEEN 12.5 AND 19.5 AND ST_X(geom) BETWEEN 76.5 AND 85.0)`), "invariant 4").toBe(0);
-  expect(await one(`SELECT count(*) AS n FROM kavach.connector_cursor WHERE connector = 'cctns' AND (cursor_value !~ '^[0-9]+$' OR cursor_value::bigint > $1::bigint)`, [maxSeq.toString()]), "invariant 5").toBe(0);
-  expect(await one(`SELECT count(*) AS n FROM kavach.consumed_event WHERE event_key !~ '^[0-9]+:[0-9]+$' OR topic <> 'cctns.fir.v1'`), "invariant 6").toBe(0);
-  expect(
-    await one(`SELECT count(*) AS n FROM connector_dead_letter d, kavach.connector_cursor c WHERE c.connector = 'cctns' AND d.connector_name = 'cctns' AND d.external_id ~ '^[0-9]+$' AND d.external_id::bigint <= c.cursor_value::bigint`),
-    "invariant 7",
-  ).toBe(0);
+  expect(await one(`SELECT count(*) AS n FROM kavach.event_consumed WHERE event_key !~ '^[0-9]+:[0-9]+$' OR topic <> 'cctns.fir.v1' OR consumer <> 'kavach-fir'`), "invariant 6").toBe(0);
   expect(await one(`SELECT count(*) AS n FROM kavach.station_scope WHERE NOT (node_path <@ district_path)`), "invariant 8").toBe(0);
 }
 

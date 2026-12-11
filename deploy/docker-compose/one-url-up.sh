@@ -10,8 +10,11 @@
 # runs platform-api with PLATFORM_MFA_MODE=otp, PLATFORM_OTP_USERS=<that user>, PLATFORM_OTP_CODE=ONE_URL_OTP. Both
 # values come from the caller's environment only. Every other secret (DB password, session secret, Ed25519 signing key,
 # PII key) is generated for this run and lives only in this process's environment and the containers.
-# Waits until every service is healthy and the edge answers, then prints EDGE_URL=<https origin> as the last line of
-# stdout (everything else goes to stderr). Tear down with deploy/docker-compose/one-url-down.sh.
+# Waits until every service is healthy and the edge answers, then prints KAFKA_BROKERS=127.0.0.1:<port> (the broker's
+# loopback listener, ADR-006 P4-06) and EDGE_URL=<https origin> as the last line of stdout (everything else goes to
+# stderr). The Phase 4 services (kafka, cctns-simulator, case-fir-api, kavach-worker) get their CCTNS token secret and
+# OAuth client secrets generated here as well. Inject FIR changes with one-url-fir-inject.sh <count>. Tear down with
+# deploy/docker-compose/one-url-down.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -45,6 +48,25 @@ ONE_URL_SIGNING_KEY="$(node scripts/generate-platform-signing-key.mjs --kid one-
   || die "could not generate the platform signing key (npm ci at the repo root installs jose)"
 export ONE_URL_SIGNING_KEY
 
+# ---- ADR-006 Phase 4 (P4-06): Kafka host port, CCTNS simulator token secret and OAuth clients ----------------------
+# The simulator stores only scrypt hashes (CCTNS_SIM_CLIENTS); the plain client secrets go to case-fir-api and the
+# kavach worker through this process's environment. Nothing is written to disk.
+ONE_URL_KAFKA_PORT="$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')" \
+  || die "could not pick a free port for the Kafka host listener"
+export ONE_URL_KAFKA_PORT
+export ONE_URL_CCTNS_TOKEN_SECRET="$(openssl rand -hex 32)"
+export ONE_URL_CCTNS_CASE_FIR_SECRET="$(openssl rand -hex 32)"
+export ONE_URL_CCTNS_WORKER_SECRET="$(openssl rand -hex 32)"
+ONE_URL_CCTNS_CLIENTS="$(node -e '
+  const { scryptSync, randomBytes } = require("crypto");
+  const h = (s) => { const salt = randomBytes(16); return `scrypt$16384$8$1$${salt.toString("base64")}$${scryptSync(s, salt, 32, { N: 16384, r: 8, p: 1 }).toString("base64")}`; };
+  const all = ["cctns.fir.read", "cctns.person.read", "cctns.changes.read"];
+  console.log(JSON.stringify([
+    { client_id: "case-fir", client_secret_hash: h(process.env.ONE_URL_CCTNS_CASE_FIR_SECRET), scopes: all },
+    { client_id: "kavach-worker", client_secret_hash: h(process.env.ONE_URL_CCTNS_WORKER_SECRET), scopes: all },
+  ]));')" || die "could not hash the CCTNS simulator client secrets"
+export ONE_URL_CCTNS_CLIENTS
+
 # ---- TLS certificate (git-ignored deploy/tls/certs, SAN localhost) --------------------------------------------------
 if [ ! -s deploy/tls/certs/tls.crt ] || [ ! -s deploy/tls/certs/tls.key ] \
    || ! openssl x509 -checkend 86400 -noout -in deploy/tls/certs/tls.crt >/dev/null 2>&1; then
@@ -62,10 +84,20 @@ log "starting the stack and waiting for every service to be healthy"
 if ! dc up -d --wait --wait-timeout 1500 >&2; then
   log "the stack did not become healthy; service states and recent logs follow"
   dc ps -a >&2 || true
-  for s in postgres platform-api dopams-api forensic-api social-media-api kavach-api platform-web one-url-tls; do
+  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api platform-web one-url-tls; do
     echo "----- $s -----" >&2
     dc logs --no-color --tail 40 "$s" >&2 || true
   done
+  # last on stderr (callers often keep only the tail): the services that are not running healthy, with their last lines
+  bad="$(dc ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '!($2=="running" && ($3=="healthy" || $3==""))')"
+  if [ -n "$bad" ]; then
+    while read -r s st _; do
+      [ -n "$s" ] && [ "$st" != "created" ] || continue
+      echo "----- not healthy: $s (last lines) -----" >&2
+      dc logs --no-color --tail 6 "$s" 2>&1 | cut -c1-240 >&2 || true
+    done <<<"$bad"
+    log "not running healthy: $(printf '%s' "$bad" | tr '\n' ';')"
+  fi
   die "stack not healthy"
 fi
 
@@ -97,4 +129,6 @@ for m in dopams forensic social kavach; do
   [ "$code" = "200" ] || die "edge mount /$m/ answered $code"
 done
 log "stack healthy"
+# D-P4-6: the broker's loopback listener, then the edge origin as the last line
+echo "KAFKA_BROKERS=127.0.0.1:$ONE_URL_KAFKA_PORT"
 echo "EDGE_URL=$ONE_URL_EDGE_ORIGIN"

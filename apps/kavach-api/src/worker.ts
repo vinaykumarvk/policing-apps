@@ -1,87 +1,102 @@
-// kavach-api worker mode (KAVACH_MODE=worker; ADR-K10; LLD FR-009 §8). Runs the CCTNS connector (cursor poller →
-// cctns.fir.v1), the enrichment consumer (cctns.fir.v1 → analytics.fir_event) and the job registry, as the DML-only
-// login kavach_worker (KAVACH_WORKER_DATABASE_URL, else KAVACH_DATABASE_URL — CAV-B05). Serves only /health and
-// /ready on PORT (default 8087). The api mode never starts any of this (INT-CCTNS-CONNECTOR host_process).
-import { Partitioners, type Kafka, type Producer } from "kafkajs";
-import { assertSecurityConfigAtStartup, logError, logInfo, logWarn } from "@puda/api-core";
+// kavach-api worker mode (KAVACH_MODE=worker; ADR-K10; LLD FR-009 §8). Runs the enrichment consumer (cctns.fir.v1
+// platform envelope → analytics.fir_event; ADR-006 D-P4-2: case-fir is the single CCTNS ingestion point and publishes
+// the topic, kavach no longer polls CCTNS) and the job registry, as the DML-only login kavach_worker
+// (KAVACH_WORKER_DATABASE_URL, else KAVACH_DATABASE_URL — CAV-B05). Serves only /health and /ready on PORT (default
+// 8087). Runner: runKafkaConsumer (EVENT_TRANSPORT=kafka, the default when KAFKA_BROKERS is set); with
+// EVENT_TRANSPORT=pubsub the api mode receives the events on its push route instead (buildFirPushConsumer below).
+// The FIR detail is still read from the CCTNS API (CCTNS_SIM_BASE_URL; an external read).
+import type { FastifyInstance } from "fastify";
+import type { Kafka } from "kafkajs";
+import type { Pool } from "pg";
 import {
-  CctnsConnector,
-  createCursorPoller,
-  createDeadLetterQueue,
-  createIdempotentProducer,
-  createKafka,
-  createRetryHandler,
-  ensureTopics,
-  resolveConnectorMode,
-  type ConnectorMode,
-} from "@puda/api-integrations";
+  assertSecurityConfigAtStartup,
+  kafkaTransport,
+  logError,
+  logInfo,
+  logWarn,
+  registerPubSubPush,
+  runKafkaConsumer,
+  transportFromEnv,
+  type EventTransport,
+  type PushTokenVerifier,
+} from "@puda/api-core";
+import { CctnsConnector, FIR_TOPIC, createKafka, ensureTopics, resolveConnectorMode, type ConnectorMode } from "@puda/api-integrations";
 import type { KavachConfig } from "./config";
 import { createKavachPool } from "./db";
 import type { AlertRuleHook } from "./events/alert-hook";
 import { alertRuleHook } from "./alerts/rule-hook";
 import { alertAutoCloseDays } from "./alerts/auto-close-job";
-import { createFirConsumer } from "./events/fir-consumer";
-import { checkConnectorInProcess, checkDb, checkKafka, consumerLag } from "./health/readiness";
+import { FIR_PUSH_PATH, createFirEventConsumer, type Logger } from "./events/fir-consumer";
+import { checkDb, checkKafka, consumerLag, type CheckState } from "./health/readiness";
 import { createJobRegistry } from "./worker/job-registry";
 import { startHealthServer } from "./worker/health-server";
 import { WORKER_JOBS } from "./worker/jobs";
 import { evaluationRunTimeoutS } from "./evaluation/watchdog-job";
 
-export interface WorkerConfig {
-  kafkaBrokers: string;
-  kafkaClientId: string;
-  consumerGroup: string;
+export interface CctnsReadConfig {
   connectorMode: ConnectorMode;
   cctnsBaseUrl: string;
   cctnsClientId: string;
   cctnsClientSecret: string;
-  pollIntervalMs: number;
+}
+
+export interface WorkerConfig extends CctnsReadConfig {
+  kafkaBrokers: string;
+  kafkaClientId: string;
+  consumerGroup: string;
 }
 
 /**
- * LLD FR-009 §8 step 1. FATAL lines name the variable only. CONNECTOR_MODE_CCTNS=real is refused before any I/O
+ * CCTNS read access of the FIR consumer (detail fetch). CONNECTOR_MODE_CCTNS=real is refused before any I/O
  * (ENV-CONNECTOR_MODE_CCTNS, ERR-CONNECTOR_NOT_CONFIGURED, BR-G4): no real CCTNS endpoint/credentials exist in this
- * phase, and the worker never falls back to the simulator.
+ * phase, and kavach never falls back to the simulator. FATAL lines name the variable only.
  */
-export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+export function loadCctnsReadConfig(env: NodeJS.ProcessEnv = process.env, where = "worker mode"): CctnsReadConfig {
   const connectorMode = resolveConnectorMode("cctns", env);
   if (connectorMode === "real") {
     throw new Error("FATAL: CONNECTOR_NOT_CONFIGURED: CONNECTOR_MODE_CCTNS=real is not available in this phase (no real CCTNS endpoint is configured)");
   }
   const need = (name: string): string => {
     const v = env[name];
-    if (!v || !v.trim()) throw new Error(`FATAL: ${name} is required in worker mode`);
+    if (!v || !v.trim()) throw new Error(`FATAL: ${name} is required in ${where}`);
     return v.trim();
   };
-  alertAutoCloseDays(env); // FR-011 §9.5: ALERT_AUTO_CLOSE_DAYS 1..90 (FATAL names the variable)
-  const kafkaBrokers = need("KAFKA_BROKERS");
   const cctnsBaseUrl = need("CCTNS_SIM_BASE_URL");
   if (!/^https?:\/\/[^\s]+$/.test(cctnsBaseUrl)) throw new Error("FATAL: CCTNS_SIM_BASE_URL must be an http(s) URL");
   const cctnsClientId = need("CCTNS_SIM_CLIENT_ID");
   const cctnsClientSecret = need("CCTNS_SIM_CLIENT_SECRET");
   if (cctnsClientSecret.length < 32) throw new Error("FATAL: CCTNS_SIM_CLIENT_SECRET must be at least 32 characters");
-  evaluationRunTimeoutS(env); // FR-013 §6.3: FATAL naming EVALUATION_RUN_TIMEOUT_S when out of 300..86400
-  const rawInterval = env.CCTNS_POLL_INTERVAL_MS;
-  let pollIntervalMs = 5000;
-  if (rawInterval !== undefined && rawInterval !== "") {
-    if (!/^\d+$/.test(rawInterval.trim()) || Number(rawInterval) < 1000 || Number(rawInterval) > 60000) {
-      throw new Error("FATAL: CCTNS_POLL_INTERVAL_MS must be an integer 1000..60000");
-    }
-    pollIntervalMs = Number(rawInterval);
+  return { connectorMode, cctnsBaseUrl: cctnsBaseUrl.replace(/\/+$/, ""), cctnsClientId, cctnsClientSecret };
+}
+
+/** LLD FR-009 §8 step 1. FATAL lines name the variable only. */
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  const cctns = loadCctnsReadConfig(env);
+  const need = (name: string): string => {
+    const v = env[name];
+    if (!v || !v.trim()) throw new Error(`FATAL: ${name} is required in worker mode`);
+    return v.trim();
+  };
+  alertAutoCloseDays(env); // FR-011 §9.5: ALERT_AUTO_CLOSE_DAYS 1..90 (FATAL names the variable)
+  const transport = (env.EVENT_TRANSPORT ?? "").trim().toLowerCase();
+  if (transport !== "" && transport !== "kafka") {
+    throw new Error("FATAL: EVENT_TRANSPORT must be kafka in worker mode (with pubsub the api mode receives cctns.fir.v1 on its push route)");
   }
+  const kafkaBrokers = need("KAFKA_BROKERS");
+  evaluationRunTimeoutS(env); // FR-013 §6.3: FATAL naming EVALUATION_RUN_TIMEOUT_S when out of 300..86400
   return {
+    ...cctns,
     kafkaBrokers,
     kafkaClientId: env.KAFKA_CLIENT_ID || "kavach-api",
     consumerGroup: env.KAFKA_CONSUMER_GROUP || "kavach-enrichment",
-    connectorMode,
-    cctnsBaseUrl: cctnsBaseUrl.replace(/\/+$/, ""),
-    cctnsClientId,
-    cctnsClientSecret,
-    pollIntervalMs,
   };
 }
 
-const log = { info: logInfo, warn: logWarn, error: logError };
+const log: Logger = { info: logInfo, warn: logWarn, error: logError };
+
+function cctnsConnector(c: CctnsReadConfig): CctnsConnector {
+  return new CctnsConnector({ baseUrl: c.cctnsBaseUrl, clientId: c.cctnsClientId, clientSecret: c.cctnsClientSecret, mode: c.connectorMode });
+}
 
 async function untilOk(label: string, fn: () => Promise<unknown>, stopped: () => boolean): Promise<void> {
   for (let attempt = 0; !stopped(); attempt++) {
@@ -96,6 +111,62 @@ async function untilOk(label: string, fn: () => Promise<unknown>, stopped: () =>
   }
 }
 
+/**
+ * from_beginning: false made durable: a group without a committed offset on a partition starts at the current end of
+ * that partition. Recording that position before the runner joins closes the window in which a first-ever (or
+ * killed-before-first-commit) consumer would skip messages produced while it was joining.
+ */
+export async function initGroupOffsets(kafka: Kafka, groupId: string): Promise<void> {
+  const admin = kafka.admin();
+  await admin.connect();
+  try {
+    const committed = await admin.fetchOffsets({ groupId, topics: [FIR_TOPIC] });
+    const parts = committed.find((t) => t.topic === FIR_TOPIC)?.partitions ?? [];
+    const missing = parts.filter((p) => p.offset === "-1" || p.offset === "");
+    if (missing.length === 0) return;
+    const ends = await admin.fetchTopicOffsets(FIR_TOPIC);
+    const end = new Map(ends.map((e) => [e.partition, e.high]));
+    try {
+      await admin.setOffsets({ groupId, topic: FIR_TOPIC, partitions: missing.map((p) => ({ partition: p.partition, offset: end.get(p.partition) ?? "0" })) });
+    } catch {
+      // the group is active (another worker): its members commit; nothing to initialise
+    }
+  } finally {
+    await admin.disconnect().catch(() => undefined);
+  }
+}
+
+/**
+ * api mode with EVENT_TRANSPORT=pubsub (D-P4-2): mounts the cctns.fir.v1 push route on `app`, consuming with the
+ * worker database login (KAVACH_WORKER_DATABASE_URL, else KAVACH_DATABASE_URL), DLQ on the Pub/Sub transport and the
+ * push token checked against INTERNAL_OIDC_AUDIENCE. Returns null (nothing mounted) for any other transport.
+ */
+export function buildFirPushConsumer(
+  app: FastifyInstance,
+  opts: { env?: NodeJS.ProcessEnv; alertHook?: AlertRuleHook; verifyToken?: PushTokenVerifier; dlq?: EventTransport; pool?: Pool } = {},
+): { path: string; pool: Pool; close(): Promise<void> } | null {
+  const env = opts.env ?? process.env;
+  if ((env.EVENT_TRANSPORT ?? "").trim().toLowerCase() !== "pubsub") return null;
+  const audience = (env.INTERNAL_OIDC_AUDIENCE ?? "").trim();
+  if (!audience) throw new Error("FATAL: INTERNAL_OIDC_AUDIENCE is required when EVENT_TRANSPORT=pubsub");
+  const cctns = loadCctnsReadConfig(env, "api mode with EVENT_TRANSPORT=pubsub");
+  const url = env.KAVACH_WORKER_DATABASE_URL || env.KAVACH_DATABASE_URL || "";
+  if (!opts.pool && !url) throw new Error("FATAL: KAVACH_WORKER_DATABASE_URL is required when EVENT_TRANSPORT=pubsub");
+  const pool = opts.pool ?? createKavachPool(url, env);
+  const dlq = opts.dlq ?? transportFromEnv(env);
+  const consumer = createFirEventConsumer({ pool, connector: cctnsConnector(cctns), dlq, alertHook: opts.alertHook ?? alertRuleHook, log });
+  registerPubSubPush(app, consumer, { path: FIR_PUSH_PATH, audience, ...(opts.verifyToken ? { verifyToken: opts.verifyToken } : {}) });
+  logInfo("kavach cctns.fir.v1 push route registered", { path: FIR_PUSH_PATH, consumer: consumer.name });
+  return {
+    path: FIR_PUSH_PATH,
+    pool,
+    close: async () => {
+      if (!opts.dlq) await dlq.close().catch(() => undefined);
+      if (!opts.pool) await pool.end().catch(() => undefined);
+    },
+  };
+}
+
 export interface StartWorkerOptions {
   env?: NodeJS.ProcessEnv;
   /** FR-011 alert-rule hook (LLD FR-011 §9.1, D-10); default alertRuleHook (tests inject stubs) */
@@ -108,9 +179,8 @@ export interface WorkerHandle {
   close: () => Promise<void>;
   /** bound health-server port (PORT, or the ephemeral one) */
   port: number;
-  /** resolves when the connector, consumer and jobs are running (or start was abandoned by close) */
+  /** resolves when the consumer and jobs are running (or start was abandoned by close) */
   started: Promise<void>;
-  poller: ReturnType<typeof createCursorPoller>;
 }
 
 export async function startWorker(config: KavachConfig, opts: StartWorkerOptions = {}): Promise<WorkerHandle> {
@@ -120,22 +190,14 @@ export async function startWorker(config: KavachConfig, opts: StartWorkerOptions
   await assertSecurityConfigAtStartup({ appId: "kavach", requiresPlatformLoginUrl: false, dbQuery: (sql) => pool.query(sql) });
 
   let stopping = false;
+  let running = false;
+  const brokers = wc.kafkaBrokers.split(",").map((s) => s.trim()).filter(Boolean);
   const kafka: Kafka = createKafka({ ...env, KAFKA_BROKERS: wc.kafkaBrokers, KAFKA_CLIENT_ID: wc.kafkaClientId }, { log });
-  const connector = new CctnsConnector({ baseUrl: wc.cctnsBaseUrl, clientId: wc.cctnsClientId, clientSecret: wc.cctnsClientSecret, mode: wc.connectorMode });
-  const producer: Producer = createIdempotentProducer(kafka);
-  const dlqProducer: Producer = kafka.producer({ createPartitioner: Partitioners.DefaultPartitioner });
-  const poller = createCursorPoller({
-    connector,
-    producer,
-    pool,
-    deadLetter: createDeadLetterQueue({ queryFn: (text, params) => pool.query(text, params) }),
-    retry: createRetryHandler({ maxRetries: 3, baseDelayMs: 1000, maxDelayMs: 30000, jitterFactor: 0.5 }),
-    intervalMs: wc.pollIntervalMs,
-    log,
-  });
-  const consumer = createFirConsumer({ kafka, pool, connector, dlqProducer, alertHook: opts.alertHook ?? alertRuleHook, log, groupId: wc.consumerGroup });
+  const dlq = kafkaTransport({ brokers, clientId: `${wc.kafkaClientId}-dlq` });
+  const consumer = createFirEventConsumer({ pool, connector: cctnsConnector(wc), dlq, alertHook: opts.alertHook ?? alertRuleHook, log });
   const abort = new AbortController();
   const registry = createJobRegistry({ pool, log, signal: abort.signal });
+  let runner: { stop(): Promise<void> } | null = null;
 
   // 4. health server first, so liveness is observable while Kafka / topics are still coming up
   const health = await startHealthServer(
@@ -143,24 +205,29 @@ export async function startWorker(config: KavachConfig, opts: StartWorkerOptions
     {
       db: () => checkDb(pool),
       kafka: () => checkKafka(kafka),
-      cctns_connector: () => checkConnectorInProcess(poller.status()),
+      fir_consumer: (): CheckState => (running ? "up" : "down"),
     },
     { logger: opts.httpLogger ?? true },
   );
 
-  // 3. topics (auto-create is off), 5. producers, consumer, poller, jobs — in the background, so SIGTERM is handled
-  // while Kafka is still unreachable (/ready reports kafka: down meanwhile)
+  // 3. topics (auto-create is off), 5. consumer, jobs — in the background, so SIGTERM is handled while Kafka is still
+  // unreachable (/ready reports kafka: down meanwhile)
   const started = (async () => {
     await untilOk("kafka ensureTopics", () => ensureTopics(kafka), () => stopping);
-    await untilOk("kafka producer connect", () => producer.connect(), () => stopping);
-    await untilOk("kafka dlq producer connect", () => dlqProducer.connect(), () => stopping);
-    // the consumer starts before the poller publishes (its group offsets are initialised first, from_beginning: false)
-    await untilOk("kafka consumer start", () => consumer.start(), () => stopping);
+    await untilOk("kafka consumer offsets", () => initGroupOffsets(kafka, wc.consumerGroup), () => stopping);
+    await untilOk(
+      "kafka consumer start",
+      async () => {
+        if (stopping) return;
+        runner = await runKafkaConsumer(consumer, { brokers, groupId: wc.consumerGroup, topics: [FIR_TOPIC], clientId: wc.kafkaClientId, fromBeginning: false, logger: log });
+      },
+      () => stopping,
+    );
     if (stopping) return;
-    await poller.start();
+    running = true;
     for (const job of WORKER_JOBS) registry.register(job);
     registry.start();
-    logInfo("kavach worker started", { connector: "cctns", mode: wc.connectorMode, group: wc.consumerGroup, poll_interval_ms: wc.pollIntervalMs });
+    logInfo("kavach worker started", { consumer: consumer.name, topic: FIR_TOPIC, mode: wc.connectorMode, group: wc.consumerGroup });
   })().catch((e) => logError("kavach worker start failed", { error: (e as Error).message }));
 
   const lagTimer = setInterval(() => {
@@ -173,17 +240,16 @@ export async function startWorker(config: KavachConfig, opts: StartWorkerOptions
   return {
     port: (health.server.address() as { port: number }).port,
     started,
-    poller,
     close: async () => {
       stopping = true;
       clearInterval(lagTimer);
       abort.abort();
       await started;
-      await poller.stop().catch(() => undefined); // finishes the running cycle (never between send and cursor update)
-      await consumer.stop().catch(() => undefined);
+      running = false;
+      const r = runner as { stop(): Promise<void> } | null;
+      await r?.stop().catch(() => undefined); // an in-flight message finishes or stays uncommitted (redelivered)
       await registry.stop().catch(() => undefined);
-      await producer.disconnect().catch(() => undefined);
-      await dlqProducer.disconnect().catch(() => undefined);
+      await dlq.close().catch(() => undefined);
       await health.close().catch(() => undefined);
       await pool.end().catch(() => undefined);
     },

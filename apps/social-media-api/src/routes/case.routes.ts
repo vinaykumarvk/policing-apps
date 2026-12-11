@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
-import { query } from "../db";
+import { pool, query } from "../db";
+import { insertAuditRow } from "../events/audit-events";
 import { refuseIfAiDraft } from "../services/ai-draft-alert";
 import { createRoleGuard, sendError, send400, send403, send404 } from "@puda/api-core";
 import { executeTransition } from "../workflow-bridge";
@@ -360,10 +361,12 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
       );
 
       // Audit log entry for supervisor closure
-      await query(
+      await insertAuditRow(
+        pool,
         `INSERT INTO audit_log (entity_type, entity_id, event_type, from_state, to_state, actor_type, actor_id, remarks)
-         VALUES ('sm_case', $1, 'SUPERVISOR_CLOSE', $2, 'CLOSED', 'OFFICER', $3, $4)`,
+         VALUES ('sm_case', $1, 'SUPERVISOR_CLOSE', $2, 'CLOSED', 'OFFICER', $3, $4) RETURNING audit_id`,
         [id, previousState, userId, justification],
+        { entityType: "sm_case", entityId: id, eventType: "SUPERVISOR_CLOSE", principal: request.authUser, correlationId: request.id },
       );
 
       return { success: true, caseId: id, newStateId: "CLOSED", closedBy: userId, justification };

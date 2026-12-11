@@ -19,7 +19,7 @@ export const aiOutputExpireJob: WorkerJob = {
       const n = await expireDue(c);
       if (n > 0) {
         log.info("ai_output expiry sweep", { app: "kavach", expired: n, metric: "ai_output_expired_total" });
-        await createAuditWriter((text, params) => pool.query(text, params))({
+        await createAuditWriter(pool)({
           actorUserId: "system:ai-output-expire",
           action: "ai_output.expire",
           resource: "ai_output",

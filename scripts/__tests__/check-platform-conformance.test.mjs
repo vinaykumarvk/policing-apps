@@ -79,10 +79,12 @@ test("default REPORT mode exits 0 despite known gaps", () => {
   const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /REPORT mode/);
-  // Gaps still open (Phase 4 event envelope / audit producers); the CF-NO-LOCAL-LOGIN gap this used to show is closed
-  // by the P1-09 drops, and kavach's CCTNS query replica is external since catalogue amendment 1.3.0.
-  assert.match(r.stdout, /FAIL \S+ CF-(EVENT-ENVELOPE|AUDIT)/);
+  // Gaps still open (CF-TRACE, hard gate phase 7); the CF-NO-LOCAL-LOGIN gap this used to show is closed by the P1-09
+  // drops, the CF-EVENT-ENVELOPE / CF-AUDIT gaps by P4-04 (audit.event.v1 in every producer), and kavach's CCTNS query
+  // replica is external since catalogue amendment 1.3.0.
+  assert.match(r.stdout, /FAIL \S+ CF-TRACE/);
   assert.doesNotMatch(r.stdout, /FAIL \S+ CF-NO-LOCAL-LOGIN/);
+  assert.doesNotMatch(r.stdout, /FAIL \S+ CF-(EVENT-ENVELOPE|AUDIT|NO-CROSS-DB)/);
 });
 
 // ---------------------------------------------------------------- baseline facts

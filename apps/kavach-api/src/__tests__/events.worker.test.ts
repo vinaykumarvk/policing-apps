@@ -1,5 +1,8 @@
-// TS-FR009-INT-01 — the worker process (KAVACH_MODE=worker, ADR-K10) as kavach_worker: TC-009-04, 40, 41, 42, 43,
-// 45, 46, 47; AT-FR009-01, -03, -16 (Kafka unavailable + consumer restart mid-stream).
+// TS-FR009-INT-01 — the worker process (KAVACH_MODE=worker, ADR-K10) as kavach_worker: TC-009-04, 40, 41, 42, 45, 46,
+// 47; AT-FR009-01, -03, -16 (Kafka unavailable + consumer restart mid-stream). ADR-006 D-P4-2: the worker only
+// consumes cctns.fir.v1 (runKafkaConsumer); the events come from the case-fir stand-in upstream (helpers/events.ts).
+// TC-009-43 (api-mode connector check from kavach.connector_cursor) left with the poller: case-fir's /ready reports
+// cctns_connector (apps/case-fir-api/src/__tests__/cctns-simulator.int.test.ts, health.test.ts).
 import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -10,8 +13,8 @@ import type { Kafka } from "kafkajs";
 import { Pool } from "pg";
 import { parse } from "yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { validatePlatformEvent } from "@puda/api-core";
 import { FIR_TOPIC } from "@puda/api-integrations";
-import { checkConnectorFromDb } from "../health/readiness";
 import { createJobRegistry } from "../worker/job-registry";
 import { startWorker } from "../worker";
 import type { KavachConfig } from "../config";
@@ -31,11 +34,13 @@ import {
   simInsertFir,
   startFaultProxy,
   startSim,
+  startUpstream,
   startWorkerProcess,
   testKafka,
   waitFor,
   workerEnv,
   type SimHandle,
+  type Upstream,
   type WorkerProcess,
 } from "./helpers/events";
 import { REPO } from "./db-env";
@@ -44,6 +49,7 @@ let kafka: Kafka;
 let sim: SimHandle;
 let simDb: Awaited<ReturnType<typeof freshSimDb>>;
 let proxy: Awaited<ReturnType<typeof startFaultProxy>>;
+let upstream: Upstream | null = null;
 const group = `kavach-enrichment-w-${randomBytes(3).toString("hex")}`;
 const W = kavachUrls;
 const live: WorkerProcess[] = [];
@@ -54,11 +60,16 @@ const readySchema = (() => {
 })();
 
 async function consumed(firId: number) {
-  return (await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.consumed_event WHERE event_key LIKE $1", [`${firId}:%`])).map((r) => r.event_key);
+  return (await q<{ event_key: string }>(W().worker, "SELECT event_key FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key LIKE $1", [`${firId}:%`])).map(
+    (r) => r.event_key,
+  );
 }
-async function cursor(): Promise<bigint> {
-  const r = await q<{ cursor_value: string }>(W().worker, "SELECT cursor_value FROM kavach.connector_cursor WHERE connector = 'cctns'");
-  return r.length ? BigInt(r[0].cursor_value) : -1n;
+function eventKeyOf(value: string): string | null {
+  try {
+    return (JSON.parse(value) as { event_key?: string }).event_key ?? null;
+  } catch {
+    return null;
+  }
 }
 async function http(port: number, p: string): Promise<{ status: number; body: Record<string, unknown> }> {
   const r = await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(10_000) });
@@ -77,7 +88,7 @@ async function readyUp(w: WorkerProcess): Promise<Record<string, unknown>> {
   return waitFor(async () => {
     const r = await http(w.port, "/ready");
     const c = r.body.checks as Record<string, string>;
-    return r.status === 200 && c?.db === "up" && c?.kafka === "up" && c?.cctns_connector === "up" ? r.body : null;
+    return r.status === 200 && c?.db === "up" && c?.kafka === "up" && c?.fir_consumer === "up" ? r.body : null;
   }, 60_000, "worker /ready all up", 500);
 }
 
@@ -89,10 +100,12 @@ beforeAll(async () => {
   simDb = await freshSimDb("worker");
   sim = await startSim(simDb.api);
   proxy = await startFaultProxy(sim.baseUrl);
-  await q(W().worker, "INSERT INTO kavach.connector_cursor (connector, mode, cursor_value) VALUES ('cctns', 'simulator', $1)", [(await maxChangeSeq(simDb.api)).toString()]);
+  // the case-fir stand-in reads the feed directly (the worker's detail reads go through the proxy)
+  upstream = await startUpstream({ sim, fromSeq: await maxChangeSeq(simDb.api) });
 }, 240_000);
 
 afterAll(async () => {
+  await upstream?.stop();
   for (const w of live) if (w.child.exitCode === null && w.child.signalCode === null) w.child.kill("SIGKILL");
   await proxy?.close();
   await sim?.close();
@@ -111,19 +124,24 @@ describe("TS-FR009-INT-01 worker process", () => {
     expect((await readTopic(kafka, FIR_TOPIC)).length).toBe(0);
   }, 60_000);
 
-  it("AT-FR009-01 (simulator) / TC-009-42 / AT-FR009-03: same build in simulator mode polls the simulator; /health and /ready (ReadyResponse); only the connector produces", async () => {
+  it("AT-FR009-01 (simulator) / TC-009-42 / AT-FR009-03: same build in simulator mode consumes envelopes and reads FIR detail from the simulator, never its change feed; /health and /ready (ReadyResponse); the worker produces nothing", async () => {
     const w = await spawnWorker();
     const body = await readyUp(w);
     expect(readySchema(body)).toBe(true);
-    expect(body).toEqual({ status: "ok", checks: { db: "up", kafka: "up", cctns_connector: "up" } });
+    expect(body).toEqual({ status: "ok", checks: { db: "up", kafka: "up", fir_consumer: "up" } });
     expect(await http(w.port, "/health")).toEqual({ status: 200, body: { status: "ok" } });
-    expect(proxy.hits.some((h) => h.path.startsWith("/changes"))).toBe(true);
     expect(w.out()).toMatch(/"mode":"simulator"/);
     const f = await simInsertFir(simDb.api);
     await waitFor(async () => (await consumed(f.firId)).length === 1, 30_000, "stored by the worker process");
+    expect(proxy.hits.some((h) => h.path === `/firs/${f.firId}`)).toBe(true);
+    expect(proxy.hits.some((h) => h.path.startsWith("/changes"))).toBe(false); // kavach no longer polls (D-P4-2)
     const msgs = await readTopic(kafka, FIR_TOPIC);
     expect(msgs.length).toBeGreaterThan(0);
-    expect(msgs.every((m) => m.headers.producer === "cctns-connector" && JSON.parse(m.value).source.connector === "cctns")).toBe(true);
+    for (const m of msgs) {
+      const env = validatePlatformEvent(FIR_TOPIC, JSON.parse(m.value));
+      expect(env.producer).toBe("case-fir");
+      expect((env.data as { source: { connector: string } }).source.connector).toBe("cctns");
+    }
     await kill(w, "SIGTERM");
     expect(w.child.exitCode === 0 || w.child.signalCode === "SIGTERM").toBe(true);
   }, 120_000);
@@ -168,7 +186,7 @@ describe("TS-FR009-INT-01 worker process", () => {
     // nothing stored, offset not past the message
     expect(await consumed(f.firId)).toEqual([]);
     expect((await q(W().worker, "SELECT 1 FROM analytics.fir_event WHERE fir_id = $1", [f.firId])).length).toBe(0);
-    const msg = (await readTopic(kafka, FIR_TOPIC)).find((m) => m.key === key);
+    const msg = (await readTopic(kafka, FIR_TOPIC)).find((m) => eventKeyOf(m.value) === key);
     expect(msg).toBeDefined();
     const admin = kafka.admin();
     await admin.connect();
@@ -187,12 +205,13 @@ describe("TS-FR009-INT-01 worker process", () => {
     await kill(w2, "SIGTERM");
   }, 180_000);
 
-  it("TC-009-41 / AT-FR009-16: Kafka unavailable → /ready kafka down, cursor not advanced past unpublished changes; after recovery all FIRs stored exactly once (consumer restarted mid-stream once); no DLQ", async () => {
+  // The producer half of TC-009-41 (cursor not advanced past unpublished changes / events held in the outbox) moved to
+  // case-fir with the poller: apps/case-fir-api/src/__tests__/ingestion.test.ts "TC-009-41 (case-fir side)".
+  it("TC-009-41 / AT-FR009-16: Kafka unavailable → /ready kafka down; after recovery all FIRs stored exactly once (consumer restarted mid-stream once); no DLQ", async () => {
     const container = kafkaContainer();
     expect(container, "TC-009-41 needs the broker's container (KAFKA_BROKERS must be published by a local docker container)").toBeTruthy();
     let w = await spawnWorker();
     await readyUp(w);
-    const c0 = await cursor();
     execFileSync("docker", ["pause", container as string]);
     let paused = true;
     try {
@@ -200,7 +219,7 @@ describe("TS-FR009-INT-01 worker process", () => {
       const firs = [];
       for (let i = 0; i < 50; i++) firs.push(await simInsertFir(simDb.api)); // AT-FR009-16: 50 FIRs
       await new Promise((r) => setTimeout(r, 20_000));
-      expect(await cursor()).toBe(c0); // nothing published → cursor not advanced
+      for (const f of firs.slice(0, 3)) expect(await consumed(f.firId)).toEqual([]); // nothing delivered while down
       execFileSync("docker", ["unpause", container as string]);
       paused = false;
       await waitFor(async () => ((await http(w.port, "/ready")).body.checks as Record<string, string>).kafka === "up", 60_000, "/ready kafka up");
@@ -209,38 +228,17 @@ describe("TS-FR009-INT-01 worker process", () => {
       await kill(w);
       w = await spawnWorker();
       for (const f of firs) await waitFor(async () => (await consumed(f.firId)).length === 1, 180_000, `FIR ${f.firId} stored`, 1000);
-      const counts = await q<{ n: string }>(W().worker, "SELECT count(*) AS n FROM kavach.consumed_event WHERE event_key = ANY($1::text[])", [firs.map((f) => `${f.firId}:${f.version}`)]);
+      const keys = firs.map((f) => `${f.firId}:${f.version}`);
+      const counts = await q<{ n: string }>(W().worker, "SELECT count(*) AS n FROM kavach.event_consumed WHERE consumer = 'kavach-fir' AND event_key = ANY($1::text[])", [keys]);
       expect(Number(counts[0].n)).toBe(50);
-      expect(await cursor()).toBeGreaterThan(c0);
-      expect((await readTopic(kafka, "cctns.fir.v1.dlq")).filter((m) => firs.some((f) => m.key === `${f.firId}:${f.version}`))).toEqual([]);
+      const stored = await q<{ n: string }>(W().worker, "SELECT count(*) AS n FROM analytics.fir_event WHERE fir_id = ANY($1::bigint[])", [firs.map((f) => f.firId)]);
+      expect(Number(stored[0].n)).toBe(50);
+      expect((await readTopic(kafka, "cctns.fir.v1.dlq")).filter((m) => keys.includes(eventKeyOf(m.value) ?? ""))).toEqual([]);
     } finally {
       if (paused) execFileSync("docker", ["unpause", container as string]);
       await kill(w, "SIGTERM");
     }
   }, 420_000);
-
-  it("TC-009-43: api-mode connector check from the DB — fresh heartbeat up; 90 s old degraded; a dead letter degraded; no row down", async () => {
-    const pool = new Pool({ connectionString: W().api, max: 1 });
-    const wpool = new Pool({ connectionString: W().worker, max: 1 });
-    try {
-      await q(W().worker, "UPDATE kavach.connector_cursor SET updated_at = now() WHERE connector = 'cctns'");
-      await q(W().worker, "DELETE FROM connector_dead_letter WHERE connector_name = 'cctns'");
-      expect(await checkConnectorFromDb(wpool)).toBe("up");
-      await q(W().admin, "UPDATE kavach.connector_cursor SET updated_at = now() - interval '90 seconds' WHERE connector = 'cctns'");
-      expect(await checkConnectorFromDb(wpool)).toBe("degraded");
-      await q(W().worker, "UPDATE kavach.connector_cursor SET updated_at = now() WHERE connector = 'cctns'");
-      await q(W().worker, "INSERT INTO connector_dead_letter (external_id, source, connector_name, raw_data, error_message, failed_at) VALUES ('999999999999', 'cctns-changes', 'cctns', '{}', 'CCTNS_UNAVAILABLE: test', now())");
-      expect(await checkConnectorFromDb(wpool)).toBe("degraded");
-      await q(W().worker, "DELETE FROM connector_dead_letter WHERE connector_name = 'cctns'");
-      const row = await q<{ cursor_value: string; mode: string }>(W().worker, "SELECT cursor_value, mode FROM kavach.connector_cursor WHERE connector = 'cctns'");
-      await q(W().admin, "DELETE FROM kavach.connector_cursor WHERE connector = 'cctns'");
-      expect(await checkConnectorFromDb(wpool)).toBe("down");
-      await q(W().worker, "INSERT INTO kavach.connector_cursor (connector, mode, cursor_value) VALUES ('cctns', $1, $2)", [row[0].mode, row[0].cursor_value]);
-    } finally {
-      await pool.end();
-      await wpool.end();
-    }
-  });
 
   it("TC-009-45: the same job in two registries (interval 500 ms, 5 s) runs once per tick window across both", async () => {
     const p1 = new Pool({ connectionString: W().worker, max: 2 });

@@ -12,6 +12,8 @@ import { createPgAppRoleStore } from "./auth/app-role-store";
 import { createPgSessionStore } from "./auth/session-store";
 import { createCaseProjectionService } from "./services/case-projection";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
+import { disabledRelay, startOutboxRelay, type PlatformRelay } from "./events/event-relay";
+import { handleOutboxSweep } from "./events/outbox-sweep";
 
 const port = Number(process.env.PORT ?? 8080);
 const fixedNow = process.env.PLATFORM_FIXED_NOW
@@ -24,10 +26,17 @@ const fixedNow = process.env.PLATFORM_FIXED_NOW
 let gateway: AuthGateway | null = null;
 let evidenceStore: ReturnType<typeof createPgEvidenceStore> | null = null;
 let gatewayPool: Pool | null = null;
+// ADR-006 D-P4-4: audit.event.v1 rows in platform.event_outbox are published by the in-process api-core relay
+// (EVENT_TRANSPORT unset → disabled, logged once; the server still starts).
+let relay: PlatformRelay = disabledRelay;
 if (process.env.DATABASE_URL && process.env.PLATFORM_SESSION_SECRET) {
   gatewayPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
-  evidenceStore = createPgEvidenceStore(gatewayPool);
+  relay = startOutboxRelay({ pool: gatewayPool });
+  evidenceStore = createPgEvidenceStore(gatewayPool, { afterCommit: () => relay.kick() });
+} else {
+  console.log("platform-api: outbox relay disabled (no database: DATABASE_URL / PLATFORM_SESSION_SECRET not set)");
 }
+const internalAudience = (process.env.INTERNAL_OIDC_AUDIENCE ?? "").trim() || null;
 
 /**
  * Gateway mode (LLD FR-015 §2.2): the Ed25519 signing key is mandatory. A missing or invalid
@@ -98,6 +107,13 @@ const server = createServer(async (req, res) => {
     headers.delete("x-platform-claims-verified");
 
     const url = `${String(protocol)}://${host}${req.url ?? "/"}`;
+
+    // POST /internal/outbox/sweep: Cloud Scheduler OIDC only — never the claims gateway or the app routes.
+    const sweepResponse = await handleOutboxSweep(new Request(url, { method, headers }), { audience: internalAudience, sweep: () => relay.sweep() });
+    if (sweepResponse) {
+      await writeResponse(res, sweepResponse);
+      return;
+    }
 
     if (gateway) {
       const authResponse = await gateway.handleAuthRoute(

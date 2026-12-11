@@ -11,8 +11,12 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY apps/platform-api/package.json apps/platform-api/package.json
+# ADR-006 D-P4-4: the api-core event chassis (outbox relay, audit.event.v1) and the catalogue it validates against
+COPY packages/authz/package.json packages/authz/package.json
+COPY packages/api-core/package.json packages/api-core/package.json
+COPY packages/api-integrations/package.json packages/api-integrations/package.json
 
-RUN npm ci --workspace=apps/platform-api --include-workspace-root
+RUN npm ci --workspace=apps/platform-api --workspace=packages/authz --workspace=packages/api-core --workspace=packages/api-integrations --include-workspace-root
 
 # --- Stage 2: Build TypeScript ---
 FROM deps AS build
@@ -20,17 +24,22 @@ FROM deps AS build
 WORKDIR /app
 
 COPY tsconfig.base.json ./
+COPY packages/authz/tsconfig.json packages/authz/
+COPY packages/api-core/tsconfig.json packages/api-core/
+COPY packages/api-core/src/ packages/api-core/src/
+COPY packages/api-integrations/tsconfig.json packages/api-integrations/
+COPY packages/api-integrations/src/ packages/api-integrations/src/
 COPY apps/platform-api/tsconfig.json apps/platform-api/
 COPY apps/platform-api/src/ apps/platform-api/src/
 COPY packages/authz/src/ packages/authz/src/
 # api-core migration driver + entry point (ADR-006 P3 D-P3-4), compiled into dist/packages/api-core/src/migrations
-COPY packages/api-core/src/migrations/ packages/api-core/src/migrations/
+# (packages/api-core/src is copied above; the event chassis is built as the @puda/api-core package)
 COPY packages/audit-ledger/src/ packages/audit-ledger/src/
 COPY packages/case-core/src/ packages/case-core/src/
 COPY packages/evidence-core/src/ packages/evidence-core/src/
 COPY fixtures/platform/ fixtures/platform/
 
-RUN npm --workspace apps/platform-api run build
+RUN npm --workspace packages/authz run build && npm run build:api-core && npm run build:api-integrations && npm --workspace apps/platform-api run build
 
 # --- Stage 3: Production image ---
 FROM node:22-alpine AS production
@@ -39,11 +48,17 @@ WORKDIR /app
 
 RUN addgroup -g 1001 -S nodejs && adduser -S -u 1001 -G nodejs nodejs
 
-# Production dependencies (pg for the identity store)
+# Production dependencies (pg for the identity store; @puda/api-core + @puda/api-integrations for the event outbox)
 COPY package.json package-lock.json ./
 COPY apps/platform-api/package.json apps/platform-api/package.json
-RUN npm ci --workspace=apps/platform-api --include-workspace-root --omit=dev
+COPY packages/authz/package.json packages/authz/package.json
+COPY packages/api-core/package.json packages/api-core/package.json
+COPY packages/api-integrations/package.json packages/api-integrations/package.json
+RUN npm ci --workspace=apps/platform-api --workspace=packages/authz --workspace=packages/api-core --workspace=packages/api-integrations --include-workspace-root --omit=dev
 
+COPY --from=build --chown=nodejs:nodejs /app/packages/authz/dist/ /app/packages/authz/dist/
+COPY --from=build --chown=nodejs:nodejs /app/packages/api-core/dist/ /app/packages/api-core/dist/
+COPY --from=build --chown=nodejs:nodejs /app/packages/api-integrations/dist/ /app/packages/api-integrations/dist/
 COPY --from=build --chown=nodejs:nodejs /app/apps/platform-api/dist/ /app/dist/
 
 # Migration SQL files (read at startup by the api-core migration entry point via src/migration-manifest.ts)

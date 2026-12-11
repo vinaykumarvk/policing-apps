@@ -6,7 +6,10 @@
 import type { FastifyInstance } from "fastify";
 import { createDelegationAuth, createJwksResolver } from "@policing-platform/authz";
 import { createDomainSignoff, type LegacyStateRegistry } from "@puda/ai-signoff";
+import { inAuditTransaction } from "@puda/api-core";
 import { pool } from "./db";
+import { enqueueAuditEvent, signoffAuditInput } from "./events/audit-events";
+import { kickOutboxRelay } from "./events/event-relay";
 import { SM_LEGACY_REGISTRY } from "./ai-signoff-handlers";
 
 export const smSignoff = createDomainSignoff({
@@ -15,6 +18,13 @@ export const smSignoff = createDomainSignoff({
   auditTable: "audit_log",
   registry: SM_LEGACY_REGISTRY,
   authz: { createDelegationAuth, createJwksResolver },
+  // ADR-006 D-P4-4: every sign-off audit_log row enqueues its audit.event.v1 in the row's transaction
+  auditEvents: {
+    idColumn: "audit_id",
+    inTransaction: (db, fn) => inAuditTransaction(db, fn),
+    enqueue: (client, row) => enqueueAuditEvent(client, signoffAuditInput(row)),
+    afterCommit: kickOutboxRelay,
+  },
 });
 
 export const { auditSignoff, auditRaise, auditRaiseInTx, auditExpired, legacyDeps, startupRegistryCheck } = smSignoff;

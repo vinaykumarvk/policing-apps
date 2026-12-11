@@ -1,0 +1,8 @@
+# P4-06 constraints (binding; part of the phase prompt, split out for length)
+
+- Obey docs/spec/pipeline-adr006-p4/prompts/_rules.md.
+- Stack: add kafka, cctns-simulator (migrated, small generated dataset, its own database and clients generated per run — never written to disk), case-fir-api (database case_fir in one-url-db-init.sql), kavach-worker; EVENT_TRANSPORT=kafka and short OUTBOX_RELAY_INTERVAL_MS / CASE_FIR_POLL_INTERVAL_MS for every producer; all secrets per run in the up script's environment as today; healthchecks on every new service; one-url-down.sh removes everything.
+- one-url-fir-inject.sh <count>: commits <count> FIR changes in the running simulator and prints `COMMITTED <fir_id> <record_version>` lines on stdout (other output to stderr).
+- Runbook: every cloud step for later operator execution, nothing executed — Pub/Sub topics (+ .dlq), push subscriptions with --push-endpoint/--push-auth-service-account/--enable-message-ordering/--dead-letter-topic, Cloud Scheduler OIDC jobs for /internal/cctns/poll and each /internal/outbox/sweep, case_fir database + roles on policing-db-v2, case-fir-api first deploy, image-only redeploys of the five APIs + EVENT_TRANSPORT=pubsub via --update-env-vars, case-fir cursor seeded from kavach.connector_cursor before kavach stops polling, order, verification, rollback. Never --set-env-vars/--set-secrets.
+- Exit report: per phase what changed with evidence, the delegated-command exception, conformance status (CF-SCOPE gap), out-of-scope list from D-P4-7, cleanup left (kavach.consumed_event, forensic dopams_sync_event).
+- ADR: only the status note of row 4 (Done date + link to docs/spec/adr006-p4/exit-report.md); at most 2 lines removed.

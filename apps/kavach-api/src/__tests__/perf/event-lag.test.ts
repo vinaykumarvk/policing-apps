@@ -1,6 +1,7 @@
 // TS-FR009-INT-03 — procedure P-1 event lag (lld/FR-009-tests.md; TC-009-52; NFR-2 / nfr-thresholds.yaml:
 // max <= 60 s, p95 <= 30 s; AC-009-3). The worker runs as a child process of the real entry point (KAVACH_MODE=worker,
-// kavach_worker) with the default CCTNS_POLL_INTERVAL_MS=5000; the FR-002 injector writes 500 FIRs over 10 minutes.
+// kavach_worker) fed by the case-fir stand-in upstream polling every 5000 ms (ADR-006 D-P4-2; case-fir's default
+// CASE_FIR_POLL_INTERVAL_MS); the FR-002 injector writes 500 FIRs over 10 minutes.
 // lag = analytics.fir_event.enriched_at − cctns_outbox.fir_change.changed_at, joined on (fir_id, record_version)
 // across the two databases (same database server, same clock). The exit code is the verdict.
 import { spawn } from "node:child_process";
@@ -17,11 +18,13 @@ import {
   resetKavach,
   resetTopics,
   startSim,
+  startUpstream,
   startWorkerProcess,
   testKafka,
   waitFor,
   workerEnv,
   type SimHandle,
+  type Upstream,
   type WorkerProcess,
 } from "../helpers/events";
 import { REPO } from "../db-env";
@@ -33,6 +36,7 @@ let kafka: Kafka;
 let sim: SimHandle;
 let simDb: Awaited<ReturnType<typeof freshSimDb>>;
 let worker: WorkerProcess | null = null;
+let upstream: Upstream | null = null;
 const W = kavachUrls;
 
 beforeAll(async () => {
@@ -47,6 +51,7 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
+  await upstream?.stop();
   if (worker && worker.child.exitCode === null) worker.child.kill("SIGTERM");
   await sim?.close();
 });
@@ -59,11 +64,11 @@ function percentile(sorted: number[], p: number): number {
 describe("TS-FR009-INT-03 P-1 event-to-store lag (NFR-2)", () => {
   it("TC-009-52: 500 FIRs over 10 min → max lag <= 60 s and p95 <= 30 s; every FIR present in analytics.fir_event", async () => {
     const startSeq = await maxChangeSeq(simDb.api);
-    await q(W().worker, "INSERT INTO kavach.connector_cursor (connector, mode, cursor_value) VALUES ('cctns', 'simulator', $1)", [startSeq.toString()]);
-    const env = workerEnv(sim, `kavach-enrichment-p1-${randomBytes(3).toString("hex")}`, { CCTNS_POLL_INTERVAL_MS: "5000" });
-    delete (env as Record<string, string | undefined>).CCTNS_POLL_INTERVAL_MS; // P-1: the default interval (5000 ms)
+    const env = workerEnv(sim, `kavach-enrichment-p1-${randomBytes(3).toString("hex")}`);
     worker = await startWorkerProcess(env);
     await waitFor(async () => /kavach worker started/.test((worker as WorkerProcess).out()), 60_000, "worker started", 250);
+    // ADR-006 D-P4-2: the producer (case-fir stand-in) polls at case-fir's default interval (5000 ms)
+    upstream = await startUpstream({ sim, fromSeq: startSeq, intervalMs: 5000 });
 
     const committed: Array<[number, number]> = [];
     const inj = spawn(

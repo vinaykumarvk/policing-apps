@@ -16,7 +16,10 @@
     "@types/pg": "^8.11.10"
   },
   "dependencies": {
+    "@puda/api-core": "^0.1.0",
+    "@puda/api-integrations": "^0.1.0",
     "argon2": "^0.44.0",
+    "fastify": "^5.7.4",
     "pg": "^8.13.1",
     "jose": "^6.0.11"
   }

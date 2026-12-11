@@ -1,8 +1,11 @@
 // Postgres-backed authorization-decision-evidence ledger (G-SEC-002).
 // Persists every platform allow/deny decision into
 // platform.authorization_decision_evidence (schema: migration 001).
+// ADR-006 D-P4-4: each row also enqueues audit.event.v1 in platform.event_outbox in the same transaction.
 import { Pool } from "pg";
+import { inAuditTransaction, type Queryable } from "@puda/api-core";
 import type { AuthorizationDecisionEvidence } from "../../../../packages/audit-ledger/src";
+import { enqueueAuditEvent, evidenceAuditInput } from "../events/audit-events";
 
 export interface EvidenceStore {
   append: (evidence: Readonly<AuthorizationDecisionEvidence>) => Promise<void>;
@@ -30,12 +33,13 @@ function parseDetail(detail: string): unknown {
   }
 }
 
-export function createPgEvidenceStore(pool: Pool): EvidenceStore {
-  return {
-    append: async (evidence) => {
-      try {
-        await pool.query(
-          `INSERT INTO platform.authorization_decision_evidence
+/**
+ * Writes one evidence row on `client` and — only when the row is new (not an ON CONFLICT replay) — its audit.event.v1
+ * outbox row on the same client (ADR-006 D-P4-4). The caller owns the transaction. Returns true when a row was written.
+ */
+export async function appendEvidenceOn(client: Queryable, evidence: Readonly<AuthorizationDecisionEvidence>): Promise<boolean> {
+  const r = await client.query(
+    `INSERT INTO platform.authorization_decision_evidence
              (decision_id, evidence_schema_version, occurred_at, correlation_id,
               outcome, reason, policy_version, entitlement_policy_version,
               path, action, claims_snapshot, resource, redaction_decision,
@@ -62,7 +66,24 @@ export function createPgEvidenceStore(pool: Pool): EvidenceStore {
             evidence.retrieval ? JSON.stringify(evidence.retrieval) : null,
             JSON.stringify(evidence.integrity),
           ],
-        );
+  );
+  if ((r.rowCount ?? 0) !== 1) return false;
+  await enqueueAuditEvent(client, evidenceAuditInput(evidence));
+  return true;
+}
+
+export interface EvidenceStoreOptions {
+  /** called after a commit that enqueued an audit.event.v1 (kicks the outbox relay) */
+  afterCommit?: () => void;
+}
+
+export function createPgEvidenceStore(pool: Pool, opts: EvidenceStoreOptions = {}): EvidenceStore {
+  return {
+    append: async (evidence) => {
+      try {
+        // ADR-006 D-P4-4: the ledger row and its audit.event.v1 commit (or roll back) together.
+        const written = await inAuditTransaction(pool, (client) => appendEvidenceOn(client, evidence));
+        if (written) opts.afterCommit?.();
       } catch (error) {
         // The ledger must never take the request path down, but a write
         // failure is an operational incident â log it loudly for alerting.

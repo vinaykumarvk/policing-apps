@@ -6,6 +6,7 @@ import { getAvailableTransitions } from "../workflow-bridge/transitions";
 import { generateAndLogWatermark } from "../services/watermark";
 import { dataScope, scopeSlot, pathPredicate } from "../scope-filter";
 import { pool } from "../db";
+import { insertAuditRow } from "../events/audit-events";
 import { LEGACY_SIGNOFF_PROPERTIES, legacySignoffBodySchema, runLegacySignoff, sendOutcome, signoffError, type SignoffBody, sendGateError } from "@puda/ai-signoff";
 import { legacyDeps } from "../ai-signoff";
 import { aiDraftStateOf, refuseIfAiDraft } from "../services/ai-draft-alert";
@@ -574,10 +575,12 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       }
 
       // Audit log
-      await query(
+      await insertAuditRow(
+        pool,
         `INSERT INTO audit_log (entity_type, entity_id, event_type, from_state, to_state, actor_type, actor_id, remarks)
-         VALUES ('sm_alert', $1, 'CONVERT_TO_CASE', $2, 'CONVERTED_TO_CASE', 'OFFICER', $3, $4)`,
+         VALUES ('sm_alert', $1, 'CONVERT_TO_CASE', $2, 'CONVERTED_TO_CASE', 'OFFICER', $3, $4) RETURNING audit_id`,
         [id, alert.state_id, userId, `Converted to case ${newCase.case_ref || newCase.case_id}`],
+        { entityType: "sm_alert", entityId: id, eventType: "CONVERT_TO_CASE", principal: request.authUser, correlationId: request.id },
       );
 
       return { success: true, case_id: newCase.case_id, case_ref: newCase.case_ref };
@@ -680,10 +683,12 @@ export async function registerAlertRoutes(app: FastifyInstance): Promise<void> {
       );
 
       // Log audit entry
-      await query(
+      await insertAuditRow(
+        pool,
         `INSERT INTO audit_log (entity_type, entity_id, event_type, from_state, to_state, actor_type, actor_id, remarks)
-         VALUES ('sm_alert', $1, 'FALSE_POSITIVE', $2, 'FALSE_POSITIVE', 'OFFICER', $3, $4)`,
+         VALUES ('sm_alert', $1, 'FALSE_POSITIVE', $2, 'FALSE_POSITIVE', 'OFFICER', $3, $4) RETURNING audit_id`,
         [id, previousState, userId, reason],
+        { entityType: "sm_alert", entityId: id, eventType: "FALSE_POSITIVE", principal: request.authUser, correlationId: request.id },
       );
 
       return { success: true, alertId: id, newStateId: "FALSE_POSITIVE", reason };

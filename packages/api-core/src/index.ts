@@ -92,7 +92,7 @@ export type { StepUpContext, StepUpRule } from "./auth/step-up";
 
 // Middleware
 export { createAuditLogger } from "./middleware/audit-logger";
-export type { AuditLogger, AuditLoggerConfig } from "./middleware/audit-logger";
+export type { AuditLogger, AuditLoggerConfig, AuditLoggerEvents } from "./middleware/audit-logger";
 export { createIdempotencyMiddleware } from "./middleware/idempotency";
 export { createRoleGuard } from "./middleware/role-guard";
 export type { RoleGuardDenial } from "./middleware/role-guard";
@@ -233,3 +233,6 @@ export {
   RATE_LIMIT_MAX_KEY_LENGTH,
 } from "./security/pg-rate-limit-store";
 export type { PgRateLimitStoreOptions } from "./security/pg-rate-limit-store";
+
+// ADR-006 D-P4-1: the platform event chassis (the only outbox / relay / consumer implementation)
+export * from "./events";

@@ -89,6 +89,39 @@ export async function registerCaseRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
+  // ADR-006 D-P4-3: forensic findings linked to this case (consumed from forensic.finding.v1), read-only. Same case
+  // scope as GET /api/v1/cases/:id: a case outside the caller's scope is CASE_NOT_FOUND. A link whose case reference
+  // could not be resolved when it arrived matches the case by case_number.
+  app.get("/api/v1/cases/:id/forensic-findings", {
+    schema: { params: { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", format: "uuid" } } } },
+  }, async (request, reply) => {
+    const scope = dataScope(request);
+    try {
+      const { id } = request.params as { id: string };
+      const unitId = request.authUser?.unitId || null;
+      const s = scopeSlot(scope, "dopams_case.unit_id", 2, "($2::uuid IS NULL OR unit_id = $2::uuid)", unitId);
+      const c = await query(`SELECT case_id, case_number FROM dopams_case WHERE case_id = $1 AND ${s.sql}`, [id, s.value]);
+      if (c.rows.length === 0) {
+        return send404(reply, "CASE_NOT_FOUND", "Case not found");
+      }
+      const result = await query(
+        `SELECT finding_id, forensic_case_id, case_number, dopams_case_ref, finding_type, severity, confidence, state,
+                row_version, event_id, received_at
+           FROM forensic_finding_link
+          WHERE dopams_case_id = $1 OR (dopams_case_id IS NULL AND $2::text IS NOT NULL AND dopams_case_ref = $2::text)
+          ORDER BY received_at DESC, finding_id`,
+        [id, c.rows[0].case_number ?? null],
+      );
+      return {
+        findings: result.rows.map((r) => ({ ...r, confidence: r.confidence === null ? null : Number(r.confidence) })),
+        total: result.rows.length,
+      };
+    } catch (err) {
+      request.log.error(err, "Failed to list forensic findings");
+      reply.code(500).send({ error: "INTERNAL_ERROR", message: "Failed to list forensic findings" });
+    }
+  });
+
   app.post("/api/v1/cases", {
     schema: { body: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" }, description: { type: "string" }, subjectIds: { type: "array", items: { type: "string", format: "uuid" } } } } },
   }, async (request, reply) => {

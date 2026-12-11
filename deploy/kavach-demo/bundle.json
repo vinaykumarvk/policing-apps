@@ -4,7 +4,7 @@
   "composeProject": "kavach-demo",
   "publishedPorts": [443, 80],
   "tls": "TLS 1.3 only (nginx/kavach.conf); port 80 = 308 redirect",
-  "services": ["kavach-db", "kafka", "minio", "cctns-simulator", "kavach-api", "kavach-worker", "analytics", "martin", "platform-api", "platform-web", "kavach-ui", "kavach-proxy"],
+  "services": ["kavach-db", "kafka", "minio", "cctns-simulator", "kavach-api", "kavach-worker", "case-fir-api","analytics", "martin", "platform-api", "platform-web", "kavach-ui", "kavach-proxy"],
   "profiles": {"alt": ["kavach-api-alt"], "tools": ["minio-init", "bundle-init", "rehearsal"]},
   "dataset": {"generator": "cctns-simulator generate --seed 42 --firs 100000 --profile train", "label": "synthetic"},
   "boundaries": {"file": "boundaries/ap-districts.osm.geojson", "licence": "ODbL-1.0", "attribution": "© OpenStreetMap contributors"},

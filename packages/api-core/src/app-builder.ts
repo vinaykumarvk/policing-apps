@@ -49,6 +49,11 @@ export interface AppBuilderConfig {
    * replicas. Absent → the plugin's in-process store (one replica only).
    */
   rateLimitStore?: unknown;
+  /**
+   * CORS origins, overriding ALLOWED_ORIGINS. A service with no browser client (case-fir, ADR-006 P4-02) passes [] so
+   * production does not require ALLOWED_ORIGINS. Absent → ALLOWED_ORIGINS as before.
+   */
+  allowedOrigins?: string[];
 }
 
 export async function createApp(config: AppBuilderConfig, logger = true): Promise<FastifyInstance> {
@@ -67,18 +72,21 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     compression = true,
     swaggerUi = true,
     rateLimitStore,
+    allowedOrigins: fixedOrigins,
   } = config;
 
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
   const rawAllowedOrigins = process.env.ALLOWED_ORIGINS;
-  if (isProduction && !rawAllowedOrigins) {
+  if (!fixedOrigins && isProduction && !rawAllowedOrigins) {
     throw new Error("FATAL: ALLOWED_ORIGINS must be set in production (comma-separated list of allowed origins)");
   }
-  const allowedOrigins = rawAllowedOrigins
-    ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
-    : isTestRuntime ? true : [];
+  const allowedOrigins = fixedOrigins
+    ? fixedOrigins
+    : rawAllowedOrigins
+      ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
+      : isTestRuntime ? true : [];
 
   // ADR-006 D-P2-7: request.id from a valid inbound X-Request-Id (else generated), echoed on every reply.
   const app = Fastify({ logger, bodyLimit: 10_485_760, ...requestIdOptions, ...(fastifyOptions ?? {}) } as FastifyServerOptions);

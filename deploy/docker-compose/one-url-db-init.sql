@@ -5,6 +5,9 @@ CREATE DATABASE dopams;
 CREATE DATABASE forensic;
 CREATE DATABASE social_media;
 CREATE DATABASE kavach;
+-- ADR-006 Phase 4 (P4-06): the Case / FIR service and the synthetic CCTNS source it polls
+CREATE DATABASE case_fir;
+CREATE DATABASE cctns_sim;
 
 -- kavach: the extensions and schemas the DBA creates before the first migrate (as in
 -- apps/kavach-api/src/__tests__/db-env.ts provisionEmptyKavachDb and deploy/db-roles/bootstrap.sql).

@@ -34,7 +34,7 @@ export function createPatrolScheduleJob(deps: PatrolScheduleDeps = {}): WorkerJo
       const next = nextShift(cur.shiftDate, cur.shift);
       const lead = shiftWindow(next.shiftDate, next.shift).startUtc.getTime() - now.getTime();
       if (lead <= 0 || lead > PATROL_SCHEDULE_LEAD_MS) return;
-      const audit = createAuditWriter((text, params) => pool.query(text, params));
+      const audit = createAuditWriter(pool);
       const districts = await pool.query("SELECT DISTINCT district_path::text AS d FROM kavach.station_scope ORDER BY 1");
       const analytics = clientOf();
       let created = 0;

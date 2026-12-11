@@ -16,6 +16,7 @@ import type { FastifyRequest } from "fastify";
 import { SignoffError, usablePayload } from "@puda/ai-signoff";
 import { createPdfGenerator, type ReportTemplate } from "@puda/api-integrations";
 import { pool, query } from "../db";
+import { insertAuditRow } from "../events/audit-events";
 
 export const REPORT_PDF_ROLES = ["INTELLIGENCE_ANALYST", "INVESTIGATOR", "LEGAL_REVIEWER", "SUPERVISOR"];
 export const REPORT_PDF_MAX_MARKDOWN = 100_000;
@@ -85,9 +86,11 @@ export interface ReportPdfAudit {
 /** Writes the REPORT_PDF_GENERATE audit row. Throws on failure (the caller refuses the request). */
 export async function writeReportPdfAudit(a: ReportPdfAudit): Promise<void> {
   const user = a.request.authUser!;
-  await query(
+  // ADR-006 D-P4-4: the row and its audit.event.v1 commit together
+  await insertAuditRow(
+    pool,
     `INSERT INTO audit_log (entity_type, entity_id, event_type, actor_type, actor_id, payload_jsonb, ip_address, request_id, actor_role, response_status, created_at)
-     VALUES ('report_pdf', $1::uuid, 'REPORT_PDF_GENERATE', 'OFFICER', $2::uuid, $3::jsonb, $4, $5, $6, 200, $7::timestamptz)`,
+     VALUES ('report_pdf', $1::uuid, 'REPORT_PDF_GENERATE', 'OFFICER', $2::uuid, $3::jsonb, $4, $5, $6, 200, $7::timestamptz) RETURNING audit_id`,
     [
       a.generationId,
       user.userId,
@@ -107,6 +110,7 @@ export async function writeReportPdfAudit(a: ReportPdfAudit): Promise<void> {
       (user.roles ?? []).join(",") || null,
       a.requestedAt,
     ],
+    { entityType: "report_pdf", entityId: a.generationId, eventType: "REPORT_PDF_GENERATE", principal: user, correlationId: String(a.request.id) },
   );
 }
 

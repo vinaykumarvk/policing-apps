@@ -23,6 +23,7 @@ say "== services =="
 [ "$QUIET" = 1 ] || docker compose --profile alt ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}'
 probe kavach-api 8086 /ready
 probe kavach-worker 8087 /ready
+probe case-fir-api 8090 /ready
 probe cctns-simulator 8080 /ready
 probe analytics 8000 /health
 probe platform-api 8080 /api/v1/platform/health

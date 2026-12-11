@@ -15,10 +15,13 @@
     "@fastify/helmet": "^12.0.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/swagger": "^9.6.0",
+    "@google-cloud/pubsub": "^6.5.0",
     "@policing-platform/authz": "^0.1.0",
     "argon2": "^0.44.0",
+    "google-auth-library": "^11.4.0",
     "jose": "^6.0.11",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "kafkajs": "^2.2.4"
   },
   "peerDependencies": {
     "fastify": "^5.0.0",

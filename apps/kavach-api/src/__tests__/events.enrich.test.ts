@@ -1,13 +1,17 @@
 // FR-009 enrichment rules — pure unit tests: TC-009-24..28 (§0.6 geo/time rule; §5 row 5), TC-009-44 (job registry
-// with a stub pool), D-9.5/LLD FR-010 D-5 accused facts, retry classification.
+// with a stub pool), D-9.5/LLD FR-010 D-5 accused facts, retry classification, envelope-consumer dead letters.
+// (checkConnectorInProcess moved to case-fir with the poller: apps/case-fir-api/src/__tests__/health.test.ts.)
 import { describe, expect, it } from "vitest";
+import { memoryTransport } from "@puda/api-core";
 import type { CctnsFirDetail } from "@puda/api-integrations";
 import { CctnsHttpError } from "@puda/api-integrations";
 import { accusedFacts, buildFirEventRow, istToUtc, resolveGeo } from "../events/enrich";
 import { classify, EnrichmentError } from "../events/errors";
-import { buildDlqRecord } from "../events/dlq";
+import { noopAlertHook } from "../events/alert-hook";
+import { createFirEventConsumer } from "../events/fir-consumer";
 import { createJobRegistry } from "../worker/job-registry";
-import { checkConnectorInProcess, overall } from "../health/readiness";
+import { overall } from "../health/readiness";
+import { firEnvelopeOf } from "./helpers/events";
 
 function detail(over: Partial<CctnsFirDetail["fir"]> = {}, station: Partial<CctnsFirDetail["station"]> = {}): CctnsFirDetail {
   return {
@@ -104,29 +108,76 @@ describe("retry classification (§5.3 steps 5-6)", () => {
     expect(classify(Object.assign(new Error("x"), { code: "23505" })).retryable).toBe(false);
     expect(classify(new EnrichmentError("EVENT_ENRICHMENT_FAILED", "STATION_NOT_MAPPED", false))).toMatchObject({ retryable: false, message: "STATION_NOT_MAPPED" });
   });
-  it("DLQ record: message truncated to 2000, attempts ≥ 1", () => {
-    const r = buildDlqRecord({ partition: 1, offset: "7", key: "1:1", rawValue: "{}", errorCode: "EVENT_ENRICHMENT_FAILED", errorMessage: "x".repeat(3000), attempts: 5 });
-    expect(r.error_message).toHaveLength(2000);
-    expect(r).toMatchObject({ original_topic: "cctns.fir.v1", original_partition: 1, original_offset: "7", attempts: 5 });
+});
+
+describe("envelope consumer dead letters (ADR-006 D-P4-2; api-core consumer base)", () => {
+  // stub database: the event is never consumed before, no stored version, the station is not mapped
+  function stubPool(queries: string[]) {
+    const client = {
+      async query(text: string) {
+        queries.push(text.trim().split(/\s+/).slice(0, 3).join(" "));
+        if (/INSERT INTO "kavach"\.event_consumed/.test(text)) return { rows: [], rowCount: 1 };
+        if (/max\(record_version\)/.test(text)) return { rows: [{ v: null }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      },
+      release() {},
+    };
+    return { connect: async () => client } as never;
+  }
+  const envelope = () =>
+    firEnvelopeOf({ change_seq: 1, fir_id: 4242, ps_cd: "28130001", fir_reg_num: null, record_version: 1, change_type: "INSERT", changed_at: "2026-12-03T10:00:00Z" });
+  const detail4242 = () => detail({ ps_cd: "28130001", record_version: 1 } as Partial<CctnsFirDetail["fir"]>);
+
+  it("non-retryable (STATION_NOT_MAPPED) → one attempt, DLQ error '<code>: <reason>', key fir_id; the transaction rolled back", async () => {
+    const dlq = memoryTransport();
+    const queries: string[] = [];
+    const logs: Array<{ m: string; f?: Record<string, unknown> }> = [];
+    const log = (m: string, f?: Record<string, unknown>) => void logs.push({ m, f });
+    const c = createFirEventConsumer({ pool: stubPool(queries), connector: { getFir: async () => detail4242() }, dlq, alertHook: noopAlertHook, log: { info: log, warn: log, error: log }, retryDelay: () => 0 });
+    const ev = envelope();
+    expect(await c.process(JSON.stringify(ev))).toBe("DEAD_LETTERED");
+    expect(dlq.published).toHaveLength(1);
+    expect(dlq.published[0]).toMatchObject({ topic: "cctns.fir.v1.dlq", key: "4242", headers: { consumer: "kavach-fir", attempts: "1", error: "EVENT_ENRICHMENT_FAILED: STATION_NOT_MAPPED" } });
+    expect(queries).toContain("ROLLBACK");
+    expect(queries).not.toContain("COMMIT");
+    expect(logs.some((l) => l.m === "EVENT_ENRICHMENT_FAILED" && l.f?.error_code === "EVENT_ENRICHMENT_FAILED" && l.f?.attempts === 1)).toBe(true);
+    expect(logs.some((l) => l.m === "fir event retry")).toBe(false);
+  });
+
+  it("retryable (CCTNS 503) → maxAttempts attempts with the backoff, then DLQ with that attempt count", async () => {
+    const dlq = memoryTransport();
+    const delays: number[] = [];
+    let calls = 0;
+    const logs: string[] = [];
+    const log = (m: string) => void logs.push(m);
+    const c = createFirEventConsumer({
+      pool: stubPool([]),
+      connector: {
+        getFir: async () => {
+          calls++;
+          throw new CctnsHttpError(503, "CCTNS_UNAVAILABLE", "down");
+        },
+      },
+      dlq,
+      alertHook: noopAlertHook,
+      log: { info: log, warn: log, error: log },
+      maxAttempts: 3,
+      retryDelay: (i) => (delays.push(i), 0),
+    });
+    expect(await c.process(JSON.stringify(envelope()))).toBe("DEAD_LETTERED");
+    expect(calls).toBe(3);
+    expect(delays).toEqual([0, 1]);
+    expect(dlq.published[0].headers).toMatchObject({ attempts: "3", error: "CCTNS_UNAVAILABLE: CCTNS HTTP 503 CCTNS_UNAVAILABLE" });
+    expect(logs.filter((m) => m === "fir event retry")).toHaveLength(2);
   });
 });
 
 describe("readiness composition (§9)", () => {
   it("overall: db down is the only 503; any other down/degraded → degraded 200", () => {
-    expect(overall({ db: "up", kafka: "up", cctns_connector: "up" })).toEqual({ status: "ok", http: 200 });
-    expect(overall({ db: "up", kafka: "down", cctns_connector: "up" })).toEqual({ status: "degraded", http: 200 });
-    expect(overall({ db: "down", kafka: "up", cctns_connector: "up" })).toEqual({ status: "down", http: 503 });
-    expect(overall({ db: "up", kafka: "up", cctns_connector: "skipped" })).toEqual({ status: "ok", http: 200 });
-  });
-  it("checkConnectorInProcess: mode STANDBY → down; lock STANDBY → skipped; DEGRADED / lag > 60 s / stale → degraded", () => {
-    const now = new Date("2026-12-03T10:00:00Z");
-    const base = { cursor: "1", lastErrorCode: null, mode: "simulator" as const };
-    expect(checkConnectorInProcess({ ...base, state: "STANDBY", standbyReason: "mode", lastSuccessAt: null, lagSeconds: null }, now)).toBe("down");
-    expect(checkConnectorInProcess({ ...base, state: "STANDBY", standbyReason: "lock", lastSuccessAt: null, lagSeconds: null }, now)).toBe("skipped");
-    expect(checkConnectorInProcess({ ...base, state: "DEGRADED", lastSuccessAt: now.toISOString(), lagSeconds: 0 }, now)).toBe("degraded");
-    expect(checkConnectorInProcess({ ...base, state: "IDLE", lastSuccessAt: now.toISOString(), lagSeconds: 61 }, now)).toBe("degraded");
-    expect(checkConnectorInProcess({ ...base, state: "IDLE", lastSuccessAt: "2026-12-03T09:58:00Z", lagSeconds: 0 }, now)).toBe("degraded");
-    expect(checkConnectorInProcess({ ...base, state: "IDLE", lastSuccessAt: now.toISOString(), lagSeconds: 3 }, now)).toBe("up");
+    expect(overall({ db: "up", kafka: "up", fir_consumer: "up" })).toEqual({ status: "ok", http: 200 });
+    expect(overall({ db: "up", kafka: "down", fir_consumer: "up" })).toEqual({ status: "degraded", http: 200 });
+    expect(overall({ db: "down", kafka: "up", fir_consumer: "up" })).toEqual({ status: "down", http: 503 });
+    expect(overall({ db: "up", kafka: "up", fir_consumer: "skipped" })).toEqual({ status: "ok", http: 200 });
   });
 });
 

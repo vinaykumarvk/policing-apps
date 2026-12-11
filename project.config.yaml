@@ -232,6 +232,40 @@ services:
     secrets: {}
     env_vars: {}
 
+  # ---------------- Case / FIR (deployable core-records; ADR-006 D-P4-2) ----------------
+  # Single CCTNS ingestion point: change-feed poller -> case_fir outbox -> cctns.fir.v1 platform envelope. No user API
+  # (only /health, /ready and the OIDC-verified internal routes POST /internal/cctns/poll and /internal/outbox/sweep for
+  # Cloud Scheduler). NOT DEPLOYED YET: first deploy follows docs/spec/adr006-p4/deploy-runbook.md (phase P4-06).
+  - app_dir: apps/case-fir-api
+    type: api
+    framework: fastify
+    dockerfile: Dockerfile.case-fir-api
+    cloud_run_service: case-fir-api
+    gcp_project: policing
+    region: default
+    port: 8080
+    health_path: /health
+    custom_domain: null
+    nginx_proxy: false
+    cloud_sql_instance: policing-db-v2
+    memory: 512Mi
+    cpu: 1
+    min_instances: 0
+    max_instances: 1                           # one poller holds the cursor lock; a second instance stays STANDBY
+    migrations: on-startup                     # CMD runs packages/api-core/dist/migrations/cli.js + the case-fir manifest
+    login_field: null                          # no user login (CF-TOKEN out of scope, D-P4-7)
+    secrets:
+      CCTNS_DATABASE_URL: case-fir-database-url
+      CCTNS_SIM_CLIENT_SECRET: case-fir-cctns-client-secret
+    env_vars:
+      NODE_ENV: production
+      DATABASE_SSL: "false"
+      EVENT_TRANSPORT: pubsub
+      CONNECTOR_MODE_CCTNS: simulator
+      CASE_FIR_POLL_INTERVAL_MS: "0"           # on demand: Cloud Scheduler -> POST /internal/cctns/poll
+      OUTBOX_RELAY_INTERVAL_MS: "0"            # kick after commit + Cloud Scheduler -> POST /internal/outbox/sweep
+    # Set at first deploy (runbook): PUBSUB_PROJECT_ID, CCTNS_SIM_BASE_URL, CCTNS_SIM_CLIENT_ID, INTERNAL_OIDC_AUDIENCE
+
   # ---------------- Platform (control plane + shell) ----------------
   - app_dir: apps/platform-api
     type: api
@@ -307,6 +341,7 @@ local:
     apps/dopams-api: 3011
     apps/forensic-api: 3012
     apps/social-media-api: 3004
+    apps/case-fir-api: 3013
     apps/api: 3001
   frontend_ports:
     apps/platform-web: 5176
@@ -377,6 +412,7 @@ commands:
     forensic: npm run test:forensic
     social-media: npm run test:social-media
     platform: npm --workspace apps/platform-api run test && npm --workspace apps/platform-web run test
+    case-fir: npm --workspace apps/case-fir-api run test   # needs CCTNS_DATABASE_URL + KAFKA_BROKERS (docs/spec/pipeline-adr006-p4/checks/testdb.sh case-fir)
     puda-api: npm run test:api
     citizen-unit: npm run test:citizen:unit
     workflow-engine: npm run test:workflow-engine
@@ -388,6 +424,7 @@ commands:
     forensic: npm --workspace apps/forensic-api run migrate
     social-media: npm --workspace apps/social-media-api run migrate
     platform: npm --workspace apps/platform-api run migrate
+    case-fir: npm --workspace apps/case-fir-api run migrate
     puda: npm --workspace apps/api run migrate
   seed:
     dopams: npm --workspace apps/dopams-api run seed

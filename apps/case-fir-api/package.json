@@ -1,0 +1,30 @@
+{
+  "name": "@puda/case-fir-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Case / FIR core service (ADR-006 Phase 4, deployable core-records): the single CCTNS ingestion point. Polls the CCTNS change feed and publishes cctns.fir.v1 on the platform envelope through its transactional outbox.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts --dev",
+    "reset-connector-cursor": "tsx scripts/reset-connector-cursor.ts"
+  },
+  "dependencies": {
+    "@puda/api-core": "^0.1.0",
+    "@puda/api-integrations": "^0.1.0",
+    "fastify": "^5.7.4",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.10.9",
+    "kafkajs": "^2.2.4",
+    "tsx": "^4.7.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.0"
+  }
+}

@@ -24,7 +24,7 @@ pw(){ openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 24; }
 if [ -e .env ]; then
   echo "[gen-env] .env exists — left unchanged"
 else
-  P_SIM_MIG=$(pw); P_SIM_API=$(pw); P_KAV_MIG=$(pw); P_KAV_API=$(pw); P_KAV_WRK=$(pw); P_ANA=$(pw); P_MARTIN=$(pw); P_PLAT=$(pw)
+  P_SIM_MIG=$(pw); P_SIM_API=$(pw); P_KAV_MIG=$(pw); P_KAV_API=$(pw); P_KAV_WRK=$(pw); P_ANA=$(pw); P_MARTIN=$(pw); P_PLAT=$(pw); P_CASE_FIR=$(pw)
   DB=kavach-db:5432
   TLSQ='sslmode=verify-full&sslrootcert=/run/kavach-demo/db-ca.crt'
   SIGNING_KEY=$(docker run --rm node:22-alpine node -e '
@@ -45,6 +45,7 @@ CCTNS_QUERY_DATABASE_URL='postgres://kavach_api:${P_KAV_API}@${DB}/cctns_sim'
 CCTNS_TRUTH_DATABASE_URL='postgres://kavach_analytics:${P_ANA}@${DB}/cctns_sim?${TLSQ}'
 KAVACH_DATABASE_URL='postgres://kavach_api:${P_KAV_API}@${DB}/kavach'
 KAVACH_WORKER_DATABASE_URL='postgres://kavach_worker:${P_KAV_WRK}@${DB}/kavach'
+CCTNS_DATABASE_URL='postgres://case_fir:${P_CASE_FIR}@${DB}/case_fir'
 ANALYTICS_DATABASE_URL='postgres://kavach_analytics:${P_ANA}@${DB}/kavach?${TLSQ}'
 MARTIN_DATABASE_URL='postgres://martin_ro:${P_MARTIN}@${DB}/kavach?sslmode=verify-full'
 DATABASE_URL='postgres://platform_app:${P_PLAT}@${DB}/policing_platform?${TLSQ}'

@@ -38,7 +38,8 @@ import { registerDopamsSyncRoutes } from "./routes/dopams-sync.routes";
 import { registerEntityOpsRoutes } from "./routes/entity-ops.routes";
 import { registerDictionaryRoutes } from "./routes/dictionary.routes";
 import { registerDataLifecycleRoutes } from "./routes/data-lifecycle.routes";
-import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerStepUpEnforcement, registerHealthRoutes, type StepUpRule } from "@puda/api-core";
+import { createConfigGovernanceRoutes, createIdempotencyMiddleware, parseTrustProxy, createPgRateLimitStore, isAuthStateUnavailable, sendAuthStateUnavailable, requestIdOptions, registerRequestIdEcho, setLogContext, registerPlatformAuth, registerStepUpEnforcement, registerHealthRoutes, registerOutboxSweepRoute, PLATFORM_PUBLIC_ROUTES, OUTBOX_SWEEP_PATH, type StepUpRule, type PushTokenVerifier, type SweepResult } from "@puda/api-core";
+import { sweepOutbox } from "./services/event-relay";
 import { isSignoffLimiter } from "@puda/ai-signoff";
 import { query } from "./db";
 
@@ -57,7 +58,18 @@ const MFA_REQUIRED_PATTERNS: StepUpRule[] = [
   { method: "POST", pattern: /^\/api\/v1\/data-lifecycle\//, actionType: "purge_approve" },
 ];
 
-export async function buildApp(logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true): Promise<FastifyInstance> {
+/** Event-route overrides (tests): environment and the OIDC token verifier of POST /internal/outbox/sweep. */
+export interface ForensicEventOptions {
+  env?: NodeJS.ProcessEnv;
+  verifyToken?: PushTokenVerifier;
+  /** sweep behind POST /internal/outbox/sweep (default: the in-process relay's sweepOutbox) */
+  sweep?: () => Promise<SweepResult | null>;
+}
+
+export async function buildApp(
+  logger: boolean | { level?: string; stream?: { write: (line: string) => void } } = true,
+  events: ForensicEventOptions = {},
+): Promise<FastifyInstance> {
   const isTestRuntime = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -203,7 +215,8 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   registerForensicDelegationAuth(app);
   // ADR-006 D-P3-2: platform access tokens only (aud "forensic", pp_at_forensic cookie or Bearer); /health and /ready
   // public; D-P1-8 username-mapped actors. Then step-up (D-P1-5) on the forensic privileged routes.
-  registerPlatformAuth(app, { audience: "forensic", queryFn: query });
+  // ADR-006 D-P4-4: POST /internal/outbox/sweep authenticates its own OIDC token (public to the user-token hook).
+  registerPlatformAuth(app, { audience: "forensic", queryFn: query, publicRoutes: [...PLATFORM_PUBLIC_ROUTES, OUTBOX_SWEEP_PATH] });
   registerStepUpEnforcement(app, MFA_REQUIRED_PATTERNS);
   registerForensicPlatformAuthMiddleware(app);
   registerAuditLogger(app);
@@ -262,6 +275,14 @@ export async function buildApp(logger: boolean | { level?: string; stream?: { wr
   // Config governance routes
   const registerConfigGovernanceRoutes = createConfigGovernanceRoutes({ queryFn: query });
   await registerConfigGovernanceRoutes(app);
+
+  // ADR-006 D-P4-4 / R-P4-2: Cloud Scheduler sweeps the outbox (OIDC for INTERNAL_OIDC_AUDIENCE, never a user token)
+  registerOutboxSweepRoute(app, {
+    path: "/internal/outbox/sweep",
+    audience: (events.env ?? process.env).INTERNAL_OIDC_AUDIENCE,
+    ...(events.verifyToken ? { verifyToken: events.verifyToken } : {}),
+    sweep: events.sweep ?? sweepOutbox,
+  });
 
   return app;
 }

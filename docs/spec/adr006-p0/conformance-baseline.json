@@ -41,20 +41,35 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/case-fir-api/src/audit.ts:9"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/case-fir-api/src/audit.ts:2"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
-          "evidence": [],
-          "reason": "No liveness and readiness route pair found."
+          "evidence": [
+            "apps/case-fir-api/src/app.ts:7",
+            "packages/api-core/src/app-builder.ts:207",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
         "CF-NO-CROSS-DB": {
-          "evidence": [],
-          "reason": "Only an unowned DATABASE_URL (or none) is referenced; a static scan cannot tell whose database it is."
+          "evidence": [
+            "apps/case-fir-api/src/config.ts:12 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/config.ts:2 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/config.ts:47 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/migration-manifest.ts:11 CCTNS_DATABASE_URL (owner case-fir)",
+            "apps/case-fir-api/src/migration-manifest.ts:11 CCTNS_MIGRATOR_DATABASE_URL (owner case-fir)"
+          ],
+          "reason": "Every owned database URL env var it references belongs to this service."
         },
         "CF-NO-LOCAL-LOGIN": {
           "evidence": [],
@@ -76,10 +91,10 @@
       "kind": "in-repo",
       "path": "apps/case-fir-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
-        "CF-HEALTH": "fail",
-        "CF-NO-CROSS-DB": "unknown",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "unknown",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "fail",
@@ -90,16 +105,20 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/dopams-api/src/events/audit-events.ts:9"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/dopams-api/src/events/audit-events.ts:1"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/dopams-api/src/app.ts:251",
+            "apps/dopams-api/src/app.ts:270",
             "apps/dopams-api/src/app.ts:58",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -110,9 +129,9 @@
           "evidence": [
             "apps/dopams-api/src/migration-manifest.ts:11 DOPAMS_DATABASE_URL (owner dopams)",
             "apps/dopams-api/src/migration-manifest.ts:11 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migration-manifest.ts:26 DOPAMS_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migration-manifest.ts:28 DOPAMS_DATABASE_URL (owner dopams)",
-            "apps/dopams-api/src/migration-manifest.ts:28 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)"
+            "apps/dopams-api/src/migration-manifest.ts:37 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:39 DOPAMS_DATABASE_URL (owner dopams)",
+            "apps/dopams-api/src/migration-manifest.ts:39 DOPAMS_MIGRATOR_DATABASE_URL (owner dopams)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
@@ -148,8 +167,8 @@
       "kind": "in-repo",
       "path": "apps/dopams-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "pass",
@@ -162,16 +181,20 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/forensic-api/src/services/audit-events.ts:17"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/forensic-api/src/services/audit-events.ts:1"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/forensic-api/src/app.ts:228",
+            "apps/forensic-api/src/app.ts:241",
             "apps/forensic-api/src/app.ts:41",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -182,9 +205,9 @@
           "evidence": [
             "apps/forensic-api/src/migration-manifest.ts:11 FORENSIC_DATABASE_URL (owner forensic)",
             "apps/forensic-api/src/migration-manifest.ts:11 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migration-manifest.ts:26 FORENSIC_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migration-manifest.ts:28 FORENSIC_DATABASE_URL (owner forensic)",
-            "apps/forensic-api/src/migration-manifest.ts:28 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)"
+            "apps/forensic-api/src/migration-manifest.ts:37 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:39 FORENSIC_DATABASE_URL (owner forensic)",
+            "apps/forensic-api/src/migration-manifest.ts:39 FORENSIC_MIGRATOR_DATABASE_URL (owner forensic)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
@@ -220,8 +243,8 @@
       "kind": "in-repo",
       "path": "apps/forensic-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "pass",
@@ -234,12 +257,16 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/platform-api/src/events/audit-events.ts:9"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/platform-api/src/events/audit-events.ts:2"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
           "evidence": [
@@ -283,8 +310,8 @@
       "kind": "in-repo",
       "path": "apps/platform-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "unknown",
         "CF-NO-LOCAL-LOGIN": "n/a",
@@ -346,19 +373,23 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/kavach-api/src/events/audit-events.ts:16"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/kavach-api/src/events/audit-events.ts:2"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
           "evidence": [
             "apps/kavach-api/src/app.ts:6",
-            "apps/kavach-api/src/worker/health-server.ts:31",
             "apps/kavach-api/src/worker/health-server.ts:32",
-            "packages/api-core/src/app-builder.ts:199",
+            "apps/kavach-api/src/worker/health-server.ts:33",
+            "packages/api-core/src/app-builder.ts:207",
             "packages/api-core/src/routes/health-routes.ts:32"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
@@ -408,8 +439,8 @@
       "kind": "in-repo",
       "path": "apps/kavach-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "pass",
@@ -471,16 +502,20 @@
     {
       "details": {
         "CF-AUDIT": {
-          "evidence": [],
-          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+          "evidence": [
+            "apps/social-media-api/src/events/audit-events.ts:21"
+          ],
+          "reason": "Produces to the audit.event.v1 topic."
         },
         "CF-EVENT-ENVELOPE": {
-          "evidence": [],
-          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+          "evidence": [
+            "apps/social-media-api/src/events/audit-events.ts:1"
+          ],
+          "reason": "References the platform.event-envelope.v1 contract."
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/social-media-api/src/app.ts:222",
+            "apps/social-media-api/src/app.ts:236",
             "apps/social-media-api/src/app.ts:51",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -491,9 +526,9 @@
           "evidence": [
             "apps/social-media-api/src/migration-manifest.ts:11 SM_DATABASE_URL (owner social-media)",
             "apps/social-media-api/src/migration-manifest.ts:11 SM_MIGRATOR_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migration-manifest.ts:26 SM_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migration-manifest.ts:28 SM_DATABASE_URL (owner social-media)",
-            "apps/social-media-api/src/migration-manifest.ts:28 SM_MIGRATOR_DATABASE_URL (owner social-media)"
+            "apps/social-media-api/src/migration-manifest.ts:37 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:39 SM_DATABASE_URL (owner social-media)",
+            "apps/social-media-api/src/migration-manifest.ts:39 SM_MIGRATOR_DATABASE_URL (owner social-media)"
           ],
           "reason": "Every owned database URL env var it references belongs to this service."
         },
@@ -529,8 +564,8 @@
       "kind": "in-repo",
       "path": "apps/social-media-api",
       "results": {
-        "CF-AUDIT": "fail",
-        "CF-EVENT-ENVELOPE": "fail",
+        "CF-AUDIT": "pass",
+        "CF-EVENT-ENVELOPE": "pass",
         "CF-HEALTH": "pass",
         "CF-NO-CROSS-DB": "pass",
         "CF-NO-LOCAL-LOGIN": "pass",
@@ -543,32 +578,32 @@
   ],
   "summary": {
     "CF-AUDIT": {
-      "fail": 6,
+      "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 0,
+      "pass": 6,
       "unknown": 2
     },
     "CF-EVENT-ENVELOPE": {
-      "fail": 6,
+      "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 0,
+      "pass": 6,
       "unknown": 2
     },
     "CF-HEALTH": {
-      "fail": 1,
+      "fail": 0,
       "hard_gate_phase": 3,
       "n/a": 0,
-      "pass": 5,
+      "pass": 6,
       "unknown": 2
     },
     "CF-NO-CROSS-DB": {
       "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 4,
-      "unknown": 4
+      "pass": 5,
+      "unknown": 3
     },
     "CF-NO-LOCAL-LOGIN": {
       "fail": 0,

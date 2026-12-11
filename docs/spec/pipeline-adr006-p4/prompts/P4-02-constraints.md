@@ -1,0 +1,9 @@
+# P4-02 constraints (binding; part of the phase prompt, split out for length)
+
+- Obey docs/spec/pipeline-adr006-p4/prompts/_rules.md.
+- case-fir uses only the P4-01 chassis (buildEnvelope, enqueueEvent, createOutboxRelay, transportFromEnv); the enqueue and the cursor advance happen in one transaction; the outbox (not the poller) talks to Kafka/Pub/Sub.
+- case-fir migrations create schema case_fir (connector_cursor, connector_dead_letter, event_outbox + event_consumed via outboxDdl) and its grants; they run from the image CMD through the api-core migration driver and succeed on a fresh database as the CCTNS_DATABASE_URL login.
+- kavach-api: remove the poller from the worker (no connector_cursor writes in src); the FIR consumer becomes createEventConsumer (consumer kavach-fir) reading data.* from the envelope, same analytics/alert effects, FIR detail still fetched from the CCTNS API; the worker keeps reading CCTNS_SIM_BASE_URL in src/worker.ts (the allowlisted file). Worker = runKafkaConsumer; api mode registers registerPubSubPush for cctns.fir.v1 when EVENT_TRANSPORT=pubsub.
+- New kavach migration: kavach.event_consumed (outboxDdl shape) and a copy of kavach.consumed_event keys into it (consumer kavach-fir, topic cctns.fir.v1), grants for the worker runtime role; kavach.consumed_event itself stays.
+- Move the poller's tests with it; kavach Kafka tests keep running against a real broker; the legacy whole-event FIR helpers (buildFirEvent/validateFirEvent) leave apps/ — delete their tests only with the code and name them in the commit.
+- Runtime references: compose files that ran the kavach poller run case-fir instead (deploy/kavach-demo, docker-compose.yml, deploy/docker-compose/policing-platform.yml where applicable); project.config.yaml gains case-fir-api. The one-URL stack is P4-06.

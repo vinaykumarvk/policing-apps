@@ -103,6 +103,23 @@ STEP=2; wait_healthy 300 kavach-db kafka minio || die "kavach-db/kafka/minio not
 
 # ── step 3: databases, owners, extensions ──
 step 3 "bundle-init --phase databases" "${DCRUN_USER[@]}" bundle-init --phase databases
+# ADR-006 D-P4-2: database case_fir owned by the case-fir login of CCTNS_DATABASE_URL (case-fir-api migrates it at
+# start). Login, password and database are parsed from the URL; the password goes to psql on stdin, never on argv.
+case_fir_db(){
+  local u="${CCTNS_DATABASE_URL:?CCTNS_DATABASE_URL missing in .env}"
+  u="${u#*://}"
+  local user="${u%%:*}" rest="${u#*:}"
+  local pw="${rest%%@*}" db="${u##*/}"
+  db="${db%%\?*}"
+  { printf '\\set user %s\n\\set pw %s\n\\set db %s\n' "$user" "$pw" "$db"
+    cat <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE', :'user') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'user') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'user', :'pw') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'user') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
+SQL
+  } | dc exec -T kavach-db psql -U postgres -v ON_ERROR_STOP=1 -q -X >/dev/null
+}
+step 3b "case-fir database (case_fir, owner = CCTNS_DATABASE_URL login)" case_fir_db
 
 # ── step 4: simulator migrations as the owner ──
 step 4 "cctns-simulator migrate" "${DCRUN[@]}" --no-deps -e CCTNS_SIM_MIGRATOR_DATABASE_URL="$CCTNS_SIM_MIGRATOR_DATABASE_URL" \
