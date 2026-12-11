@@ -20,13 +20,41 @@ export interface PubSubPushOptions {
 
 let googleClient: OAuth2Client | undefined;
 
-/** Default verifier: google-auth-library verifyIdToken (Google-signed, unexpired, aud = audience). */
+/**
+ * Service accounts allowed to call the push and internal routes: INTERNAL_OIDC_ALLOWED_EMAILS, comma-separated
+ * (the Pub/Sub push identity and the Cloud Scheduler identity). Any Google service account can mint an ID token for
+ * any audience, so a signature + audience check alone admits every GCP project: the caller's email must be listed.
+ */
+export function allowedOidcCallers(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  return new Set(
+    (env.INTERNAL_OIDC_ALLOWED_EMAILS ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/** Throws unless the verified claims name a listed caller with a verified email. Fails closed on an empty list. */
+export function assertOidcCaller(claims: Record<string, unknown>, allowed: Set<string>): void {
+  if (allowed.size === 0) throw new Error("INTERNAL_OIDC_ALLOWED_EMAILS is not set");
+  const email = typeof claims.email === "string" ? claims.email.toLowerCase() : "";
+  if (claims.email_verified !== true || !email || !allowed.has(email)) throw new Error("OIDC caller not allowed");
+}
+
+/**
+ * Default verifier: google-auth-library verifyIdToken (Google-signed, unexpired, aud = audience), then the caller's
+ * email must be in INTERNAL_OIDC_ALLOWED_EMAILS (R-P4-5).
+ */
 export const googleOidcVerifier: PushTokenVerifier = async (token, audience) => {
+  const allowed = allowedOidcCallers();
+  if (allowed.size === 0) throw new Error("INTERNAL_OIDC_ALLOWED_EMAILS is not set");
   googleClient ??= new OAuth2Client();
   const ticket = await googleClient.verifyIdToken({ idToken: token, audience });
   const claims = ticket.getPayload();
   if (!claims) throw new Error("OIDC token has no payload");
-  return claims as unknown as Record<string, unknown>;
+  const c = claims as unknown as Record<string, unknown>;
+  assertOidcCaller(c, allowed);
+  return c;
 };
 
 interface PushBody {

@@ -25,7 +25,7 @@ export type {
 } from "./transports";
 export { createEventConsumer, runKafkaConsumer } from "./consumer";
 export type { ConsumeOutcome, EventConsumer, EventConsumerOptions, HandleMessageMeta, RunKafkaConsumerOptions } from "./consumer";
-export { registerPubSubPush, googleOidcVerifier } from "./pubsub-push";
+export { registerPubSubPush, googleOidcVerifier, allowedOidcCallers, assertOidcCaller } from "./pubsub-push";
 export { OUTBOX_SWEEP_PATH, internalOidcGuard, registerOutboxSweepRoute } from "./internal-routes";
 export type { OutboxSweepRouteOptions } from "./internal-routes";
 export {

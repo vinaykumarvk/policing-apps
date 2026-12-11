@@ -255,6 +255,11 @@ done   # record each digest gcr.io/policing-apps/<svc>@sha256:...
 `INTERNAL_OIDC_AUDIENCE` per service = the service's own run.app URL (`url <svc>`); the push subscriptions and the
 scheduler jobs use the same value as their token audience.
 
+**`INTERNAL_OIDC_ALLOWED_EMAILS` (added at deploy, 2026-12-11)** on every service with a push or internal route:
+`$PUSH_SA,$SCHED_SA`. The verifier checks the token's `email` against it and refuses every token when it is unset:
+any Google service account can mint an ID token for any audience, so signature + audience alone is not
+authentication (R-P4-5). Set it with `--update-env-vars "^##^INTERNAL_OIDC_ALLOWED_EMAILS=$PUSH_SA,$SCHED_SA"`.
+
 ### 5.1 kavach-api
 
 The push consumer runs in api mode with the **worker** login and reads FIR detail from the simulator
