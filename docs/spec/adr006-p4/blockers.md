@@ -73,3 +73,69 @@ module's name was cut from the captured log; the `docker run ... require("@puda/
 `packages/api-core/dist/app-builder.js`). Fix: `fastify ^5.7.4` added to `apps/platform-api/package.json`
 dependencies (lockfile workspace entry only; the resolved version stays 5.7.4). Verified: a rebuilt image runs
 `require("@puda/api-core")` and `require("@puda/api-integrations")` from `/app` without error. P4-06 reset for a re-run.
+
+## B-P4-06-2 (2026-12-11): the oracle's own forensic.finding.v1 envelope is invalid under the frozen catalogue
+
+**Rule hit:** `_rules.md` — escalate when "the oracle cannot go GREEN without breaking a constraint above" and when "a
+catalogue change … would be needed". The fix is in `docs/spec/pipeline-adr006-p4/checks/_events_probe.mjs` (G-P4-006,
+pinned by `oracle.sha256`) or in `packages/api-integrations/src/platform-catalogue/**` (G-P4-001). Neither is P4-06's to
+edit.
+
+**Evidence:** `bash docs/spec/pipeline-adr006-p4/checks/p4-06.sh`, third run, 2026-12-11, journey section:
+
+```
+  ok   stack: forensic has an event_outbox (public)
+  RED  oracle finding envelope is catalogue-valid (envelope: data/actor/sub must be equal to one of the allowed values; data/actor must match "then" schema)
+  ok   stack: forensic relay published the finding to Kafka
+  RED  stack: dopams consumed forensic.finding.v1 into forensic_finding_link
+```
+
+**Cause:**
+- `_events_probe.mjs:283-285` builds the envelope with `actor: { sub: "oracle", kind: "service" }`.
+- `platform.event-envelope.v1.json:52-53` requires that, when `actor.kind` is `"service"`, `actor.sub` be a `serviceId`.
+- The `serviceId` enum at `:81-100` lists only services.json ids (`ai-gateway` … `social-media`). `"oracle"` is not one
+  of them.
+- ajv names the instance root `data`, so `data/actor/sub` means the envelope's `actor.sub`.
+
+**Consequence:**
+- The forensic relay publishes the row verbatim. The oracle sees it on Kafka (ok above).
+- The dopams consumer validates every envelope against the catalogue before applying it
+  (`packages/api-core/src/events/consumer.ts:135`). It refuses this one as `EVENT_CONTRACT_INVALID` and sends it to
+  `forensic.finding.v1.dlq`.
+- So `forensic_finding_link` never gets the row: the second RED has the same cause. The consumer is right to refuse:
+  accepting an invalid envelope would break D-P4-1.
+
+**Suggested fix (operator):** pick one.
+- Oracle amendment: in `_events_probe.mjs:284`, use a registered service as the actor, e.g. `actor: { sub: "forensic",
+  kind: "service" }`, matching `producer: "forensic"`. Then re-pin `oracle.sha256`.
+- Catalogue amendment: add a test-only actor to the enum. Not recommended, because it widens the production contract.
+
+**P4-06 defect found in the same run, already fixed in the working tree (needs re-verification):**
+- The run printed `RED stack: kavach worker applied every injected FIR to analytics.fir_event (0/3)`.
+- Cause: the one-URL `kavach-worker` never loaded `kavach.station_scope`. Every FIR therefore fails as
+  `STATION_NOT_MAPPED`, which is not retryable, and is dead-lettered (`apps/kavach-api/src/events/fir-consumer.ts:91-94`).
+- Fix in `deploy/docker-compose/one-url.yml`: the worker's command now first runs
+  `node apps/kavach-api/dist/scripts/load-station-scope.js --file apps/cctns-simulator/data/ap-hierarchy.json`. That is
+  the idempotent loader that `deploy/kavach-demo/install.sh:142` runs as step 7e.
+- Not yet re-run: the next run is pointless until the probe is amended.
+
+**Green in the same run:**
+- Static checks: documents, ADR, URL-env scan, compose services, `case_fir`.
+- Stack up, with `KAFKA_BROKERS` printed, then `EDGE_URL`.
+- All four new services running healthy.
+- The P2/P3 journey probe and Playwright.
+- FIR inject: 3 `COMMITTED` lines, and `cctns.fir.v1` envelopes from case-fir for all three on Kafka.
+- kavach does not advance its own cursor.
+- `audit.event.v1` valid, including from identity-postings.
+- No outbox backlog in any of the six databases.
+- No database URL in any log, and the down script removes the stack.
+
+**Aggregate, same run:** `ok aggregate: p4-01 still GREEN` … `ok aggregate: p4-05 still GREEN`, all five on the first
+try. Final line: `== RED — P4-06 not complete ==`. The only REDs were the three journey lines above.
+
+**State left by P4-06 (uncommitted working tree, ready for the re-run after the probe amendment):**
+- Compose, up and db-init changes, plus the new `one-url-fir-inject.sh`.
+- `deploy-runbook.md`: Pub/Sub topic retention is now 31 d on all three topics, with a note that this is below the
+  catalogue retention classes.
+- `exit-report.md`: §2 "oracle runs" is still a placeholder for the GREEN run; §7 residual risks is written.
+- ADR row 4 status note.
