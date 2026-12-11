@@ -21,6 +21,15 @@
 #   every app's launch entitlement (see apps/platform-api/src/seed/admin-bootstrap.ts ensureDemoScopedUsers). The journey
 #   needs one officer on all four mounts; the override is still recorded as DEMO_LAUNCH_OVERRIDE evidence. Access to
 #   each domain API stays gated by platform_app_role (the token endpoint refuses an audience without a role).
+#
+# ADR-006 Phase 4 (P4-06, D-P4-6): the event backbone. kafka (KRaft single node, auto-create off; every relay and
+# consumer creates its own topics) is reachable inside the network as kafka:19092 and on a loopback host port
+# (ONE_URL_KAFKA_PORT, picked per run by one-url-up.sh and printed as KAFKA_BROKERS=127.0.0.1:<port>). Every producer
+# (platform-api, dopams, forensic, social-media, kavach api, case-fir) runs EVENT_TRANSPORT=kafka with a 2 s relay
+# interval. cctns-simulator (database cctns_sim) is migrated and loaded with the 1 000-FIR train dataset at start;
+# its token secret and the two OAuth clients (case-fir, kavach-worker) are generated per run by one-url-up.sh.
+# case-fir-api (database case_fir) is the single CCTNS ingestion point; kavach-worker consumes cctns.fir.v1 into
+# analytics.fir_event. deploy/docker-compose/one-url-fir-inject.sh <count> commits FIR changes in the simulator.
 name: policing-one-url
 
 x-domain-api-env: &domain-api-env
@@ -32,6 +41,17 @@ x-domain-api-env: &domain-api-env
   ALLOWED_ORIGINS: ${ONE_URL_EDGE_ORIGIN:-}
   PLATFORM_LOGIN_URL: ${ONE_URL_EDGE_ORIGIN:-}/
   PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+
+# D-P4-6: every producer publishes its outbox to the stack's Kafka on a short relay interval
+x-events: &events
+  EVENT_TRANSPORT: kafka
+  KAFKA_BROKERS: kafka:19092
+  OUTBOX_RELAY_INTERVAL_MS: "2000"
+
+# CCTNS simulator endpoint (case-fir poller, kavach worker FIR detail reads)
+x-cctns-client: &cctns-client
+  CONNECTOR_MODE_CCTNS: simulator
+  CCTNS_SIM_BASE_URL: http://cctns-simulator:8080/cctns/v1
 
 x-api-health: &api-health
   interval: 5s
@@ -76,10 +96,12 @@ services:
       PLATFORM_OTP_CODE: ${ONE_URL_OTP:-}
       PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true"
       PLATFORM_PROJECTION_TTL_SECONDS: "31536000"
+      <<: *events
     volumes:
       - ./one-url-seed-user.cjs:/app/one-url-seed-user.cjs:ro
     depends_on:
       postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/v1/platform/health || exit 1"]
       <<: *api-health
@@ -89,10 +111,11 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.dopams-api}
     image: policing-one-url/dopams-api:local
     environment:
-      <<: *domain-api-env
+      <<: [*domain-api-env, *events]
       DOPAMS_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/dopams
     depends_on:
       postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
       <<: *api-health
@@ -102,10 +125,11 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.forensic-api}
     image: policing-one-url/forensic-api:local
     environment:
-      <<: *domain-api-env
+      <<: [*domain-api-env, *events]
       FORENSIC_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/forensic
     depends_on:
       postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
       <<: *api-health
@@ -115,10 +139,11 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.social-media-api}
     image: policing-one-url/social-media-api:local
     environment:
-      <<: *domain-api-env
+      <<: [*domain-api-env, *events]
       SM_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/social_media
     depends_on:
       postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
       <<: *api-health
@@ -128,7 +153,7 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.kavach-api}
     image: policing-one-url/kavach-api:local
     environment:
-      <<: *domain-api-env
+      <<: [*domain-api-env, *events]
       PORT: "8086"
       KAVACH_MODE: api
       KAVACH_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/kavach
@@ -137,6 +162,7 @@ services:
       IMAGE_POLICY: restricted
     depends_on:
       postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     healthcheck:
       # Liveness, not /ready: kavach's /ready also requires the CCTNS query dictionary (a CCTNS source with the
       # kavach_query role) and the MinIO buckets, neither of which is part of the one-URL journey. The process is up,
@@ -175,6 +201,118 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/kavach/ || exit 1"]
       <<: *ui-health
+    networks: [one-url]
+
+  # ---- ADR-006 Phase 4 event backbone (D-P4-6) -------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.8.1
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL: the stack's services; HOST: the loopback port published below (the oracle, an operator's tools)
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://127.0.0.1:${ONE_URL_KAFKA_PORT:-19094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    ports:
+      - "127.0.0.1:${ONE_URL_KAFKA_PORT:-19094}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:19092 >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 10s
+    networks: [one-url]
+
+  # Synthetic CCTNS (FR-002/FR-003): migrated, loaded with the 1 000-FIR train dataset (generate exits 3 when that run
+  # is already loaded), then the REST server. Connects as the stack superuser (throwaway database, as every service here).
+  cctns-simulator:
+    build: {context: ../.., dockerfile: Dockerfile.cctns-simulator}
+    image: policing-one-url/cctns-simulator:local
+    command:
+      - sh
+      - -c
+      - >-
+        npx tsx scripts/migrate.ts &&
+        { npx tsx scripts/generate.ts --seed 42 --firs 1000 --profile train; rc=$$?; [ $$rc -eq 0 ] || [ $$rc -eq 3 ]; } &&
+        exec node dist/src/server.js
+    environment:
+      NODE_ENV: development
+      DATABASE_SSL: "false"
+      PORT: "8080"
+      CCTNS_SIM_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/cctns_sim
+      CCTNS_SIM_MIGRATOR_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/cctns_sim
+      CCTNS_SIM_TOKEN_SECRET: ${ONE_URL_CCTNS_TOKEN_SECRET:-}
+      CCTNS_SIM_CLIENTS: ${ONE_URL_CCTNS_CLIENTS:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
+      <<: *api-health
+      start_period: 120s
+    networks: [one-url]
+
+  # Case / FIR service (D-P4-2): change-feed poller -> case_fir outbox -> cctns.fir.v1. The image migrates first.
+  case-fir-api:
+    build: {context: ../.., dockerfile: Dockerfile.case-fir-api}
+    image: policing-one-url/case-fir-api:local
+    environment:
+      <<: [*events, *cctns-client]
+      NODE_ENV: development
+      PORT: "8080"
+      DATABASE_SSL: "false"
+      CCTNS_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/case_fir
+      CCTNS_SIM_CLIENT_ID: case-fir
+      CCTNS_SIM_CLIENT_SECRET: ${ONE_URL_CCTNS_CASE_FIR_SECRET:-}
+      CASE_FIR_POLL_INTERVAL_MS: "2000"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      cctns-simulator: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ready || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  # kavach worker (KAVACH_MODE=worker): cctns.fir.v1 consumer -> analytics.fir_event, FIR detail from the simulator.
+  # Same image as kavach-api, whose start already migrated the database, so the worker skips the migrate step. It loads
+  # the station -> hierarchy scope first (idempotent upsert; deploy/kavach-demo/install.sh step 7e): without it every
+  # FIR dead-letters as STATION_NOT_MAPPED (apps/kavach-api/src/events/fir-consumer.ts:91-94).
+  kavach-worker:
+    image: policing-one-url/kavach-api:local
+    command:
+      - sh
+      - -c
+      - >-
+        node apps/kavach-api/dist/scripts/load-station-scope.js --file apps/cctns-simulator/data/ap-hierarchy.json &&
+        exec node apps/kavach-api/dist/src/index.js
+    environment:
+      <<: *cctns-client
+      NODE_ENV: development
+      DATABASE_SSL: "false"
+      PORT: "8087"
+      KAVACH_MODE: worker
+      KAVACH_WORKER_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/kavach
+      EVENT_TRANSPORT: kafka
+      KAFKA_BROKERS: kafka:19092
+      CCTNS_SIM_CLIENT_ID: kavach-worker
+      CCTNS_SIM_CLIENT_SECRET: ${ONE_URL_CCTNS_WORKER_SECRET:-}
+      PII_ENCRYPTION_KEY: ${ONE_URL_PII_KEY:-}
+      JWT_SECRET: ${ONE_URL_JWT_SECRET:-}
+    depends_on:
+      kafka: {condition: service_healthy}
+      kavach-api: {condition: service_healthy}
+      cctns-simulator: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8087/ready || exit 1"]
+      <<: *api-health
     networks: [one-url]
 
   # The edge (D-P2-1/D-P2-2): the production platform-web image, rendered from env at start.
