@@ -51,3 +51,9 @@ edge (`deploy/edge/render-edge.sh`, `nginx.platform.conf`, `Dockerfile.platform-
 (`scripts/adr006-p6/`); tests (`apps/platform-api/src/auth/__tests__/external-audience-tokens.test.ts`,
 `launch-token.test.ts`, `app-registry.test.ts`, `apps/platform-web/src/__tests__/return-to.test.ts`,
 `scripts/__tests__/adr006-p6-import-*`). The other oracle sections are ok: static wiring, import end to end, and the edge probe full and bare.
+
+**Resolved by the operator (2026-12-13).** The listener on 127.0.0.1:56750 was one of 52 orphaned `_control.mjs`
+reference services left by the operator's pre-pipeline validation runs (a scratch kit that skipped the stop step). They
+were all stopped. Oracle amendment 219a1d9 makes the oracle's cleanup kill anything still running from its temp
+directory. With the port free, `bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh` on the uncommitted P6-02 work is
+GREEN (89 ok). Next session: re-run the oracle and commit the P6-02 work.
