@@ -328,6 +328,23 @@ phases:
     exit: 'checks/p6-09.sh (one-URL stack with both apps; journey: one sign-in → /iqw/ and /knowledge/ without a second sign-in; station officer scope in both; audit events with the platform correlation id; kit green against both containers; aggregate re-run of p6-01..08; P2–P5 journeys still green)'
     rollback: git reset --hard <phase snapshot>
 
+pipeline_amendment_2026_12_13: >-
+  Operator, with the pipeline commit (docs/spec/pipeline-adr006-p6). Where the plan and the oracles differ, these rules
+  win:
+  - The kit's controls are oracle-owned (checks/_control.mjs with 23 VIOLATE variants, judged by checks/_kitcheck.mjs),
+    not written by the P6-01 agent. The binding kit contract is checks/kit-contract.md.
+  - Services under test reach the kit's JWKS, OTLP receiver and emulator at host `kit` (docker run
+    --add-host=kit:host-gateway, service in test mode), because the platform verifiers accept a plain-http JWKS only on a
+    single-label host in development/test.
+  - The read-side positive control covers CF-TOKEN only: in-repo services do not export OTLP spans yet (exit report).
+  - Import scripts (scripts/adr006-p6/import-{iqw,kb}-users.mjs) follow scripts/adr006-p1/import-domain-roles.mjs: they
+    grant platform_app_role rows to platform users that already exist, never create users and never copy password
+    hashes; unmatched users are reported for the operator. Knowledge role keys are its real roles admin, editor, viewer.
+  - IQW's scope helper is scope.py at the repo root (is_within_scope, scope_clause), since IQW modules live at the root;
+    Knowledge's is apps/api/src/scope/document-scope.ts exporting documentScopeClause.
+  - The UIs follow the D-P1-3 browser contract (packages/shared/src/platform-session.ts): refresh once through POST
+    /api/v1/platform/auth/token, otherwise /login?return_to=...&audience=<aud>.
+
 dependencies: {P6-01: [], P6-02: [P6-01], P6-03: [P6-02], P6-04: [P6-03], P6-05: [P6-04], P6-06: [P6-05], P6-07: [P6-06], P6-08: [P6-07], P6-09: [P6-08]}
 parallelizable: >-
   None by default (OD-4 IQW first; the kit and edge are shared). P6-06..08 could run beside P6-03..05 because they are
