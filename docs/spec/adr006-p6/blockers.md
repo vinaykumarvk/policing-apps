@@ -33,7 +33,13 @@ check was not approved in-session. The oracle therefore cannot go GREEN without 
 `DB_READY=false`; 165 passed, 88 skipped). All other checks are ok, including both "platform-api tests cover
 iqw/knowledge tokens with app roles" checks.
 
-**Operator action.** Inspect `docker logs p07-platform-api-test` during a run and check what holds 127.0.0.1:56750. If
+**Root cause narrowed (later the same day).** With no test running, a plain TCP connect to 127.0.0.1:56750 (node
+`net.connect`) succeeds and the socket stays open and idle. Something outside the test run already holds the port,
+so the suite's Postgres connections reach that listener instead of the fresh `p07-platform-api-test` container. The
+process could not be identified in-session because `lsof` and `netstat` were not approved.
+
+**Operator action.** First find and stop whatever listens on 127.0.0.1:56750 (`lsof -nP -iTCP:56750 -sTCP:LISTEN`).
+It may be a leftover container or a forwarder from another test run. Inspect `docker logs p07-platform-api-test` during a run and check what holds 127.0.0.1:56750. If
 the image is stale, remove `kavach-db:pg15` so the setup rebuilds it from `deploy/kavach-db/Dockerfile`. Then re-run
 `bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh`.
 
