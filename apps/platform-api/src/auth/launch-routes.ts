@@ -8,6 +8,7 @@
 // reached without one sends the browser to platform-web /login?return_to=<url>.
 // ADR-006 P2-03 (D-P2-4): dopams, forensic, social-media and kavach redirect to their same-origin mount (/dopams/,
 // /forensic/, /social/, /kavach/); only the external apps (iqw, knowledge) have configurable absolute targets.
+// ADR-006 P6-02 (D-P6-2): iqw and knowledge launch to /iqw/ and /knowledge/ when PLATFORM_EDGE_MOUNTS lists them.
 import { randomUUID } from "node:crypto";
 import {
   createAuthorizationDecisionEvidence,
@@ -54,19 +55,47 @@ export const DEFAULT_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   knowledge: "https://puda-kbase.adssoftek.com",
 };
 
+/**
+ * ADR-006 D-P6-2 (closes D-P2-8): the external apps' same-origin mounts behind the platform-web edge. A mount is used
+ * only when the deployment says the edge serves it (PLATFORM_EDGE_MOUNTS, gateway-env.ts); otherwise the app keeps its
+ * external target above.
+ */
+export const EXTERNAL_MOUNT_TARGETS: Readonly<Record<string, string>> = {
+  iqw: "/iqw/",
+  knowledge: "/knowledge/",
+};
+
 /** Whether `slug` is one of the four mounted domains whose launch target is fixed in code (D-P2-4). */
 export function isMountedLaunchSlug(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(MOUNTED_LAUNCH_TARGETS, slug);
 }
 
+/** Whether `slug` is an external app that can be served at an edge mount (D-P6-2). */
+export function isExternalMountSlug(slug: string): boolean {
+  return Object.prototype.hasOwnProperty.call(EXTERNAL_MOUNT_TARGETS, slug);
+}
+
+/** The edge mount of an external app when that mount is configured, else null. */
+export function externalMountFor(slug: string, edgeMounts?: readonly string[]): string | null {
+  return isExternalMountSlug(slug) && (edgeMounts ?? []).includes(slug) ? EXTERNAL_MOUNT_TARGETS[slug] : null;
+}
+
 /**
  * The effective launch targets: the external defaults, then the configured overrides for external apps only, then the
- * fixed mounts. Configured entries for a mounted domain are dropped (gateway-env.ts warns about them at startup).
+ * edge mounts of the external apps the edge serves (D-P6-2), then the fixed mounts. Configured entries for a mounted
+ * domain are dropped (gateway-env.ts warns about them at startup).
  */
-export function resolveLaunchTargets(configured?: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+export function resolveLaunchTargets(
+  configured?: Readonly<Record<string, string>>,
+  edgeMounts?: readonly string[],
+): Readonly<Record<string, string>> {
   const external: Record<string, string> = { ...DEFAULT_LAUNCH_TARGETS };
   for (const [slug, target] of Object.entries(configured ?? {})) {
     if (!isMountedLaunchSlug(slug)) external[slug] = target;
+  }
+  for (const slug of edgeMounts ?? []) {
+    const mount = externalMountFor(slug, edgeMounts);
+    if (mount) external[slug] = mount;
   }
   return { ...external, ...MOUNTED_LAUNCH_TARGETS };
 }
@@ -74,6 +103,8 @@ export function resolveLaunchTargets(configured?: Readonly<Record<string, string
 export interface LaunchRouterOptions {
   apps?: readonly PlatformAppDefinition[];
   targets?: Readonly<Record<string, string>>;
+  /** External apps (iqw, knowledge) the edge serves at /<slug>/ (PLATFORM_EDGE_MOUNTS, D-P6-2). */
+  edgeMounts?: readonly string[];
   evidenceSink?: AdminEvidenceSink;
   now?: () => Date;
   /**
@@ -95,7 +126,7 @@ export interface LaunchRouter {
 
 export function createLaunchRouter(options: LaunchRouterOptions = {}): LaunchRouter {
   const apps = options.apps ?? createPlatformAppRegistry();
-  const targets = resolveLaunchTargets(options.targets);
+  const targets = resolveLaunchTargets(options.targets, options.edgeMounts);
   const now = options.now ?? (() => new Date());
 
   const handle = async (request: Request, claims: PlatformClaims | null, mfaAtMs?: number): Promise<Response | null> => {

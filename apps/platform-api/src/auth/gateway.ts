@@ -46,6 +46,8 @@ export interface AuthGatewayOptions {
    * mounted domains are ignored: their targets are the same-origin mounts (D-P2-4, launch-routes.ts).
    */
   launchTargets?: Readonly<Record<string, string>>;
+  /** External apps the platform-web edge serves at /iqw/ and /knowledge/ (PLATFORM_EDGE_MOUNTS, ADR-006 D-P6-2). */
+  edgeMounts?: readonly string[];
   /** Ed25519 signing key for access and delegation tokens (PLATFORM_TOKEN_SIGNING_KEY). */
   signingKey?: PlatformSigningKey;
   /** Public JWKS served at /api/v1/platform/.well-known/jwks.json (current + at most one previous key). */
@@ -108,6 +110,7 @@ export function createAuthGateway(options: AuthGatewayOptions): AuthGateway {
   const failures = new Map<string, FailureState>();
   const launchRouter = createLaunchRouter({
     targets: options.launchTargets,
+    edgeMounts: options.edgeMounts,
     evidenceSink: options.evidenceSink,
     demoAllowAllLaunches: options.demoAllowAllLaunches,
     now,

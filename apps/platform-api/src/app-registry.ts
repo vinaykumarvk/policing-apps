@@ -1,4 +1,5 @@
 import type { EntitlementRequest } from "../../../packages/authz/src";
+import { externalMountFor } from "./auth/launch-routes";
 import { AP_TENANT_ID, STATE_PROFILES, type StateProfile } from "./auth/role-templates";
 
 export type PlatformAppState = "planned" | "pilot" | "available" | "blocked";
@@ -44,6 +45,8 @@ export interface PlatformAppView {
   status_reason_code: string;
   platform_claim_gate: PlatformClaimGate;
   launch_url?: string;
+  /** ADR-006 D-P6-2: the same-origin edge mount the launch lands on, for an external app the edge serves. */
+  launch_mount?: string;
   launch_block_reason?: string;
 }
 
@@ -474,8 +477,13 @@ export function validateAppRegistry(apps: readonly PlatformAppDefinition[]): Reg
   });
 }
 
-export function appView(app: PlatformAppDefinition, entitlementAllowed = false): PlatformAppView {
+export function appView(
+  app: PlatformAppDefinition,
+  entitlementAllowed = false,
+  edgeMounts: readonly string[] = [],
+): PlatformAppView {
   const launchUrl = launchUrlForApp(app, entitlementAllowed);
+  const launchMount = launchUrl ? externalMountFor(app.id, edgeMounts) : null;
   return {
     id: app.id,
     module: app.module,
@@ -486,6 +494,7 @@ export function appView(app: PlatformAppDefinition, entitlementAllowed = false):
     status_reason_code: app.status_reason_code,
     platform_claim_gate: { ...app.platform_claim_gate },
     ...(launchUrl ? { launch_url: launchUrl } : { launch_block_reason: launchBlockReason(app, entitlementAllowed) }),
+    ...(launchMount ? { launch_mount: launchMount } : {}),
   };
 }
 

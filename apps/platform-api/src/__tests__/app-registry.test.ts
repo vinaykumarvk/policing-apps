@@ -24,6 +24,7 @@ interface AppsResponse {
     id: string;
     state: string;
     launch_url?: string;
+    launch_mount?: string;
     launch_block_reason?: string;
   }>;
   pagination: {
@@ -224,6 +225,37 @@ describe("platform app registry launch safety", () => {
     expect(knowledge?.launch_url).toBe("/domains/knowledge");
     expect(forensic?.launch_url).toBeUndefined();
     expect(socialMedia?.launch_url).toBeUndefined();
+  });
+
+  it("ADR-006 D-P6-2: launch_mount /knowledge/ only when the edge serves knowledge, never without a launch URL", async () => {
+    const plain = createPlatformApp({ now: () => new Date(NOW) });
+    const mounted = createPlatformApp({ now: () => new Date(NOW), edgeMounts: ["iqw", "knowledge"] });
+    const read = async (app: typeof plain, who: string) =>
+      ((await (await app.handle(platformRequest("/api/v1/platform/apps?limit=100", persona(who)))).json()) as AppsResponse).apps;
+
+    const before = (await read(plain, "io")).find((entry) => entry.id === "knowledge");
+    expect(before?.launch_url).toBe("/domains/knowledge");
+    expect(before?.launch_mount).toBeUndefined();
+
+    const io = await read(mounted, "io");
+    expect(io.find((entry) => entry.id === "knowledge")).toMatchObject({
+      launch_url: "/domains/knowledge",
+      launch_mount: "/knowledge/",
+    });
+    // the in-repo domains are mounted in code; launch_mount is only the external-app switch
+    expect(io.every((entry) => entry.id === "knowledge" || entry.id === "iqw" || entry.launch_mount === undefined)).toBe(true);
+    // no launch URL (not entitled) -> no mount either
+    const analyst = (await read(mounted, "forensic-analyst")).find((entry) => entry.id === "knowledge");
+    expect(analyst?.launch_url).toBeUndefined();
+    expect(analyst?.launch_mount).toBeUndefined();
+  });
+
+  it("appView adds launch_mount /iqw/ for an entitled iqw view only when iqw is edge-mounted", () => {
+    const iqw = defaultPlatformApps().find((entry) => entry.id === "iqw")!;
+    expect(appView(iqw, true).launch_mount).toBeUndefined();
+    expect(appView(iqw, true, ["knowledge"]).launch_mount).toBeUndefined();
+    expect(appView(iqw, true, ["iqw"])).toMatchObject({ launch_url: "/domains/iqw", launch_mount: "/iqw/" });
+    expect(appView(iqw, false, ["iqw"]).launch_mount).toBeUndefined();
   });
 
   it("serves the apps list with bounded pagination and no inactive launch URLs", async () => {

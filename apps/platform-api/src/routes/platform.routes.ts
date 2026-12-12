@@ -49,6 +49,8 @@ export interface PlatformRouteContext {
   now: () => Date;
   expectedSourceVersion?: string;
   demoAllowAllLaunches?: boolean;
+  /** External apps the platform-web edge serves at their mount (ADR-006 D-P6-2). */
+  edgeMounts?: readonly string[];
 }
 
 interface AuthenticatedClaims {
@@ -321,7 +323,7 @@ function appResponse(
   const launchCapable = app.state !== "planned" && app.state !== "blocked";
   const entitlementAllowed =
     entitlement?.allowed === true || (context.demoAllowAllLaunches === true && launchCapable);
-  const view = appView(app, entitlementAllowed);
+  const view = appView(app, entitlementAllowed, context.edgeMounts);
   return {
     ...view,
     entitlement: entitlement

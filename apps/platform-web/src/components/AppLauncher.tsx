@@ -2,7 +2,7 @@ import { useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   continueToApp,
-  isDomainTokenAudience,
+  launchTokenAudience,
   type NavigateOptions,
   type PlatformAppState,
   type PlatformAppView,
@@ -135,12 +135,13 @@ export function AppLauncher({ apps, registryVersion }: AppLauncherProps): JSX.El
 
 /**
  * Opens an app (ADR-006 Phase 1, no launch token): for the apps that accept only the platform access token, first
- * POST /api/v1/platform/auth/token {audience} (platform-api sets pp_at_<audience>), then go to the launch URL. Other
- * apps are opened directly. A refused token request throws and does not navigate.
+ * POST /api/v1/platform/auth/token {audience} (platform-api sets pp_at_<audience>), then go to the launch URL. IQW and
+ * Knowledge do the same when served at their edge mount (launch_mount, D-P6-2). Other apps are opened directly. A refused token request throws and does not navigate.
  */
 export async function launchApp(app: PlatformAppView, href: string, options: NavigateOptions = {}): Promise<void> {
-  if (isDomainTokenAudience(app.id)) {
-    await continueToApp(href, app.id, options);
+  const audience = launchTokenAudience(app);
+  if (audience) {
+    await continueToApp(href, audience, options);
     return;
   }
   (options.navigate ?? ((url: string) => window.location.assign(url)))(href);

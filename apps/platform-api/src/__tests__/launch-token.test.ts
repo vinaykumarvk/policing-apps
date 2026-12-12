@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { generateTestKeyPair, type TestKeyPair } from "../../../../packages/authz/src/__tests__/helpers";
 import { createAuthGateway, type AuthGateway } from "../auth/gateway";
-import { gatewayOptionsFromEnv } from "../auth/gateway-env";
+import { edgeMountsFromEnv, gatewayOptionsFromEnv } from "../auth/gateway-env";
+import { resolveLaunchTargets } from "../auth/launch-routes";
 import { NOW, PASSWORD, SESSION_SECRET, cookieOf, currentCode, loginRequest, personaStore } from "./fr015-helpers";
 
 const REPO_ROOT = resolve(__dirname, "../../../..");
@@ -143,6 +144,60 @@ describe("launch handoff without a token (ADR-006 P1-07)", () => {
     await launch("dopams");
     expect(lines.some((l) => l.includes('"event":"platform_launch"') && l.includes('"app":"dopams"'))).toBe(true);
     expect(lines.some((l) => JWS_SHAPE.test(l))).toBe(false);
+  });
+});
+
+describe("ADR-006 D-P6-2: iqw and knowledge launch to their edge mount when PLATFORM_EDGE_MOUNTS lists them", () => {
+  async function gatewayWith(env: Record<string, string>, warn: string[] = []) {
+    const g = createAuthGateway(
+      await gatewayOptionsFromEnv(
+        {
+          PLATFORM_SESSION_SECRET: SESSION_SECRET,
+          PLATFORM_TOKEN_SIGNING_KEY: await pair.privateJwkJson(),
+          PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true",
+          ...env,
+        },
+        { store: personaStore(), now: () => NOW, secureCookies: false, warn: (m) => void warn.push(m) },
+      ),
+    );
+    const c = cookieOf(
+      await g.handleAuthRoute(loginRequest({ username: "pilot_operator", password: PASSWORD, totp: await currentCode() })),
+    );
+    return (slug: string) => g.handleLaunchRoute(new Request(`http://platform/domains/${slug}`, { headers: { cookie: c } }));
+  }
+
+  it("PLATFORM_EDGE_MOUNTS=iqw,knowledge: /domains/iqw -> /iqw/, /domains/knowledge -> /knowledge/ (same origin)", async () => {
+    const go = await gatewayWith({ PLATFORM_EDGE_MOUNTS: "iqw, knowledge", PLATFORM_LAUNCH_TARGETS: JSON.stringify({ iqw: "https://iqw.example.gov" }) });
+    for (const [slug, mount] of [["iqw", "/iqw/"], ["knowledge", "/knowledge/"]] as const) {
+      const response = await go(slug);
+      expect(response?.status, slug).toBe(302);
+      const location = response!.headers.get("location")!;
+      expect(location, slug).toBe(mount);
+      expect(new URL(location, "https://platform.example.gov").origin, slug).toBe("https://platform.example.gov");
+      expect(response?.headers.get("set-cookie")).toBeNull();
+    }
+    expect((await go("dopams"))!.headers.get("location")).toBe("/dopams/");
+  });
+
+  it("only the listed app switches; the other keeps its old external target", async () => {
+    const go = await gatewayWith({ PLATFORM_EDGE_MOUNTS: "knowledge", PLATFORM_LAUNCH_TARGETS: JSON.stringify({ iqw: "https://iqw.example.gov" }) });
+    expect((await go("knowledge"))!.headers.get("location")).toBe("/knowledge/");
+    expect((await go("iqw"))!.headers.get("location")).toBe("https://iqw.example.gov");
+  });
+
+  it("unset: both keep the external defaults (unchanged from Phase 2)", () => {
+    const targets = resolveLaunchTargets(undefined, edgeMountsFromEnv(undefined));
+    expect(targets.iqw).toMatch(/^https:\/\//);
+    expect(targets.knowledge).toMatch(/^https:\/\//);
+    expect(resolveLaunchTargets(undefined, ["iqw", "knowledge"])).toMatchObject({ iqw: "/iqw/", knowledge: "/knowledge/" });
+  });
+
+  it("unknown or in-repo entries are ignored with one warning; they cannot move a mounted domain", async () => {
+    const warn: string[] = [];
+    expect(edgeMountsFromEnv("dopams, iqw, nope, iqw", (m) => void warn.push(m))).toEqual(["iqw"]);
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatch(/PLATFORM_EDGE_MOUNTS entries ignored for dopams, nope/);
+    expect(resolveLaunchTargets(undefined, ["dopams"]).dopams).toBe("/dopams/");
   });
 });
 

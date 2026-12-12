@@ -24,6 +24,8 @@ export interface PlatformApiOptions {
   expectedSourceVersion?: string;
   /** DEMO MODE ONLY: mark every launch-capable app as launchable in /apps too. */
   demoAllowAllLaunches?: boolean;
+  /** External apps the platform-web edge serves at their mount (PLATFORM_EDGE_MOUNTS, ADR-006 D-P6-2). */
+  edgeMounts?: readonly string[];
 }
 
 export interface DecisionEvidenceLog extends DecisionEvidenceSink {
@@ -60,6 +62,7 @@ export function createPlatformApp(options: PlatformApiOptions = {}): PlatformApi
       now,
       expectedSourceVersion,
       demoAllowAllLaunches: options.demoAllowAllLaunches ?? false,
+      edgeMounts: options.edgeMounts ?? [],
     });
 
   return {

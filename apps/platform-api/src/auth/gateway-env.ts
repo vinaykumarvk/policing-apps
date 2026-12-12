@@ -1,6 +1,6 @@
 // Builds the claims-issuer gateway options from the process environment (LLD FR-015 §2.2, WP-3, D-10).
 // Read here: PLATFORM_SESSION_SECRET, PLATFORM_TOKEN_SIGNING_KEY, PLATFORM_TOKEN_PREVIOUS_PUBLIC_KEYS,
-// PLATFORM_LAUNCH_TARGETS, PLATFORM_DEMO_ALLOW_ALL_LAUNCHES, KAVACH_SERVICE_CLIENT_ID and
+// PLATFORM_LAUNCH_TARGETS, PLATFORM_EDGE_MOUNTS (D-P6-2), PLATFORM_DEMO_ALLOW_ALL_LAUNCHES, KAVACH_SERVICE_CLIENT_ID and
 // KAVACH_SERVICE_CLIENT_SECRET_HASH (API-PLAT-009 token exchange; argon2id hash, never the plain secret),
 // PLATFORM_APP_ORIGINS (ADR-006 P1-03 token endpoint; parsed in token-routes.ts). PLATFORM_COOKIE_DOMAIN is ignored
 // (D-P2-3; one startup warning when set). There is deliberately no password-only switch and no
@@ -15,7 +15,7 @@ import type { PostingStore } from "./posting-store";
 import { mfaPolicyFromEnv } from "./mfa-policy";
 import type { AppRoleStore } from "./app-role-store";
 import type { SessionStore } from "./session-store";
-import { isMountedLaunchSlug } from "./launch-routes";
+import { isExternalMountSlug, isMountedLaunchSlug } from "./launch-routes";
 import { tokenIssuerEnv } from "./token-routes";
 
 export interface GatewayEnvDeps {
@@ -70,6 +70,21 @@ export function launchTargetsFromEnv(
   return targets;
 }
 
+/**
+ * PLATFORM_EDGE_MOUNTS (ADR-006 D-P6-2): comma-separated external apps the platform-web edge serves at their mount
+ * (iqw -> /iqw/, knowledge -> /knowledge/; set it where the edge has IQW_* / KNOWLEDGE_* hosts). Unset or empty -> none:
+ * the apps keep their external targets. Unknown entries are ignored with one warning.
+ */
+export function edgeMountsFromEnv(raw: string | undefined, warn: (message: string) => void = console.warn): string[] {
+  const entries = (raw ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+  const mounts = [...new Set(entries.filter(isExternalMountSlug))];
+  const ignored = entries.filter((entry) => !isExternalMountSlug(entry));
+  if (ignored.length > 0) {
+    warn(`platform-api: PLATFORM_EDGE_MOUNTS entries ignored for ${ignored.join(", ")} (only iqw and knowledge have edge mounts)`);
+  }
+  return mounts;
+}
+
 /** Throws ConfigError (variable name only) when the signing key or the previous-key list is missing/invalid. */
 export async function gatewayOptionsFromEnv(
   env: NodeJS.ProcessEnv,
@@ -89,6 +104,7 @@ export async function gatewayOptionsFromEnv(
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.secureCookies !== undefined ? { secureCookies: deps.secureCookies } : {}),
     launchTargets,
+    edgeMounts: edgeMountsFromEnv(env.PLATFORM_EDGE_MOUNTS, warn),
     signingKey,
     jwks,
     demoAllowAllLaunches: env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",

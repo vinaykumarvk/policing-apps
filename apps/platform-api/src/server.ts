@@ -3,7 +3,7 @@ import { Pool } from "pg";
 import { createPlatformApp } from "./app";
 import { ConfigError } from "../../../packages/authz/src";
 import { createAuthGateway, type AuthGateway } from "./auth/gateway";
-import { gatewayOptionsFromEnv } from "./auth/gateway-env";
+import { edgeMountsFromEnv, gatewayOptionsFromEnv } from "./auth/gateway-env";
 import { describeMfaPolicy } from "./auth/mfa-policy";
 import { createPgEvidenceStore } from "./auth/pg-evidence-store";
 import { createPgIdentityStore } from "./auth/pg-identity-store";
@@ -85,6 +85,8 @@ const app = createPlatformApp({
   ...(evidenceStore ? { evidenceSink: evidenceStore } : {}),
   ...projectionOverrides,
   demoAllowAllLaunches: process.env.PLATFORM_DEMO_ALLOW_ALL_LAUNCHES === "true",
+  // ADR-006 D-P6-2: /apps marks iqw / knowledge as edge-mounted (launch_mount) when PLATFORM_EDGE_MOUNTS lists them.
+  edgeMounts: edgeMountsFromEnv(process.env.PLATFORM_EDGE_MOUNTS, () => undefined),
 });
 
 const server = createServer(async (req, res) => {

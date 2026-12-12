@@ -28,6 +28,8 @@ export interface PlatformAppView {
   platform_claim_gate: PlatformClaimGate;
   entitlement: PlatformEntitlementView;
   launch_url?: string;
+  /** ADR-006 D-P6-2: the same-origin edge mount (/iqw/, /knowledge/) an external app launches to when configured. */
+  launch_mount?: string;
   launch_block_reason?: string;
 }
 
@@ -174,6 +176,26 @@ export function isDomainTokenAudience(value: unknown): value is DomainTokenAudie
   return typeof value === "string" && (DOMAIN_TOKEN_AUDIENCES as readonly string[]).includes(value);
 }
 
+/**
+ * ADR-006 D-P6-2 (closes D-P2-8): the external apps' same-origin mounts behind the platform-web edge. When platform-api
+ * reports an app at its mount (launch_mount, set from PLATFORM_EDGE_MOUNTS), the launcher treats it like the mounted
+ * domains: request the audience token, then open the app. Otherwise the app keeps its old external target.
+ */
+export const EXTERNAL_APP_MOUNTS = { iqw: "/iqw/", knowledge: "/knowledge/" } as const;
+export type ExternalMountAudience = keyof typeof EXTERNAL_APP_MOUNTS;
+/** Every audience whose app the launcher opens with a platform access token. */
+export type LaunchTokenAudience = DomainTokenAudience | ExternalMountAudience;
+
+/** The audience token the launcher requests before opening `app`, or null when the app is opened directly. */
+export function launchTokenAudience(app: Pick<PlatformAppView, "id" | "launch_mount">): LaunchTokenAudience | null {
+  if (isDomainTokenAudience(app.id)) return app.id;
+  if (Object.prototype.hasOwnProperty.call(EXTERNAL_APP_MOUNTS, app.id)) {
+    const id = app.id as ExternalMountAudience;
+    return app.launch_mount === EXTERNAL_APP_MOUNTS[id] ? id : null;
+  }
+  return null;
+}
+
 /** `/domains/<slug>[?…]` → slug when it is a domain-token audience, else null. */
 export function audienceOfLaunchPath(path: string | null | undefined): DomainTokenAudience | null {
   const match = typeof path === "string" ? /^\/domains\/([a-z-]+)(?:[/?#]|$)/.exec(path) : null;
@@ -273,7 +295,7 @@ function navigateWith(options: NavigateOptions): (url: string) => void {
 /** Requests the audience token, then goes to the app. A refused token request throws and does not navigate. */
 export async function continueToApp(
   target: string,
-  audience: DomainTokenAudience,
+  audience: LaunchTokenAudience,
   options: NavigateOptions = {},
 ): Promise<void> {
   await requestAudienceToken(audience, options);

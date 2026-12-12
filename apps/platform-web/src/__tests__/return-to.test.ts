@@ -6,6 +6,8 @@ import {
   audienceOfLaunchPath,
   continueAfterReverify,
   continueToApp,
+  EXTERNAL_APP_MOUNTS,
+  launchTokenAudience,
   readReturnToRequest,
   resolveReturnTo,
   type PlatformAppView,
@@ -170,6 +172,47 @@ describe("launcher (no launch token)", () => {
     await launchApp(app("iqw"), "/domains/iqw", { fetchImpl, baseUrl: "", navigate });
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("/domains/iqw");
+  });
+});
+
+describe("ADR-006 D-P6-2: launcher switch for the IQW and Knowledge edge mounts", () => {
+  const external = (id: "iqw" | "knowledge", launch_mount?: string): PlatformAppView =>
+    ({ id, label: id, launch_url: `/domains/${id}`, ...(launch_mount ? { launch_mount } : {}) }) as unknown as PlatformAppView;
+
+  it("the mounts are /iqw/ and /knowledge/", () => {
+    expect(EXTERNAL_APP_MOUNTS).toEqual({ iqw: "/iqw/", knowledge: "/knowledge/" });
+  });
+
+  it("mounted (launch_mount /iqw/, /knowledge/): requests the audience token, then opens the app", async () => {
+    for (const [id, mount] of [["iqw", "/iqw/"], ["knowledge", "/knowledge/"]] as const) {
+      const fetchImpl = fetchQueue([json(200, { audience: id, expires_at: "x" })]);
+      const navigate = vi.fn();
+      expect(launchTokenAudience(external(id, mount))).toBe(id);
+      await launchApp(external(id, mount), `/domains/${id}`, { fetchImpl, baseUrl: "", navigate });
+      expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({ audience: id });
+      expect(navigate).toHaveBeenCalledWith(`/domains/${id}`);
+      expect(fetchImpl.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
+    }
+  });
+
+  it("mounted but not entitled: does not navigate", async () => {
+    const fetchImpl = fetchQueue([json(403, { error: { code: "AUDIENCE_NOT_ENTITLED" } })]);
+    const navigate = vi.fn();
+    await expect(launchApp(external("knowledge", "/knowledge/"), "/domains/knowledge", { fetchImpl, baseUrl: "", navigate })).rejects.toThrow(
+      "AUDIENCE_NOT_ENTITLED",
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("not mounted (no launch_mount, or an unexpected one): the old external target opens directly, no token", async () => {
+    for (const app of [external("iqw"), external("knowledge"), external("iqw", "https://iqw.example.gov/")]) {
+      const fetchImpl = fetchQueue([]);
+      const navigate = vi.fn();
+      expect(launchTokenAudience(app)).toBeNull();
+      await launchApp(app, `/domains/${app.id}`, { fetchImpl, baseUrl: "", navigate });
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith(`/domains/${app.id}`);
+    }
   });
 });
 
