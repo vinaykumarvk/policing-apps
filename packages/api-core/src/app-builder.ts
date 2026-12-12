@@ -1,4 +1,4 @@
-import Fastify, { FastifyInstance, FastifyServerOptions } from "fastify";
+import Fastify, { FastifyInstance, FastifyRequest, FastifyServerOptions } from "fastify";
 import helmet from "@fastify/helmet";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
@@ -54,6 +54,17 @@ export interface AppBuilderConfig {
    * production does not require ALLOWED_ORIGINS. Absent → ALLOWED_ORIGINS as before.
    */
   allowedOrigins?: string[];
+}
+
+/**
+ * Rate-limit key: the verified user when the request carries one, else the client IP. Behind Cloud Run (and the
+ * platform-web edge) every caller reaches the service from the proxy's address, so a per-IP key put all officers in
+ * one shared budget. request.authUser is set only by the auth middleware's onRequest hook after the platform token is
+ * verified, and that app-level hook runs before the limiter's route-level hook, so a client cannot pick its own key.
+ */
+export function rateLimitKey(request: FastifyRequest): string {
+  const userId = (request as FastifyRequest & { authUser?: { userId?: unknown } }).authUser?.userId;
+  return typeof userId === "string" && userId ? `user:${userId}` : `ip:${request.ip}`;
 }
 
 export async function createApp(config: AppBuilderConfig, logger = true): Promise<FastifyInstance> {
@@ -115,14 +126,9 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   await app.register(cors, { origin: allowedOrigins, credentials: true });
   await app.register(cookie);
 
-  const globalRateLimitMax = Number.parseInt(process.env.RATE_LIMIT_MAX || "100", 10);
-  await app.register(rateLimit, {
-    max: Number.isFinite(globalRateLimitMax) ? globalRateLimitMax : 100,
-    timeWindow: process.env.RATE_LIMIT_WINDOW || "1 minute",
-    ...(rateLimitStore ? { store: rateLimitStore as never } : {}),
-  });
-
-  // Stricter rate limits for mutation endpoints
+  // Stricter rate limits for mutation endpoints. Registered BEFORE @fastify/rate-limit: the plugin reads
+  // routeOptions.config.rateLimit in its own onRoute hook, and onRoute hooks run in registration order, so a hook added
+  // after the plugin set the 30/min config too late and every mutation fell back to the global 100/min.
   app.addHook("onRoute", (routeOptions) => {
     // config.rateLimit === false: the route opts out of every limiter (OIDC-authenticated machine routes, whose callers
     // share the proxy's IP and pace themselves: Pub/Sub push, Cloud Scheduler triggers)
@@ -147,6 +153,14 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
         timeWindow: "1 minute",
       };
     }
+  });
+
+  const globalRateLimitMax = Number.parseInt(process.env.RATE_LIMIT_MAX || "100", 10);
+  await app.register(rateLimit, {
+    max: Number.isFinite(globalRateLimitMax) ? globalRateLimitMax : 100,
+    timeWindow: process.env.RATE_LIMIT_WINDOW || "1 minute",
+    ...(rateLimitStore ? { store: rateLimitStore as never } : {}),
+    keyGenerator: rateLimitKey,
   });
 
   const docsEnabled = process.env.NODE_ENV !== "production";

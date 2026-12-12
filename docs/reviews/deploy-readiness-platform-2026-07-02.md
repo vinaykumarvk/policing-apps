@@ -564,3 +564,56 @@ in retention).
   DOPAMS subjects share no fingerprint, and the 512 replayed FIRs produce no observations until they change again
   (case-fir observes accused on the next change; a cursor reset is an operator decision, runbook §9). Still open from
   Phase 4: browser sign-in, the audit / finding checks and the rate-limit scoping issue.
+
+## Addendum 2026-12-12: test officers, review candidates and the open Phase 4 checks
+
+Requested by the user on 2026-12-12 (items 1, 3 and 4 of the post-Phase 5 list). No service was redeployed.
+
+**Test officers.** Five AP officers were created through the platform admin API. The admin signed in through the normal
+sign-in, and every action is in the evidence ledger. Each officer uses template `ap_officer` and has an active posting
+on one Vijayawada chain, where the read side holds data:
+
+| User | Posting | Read-side scope (search hits for "fir") | entity-registry |
+|---|---|---|---|
+| `ap.dgp.test` | dgp @ AP (state) | state (50, the page limit) | viewer, reviewer |
+| `ap.cp.vjwd` | cp @ 2813 (NTR district) | district (28) | viewer, reviewer |
+| `ap.acp.vjwd` | acp @ 281304 | sub-division (11) | viewer, reviewer |
+| `ap.ci.vjwd` | ci @ 28130401 | circle (9) | viewer, reviewer |
+| `ap.sho.vjwd` | sho @ 28130004 (NTR PS 04) | station (9) | viewer only (decision → 403 `ENTITY_REVIEW_FORBIDDEN`) |
+
+All five also hold `read-models` viewer. Each officer has their own authenticator and is not on `PLATFORM_OTP_USERS`.
+Credentials are held by the operator, outside the repository. For each officer, sign-in, `/me/scope`, the
+`read-models` and `entity-registry` tokens, search and the candidate list all answered 200. The DGP's first sign-in
+attempt answered 401 and an immediate retry passed; the likely cause is the 30-second authenticator code rolling over
+in transit (not confirmed).
+
+**Review candidates (runbook §9).** A cursor reset was not used. Every one of the 520 `cctns.fir.v1` versions is already
+in `case_fir.event_outbox`, and the sink fetches FIR detail, and so emits observations, only for versions that are not
+there yet (`apps/case-fir-api/src/fir-events.ts:93-99`). A replay would therefore emit no observations. Instead, two
+synthetic FIRs were added to the production CCTNS simulator at NTR PS 04: 100003 (`28130004/2026/50003`) and 100004
+(`…/50004`). Each accused copies the name, age and mobile number of a seeded DOPAMS demo subject that the registry had
+already observed. These values were read in memory and never printed. The next poll published 10 `cctns.fir.v1` and
+10 `entity.observed.v1` events, the registry recorded two `case-fir` observations, and it opened **2 candidates with
+basis `phone`**. Case360 serves both FIRs. Only the DGP sees the candidates. The queue lists a candidate only when the
+officer can see both sides, and the DOPAMS subjects are scoped `ap`; the station-to-district officers correctly see 0.
+Both candidates are left open for the browser journey (accept and revert with a reason).
+
+**§10.3 audit.event.v1: passed.** The admin actions above (5 user creations, 5 postings and 14 role grants) produced 24
+`audit.event.v1` events in `platform.event_outbox`, and all are published. Sign-in itself writes no evidence row, so it
+emits no event. The topic has no subscriber yet (the Audit Ledger is not built), so only the `.dlq-inspect` subscription
+on the DLQ exists.
+
+**§10.4 forensic.finding.v1: still open; it needs a user.** Production forensic has no AI findings at all (`ai_finding`
+is empty; 3 cases carry a `dopams_case_ref`), and `forensic_finding_link` in dopams is empty. The check needs an analyst
+to run an analysis on a linked case and an officer to confirm the finding in the Forensic UI. Findings were not
+inserted by hand.
+
+**Rate-limit scoping: fixed in code, not deployed.** The fix is in `packages/api-core/src/app-builder.ts`:
+- **The 30/min mutation limit now applies.** The `onRoute` hook that sets it is registered before `@fastify/rate-limit`.
+  Previously the plugin read the route config first, so mutations fell back to the global 100/min.
+- **Limits are kept per verified user.** `rateLimitKey` returns `user:<authUser.userId>` when the auth middleware's
+  `onRequest` hook has verified a token, and `ip:<ip>` otherwise. Behind Cloud Run and the edge, every officer had
+  shared one per-IP budget.
+- **Tests.** `src/__tests__/rate-limit-scoping.test.ts` has 5 tests; 4 of them fail on the old code. api-core passes
+  473 tests and `tsc` is clean.
+- **Deploy.** It reaches production when the api-core consumers are next rebuilt, which needs a deploy approval.
