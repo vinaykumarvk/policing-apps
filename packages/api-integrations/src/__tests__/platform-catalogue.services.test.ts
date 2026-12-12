@@ -65,7 +65,7 @@ describe("platform-catalogue services.json", () => {
     expect(getPlatformService("iqw").origin).toMatchObject({ kind: "external-repo", ref: "compliant-parser" });
     expect(getPlatformService("knowledge").origin).toMatchObject({ kind: "external-repo", ref: "Generic-RAG-app" });
     expect(getPlatformService("iqw").language).toBe("python");
-    expect(getPlatformService("knowledge").language).toBe("python");
+    expect(getPlatformService("knowledge").language).toBe("ts"); // amendment 1.5.0: TS API (+ Python worker)
   });
 
   it("groups services into 8..12 declared deployable units, each with a rationale", () => {

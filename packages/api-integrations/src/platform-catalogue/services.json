@@ -13,9 +13,9 @@
     { "id": "dopams", "rationale": "Existing deployable (Dockerfile.dopams-api) with its own database; kept as is." },
     { "id": "forensic", "rationale": "Existing deployable (Dockerfile.forensic-api) with its own database; kept as is." },
     { "id": "identity", "rationale": "Only token issuer (D3); kept alone so sign-in availability and key handling do not depend on any other release." },
-    { "id": "iqw", "rationale": "External Python repository (compliant-parser); deployed from its own repo under the platform contracts (D8)." },
+    { "id": "iqw", "rationale": "External Python repository (compliant-parser), deployed as police-complaints from its own repo under the platform contracts (D8); includes the bundled knowledge-intelligence-service with its own database." },
     { "id": "kavach", "rationale": "Existing deployable (Dockerfile.kavach-api) with its own database, plus its Python analytics sidecar (Dockerfile.analytics)." },
-    { "id": "knowledge", "rationale": "External Python repository (Generic-RAG-app, deployed as police-cases-kb); RAG workload scales on its own (ADR-006 Consequences)." },
+    { "id": "knowledge", "rationale": "External repository (Generic-RAG-app): TypeScript API (police-cases-kb-api), React web (police-cases-kb) and Python ingestion worker (police-cases-kb-worker); RAG workload scales on its own (ADR-006 Consequences)." },
     { "id": "platform-services", "rationale": "Audit ledger, notifications and documents/OCR are low-traffic shared capabilities consumed mostly through events; one deployment, separate schemas (variant 4a)." },
     { "id": "read-side", "rationale": "Search index and Case360/dashboard read models are both rebuilt from events (D6 CQRS) and can be dropped and replayed together." },
     { "id": "social-media", "rationale": "Existing deployable (Dockerfile.social-media-api) with its own database; connector load scales independently." }
@@ -185,7 +185,7 @@
       "language": "python",
       "deployable_unit": "iqw",
       "introduced_in_phase": 6,
-      "notes": "domains/iqw-api is the in-repo platform-auth adapter (inventory stub)."
+      "notes": "Deployed as police-complaints (FastAPI serving the API and its single-file UI). The bundled knowledge-intelligence-service is part of this deployable and reads only its own KIS_DATABASE_URL (amendment 1.5.0). domains/iqw-api is the in-repo platform-auth adapter (inventory stub)."
     },
     {
       "id": "knowledge",
@@ -193,10 +193,10 @@
       "tier": "domain",
       "owns": ["case_document_chunk"],
       "origin": { "kind": "external-repo", "ref": "Generic-RAG-app", "refs": ["domains/knowledge"] },
-      "language": "python",
+      "language": "ts",
       "deployable_unit": "knowledge",
       "introduced_in_phase": 6,
-      "notes": "Deployed as police-cases-kb; domains/knowledge is the in-repo stub adapter."
+      "notes": "Deployed as police-cases-kb (web), police-cases-kb-api and police-cases-kb-worker. language records the API (TypeScript Fastify), the platform-facing surface; the Python worker is internal and shares only the service's own database (amendment 1.5.0). domains/knowledge is the in-repo stub adapter."
     },
     {
       "id": "read-models",

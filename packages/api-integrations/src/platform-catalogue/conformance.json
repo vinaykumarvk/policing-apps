@@ -7,7 +7,8 @@
     "Phase 0 is REPORT mode: the baseline (docs/spec/adr006-p0/conformance-baseline.json) records today's gaps and nothing fails on them. From hard_gate_phase onward a later phase turns the requirement into a CI gate.",
     "Conditions: source_matches scans the service's backend directory (see scan); repo_file_matches checks a shared library file the service relies on (authz verifier, api-core chassis); has_role reads roles; event_producer_of reads events.json producers; database_env compares *DATABASE_URL names against database_env_owners.",
     "Amendment 1.2.0 (ADR-006 Phase 3 chassis, operator decision 2026-12-10, D-P3-2/D-P3-3): authz-verifier-import also accepts api-core registerPlatformAuth when platform-token-auth.ts defines it over createPlatformTokenAuth and verifies with authz verifyAccessToken; health-routes also accepts api-core registerHealthRoutes (imported and called by the service, or called by createApp) when packages/api-core/src/routes/health-routes.ts registers GET /health and GET /ready. Earlier evidence forms stay valid.",
-    "Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): database_env_external lists the database URL prefixes of the external CCTNS system (the read-only query replica used by the KAVACH FR-004 query service, and the simulator's own databases, a test double of that system). CCTNS_ stays owned by case-fir for its own state; the longest prefix decides, and an external prefix never counts as a foreign database."
+    "Amendment 1.3.0 (ADR-006 Phase 4, operator decision 2026-12-11): database_env_external lists the database URL prefixes of the external CCTNS system (the read-only query replica used by the KAVACH FR-004 query service, and the simulator's own databases, a test double of that system). CCTNS_ stays owned by case-fir for its own state; the longest prefix decides, and an external prefix never counts as a foreign database.",
+    "Amendment 1.5.0 (ADR-006 Phase 6, operator decisions 2026-12-12): external_contract.verified_by names the shared black-box conformance kit (D-P6-1); services.json corrects the knowledge language and deployables and records the iqw-bundled knowledge-intelligence-service with its own database. baseline_result stays unknown until the external repos' CI is green."
   ],
   "results": {
     "pass": "The rule found positive evidence that the service meets the requirement.",
@@ -426,7 +427,7 @@
   ],
   "external_contract": {
     "applies_to": "origin.kind == external-repo",
-    "verified_by": "Contract tests in the external repository's CI (ADR-006 D8; Migration phase 6: contract tests green in both external repos).",
+    "verified_by": "tools/platform-conformance-kit, vendored at a pinned version into each external repository and run by its GitHub Actions against the repository's own container (ADR-006 D8, D-P6-1; Migration phase 6: contract tests green in both external repos).",
     "baseline_result": "unknown",
     "reason": "External repositories are not in this checkout and there is no network access; each requirement's external_obligation is the contract they must meet."
   }
