@@ -21,6 +21,7 @@ cleanup(){
   local c; for c in "${DOCKER_OBJS[@]:-}"; do [ -n "$c" ] && docker rm -f "$c" >/dev/null 2>&1; done
   [ -n "$PG_CONTAINER" ] && docker rm -f "$PG_CONTAINER" >/dev/null 2>&1
   [ -n "$DOCKER_NET" ] && docker network rm "$DOCKER_NET" >/dev/null 2>&1
+  [ -n "$TMPD" ] && pkill -f "$TMPD/" >/dev/null 2>&1   # never leave a control service holding a port
   rm -rf "$TMPD"
 }
 trap cleanup EXIT
