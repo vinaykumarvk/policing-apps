@@ -1,0 +1,43 @@
+# ADR-006 Phase 6 — blockers
+
+## 2026-12-13 — P6-02: platform-api DB-backed test suite cannot reach its own test database (environment)
+
+**Status:** open. The operator must act. Every P6-02 check passes except `apps/platform-api vitest (full suite)`.
+
+**What fails.** `bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh` → `RED apps/platform-api vitest (full suite)`:
+8 files fail (app-role-store, audit-event, delegation-tokens, delegation-tokens-exchange, hierarchy, postings,
+registry-sync, and the Postgres block of token-routes), all with
+`DB_READY=false: the throwaway platform test database could not be started`. 165 tests pass and 88 DB-backed tests
+are skipped. The vitest globalSetup prints
+`[test-global-setup] platform test database NOT available (database did not become ready: Connection terminated unexpectedly)`.
+This happens in `apps/platform-api/src/test-global-setup.ts:34-55`, before any test code runs. It reproduces on
+every run (3 oracle/suite runs and 1 single-file run). It also reproduces with the Bash sandbox disabled, so the
+sandbox does not cause it.
+
+**Why it is not P6-02 code.** The globalSetup starts its own container (`kavach-db:pg15`, `p07-platform-api-test`,
+`127.0.0.1:56750`, `test-global-setup.ts:17,68`), and P6-02 does not touch it. Every DB-free suite passes, including
+the new P6-02 tests: `src/auth/__tests__/external-audience-tokens.test.ts` 4/4, `launch-token.test.ts` 13/13,
+`app-registry.test.ts` 11/11. Docker and host-to-localhost Postgres work: in the same oracle run, the oracle's own
+`postgres:16-alpine` migrated the platform schema and ran both import scripts end to end (all import checks ok). A
+`testdb.sh` Postgres was also reachable from the host through node `pg`. The failure is specific to the
+`kavach-db:pg15` container on port 56750. The likely causes are a stale or broken local `kavach-db:pg15` image (the
+setup builds it only when it is missing, `test-global-setup.ts:63-65`), a container that exits at start, or another
+listener on 127.0.0.1:56750.
+
+**Why the agent stopped.** Diagnosing or repairing this means running docker directly (`docker logs`, `docker image rm
+kavach-db:pg15`) or inspecting the port. G-P6-003 forbids docker outside the oracle and helpers, and the `lsof` port
+check was not approved in-session. The oracle therefore cannot go GREEN without breaking a constraint
+(`prompts/_rules.md`, Escalate).
+
+**Operator action.** Inspect `docker logs p07-platform-api-test` during a run and check what holds 127.0.0.1:56750. If
+the image is stale, remove `kavach-db:pg15` so the setup rebuilds it from `deploy/kavach-db/Dockerfile`. Then re-run
+`bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh`.
+
+**P6-02 work state.** The phase work is complete in the working tree and staged or modified, but not committed (no
+GREEN yet):
+edge (`deploy/edge/render-edge.sh`, `nginx.platform.conf`, `Dockerfile.platform-web`); launcher (`apps/platform-web/src/platform-api.ts`,
+`components/AppLauncher.tsx`); platform-api mount switch `PLATFORM_EDGE_MOUNTS` (`auth/launch-routes.ts`, `auth/gateway-env.ts`,
+`auth/gateway.ts`, `app-registry.ts`, `app.ts`, `routes/platform.routes.ts`, `server.ts`); import scripts
+(`scripts/adr006-p6/`); tests (`apps/platform-api/src/auth/__tests__/external-audience-tokens.test.ts`,
+`launch-token.test.ts`, `app-registry.test.ts`, `apps/platform-web/src/__tests__/return-to.test.ts`,
+`scripts/__tests__/adr006-p6-import-*`). The other oracle sections are ok: static wiring, import end to end, and the edge probe full and bare.
