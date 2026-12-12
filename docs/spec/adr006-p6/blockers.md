@@ -29,6 +29,10 @@ kavach-db:pg15`) or inspecting the port. G-P6-003 forbids docker outside the ora
 check was not approved in-session. The oracle therefore cannot go GREEN without breaking a constraint
 (`prompts/_rules.md`, Escalate).
 
+**Latest oracle run (2026-12-13 01:59).** The only RED is `apps/platform-api vitest (full suite)` (8 DB files,
+`DB_READY=false`; 165 passed, 88 skipped). All other checks are ok, including both "platform-api tests cover
+iqw/knowledge tokens with app roles" checks.
+
 **Operator action.** Inspect `docker logs p07-platform-api-test` during a run and check what holds 127.0.0.1:56750. If
 the image is stale, remove `kavach-db:pg15` so the setup rebuilds it from `deploy/kavach-db/Dockerfile`. Then re-run
 `bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh`.
