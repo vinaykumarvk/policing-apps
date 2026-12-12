@@ -1,0 +1,366 @@
+# ADR-006 Phase 6: IQW and Knowledge join under the same platform contracts. Phased plan (phased-planner), to be compiled
+# to docs/spec/pipeline-adr006-p6/ (plan-to-pipeline).
+# ADR row 6: "IQW and Knowledge join under the same contracts". Exit: contract tests green in both external repos.
+# The contract is packages/api-integrations/src/platform-catalogue/conformance.json, requirements CF-TOKEN,
+# CF-NO-LOCAL-LOGIN, CF-SCOPE, CF-HEALTH, CF-TRACE, CF-EVENT-ENVELOPE, CF-AUDIT and CF-NO-CROSS-DB, as their
+# external_obligation texts.
+# Gate policy: ALL AUTO (operator instruction, standing since 2026-12-07). No phase deploys, pushes to an external
+# repository, touches a shared database or creates cloud resources. The two production rollouts (IQW, then Knowledge)
+# are runbooks run later, each with its own operator approval (OD-4).
+
+meta:
+  adr: docs/adr/006-unified-police-platform-microservices.md
+  phase: 6
+  date: 2026-12-12
+  base: main after the plan commit (Phase 5 live in production 2026-12-11)
+  pipeline: docs/spec/pipeline-adr006-p6/
+  base_tag: adr006-p6-base
+  external_repos:
+    iqw:
+      path: ~/compliant-parser          # env IQW_REPO in the pipeline checks
+      remote: github.com/vinaykumarvk/compliant-parser (private)
+      work_branch: adr006-p6-iqw, cut from origin/main
+      production: Cloud Run police-complaints @ 3493b55 (custom host police-complaints.adssoftek.com)
+    knowledge:
+      path: ~/Generic-RAG-app           # env KB_REPO in the pipeline checks
+      remote: github.com/vinaykumarvk/Generic-RAG-app (public)
+      work_branch: adr006-p6-kb, cut from origin/main (bed69cc)
+      production: Cloud Run police-cases-kb (web), police-cases-kb-api, police-cases-kb-worker; images tagged
+        pending-party-202606251438, very likely main @ bed69cc (no SHA in the tag); host puda-kbase.adssoftek.com
+
+operator_decisions:   # 2026-12-12, asked and answered in the session
+  OD-1: >-
+    Sign-in is through the platform only, in both apps. Every local login, HRMS login, refresh, password, session and
+    support-reset route is removed, as was done for DOPAMS, Forensic and Social Media in Phase 1. Local user tables become
+    profiles keyed by the platform username (D-P1-8). Every IQW and Knowledge user needs a platform account before
+    cutover.
+  OD-2: >-
+    Knowledge scope is a split corpus. Legal reference material (judgments, acts, court data) is visible to every officer.
+    Case documents carry a hierarchy node and are filtered by the token's scope, as the read side filters.
+  OD-3: >-
+    One shared black-box HTTP conformance kit lives in this monorepo: a test JWKS and EdDSA signer, a Pub/Sub emulator
+    subscriber, an OTLP receiver and the 8 CF checks. Each external repo's GitHub Actions runs it against that repo's own
+    container, alongside the repo's own unit tests.
+  OD-4: >-
+    IQW goes first, then Knowledge: two sub-phases, each with its own production deploy approval.
+
+baseline_facts:   # observed 2026-12-12 (read-only surveys of both repos and of this monorepo)
+  platform: >-
+    platform-api keeps iqw and knowledge on their own hosts "until ADR phase 6" (D-P2-8,
+    apps/platform-api/src/auth/launch-routes.ts:51-54): launches carry a 60-s EdDSA launch token (#sso= for SPAs,
+    /sso#token= for IQW). The at+jwt access token already lists audiences iqw and knowledge
+    (packages/authz/src/access-token.ts:35-36); roles come from platform_app_role for that audience. The edge renders a
+    domain mount (/<mount>/ UI and /api/<aud>/ API, cookie pp_at_<aud> or Bearer) only for DOPAMS, FORENSIC,
+    SOCIAL_MEDIA and KAVACH (deploy/edge/render-edge.sh, domain-routes.conf.template). The reference adapter
+    domains/iqw-api/src/middleware/platform_auth.py trusts an x-platform-claims header and verifies no signature, so it is
+    NOT a CF-TOKEN model.
+  iqw: >-
+    Python FastAPI, about 163 routes (126 in api_v1.py across 13 routers, 37 in app.py), 31 ORM tables plus about 13
+    raw-DDL tables, a hand-rolled migration list (migrations.py, schema_migrations), and a 744 KB single-file UI
+    (index.html). About 525 unittest-style tests in 30 files, run with python -m pytest. No CI. It meets 0 of 8:
+    - CF-TOKEN: /sso checks an HMAC-SHA256 launch token against PLATFORM_SSO_SECRET (app.py:1236-1335); the API uses
+      HS256 local JWTs (auth.py:29-107).
+    - CF-NO-LOCAL-LOGIN:
+      - Routes: /api/auth/login with a shared admin (app.py:1399); /api/v1/auth/login with HRMS then bcrypt
+        (api_v1.py:407, hrms.py:44-58); /sso-token, /refresh, /logout, /me and admin /users (api_v1.py:453-571).
+      - Session: a 12-hour Starlette session cookie.
+      - Tables: users.password_hash, sso_launch_nonce, auth_support_requests.
+    - CF-SCOPE: role and local jurisdiction_ids scoping in cases.py:935-953 and senior_dashboard.py:386-450 (a
+      Zone_Officer with empty ids sees every station: :418). Nothing in analysis, documents or knowledge.
+    - CF-HEALTH: /health combines liveness and readiness and exposes config flags; there is no /ready.
+    - CF-TRACE: none (a fresh X-Request-Id only).
+    - CF-EVENT-ENVELOPE: none (only synchronous HTTP to CCTNS, HRMS, OCR and KIS).
+    - CF-AUDIT: a local hash-chained audit_logs table, non-GET /api/v1 only.
+    - CF-NO-CROSS-DB: one DATABASE_URL, but the bundled knowledge-intelligence-service (KIS) falls back to IQW's
+      DATABASE_URL (services/knowledge-intelligence-service/src/config.py:84-85).
+    The local branch fix/platform-sso-identity (debf30f, unpushed) maps launches to local users. OD-1 supersedes it, and it
+    is not used as the base.
+  knowledge: >-
+    An npm-workspaces monorepo:
+    - apps/api: TypeScript Fastify, about 16k lines with api-core.
+    - apps/web: React and Vite.
+    - apps/worker: Python FastAPI plus a DB poller (about 12.5k lines). It coordinates with the API through the
+      ingestion_job table (FOR UPDATE SKIP LOCKED).
+    Migrations use a home-grown runner (apps/api/src/migrate-runner.ts, 001..035 plus shared). Tests: Vitest (22 files),
+    pytest for the worker (19 files) and Playwright a11y. No CI. It meets 1 of 8:
+    - CF-TOKEN: HS256 JWT_SECRET (packages/api-core/src/middleware/auth-middleware.ts:59); the OIDC verifier is not wired
+      in (apps/api/src/index.ts:337-342); no launch-token handling in the web app.
+    - CF-NO-LOCAL-LOGIN:
+      - Routes: /api/v1/auth/login, /refresh, /logout, /me and /ldap/login (auth-routes.ts); POST /api/v1/users with
+        passwords.
+      - Startup creates an admin account with a hard-coded default ADMIN_PASSWORD fallback (index.ts:90-91).
+      - Tables: user_account, auth_token_denylist, auth_session_activity.
+    - CF-SCOPE: workspace membership and sensitivity grants only; org_unit is an optional caller filter. Bug: routes read
+      authUser.sensitivityClearance, which no token carries, so every user falls back to INTERNAL
+      (rag-routes.ts:102,196; export-routes.ts:52).
+    - CF-HEALTH: met (/health and /ready in app-builder.ts:155-165; worker main.py:69,74).
+    - CF-TRACE: none.
+    - CF-EVENT-ENVELOPE: none.
+    - CF-AUDIT: two local tables (audit_log and audit_event); the worker writes no audit.
+    - CF-NO-CROSS-DB: met at runtime; stale scripts/setup-*cloudrun.sh write other services' DB URLs.
+    The catalogue records knowledge as Python; it is TypeScript (API) plus Python (worker).
+
+catalogue_amendment_1_5_0:   # operator, committed with this plan (lock 1.5.0)
+  - >-
+    services.json: correct the knowledge note and languages (ts API and web, python worker; deployables police-cases-kb,
+    police-cases-kb-api and police-cases-kb-worker). The iqw note names the bundled KIS as part of the iqw deployable,
+    with its own database.
+  - >-
+    conformance.json external_contract.verified_by: "tools/platform-conformance-kit, vendored at a pinned version into
+    each external repo and run by its GitHub Actions (ADR-006 D-P6-1)". baseline_result stays "unknown" until P6-09.
+  - docs/spec/adr006-p0/conformance-baseline.json regenerated (reason texts only).
+
+decisions:
+  D-P6-1: >-
+    Conformance kit: tools/platform-conformance-kit/. It is a self-contained Node 22 package with no workspace
+    dependencies at run time, run as `node kit/run.mjs --manifest <repo>/platform-conformance.yaml`. It provides:
+    - a test issuer: an Ed25519 key generated per run, JWKS served on a local port, at+jwt minted with
+      iss=platform-api, aud from the manifest, typ at+jwt, roles and scope {tenant, nodes} per case;
+    - a Pub/Sub emulator client that subscribes to the manifest's topics;
+    - a minimal OTLP/HTTP receiver.
+    It validates envelopes with vendored copies of schemas/platform.event-envelope.v1.json and the topic schemas, copied
+    from the catalogue at build time with their sha256.
+
+    The service under test declares itself in platform-conformance.yaml: base URL, audience, start command and env (the
+    kit injects PLATFORM_TOKEN_JWKS_URL, PLATFORM_TOKEN_ISSUER, PUBSUB_EMULATOR_HOST and
+    OTEL_EXPORTER_OTLP_ENDPOINT), a seed command, one scoped list endpoint and the record ids it must return per scope,
+    one audited action, and its own DATABASE_URL.
+
+    Each check prints `ok|FAIL CF-<ID> <case>`, and the exit code is the number of FAILs:
+    - CF-TOKEN:
+      - accept a valid token;
+      - reject (401) alg none, HS256 signed with the JWKS key, wrong typ, wrong iss, wrong aud, expired, nbf in the
+        future, unknown kid, tampered payload and a dlg+jwt for an unlisted actor.
+    - CF-NO-LOCAL-LOGIN:
+      - a fixed list of credential paths (…/login, …/refresh, …/logout, …/sso, …/sso-token, …/password*, …/ldap/*,
+        …/users with a password body) answers 404 or 405, or 401 without a token, and never 200 or Set-Cookie of a
+        session;
+      - the service's own database has no column named password*, no table *session* / *denylist* / *nonce* /
+        *support_request*.
+    - CF-SCOPE: the scoped list endpoint returns exactly the manifest ids for a station token, a district token, a state
+      token, and none for a token of another district.
+    - CF-HEALTH: GET /health is 200 with no secrets or config flags; GET /ready is 200 with the database up and 503 after
+      the kit stops the service's database container.
+    - CF-TRACE: an inbound traceparent comes back in an exported span with the same trace id, and an inbound
+      X-Correlation-Id appears in the response and in the audit event.
+    - CF-EVENT-ENVELOPE: every message on the manifest topics validates against the envelope and its topic schema.
+    - CF-AUDIT: the audited action and a denied request each produce one audit.event.v1 with actor, scope and the sent
+      correlation id.
+    - CF-NO-CROSS-DB: the service starts and passes /ready with only its own DATABASE_URL (no other *_DATABASE_URL in
+      its env), and a static scan of the repo finds no other service's database env names.
+
+    Vendoring: scripts/vendor-conformance-kit.mjs copies the kit into <repo>/.platform-conformance/ with VERSION and
+    SHA256SUMS. The external repos never edit it (G-P6-006). The monorepo is private; vendoring means external CI needs no token
+    to fetch the kit.
+  D-P6-2: >-
+    Edge mounts for the external apps (closes D-P2-8):
+    - render-edge.sh renders IQW (mount iqw, audience iqw) and KNOWLEDGE (mount knowledge, audience knowledge) from
+      IQW_UI_HOST/IQW_API_HOST and KNOWLEDGE_UI_HOST/KNOWLEDGE_API_HOST, with the same template as the in-repo domains.
+      For IQW, UI and API are one host: the FastAPI service serves index.html and the API.
+    - The platform-web launcher opens /iqw/ and /knowledge/ when the mount is configured, and otherwise keeps the old
+      external target.
+    - platform-api mints at+jwt for both audiences from platform_app_role. Role keys are the apps' own:
+      - IQW: Admin, Clerk, SHO, IO, Zone_Officer and the others that exist in users.role;
+      - Knowledge: ADMIN, ANALYST, VIEWER and the others in user_role.
+    - Import scripts copy existing users into platform users plus platform_app_role, by matching platform username:
+      - scripts/import-iqw-users.mjs: employee_id → username;
+      - scripts/import-kb-users.mjs.
+      Both are dry-run by default. Production runs are a runbook step.
+  D-P6-3: >-
+    IQW token and sign-in (OD-1):
+    - A FastAPI dependency platform_token (PyJWT[crypto] with PyJWKClient and a cache) verifies, per CF-TOKEN, the
+      pp_at_iqw cookie or a Bearer token on every /api route.
+    - It removes:
+      - every local login, HRMS, refresh, logout, sso, sso-token, me-with-password and support/password-reset route;
+      - SessionMiddleware, the local JWT issue and verify code and the in-memory blacklist and lockout;
+      - APP_ADMIN_* and PLATFORM_SSO_SECRET.
+    - A new migration:
+      - drops users.password_hash;
+      - drops the sso_launch_nonce and auth_support_requests tables;
+      - adds users.platform_username (unique).
+      users becomes a profile: on first verified request, the row whose platform_username equals the token's
+      preferred_username is used, else one is inserted with the token's name and roles. Local role columns are no longer
+      authoritative; roles come from the token.
+    - index.html: the login screen is removed, the base path is /iqw/, API calls go to /api/iqw/v1/…, and a 401 sends the
+      browser to the platform login-redirect.
+  D-P6-4: >-
+    IQW scope, health and trace:
+    - Scope: every case, document, analysis, dashboard and knowledge query is filtered by the token's scope.nodes
+      through one helper, iqw/scope.py. It is the Python equivalent of authz isWithinScope: a record is visible when its
+      node path equals or descends from a token node. A new column, police_station.node_path, is filled from a committed
+      mapping file (data/iqw-station-nodes.json). An unmapped station maps to the tenant root, so only state-level tokens
+      see it. The Zone_Officer empty-ids fail-open is removed.
+    - Health: GET /health is liveness only, with no config flags. GET /ready checks the database and DocAI
+      configuration.
+    - Trace: opentelemetry-instrumentation-fastapi and -httpx, W3C propagation on outbound CCTNS, OCR and KIS calls, and
+      X-Correlation-Id accepted or generated and echoed.
+  D-P6-5: >-
+    IQW events, audit and databases:
+    - A transactional outbox (iqw.event_outbox through a new migration) and a relay publishing to Pub/Sub (EVENT_TRANSPORT
+      pubsub, emulator in tests).
+    - Envelope platform.event-envelope.v1 with producer iqw.
+    - audit.event.v1 for every security-relevant action: denied requests, case and document writes, exports, status
+      changes and every read of a complaint's personal details. The local hash-chained audit_logs stays as the app's
+      own record.
+    - KIS reads only KIS_DATABASE_URL, with no fallback; missing → startup refusal.
+    - .github/workflows/ci.yml runs pytest and the vendored kit against the docker image on every push and pull
+      request.
+  D-P6-6: >-
+    Knowledge token and sign-in (OD-1):
+    - packages/api-core auth-middleware verifies with jose createRemoteJWKSet, as CF-TOKEN requires, from the
+      pp_at_knowledge cookie or a Bearer token. HS256 and JWT_SECRET are removed.
+    - It removes:
+      - the auth-routes (login, refresh, logout, ldap) and the unused oidc-routes;
+      - POST /api/v1/users with a password;
+      - the startup admin bootstrap and its default password.
+    - A new migration:
+      - drops the auth_token_denylist and auth_session_activity tables;
+      - drops user_account.password_hash;
+      - adds user_account.platform_username.
+    - The user_account row is created or updated from the token, as D-P6-3.
+    - apps/web: LoginPage and useAuth login are removed, Vite base is /knowledge/, API base is /api/knowledge/, and a 401
+      sends the browser to the platform login-redirect.
+  D-P6-7: >-
+    Knowledge scope (OD-2), trace and the clearance bug:
+    - document gains corpus_class (reference | case, default reference for existing rows) and node_path (ltree text,
+      required when corpus_class = case).
+    - Every retrieval, graph, export and analytics query returns all reference documents and only those case documents
+      whose node_path is within the token's scope.nodes. One SQL helper is used by every path, including the vector
+      search pre-filter.
+    - The clearance comes from the token's roles mapping (no sensitivityClearance claim).
+    - Trace: W3C propagation in Fastify (OpenTelemetry Node SDK). The API writes traceparent into ingestion_job.metadata
+      when it enqueues a job, and the worker continues that trace when it picks the job up.
+  D-P6-8: >-
+    Knowledge events, audit and CI:
+    - An outbox relay publishes audit.event.v1 (producer knowledge) from both API and worker.
+    - audit_log and audit_event stay local. The worker audits ingestion and deletions.
+    - The stale scripts/setup-*cloudrun.sh are deleted.
+    - .github/workflows/ci.yml runs Vitest, the worker pytest and the vendored kit against the API image. The kit's scope
+      case uses case documents seeded at three nodes plus one reference document.
+  D-P6-9: >-
+    Exit: deploy/docker-compose/one-url.yml gains iqw (built from IQW_REPO) and knowledge api, web and worker (from
+    KB_REPO) behind the edge. The journey:
+    1. A platform sign-in opens /iqw/ and /knowledge/ with no second sign-in.
+    2. A station officer sees only their station's IQW cases and only reference documents plus their station's case
+       documents.
+    3. Each app's audit.event.v1 arrives with the platform correlation id.
+    4. The kit is green against both containers.
+    Also produced: docs/spec/adr006-p6/deploy-runbook-iqw.md and deploy-runbook-knowledge.md (user import, edge env,
+    cutover order, rollback), the exit report and the ADR row 6 note.
+
+global_rules:
+  G-P6-001: Never edit packages/api-integrations/src/platform-catalogue/** (amendment 1.5.0 is in the plan commit).
+  G-P6-002: Never edit or delete an existing migration in any repo. Add new migrations only.
+  G-P6-003: Never deploy, call gcloud, connect to a shared database or cloud resource, or push to any remote. Use the oracles and testdb.sh only.
+  G-P6-004: Never weaken or skip a test. Delete a test only when its behaviour is removed (local login) and name it in the commit.
+  G-P6-005: No key, secret, password or token literal outside test fixtures, in any repo. Remove the hard-coded Knowledge admin password.
+  G-P6-006: Never edit .platform-conformance/** in an external repo except through scripts/vendor-conformance-kit.mjs, and never edit docs/spec/pipeline-adr006-p6/** (oracle pinned).
+  G-P6-007: Work in the external repos only on their work branches (meta.external_repos.*.work_branch). Never commit to their main.
+  G-P6-008: No service-to-service HTTP write may be added (ADR D5).
+
+phases:
+  - id: P6-01
+    name: 'Conformance kit with positive and negative controls; catalogue 1.5.0 consumers'
+    decisions: [D-P6-1]
+    files_expected: 'tools/platform-conformance-kit/** (kit, vendored schemas, tests), tools/platform-conformance-kit/controls/** (a conformant stub and one stub per CF check that violates exactly that check), scripts/vendor-conformance-kit.mjs, scripts/__tests__ for it'
+    tests: 'kit unit tests; the kit run against the conformant stub (0 FAIL) and against each violating stub (exactly its own CF FAILs); the kit run against apps/read-side-api through testdb.sh (in-repo positive control)'
+    exit: 'checks/p6-01.sh (controls: conformant stub green, each of 8 violating stubs fails only its own check; read-side-api green; vendored schemas match the catalogue sha256; vendor script round-trips with SHA256SUMS)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P6-02
+    name: 'Edge mounts /iqw and /knowledge; launcher switch; iqw/knowledge app roles; user import scripts'
+    decisions: [D-P6-2]
+    files_expected: 'deploy/edge/** (render-edge.sh, templates), apps/platform-web/src (launcher, tests), apps/platform-api/src (launch targets honour mounts, tests), scripts/import-iqw-users.mjs, scripts/import-kb-users.mjs (+ tests against testdb.sh)'
+    tests: 'edge render tests; platform-web and platform-api suites; import scripts dry-run and apply against throwaway databases (idempotent, username collisions reported, no password copied)'
+    exit: 'checks/p6-02.sh (edge renders both mounts and answers 401 without pp_at_iqw / pp_at_knowledge; unset hosts render nothing; launcher opens mounts when configured; at+jwt minted for both audiences with roles; import scripts idempotent; suites)'
+    rollback: git reset --hard <phase snapshot>
+  - id: P6-03
+    name: 'IQW: platform token only, local sign-in removed, users as profiles, UI under /iqw'
+    repo: iqw
+    decisions: [D-P6-3]
+    files_expected: 'compliant-parser: iqw platform_token module (+ tests), app.py, api_v1.py, auth.py (removed or reduced), hrms.py (removed), models.py, migrations.py (new migration appended), index.html, requirements.txt, tests (local-login tests removed and named)'
+    tests: 'pytest suite; kit CF-TOKEN and CF-NO-LOCAL-LOGIN against the IQW container'
+    exit: 'checks/p6-03.sh (IQW image builds; pytest green; kit CF-TOKEN + CF-NO-LOCAL-LOGIN green; no route matching the credential list in the OpenAPI document; index.html has no login form and calls /api/iqw/)'
+    rollback: git -C $IQW_REPO reset --hard <phase snapshot>
+  - id: P6-04
+    name: 'IQW: token scope on every query; /health and /ready; W3C trace and correlation id'
+    repo: iqw
+    decisions: [D-P6-4]
+    files_expected: 'compliant-parser: iqw/scope.py (+ tests), routers (cases, documents, analysis, dashboard, knowledge), data/iqw-station-nodes.json, migrations.py (node_path migration), app.py (health/ready), telemetry module, requirements.txt'
+    tests: 'pytest; kit CF-SCOPE, CF-HEALTH, CF-TRACE'
+    exit: 'checks/p6-04.sh (kit CF-SCOPE/CF-HEALTH/CF-TRACE green; static scan: every router query goes through scope.py; Zone_Officer empty-ids test denies; earlier p6-03 checks still green)'
+    rollback: git -C $IQW_REPO reset --hard <phase snapshot>
+  - id: P6-05
+    name: 'IQW: outbox + audit.event.v1 on Pub/Sub; KIS own database; GitHub Actions with the vendored kit'
+    repo: iqw
+    decisions: [D-P6-5]
+    files_expected: 'compliant-parser: events/outbox + relay (+ tests), migrations.py (outbox migration), audit hooks, services/knowledge-intelligence-service/src/config.py, .github/workflows/ci.yml, .platform-conformance/** (vendored by script), platform-conformance.yaml'
+    tests: 'pytest; the full kit (all 8 CF) against the IQW container'
+    exit: 'checks/p6-05.sh (full kit green for IQW; the CI workflow runs the same commands (`act`-free static check of the workflow steps against platform-conformance.yaml); vendored kit SHA256SUMS match; KIS refuses to start without KIS_DATABASE_URL)'
+    rollback: git -C $IQW_REPO reset --hard <phase snapshot>
+  - id: P6-06
+    name: 'Knowledge: platform token only, local sign-in removed, users as profiles, web under /knowledge'
+    repo: knowledge
+    decisions: [D-P6-6]
+    files_expected: 'Generic-RAG-app: packages/api-core/src/middleware/auth-middleware.ts, routes/auth-routes.ts + oidc-routes.ts (removed), apps/api/src (index.ts bootstrap removed, user-routes), apps/api/src/migrations/036_*.sql, apps/web/src (LoginPage removed, useAuth, api base, vite base), tests'
+    tests: 'Vitest; web build; kit CF-TOKEN and CF-NO-LOCAL-LOGIN against the API container'
+    exit: 'checks/p6-06.sh (API image builds; Vitest green; web build green; kit CF-TOKEN + CF-NO-LOCAL-LOGIN green; no default password literal; web bundle has no login form and calls /api/knowledge/)'
+    rollback: git -C $KB_REPO reset --hard <phase snapshot>
+  - id: P6-07
+    name: 'Knowledge: split-corpus scope in every retrieval path; clearance from roles; W3C trace API → worker'
+    repo: knowledge
+    decisions: [D-P6-7]
+    files_expected: 'Generic-RAG-app: apps/api/src/migrations/037_*.sql (corpus_class, node_path), retrieval pipeline, graph/export/analytics routes, scope helper (+ tests), telemetry (api + worker), apps/worker/src (job metadata trace)'
+    tests: 'Vitest; worker pytest; kit CF-SCOPE, CF-HEALTH, CF-TRACE'
+    exit: 'checks/p6-07.sh (kit CF-SCOPE with reference + case documents at three nodes; CF-HEALTH; CF-TRACE including a job enqueued by the API continuing in the worker span; static scan: every document query uses the scope helper; clearance test)'
+    rollback: git -C $KB_REPO reset --hard <phase snapshot>
+  - id: P6-08
+    name: 'Knowledge: audit.event.v1 from API and worker; stale cross-DB scripts removed; GitHub Actions with the vendored kit'
+    repo: knowledge
+    decisions: [D-P6-8]
+    files_expected: 'Generic-RAG-app: outbox migration + relay (api, worker), audit hooks, scripts/setup-*cloudrun.sh (deleted), .github/workflows/ci.yml, .platform-conformance/**, platform-conformance.yaml'
+    tests: 'Vitest; worker pytest; full kit against the API container'
+    exit: 'checks/p6-08.sh (full kit green for Knowledge; workflow steps match the manifest; vendored kit SHA256SUMS match; no other service DB env name anywhere in the repo)'
+    rollback: git -C $KB_REPO reset --hard <phase snapshot>
+  - id: P6-09
+    name: 'Exit: IQW and Knowledge behind the one-URL edge; journey; runbooks, exit report, ADR record'
+    decisions: [D-P6-9]
+    files_expected: 'deploy/docker-compose/one-url.yml (+ up script build args for IQW_REPO/KB_REPO), docs/spec/adr006-p6/deploy-runbook-iqw.md, deploy-runbook-knowledge.md, exit-report.md, ADR row 6 status note, catalogue untouched'
+    exit: 'checks/p6-09.sh (one-URL stack with both apps; journey: one sign-in → /iqw/ and /knowledge/ without a second sign-in; station officer scope in both; audit events with the platform correlation id; kit green against both containers; aggregate re-run of p6-01..08; P2–P5 journeys still green)'
+    rollback: git reset --hard <phase snapshot>
+
+dependencies: {P6-01: [], P6-02: [P6-01], P6-03: [P6-02], P6-04: [P6-03], P6-05: [P6-04], P6-06: [P6-05], P6-07: [P6-06], P6-08: [P6-07], P6-09: [P6-08]}
+parallelizable: >-
+  None by default (OD-4 IQW first; the kit and edge are shared). P6-06..08 could run beside P6-03..05 because they are
+  in another repo, but the operator chose sequencing.
+
+operator_steps_after_exit:   # not pipeline phases; each needs its own approval (OD-4)
+  - Push adr006-p6-iqw, open a pull request in compliant-parser, and see GitHub Actions green. That is the ADR exit evidence for IQW.
+  - iqw_rollout_per_deploy_runbook_iqw_md:
+      - 1. Users are imported into the platform (dry run first).
+      - 2. The edge gets IQW_UI_HOST and IQW_API_HOST.
+      - 3. police-complaints is deployed.
+      - 4. The launcher switches to /iqw/.
+      - 5. police-complaints.adssoftek.com redirects to /iqw/.
+  - The same for Knowledge (adr006-p6-kb, deploy-runbook-knowledge.md, puda-kbase.adssoftek.com → /knowledge/).
+  - Then run the catalogue amendment that sets the external_contract baseline_result from CI evidence.
+
+risks:
+  R-P6-1: >-
+    Users without a platform account lose access at cutover (OD-1). Mitigation: import scripts with a dry-run report of
+    unmatched users. The runbook blocks cutover until the report is empty or the operator accepts the listed gaps.
+  R-P6-2: >-
+    IQW station ids may not map to AP hierarchy nodes (IQW may serve another state). Mitigation: a committed mapping file;
+    an unmapped station is visible only to state-level tokens. The runbook shows unmapped counts.
+  R-P6-3: >-
+    The 744 KB single-file IQW UI hides absolute /api/ paths. Mitigation: the P6-03 check scans index.html for any /api/
+    call not under /api/iqw/, and the P6-09 journey opens every top-level screen.
+  R-P6-4: >-
+    Vector search with a scope filter can change Knowledge's answer quality and latency. Mitigation: the filter is a
+    retrieval pre-filter (never a post-filter that drops context silently). The exit report measures latency on the
+    seeded corpus.
+  R-P6-5: >-
+    Kit drift between repos. Mitigation: vendored with SHA256SUMS; P6-05/08 checks compare against the monorepo version;
+    a kit change is a new VERSION re-vendored by script.
+  R-P6-6: >-
+    Removing the HRMS login removes a path IQW officers use today. Mitigation: OD-1 is explicit. The runbook asks the
+    operator to announce the change and keeps the old revision for rollback (traffic switch).
