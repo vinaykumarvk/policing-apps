@@ -735,3 +735,70 @@ Next steps (operator):
   `src/district/pending_cases.py`, `batch_worker.py`, `sources/ecourts_parser.py` and `ecourts_browser.py`. The API
   route `district-batch-routes.js` exists only as compiled JS, with no source map. Extracted to
   `~/.cache/adr006-p6/kb-prod-image` and `kb-prod-worker`.
+
+## Addendum 2026-12-13 — ADR-006 Phase 6: Knowledge cutover, own database
+
+Operator decisions (2026-12-13):
+- Knowledge moves to its own database.
+- Every active platform user gets Knowledge `editor` and `viewer`; only the platform `admin` also gets `admin`.
+- Legacy Knowledge users without a platform account are left as they are.
+
+**Code (Generic-RAG-app).**
+- **PR #2 `76e3cc9`:** restores the pending-party search that production had run since 2026-06-25 and that was never
+  committed.
+  - Migration 036 and the worker Python were taken verbatim from the live images.
+  - The API route was rewritten in TypeScript from the compiled JS. A harness ran 9 requests through both; they were
+    byte-identical apart from `scope="col"` in the Excel header.
+  - The web panel was rebuilt from the minified bundle.
+  - Phase 6 migrations were renumbered to 037–039.
+- **PR #3 `bcefb19`:** D-P2-5 old-host redirect in `nginx.web.conf` (`PLATFORM_EDGE_ORIGIN`).
+- CI was green on both, conformance kit included.
+
+**Database split.**
+- **Backup and copy source:** `gs://policing-apps-adr006-backups/adr006-p6/20261213T123624Z/police_kb-pre-split.sql.gz`.
+- **Import** into the new database `police_knowledge`:
+  - 133 tables and 1,099,714 rows identical in both; indexes, triggers, functions, constraints and sequences match.
+  - pgvector there is 0.8.7, against 0.8.1 in `police_kb`.
+  - The 34 `kis_*` tables were then dropped from `police_knowledge`.
+- **Secret** `police-knowledge-database-url` (same user, database `police_knowledge`). The Cloud SQL instance SA was
+  granted `storage.objectViewer` on the backup bucket for the import.
+- **No lost writes:** write counters on `police_kb` were unchanged between the export and the cutover, both for the
+  Knowledge tables and for `kis_*`.
+- **Still in `police_kb`, not dropped:** the Knowledge tables (99), pending operator approval after a soak period. KIS and
+  the older `police-kb` service (EKG engine, image `police-kb:latest`, March 2026) still share `police_kb`.
+
+**Deployed.** Each step: `--no-traffic --tag p6rl`, tag probe, then traffic.
+
+| Service | Before → after | Change |
+|---|---|---|
+| police-cases-kb-api | 00043-jhd → 00044-fiq | P6 image; `DATABASE_URL` → `police-knowledge-database-url`; `JWT_SECRET` removed; `PLATFORM_TOKEN_*`, `EVENT_TRANSPORT=pubsub`, `PUBSUB_PROJECT_ID`. Migrations 037–039 applied; outbox relay started |
+| police-cases-kb-worker | 00045-f7h → 00046-hey | P6 image; `DATABASE_URL` → new secret. The service is IAM-protected; the probe used an identity token |
+| police-cases-kb (web) | 00041-bfr → 00047-cec | P6 image with the redirect; `PLATFORM_EDGE_ORIGIN` |
+| platform-web | 00022-boj → 00024-xuf | `KNOWLEDGE_UI_HOST` and `KNOWLEDGE_API_HOST` |
+| platform-api | 00031-tim → 00033-gej | `PLATFORM_EDGE_MOUNTS=iqw,knowledge` |
+
+**Access.**
+- **Platform roles:** 27 grants for audience `knowledge`, `granted_by='operator:adr006-p6-knowledge'`.
+- **Knowledge side:**
+  - 12 profiles were pre-created, keyed by platform username, so first sign-in matches them.
+  - Each of the 13 users was added as EDITOR to "Case histoty" and "Judgement Workspace". Non-admins also need workspace
+    membership.
+  - The "PUDA" workspace (216 documents, owner `puda123`) was left out on purpose.
+
+**Verification on the one URL**, with `ap.dgp.test` and `ap.sho.vjwd`:
+- The Knowledge token is minted with roles `editor`/`viewer`, and `/knowledge/` returns 200 with no second sign-in.
+- `users/me` reports `MEMBER`.
+- Both workspaces are listed: "Judgement Workspace" with 29 documents and "Case histoty" with 271. All documents are
+  reference corpus, so they are visible to every officer.
+- A RAG query on "Case histoty" returned 200 with 5 citations, in 49 s.
+- The event outbox has 23 published and 0 pending.
+- `puda-kbase.adssoftek.com/` and `/knowledge/` return 301 to the one URL; `/health` is not redirected.
+- 0 ERROR log entries on the five services in the first 30 minutes.
+
+**Follow-ups.**
+- **Access for new officers is not automatic.** Each new officer needs the platform `knowledge` grants and Knowledge
+  workspace memberships. Options: a default-workspace setting on profile creation, or a grant step in user
+  onboarding.
+- **Old Knowledge tables:** drop the copy in `police_kb` after a soak period. The backup above is the restore point.
+- **RAG latency:** the 49 s end-to-end query time has not been benchmarked against the pre-cutover service.
+- **Case documents:** none are filed with a hierarchy node yet, so the split-corpus scoping has nothing to filter.
