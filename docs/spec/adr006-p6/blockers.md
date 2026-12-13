@@ -128,3 +128,30 @@ is held at a permission prompt.
 - (b) Fix it on main separately and re-cut.
 
 Either way, also approve (or run) the benchmark command above for the R-P6-4 latency evidence.
+
+### P6-07 — vector-search latency evidence held at a permission prompt (2026-12-13, OPEN)
+
+**Condition (_rules.md).** "do not work around a permission prompt". One `evidence_required` item, the vector-search
+retrieval latency before/after on the seeded corpus (R-P6-4), cannot be produced. It needs a pgvector server, so the
+benchmark must run under `ADR006_PG_IMAGE=pgvector/pgvector:pg16`. Every form of that command (an env prefix, `env ...`)
+returns "This command requires approval". Wrapping it in a script to dodge the prompt would be a workaround, so I did not.
+
+**Evidence.**
+- Oracle: `bash docs/spec/pipeline-adr006-p6/checks/p6-07.sh` → `== GREEN — P6-07 exit-criteria met ==`.
+  - Scope scan: 11 scoped data paths, no exemptions.
+  - Kit: `CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE, CF-HEALTH, CF-TRACE: 76 ok, 0 FAIL`.
+  - Worker pytest: 114 passed.
+- Lexical latency was measured on the default image: 1,300 docs (400 reference / 900 case), 10,400 chunks, 25 runs, top-20 rows every run.
+
+  | Scope | median | p95 |
+  |---|---|---|
+  | base | 10.95 ms | 14.77 ms |
+  | station | 5.80 ms | 6.63 ms |
+  | district | 6.09 ms | 6.97 ms |
+  | state | 10.62 ms | 17.07 ms |
+
+- P6-07 work is committed on adr006-p6-kb. No uncommitted changes.
+
+**Operator action.** Run, or approve, the following from the monorepo root and attach the output to the P6-07 evidence:
+`ADR006_PG_IMAGE=pgvector/pgvector:pg16 bash docs/spec/pipeline-adr006-p6/checks/testdb.sh npx --prefix ~/Generic-RAG-app/apps/api tsx ~/Generic-RAG-app/apps/api/scripts/scope-latency-bench.ts`
+Alternatively, accept the lexical-only evidence.
