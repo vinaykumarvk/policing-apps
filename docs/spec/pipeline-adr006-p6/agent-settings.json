@@ -88,7 +88,9 @@
       "Bash(bash docs/spec/pipeline-adr006-p6/checks/testdb.sh)",
       "Bash(bash docs/spec/pipeline-adr006-p6/checks/testdb.sh:*)",
       "Bash(bash docs/spec/pipeline-adr006-p6/checks/_controls.sh)",
-      "Bash(bash docs/spec/pipeline-adr006-p6/checks/_controls.sh:*)"
+      "Bash(bash docs/spec/pipeline-adr006-p6/checks/_controls.sh:*)",
+      "Bash(git -C /Users/vinaykumar/compliant-parser:*)",
+      "Bash(git -C /Users/vinaykumar/Generic-RAG-app:*)"
     ],
     "deny": [
       "Bash(git push:*)",

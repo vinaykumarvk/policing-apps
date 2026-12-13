@@ -4,7 +4,8 @@ Repositories
 - This monorepo (policing-apps, your working directory) on branch adr006-p6-run.
 - IQW: `$IQW_REPO` (default ~/compliant-parser) on branch adr006-p6-iqw. Knowledge: `$KB_REPO` (default ~/Generic-RAG-app)
   on branch adr006-p6-kb. Both branches and their `adr006-p6-base` tags were cut from origin/main by the operator before
-  the run; a pre-push hook refuses every push. Commit there with `cd <repo> && git add <files> && git commit -m ...`.
+  the run; a pre-push hook refuses every push. Use git there only as `git -C /Users/vinaykumar/compliant-parser ...` or `git -C /Users/vinaykumar/Generic-RAG-app ...`
+  (absolute path, one git command per call; `cd <repo> && git ...` and pipes need approval you cannot get).
 
 Constraints
 - Scope is exactly your phase of docs/spec/adr006-p6/phased-plan.yaml. Do not start later phases. Its `decisions`
