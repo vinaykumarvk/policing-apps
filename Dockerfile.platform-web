@@ -18,6 +18,8 @@ COPY apps/platform-web/tsconfig.json apps/platform-web/
 COPY apps/platform-web/vite.config.ts apps/platform-web/
 COPY apps/platform-web/index.html apps/platform-web/
 COPY apps/platform-web/src/ apps/platform-web/src/
+# D-P7-3: the shell imports newTraceparent from the shared package's source (vite alias @puda/shared).
+COPY packages/shared/src/traceparent.ts packages/shared/src/traceparent.ts
 
 # Empty base URL — nginx proxies /api/v1/platform/ to the platform-api service
 ARG VITE_PLATFORM_API_BASE_URL=""
@@ -26,7 +28,9 @@ ENV VITE_PLATFORM_API_BASE_URL=${VITE_PLATFORM_API_BASE_URL}
 RUN npm --workspace apps/platform-web run build
 
 # --- Stage 2: Serve with nginx (unprivileged — runs as non-root out of the box) ---
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS production
+# The -otel variant is the same unprivileged 1.27 alpine image plus the nginx OpenTelemetry module
+# (modules/ngx_otel_module.so, ADR-006 D-P7-3). render-edge.sh loads it only when EDGE_OTLP_GRPC_ENDPOINT is set.
+FROM nginxinc/nginx-unprivileged:1.27-alpine-otel AS production
 
 COPY --from=build /app/apps/platform-web/dist/ /usr/share/nginx/html/
 
@@ -42,6 +46,8 @@ COPY deploy/edge/ /etc/nginx/edge/
 # PLATFORM_API_HOST must be set at deploy time to the platform-api Cloud Run hostname (host[:port], no scheme).
 # EDGE_UPSTREAM_SCHEME is http only for local tests. EDGE_CLIENT_IP_FROM=xff-last keys the rate limit on the right-most
 # X-Forwarded-For entry (Cloud Run's front end appends it); unset keys it on the peer address.
+# EDGE_OTLP_GRPC_ENDPOINT (host:port, OTLP/gRPC) turns on edge tracing, sampled at EDGE_TRACE_SAMPLE_RATIO (0..1,
+# default 1.0); unset, the edge makes no spans and passes an inbound traceparent through (D-P7-3).
 ENV PORT=8080
 ENV EDGE_UPSTREAM_SCHEME=https
 

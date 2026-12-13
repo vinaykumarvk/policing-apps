@@ -8,6 +8,10 @@
 //   TOKEN_MISSING | TOKEN_INVALID | TOKEN_AUDIENCE | TOKEN_TYPE
 //                                               -> <platform-web>/login?return_to=<current url>&audience=<audience>
 // Framework-free: no React, no i18n. The token itself never reaches JavaScript (HttpOnly cookie).
+// Every request sent from here carries a fresh W3C `traceparent` unless the caller set one (ADR-006 D-P7-3): one trace
+// per user action, continued by the edge.
+
+import { withTraceparent } from "./traceparent";
 
 export const PLATFORM_TOKEN_PATH = "/api/v1/platform/auth/token";
 export const PLATFORM_LOGOUT_PATH = "/api/v1/platform/auth/logout";
@@ -101,12 +105,13 @@ export function refreshAccessToken(cfg: PlatformSessionConfig): Promise<RefreshO
   const run = (async (): Promise<RefreshOutcome> => {
     let res: Response;
     try {
-      res = await fetchOf(cfg)(`${trimSlash(cfg.platformApiUrl)}${PLATFORM_TOKEN_PATH}`, {
+      const url = `${trimSlash(cfg.platformApiUrl)}${PLATFORM_TOKEN_PATH}`;
+      res = await fetchOf(cfg)(url, withTraceparent(url, {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ audience: cfg.audience }),
-      });
+      }));
     } catch {
       return "network";
     }
@@ -119,12 +124,14 @@ export function refreshAccessToken(cfg: PlatformSessionConfig): Promise<RefreshO
 
 /**
  * fetch with the D-P1-3 behaviour: TOKEN_EXPIRED -> one refresh, one retry; a second 401 or any sign-in-again code
- * -> platform sign-in. The original (or retried) response is always returned to the caller.
+ * -> platform sign-in. The original (or retried) response is always returned to the caller. A request without a
+ * `traceparent` gets a fresh one (the retry keeps it: same action, same trace).
  */
 export function createPlatformFetch(cfg: PlatformSessionConfig): typeof fetch {
   const doFetch = fetchOf(cfg);
-  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  return async (input: RequestInfo | URL, callerInit?: RequestInit): Promise<Response> => {
     const replay = typeof Request !== "undefined" && input instanceof Request ? input.clone() : input;
+    const init = withTraceparent(input, callerInit);
     const res = await doFetch(input, init);
     if (res.status !== 401) return res;
     const code = await readErrorCode(res);
@@ -183,11 +190,12 @@ function defaultIsAppApi(url: URL): boolean {
 /** POST <platform-api>/api/v1/platform/auth/logout (revokes the platform session, clears pp_at_*), then platform home. */
 export async function platformLogout(cfg: PlatformSessionConfig): Promise<void> {
   try {
-    await fetchOf(cfg)(`${trimSlash(cfg.platformApiUrl)}${PLATFORM_LOGOUT_PATH}`, {
+    const url = `${trimSlash(cfg.platformApiUrl)}${PLATFORM_LOGOUT_PATH}`;
+    await fetchOf(cfg)(url, withTraceparent(url, {
       method: "POST",
       credentials: "include",
       headers: { accept: "application/json" },
-    });
+    }));
   } catch {
     // the platform is unreachable: leave anyway; the access cookie expires within 300 s
   }
