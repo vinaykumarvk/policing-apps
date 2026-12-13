@@ -711,3 +711,27 @@ Next steps (operator):
 - **Old hosts:** `police-complaints.adssoftek.com` still serves IQW directly; there is no 301 to `/iqw/` yet (exit
   report).
 - **Admin posting:** the platform `admin` needs a posting to see IQW data.
+
+### 2026-12-13 (later): operator decisions applied
+
+- **Admin access.** The platform `admin` now has a state posting (`AP`, template `dgp`, from 2026-12-13,
+  `created_by='operator:adr006-p6'`). It was inserted directly: the admin API needs admin's own TOTP, and the
+  bootstrap secret no longer matches. Effect: admin's tokens carry scope `ap` in every app.
+- **Old IQW host.** compliant-parser PR #4 (`2c56e05`) → police-complaints-00062-qeb with
+  `PLATFORM_EDGE_ORIGIN=https://police-case-history.adssoftek.com`. Checks after the deploy:
+  - `police-complaints.adssoftek.com/` and `/iqw/` answer 301 to `…/iqw/`.
+  - `/api/*` and `/health` are not redirected.
+  - The edge `/iqw/` returns 200, and the journey ran green again.
+- **Follow-ups.**
+  - **Done:** `httpx` added; startup migrations serialized with an advisory lock.
+  - **Done:** `DATABASE_URL` and `OPENAI_API_KEY` moved to Secret Manager (`police-complaints-database-url`,
+    `police-complaints-openai-api-key`); the plain `DB_PASSWORD` was removed.
+  - **Prepared, not switched:** a dedicated service account `iqw-run@policing-apps` exists, with Cloud SQL client, log
+    writer, its 4 secrets, the uploads bucket and the `audit.event.v1` publisher. IQW calls Document AI and
+    Translation in project `wealth-report`, where this account has no access to grant roles. Switching first needs a
+    `wealth-report` admin to grant `iqw-run` `roles/documentai.apiUser` and `roles/cloudtranslate.user`.
+- **Knowledge source recovery.** The live images do carry the missing code. Migration
+  `036_district_pending_party_jobs.sql` is verbatim in the API image. The worker image holds the Python source:
+  `src/district/pending_cases.py`, `batch_worker.py`, `sources/ecourts_parser.py` and `ecourts_browser.py`. The API
+  route `district-batch-routes.js` exists only as compiled JS, with no source map. Extracted to
+  `~/.cache/adr006-p6/kb-prod-image` and `kb-prod-worker`.
