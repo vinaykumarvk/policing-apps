@@ -86,3 +86,45 @@ No test file deleted.
 `git add app.py audit.py cases.py models.py migrations.py event_outbox.py requirements.txt requirements-dev.txt platform-conformance.yaml tests/test_event_outbox.py tests/test_models.py services/knowledge-intelligence-service/src/config.py services/knowledge-intelligence-service/src/main.py services/knowledge-intelligence-service/tests/test_db_persistence.py services/knowledge-intelligence-service/tests/test_database_url_required.py services/knowledge-intelligence-service/README.md services/knowledge-intelligence-service/.env.example .github/workflows/ci.yml .platform-conformance`
 then commit with message `adr006-p6: P6-05 IQW outbox + audit.event.v1 on Pub/Sub; KIS own database; GitHub Actions with the vendored kit`
 (+ the Co-Authored-By line), and re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-05.sh`.
+
+## P6-07 blocker (2026-12-13): Knowledge worker pytest fails on origin/main code outside this phase
+
+**Status: RESOLVED in-phase (2026-12-13).** The duplicate block was removed from `apps/worker/src` (KB commit after
+dfe5376, "P6-07 worker: drop duplicate ontology helpers"). The tests are unchanged. The worker suite went green
+(114 passed) and the re-run oracle went `== GREEN — P6-07 exit-criteria met ==`. The lexical latency was measured on
+the default image. The vector latency still needs the pgvector command below.
+
+**Condition (_rules.md).** The oracle cannot go GREEN without an edit outside P6-07's files: `kb_worker` (the whole of
+`apps/worker/tests`) fails on two KG-extractor tests. P6-07 does not touch that code (files_expected names
+`apps/worker/src (job metadata trace)` only). Fixing it changes KG extraction behaviour for judgment workspaces, which
+the plan does not cover ("behaviour outside the plan stays as it is"), so it is an operator decision.
+
+**Evidence.**
+- `apps/worker/src/pipeline/kg_extractor.py:201` defines `_is_closed_schema_ontology` (closedSchema OR judgment
+  ontology) and `:206` defines `_format_ontology_rules`. `:219` and `:224` define both again, and the later
+  `_is_closed_schema_ontology` (closedSchema only) shadows the first. Both are present at `adr006-p6-base` (origin/main):
+  `git -C ~/Generic-RAG-app diff --stat adr006-p6-base -- apps/worker/src/pipeline/kg_extractor.py apps/worker/tests/test_kg_extractor.py` is empty.
+- Oracle (`bash docs/spec/pipeline-adr006-p6/checks/p6-07.sh`, after KB commit dfe5376): the only RED is
+  `knowledge worker pytest RED`: `FAILED tests/test_kg_extractor.py::KgExtractorTests::test_judgment_relationship_prompt_is_closed_schema`,
+  `FAILED ...::test_workspace_ontology_loads_judgment_settings`, `2 failed, 112 passed`. The 112 include the 7 new
+  `tests/test_job_trace.py` cases. P6-06's oracle never ran the worker suite, so this is the first phase to hit it.
+- Everything else is GREEN in the same run: `_scope_scan.py knowledge` (11 scoped data paths, no scope-exempt file);
+  `migration adds document.corpus_class (reference|case) and node_path`; `case documents require a node_path (constraint)`;
+  the scope helper and clearance tests; traceparent in ingestion_job metadata; worker continuation and its test; the API
+  OpenTelemetry SDK; X-Correlation-Id; knowledge typecheck; apps/api vitest; api-core tests; kit controls;
+  `kit against Knowledge: CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE, CF-HEALTH, CF-TRACE: 76 ok, 0 FAIL`.
+
+**P6-07 work state.** Committed on adr006-p6-kb as dfe5376 (no uncommitted changes).
+
+**Also pending (evidence, not a gate).** The R-P6-4 retrieval latency before/after measurement
+(`apps/api/scripts/scope-latency-bench.ts`) needs a pgvector server. `testdb.sh` defaults to postgres:16-alpine, and
+`env ADR006_PG_IMAGE=pgvector/pgvector:pg16 bash docs/spec/pipeline-adr006-p6/checks/testdb.sh npx --prefix ~/Generic-RAG-app/apps/api tsx ~/Generic-RAG-app/apps/api/scripts/scope-latency-bench.ts`
+is held at a permission prompt.
+
+**Operator decision.** Choose one:
+- (a) Authorise the fix in P6-07: delete the duplicate block at `kg_extractor.py:215-231` (the second
+  `_is_closed_schema_ontology` and `_format_ontology_rules`). That restores the behaviour the existing tests specify
+  (judgment ontologies are closed-schema). Then re-run `p6-07.sh`.
+- (b) Fix it on main separately and re-cut.
+
+Either way, also approve (or run) the benchmark command above for the R-P6-4 latency evidence.
