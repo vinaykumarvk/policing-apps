@@ -194,3 +194,82 @@ should then pass.
 ("drop a foreign DB env example from the deploy-app skill doc"). Line 1625 now reads `(a service-prefixed name)`, and
 `grep -c DOPAMS_DATABASE_URL` on the file returns 0. Re-run of `bash docs/spec/pipeline-adr006-p6/checks/p6-08.sh`:
 every line `ok`, including `kit against Knowledge: all 8 CF: 85 ok, 0 FAIL`, ending `== GREEN — P6-08 exit-criteria met ==`.
+
+## P6-09 blockers (2026-12-13, OPEN)
+
+Oracle `bash docs/spec/pipeline-adr006-p6/checks/p6-09.sh`, run 2: exactly three RED lines. Everything else is `ok`:
+- every doc, ADR, compose and stack-health check;
+- all `_journey6.mjs` sign-in, mount, token, scope and "state sees strictly more" checks, for both users;
+- the P2/P3, Playwright, P4 and P5 journeys and the log scan;
+- aggregate p6-01, 02, 03, 04, 05, 06 and 08 still GREEN.
+
+Full evidence is in `exit-report.md` section 2.
+
+### B-P6-09-1 — the edge overwrites the client's correlation id, so the journey's id can never reach an audit event
+
+**Condition (_rules.md).** The oracle cannot go GREEN without breaking a constraint: an edit outside P6-09's files
+(`deploy/edge/**` belongs to P6-02, and its rule dates from D-P2-2), and a change to production behaviour the plan does
+not cover ("behaviour outside the plan stays as it is").
+
+**Evidence.**
+- RED, both apps:
+  - `iqw: audit.event.v1 arrives with the journey's correlation id (6 audit events seen)`
+  - `knowledge: audit.event.v1 arrives with the journey's correlation id (6 audit events seen)`
+
+  So both apps do publish `audit.event.v1` (producer iqw / knowledge) from the stack to the emulator. The 6 events per
+  app carry a different correlation id.
+- `docs/spec/pipeline-adr006-p6/checks/_journey6.mjs:91` and `:97` send `x-correlation-id: journey-<hex>` through the
+  edge. `:131` expects `e.correlation_id` to equal that value.
+- `deploy/edge/api-proxy.inc:4-6` (included by `domain-routes.conf.template` for every `/api/<aud>/` route):
+  `proxy_set_header X-Request-Id $request_id; proxy_set_header X-Correlation-ID $request_id;`. This rule is "always the
+  edge's $request_id (client values overwritten)", per D-P2-2 (`docs/spec/adr006-p2/decisions.md:62` and `:78`: "a single
+  origin the client cannot spoof"). nginx matches proxy_set_header names case-insensitively, so the client's
+  `x-correlation-id` never reaches IQW or Knowledge.
+- The apps use the inbound `X-Correlation-Id` as the event's correlation id: CF-TRACE and CF-AUDIT are `ok` in the
+  kit, where no edge sits in between. The P6-09 plan text (D-P6-9 step 3) says "the **platform** correlation id", which is
+  the edge's `$request_id`, returned to the client in the `X-Request-Id` response header.
+
+**Operator decision.** Choose one:
+- (a) Oracle amendment: `_journey6.mjs` collects each response's `x-request-id` (the edge-issued id) and expects that
+  value in the audit events. This matches D-P2-2 and D-P6-9. Nothing else changes, so it is the recommended option.
+- (b) Change D-P2-2: the edge honours a well-formed client `X-Correlation-Id`. This edits `deploy/edge/api-proxy.inc`,
+  changes production behaviour and drops the anti-spoofing property.
+
+### B-P6-09-2 — aggregate p6-07 RED: the Knowledge API process dies while its database is stopped (CF-HEALTH)
+
+**Condition (_rules.md).** The fix lies outside P6-09's files: Knowledge repo, API runtime code from P6-07/P6-08.
+
+**Evidence.**
+- In run 2, `aggregate: p6-07 RED` failed on the first run and on the retry, with
+  `RED kit against Knowledge: CF-TOKEN, CF-NO-LOCAL-LOGIN, CF-SCOPE, CF-HEALTH, CF-TRACE`. In the same run,
+  `aggregate: p6-08 still GREEN`: the full Knowledge kit passed, CF-HEALTH included.
+- Reproduced with the helper:
+  `bash docs/spec/pipeline-adr006-p6/checks/kit.sh knowledge --only CF-TOKEN,CF-NO-LOCAL-LOGIN,CF-SCOPE,CF-HEALTH,CF-TRACE`
+  gave `# summary: 74 ok, 2 FAIL`, with these two FAILs:
+  - `FAIL CF-HEALTH ready-503-db-down: /ready no response (ECONNREFUSED) after 30 s, expected 503`
+  - `FAIL CF-HEALTH ready-recovers: /ready no response (ECONNREFUSED) after 60 s, expected 200`
+
+  So the API container exits when the kit stops its database, instead of answering 503. The container runs with
+  `--rm`, so its log is gone.
+- What I found:
+  - `apps/api/src/index.ts:248-257` creates the main pool with a `pool.on("error")` handler.
+  - `packages/api-core/src/db.ts:40` creates a second `pg.Pool` with **no** error handler.
+  - The P6-08 outbox relay (`apps/api/src/events/outbox.ts:157`) holds a checked-out client during each sweep.
+
+  An idle-client or checked-out-client error with no listener crashes Node. That fits a timing-dependent failure:
+  p6-08 passed in the same run, and p6-07 passed when it last ran alone. The exact emitter is not yet confirmed, because
+  the container log is lost with `--rm`.
+- P6-09 changes nothing in the Knowledge repo; this is not caused by the one-URL stack.
+
+**Operator decision.** Authorise a fix on adr006-p6-kb, either in this phase or as a P6-08 follow-up. The fix gives
+every pool an error listener (and the relay's client a `client.on("error")` for its sweep) so `/ready` answers 503 while
+the database is away, plus a regression test that kills the database under an idle pool and under a sweep. Then re-run
+`p6-07.sh` and `p6-09.sh`.
+
+**P6-09 work state (monorepo, uncommitted, on adr006-p6-run).**
+- Modified: `deploy/docker-compose/one-url.yml`, `one-url-up.sh`, `one-url-seed-user.cjs`, `one-url-db-init.sql` and
+  the ADR row 6 note.
+- New: `deploy/docker-compose/one-url-seed-iqw.py`, `one-url-seed-knowledge.sql`,
+  `docs/spec/adr006-p6/deploy-runbook-iqw.md`, `deploy-runbook-knowledge.md` and `exit-report.md`.
+
+After either decision, re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-09.sh`. No other P6-09 change is expected.
