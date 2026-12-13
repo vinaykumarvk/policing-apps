@@ -155,3 +155,37 @@ returns "This command requires approval". Wrapping it in a script to dodge the p
 **Operator action.** Run, or approve, the following from the monorepo root and attach the output to the P6-07 evidence:
 `ADR006_PG_IMAGE=pgvector/pgvector:pg16 bash docs/spec/pipeline-adr006-p6/checks/testdb.sh npx --prefix ~/Generic-RAG-app/apps/api tsx ~/Generic-RAG-app/apps/api/scripts/scope-latency-bench.ts`
 Alternatively, accept the lexical-only evidence.
+
+### P6-08 — one foreign DB env name in Knowledge's `.claude/` skill doc; the edit is held at a permission prompt (2026-12-13, OPEN)
+
+**Condition (_rules.md).** "do not work around a permission prompt". The phase constraint says no other service's
+`*_DATABASE_URL` name may remain anywhere in the repo, and the kit's static scan reads `.claude/`. The only hit is
+`$KB_REPO/.claude/skills/deploy-app/SKILL.md:1625`, which cites `DOPAMS_DATABASE_URL` as an example
+(`… looks for \`${envPrefix}_DATABASE_URL\` (e.g., \`DOPAMS_DATABASE_URL\`) to detect Unix sockets …`). Both the Edit
+tool and `sed -i` return "Claude requested permissions to edit … which is a sensitive file". I did not work around that,
+and I did not add a `static_scan.exclude`, which would weaken the check.
+
+**Evidence.**
+- Knowledge commit `4a7b063` on adr006-p6-kb, clean tree:
+  - Migration 038_event_outbox.
+  - API: apps/api/src/events with the relay.
+  - api-core audit logger: audit row and event in one transaction.
+  - Seven route audit_log writes: audit row and event in one statement.
+  - Worker: apps/worker/src/audit_events.py. Ingestion and dead-letter in job_poller; chunk and extraction_result deletions.
+  - Vendored kit, and .github/workflows/ci.yml.
+- Oracle `bash docs/spec/pipeline-adr006-p6/checks/p6-08.sh`: every line `ok` except
+  `RED kit against Knowledge: all 8 CF: FAIL CF-NO-CROSS-DB static-scan`. Among the `ok` lines:
+  - Vendored kit SHA256SUMS verifies, and it is byte-identical to the monorepo kit.
+  - ci.yml has every required step.
+  - Typecheck, apps/api Vitest, api-core tests, worker pytest (124 passed) and web build are all green.
+  - The kit passes the oracle controls (14 checks).
+- `bash docs/spec/pipeline-adr006-p6/checks/kit.sh knowledge` (all 8 CF): `# summary: 84 ok, 1 FAIL`. The one FAIL is
+  `FAIL CF-NO-CROSS-DB static-scan: foreign database env referenced: .claude/skills/deploy-app/SKILL.md:1625
+  DOPAMS_DATABASE_URL (owner dopams)`. CF-AUDIT action-event/denied-event and CF-EVENT-ENVELOPE (4 cases) are `ok`.
+- Not changed: apps/api/src/routes/admin-routes.ts:94,136 insert into `audit_log (… entity_id, detail)`. Those columns do
+  not exist, so those inserts never write a row today. The behaviour stays as it is, and no event is produced for them.
+
+**Operator action.** Approve the one-line edit, or make it yourself, and commit it on adr006-p6-kb. In
+`$KB_REPO/.claude/skills/deploy-app/SKILL.md:1625`, replace `` (e.g., `DOPAMS_DATABASE_URL`) `` with
+`(a service-prefixed name)`. Then re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-08.sh`; the remaining RED case
+should then pass.
