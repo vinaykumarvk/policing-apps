@@ -1,0 +1,297 @@
+# ADR-006 Phase 7: Operations. Phased plan (phased-planner), to be compiled to docs/spec/pipeline-adr006-p7/
+# (plan-to-pipeline).
+# ADR row 7: "Per-service CI/CD, end-to-end tracing across gateway and events, mTLS between services, the same manifests
+# for Cloud Run now and on-prem Kubernetes later". Exit: one trace follows a request from the shell to a Kafka consumer.
+# The contract is CF-TRACE in packages/api-integrations/src/platform-catalogue/conformance.json (hard_gate_phase 7).
+# Gate policy: ALL AUTO (operator instruction, standing since 2026-12-07). No phase deploys, pushes, touches a shared or
+# production database, or creates cloud resources. The cloud rollout (collector, ingress, VPC egress, IAM, GitHub
+# environments and Workload Identity) is a runbook run later with its own operator approval (OD-P7-5).
+
+meta:
+  adr: docs/adr/006-unified-police-platform-microservices.md
+  phase: 7
+  date: 2026-12-13
+  base: main after the plan commit (Phase 6 live in production 2026-12-13)
+  pipeline: docs/spec/pipeline-adr006-p7/
+  base_tag: adr006-p7-base
+  work_branch: adr006-p7-run
+  scope: >-
+    The in-repo platform deployables: platform-api, platform-web (edge + shell), dopams-api/ui, forensic-api/ui,
+    social-media-api/ui, kavach-api/ui (+ analytics), case-fir-api, entity-registry-api, read-side-api, cctns-simulator.
+    IQW and Knowledge already meet CF-TRACE (P6-04, P6-07) and keep their own CI; their manifests are out of scope.
+    PUDA (apps/api, citizen, officer) is deployed from its own repo and is out of scope.
+
+operator_decisions:   # 2026-12-13, asked and answered in the session
+  OD-P7-1: >-
+    mTLS is split by platform. On Cloud Run, services that are not the edge take internal-only ingress, and every
+    service-to-service call carries a Google ID token, checked against a per-route caller allowlist. On on-prem
+    Kubernetes, a service mesh enforces real mTLS (STRICT). This lives in the manifests and is proven on a local kind
+    cluster.
+  OD-P7-2: >-
+    CI/CD reaches a staged revision. Each service has its own CI on pull requests, with path filters, so it is green or
+    red on its own. On main, CD builds the image and deploys a no-traffic tagged revision, then runs a smoke probe.
+    Moving traffic is a manual step behind the GitHub `production` environment approval.
+  OD-P7-3: >-
+    Manifests are Knative Service YAML plus kustomize overlays. Cloud Run takes the YAML directly
+    (`gcloud run services replace`). Knative Serving on Kubernetes runs the same base. The overlays hold the differences:
+    secrets, ingress, mesh, and the event transport (Pub/Sub or Kafka).
+  OD-P7-4: >-
+    Tracing exports OTLP. In the cloud, an OpenTelemetry Collector sends traces to Cloud Trace. Locally and on-prem,
+    traces go to Jaeger. The exit trace is proven on the local one-URL stack, which uses Kafka. Production on Pub/Sub is
+    checked by hand in the rollout runbook.
+  OD-P7-5: >-
+    The cloud rollout is a separate runbook with its own approval. Nothing in the pipeline changes production.
+
+baseline_facts:   # observed 2026-12-13 (read-only survey of this monorepo and of Cloud Run, project policing-apps)
+  tracing: >-
+    The chassis has no OpenTelemetry. packages/api-core/src/request-id.ts adopts the edge's X-Request-Id as request.id
+    (D-P2-7) and says "Full W3C trace propagation stays in ADR phase 7 (CF-TRACE)". The P0 conformance baseline records
+    CF-TRACE fail (or unknown) for every in-repo service. Only apps/api (PUDA, out of scope) carries @opentelemetry deps.
+  edge: >-
+    platform-web is nginxinc/nginx-unprivileged:1.27-alpine (Dockerfile.platform-web). deploy/edge/api-proxy.inc
+    overwrites X-Request-Id and X-Correlation-ID with $request_id (D-P2-2) and echoes X-Request-Id. It neither reads nor
+    forwards traceparent.
+  events: >-
+    The envelope (schemas/platform.event-envelope.v1.json) carries correlation_id, not trace context. api-core
+    events/envelope.ts envelopeHeaders() sets schema, producer, event_id and correlation_id as Kafka headers / Pub/Sub
+    attributes. transports.ts passes headers through on both transports. consumer.ts (Kafka) and pubsub-push.ts (Pub/Sub
+    push, Google OIDC with INTERNAL_OIDC_ALLOWED_EMAILS) do not continue any trace. event_outbox rows have no trace column.
+  service_to_service: >-
+    http-allowlist.json registers 3 delegated commands (kavach-api → DOPAMS_API_URL, FORENSIC_API_URL,
+    SOCIAL_MEDIA_API_URL, FR-012, on-behalf-of token in Authorization), 1 identity call (kavach → PLATFORM_API_URL) and
+    1 intra-domain call (kavach → ANALYTICS_URL). Machine routes (Pub/Sub push, outbox sweep) already verify Google OIDC
+    tokens against an email allowlist. Every Cloud Run API in the project has public ingress today; the edge reaches
+    them over their run.app hosts.
+  ci_cd: >-
+    .github/workflows: ci.yml (one monolithic workflow, red on main since before ADR-006: workflow-engine dist not built,
+    terraform fmt, npm audit, kavach disk-encryption gate, openapi drift), deploy-cloudrun.yml (manual canary, region
+    default asia-south1, a known decoy), dast.yml, security.yml, kavach-model-gate.yml. Production deploys are manual:
+    Cloud Build image push, then `gcloud run deploy` and `update-traffic --to-revisions` (policing-deploy skill).
+  manifests: >-
+    There are no service manifests. Cloud Run config lives only in the live services and in deploy commands.
+    deploy/docker-compose/one-url.yml is the only declarative description of the whole platform (local). Terraform under
+    ops/iac/terraform covers PUDA only.
+  exit_journey_candidates: >-
+    The forensic AI finding sign-off (apps/forensic-api/src/ai-signoff-handlers.ts transition → outbox
+    forensic.finding.v1 → dopams consumer → forensic_finding_link) is the one officer action that crosses services through
+    Kafka. The P4 events probe (docs/spec/pipeline-adr006-p4/checks/_events_probe.mjs) already proves the event leg with
+    an oracle-written outbox row.
+
+catalogue_amendment_1_6_0:   # operator, committed with this plan or at P7-01 (lock 1.6.0)
+  - >-
+    conformance.json CF-TRACE: the detection refs w3c-trace / correlation-id recognise the api-core telemetry module.
+    The statement adds "and on event transport headers (traceparent, tracestate)".
+  - >-
+    events.json: transport headers / attributes `traceparent` and `tracestate` documented as optional on every topic.
+    The envelope schema is unchanged (no new envelope field, no topic version bump).
+  - docs/spec/adr006-p0/conformance-baseline.json regenerated after P7-01 (CF-TRACE pass for every in-repo Node service).
+
+decisions:
+  D-P7-1: >-
+    Chassis telemetry in api-core: packages/api-core/src/telemetry/ starts the OpenTelemetry Node SDK before Fastify
+    loads (a `--import` preload, so http, undici, pg and kafkajs instrumentation patch in time). It uses the W3C
+    traceparent/tracestate propagator and an OTLP/HTTP exporter. OTEL_EXPORTER_OTLP_ENDPOINT unset means a no-op
+    exporter, never a crash. service.name comes from the catalogue service id. request.id (D-P2-7) is unchanged and is
+    set as the span attribute correlation_id. Log lines carry trace_id and span_id. Outbound calls registered in
+    http-allowlist.json propagate traceparent and X-Correlation-Id. Every in-repo API adopts it through createApp or its
+    own bootstrap.
+  D-P7-2: >-
+    Trace context through events: every producer's event_outbox gets a nullable `trace_context jsonb` column (additive
+    migration, one per producer schema: platform-api, dopams, forensic, social-media, kavach, case-fir, entity-registry,
+    read-side). enqueue captures the active context. The relay publishes it as headers / attributes traceparent and
+    tracestate, starting a PRODUCER span linked to the request span. The Kafka consumer base and the Pub/Sub push
+    handler extract it and run the handler in a CONSUMER span that is a child of the producer span. The DLQ keeps the
+    headers. Rows written before the migration have no context, and the relay starts a fresh root span for them.
+  D-P7-3: >-
+    Edge and shell: platform-web nginx loads ngx_otel_module (an nginx-unprivileged otel image variant, or the module
+    built into the image). For every /api/ request it starts a SERVER span, continuing an inbound traceparent when it is
+    valid and creating one otherwise. It forwards traceparent and still sets X-Request-Id / X-Correlation-ID to
+    $request_id (D-P2-2 unchanged). The shell and the domain UIs' shared API client (packages/shared) send a W3C
+    traceparent per user action, so the trace starts in the shell. Sampling is parent-based. The edge default ratio is
+    set by EDGE_TRACE_SAMPLE_RATIO (default 1.0 locally, 0.1 in the cloud overlay).
+  D-P7-4: >-
+    Collector: deploy/otel-collector/ holds one config with two exporters, chosen by env: googlecloud (Cloud Trace) for
+    the cloud overlay, otlp → Jaeger for local and on-prem. The one-URL stack gains otel-collector and jaeger
+    (all-in-one, loopback port printed by one-url-up.sh as JAEGER_URL). Every service in one-url.yml gets
+    OTEL_EXPORTER_OTLP_ENDPOINT.
+  D-P7-5: >-
+    Service-to-service auth on Cloud Run (OD-P7-1). api-core internal-auth generalises the existing googleOidcVerifier:
+    - Routes declare their allowed callers by service id. The allowlist maps a service id to its runtime service
+      account.
+    - The Google ID token travels in X-Serverless-Authorization, so the on-behalf-of user token stays in Authorization
+      (delegated commands).
+    - kavach-api's delegated-command and identity clients mint ID tokens from the metadata server (google-auth-library),
+      with a test double when METADATA is unavailable.
+    - The cloud overlay sets ingress internal for every service except platform-web. The edge reaches the APIs through
+      Direct VPC egress.
+    - Pub/Sub push and Cloud Scheduler stay allowed callers through the same allowlist.
+    - Applying ingress and VPC changes to production is a runbook step (OD-P7-5).
+  D-P7-6: >-
+    Manifests (OD-P7-3): deploy/manifests/ holds the following.
+    - base/<service>/service.yaml: Knative serving.knative.dev/v1 Service with image placeholder, ports,
+      probes (/health, /ready), resources, concurrency, env from catalogue names, and secret references by name only.
+    - overlays/cloudrun/: Cloud Run annotations (ingress, vpc-access egress, cloudsql-instances, service account,
+      min/max scale, cpu throttling), Secret Manager references, EVENT_TRANSPORT=pubsub, collector sidecar or
+      OTEL endpoint.
+    - overlays/onprem/: Kafka transport, Kubernetes Secrets, Istio PeerAuthentication STRICT and AuthorizationPolicy per
+      allowlisted caller (the same caller map as D-P7-5), NetworkPolicy default-deny, a collector Deployment, Jaeger.
+    - scripts/render-manifests.mjs renders each overlay for one service; the image digest is supplied at deploy time.
+    The rendered cloudrun overlay must reproduce the live service configuration. The pipeline checks this against
+    operator-exported snapshots under deploy/manifests/snapshots/ (`gcloud run services describe --format export`,
+    secrets values excluded). It never reads the cloud itself.
+  D-P7-7: >-
+    On-prem proof on kind (OD-P7-1, OD-P7-4): deploy/kind/ brings up a kind cluster with Knative Serving + net-istio,
+    Istio (mesh mTLS STRICT), Kafka (Strimzi or a single-node KRaft StatefulSet), Postgres, the collector and Jaeger.
+    It deploys the onprem overlay for platform-api, platform-web, forensic-api and dopams-api. The proof:
+    - mTLS is enforced: a plain-text pod outside the mesh cannot reach any API (connection reset or 403), and a pod
+      without an allowed identity gets a 403 from AuthorizationPolicy.
+    - The exit trace (D-P7-9) also completes on kind.
+    The cluster is local and throwaway; docker disk is checked before the run (P6 lesson).
+  D-P7-8: >-
+    Per-service CI/CD (OD-P7-2):
+    - .github/workflows/_service-ci.yml (reusable): npm ci, build of the packages it depends on, typecheck, unit tests,
+      image build, the conformance kit against the service's own container where it has a platform-conformance.yaml,
+      and Trivy image scan (report only).
+    - One caller workflow per deployable (svc-<service>.yml), with path filters covering the app directory, its
+      Dockerfile and the workspace packages it imports (generated from package.json dependencies by
+      scripts/gen-service-workflows.mjs, and drift-checked).
+    - .github/workflows/_service-cd.yml (reusable, main only): Workload Identity Federation auth, build and push to
+      gcr.io/policing-apps/<service>, then `gcloud run services replace` of the rendered cloudrun overlay with
+      traffic held on the current revision and a tag `c<shortsha>`, then a smoke probe of the tag URL (/health, /ready).
+      A promote job behind `environment: production` moves traffic with update-traffic --to-revisions. Region
+      asia-southeast1 is explicit everywhere.
+    - deploy-cloudrun.yml (the decoy) is deleted. The monolithic ci.yml keeps only repo-wide jobs (catalogue guard,
+      security, migrations validation); its PUDA-only jobs stay untouched.
+    UIs that bake the API URL at build time get it from the overlay's EDGE origin, not from a run.app URL.
+  D-P7-9: >-
+    Exit: on the one-URL stack, the oracle signs in once at the edge as the OTP user and seeds an AI finding in forensic.
+    Through the edge it then signs off the finding, sending a traceparent with a fresh trace id as the shell would. It
+    waits for dopams forensic_finding_link, then queries Jaeger's API for that trace id. The trace must contain, in
+    parent order:
+    - the shell span (client) and the platform-web edge SERVER span;
+    - the forensic-api SERVER span, a pg span on forensic's outbox insert, the relay PRODUCER span to Kafka topic
+      forensic.finding.v1;
+    - the dopams-api CONSUMER span and a pg span writing forensic_finding_link.
+    It also checks:
+    - every span carries the same correlation_id attribute as the edge X-Request-Id;
+    - the same journey on kind (D-P7-7) gives the same span chain;
+    - the aggregate re-runs every earlier p7 oracle;
+    - the per-service workflows pass actionlint and the generator drift check.
+    The exit report, the ADR row 7 status and the cloud rollout runbook (docs/spec/adr006-p7/deploy-runbook.md) are
+    written. The runbook covers: collector service, Cloud Trace IAM, Direct VPC egress for platform-web, ingress internal
+    per service, runtime service accounts and caller map, GitHub WIF + environments, the snapshot re-export and drift
+    check, and a production trace check on Pub/Sub.
+
+risks:
+  - id: R-P7-1
+    risk: The OTel preload changes module load order and breaks a service at start (ESM + Fastify instrumentation).
+    mitigation: P7-01 boots every API image in the oracle with and without an exporter endpoint; no-op when unset.
+  - id: R-P7-2
+    risk: Internal ingress cuts off a caller that is not in the map (Cloud Scheduler, Pub/Sub, KAVACH, the edge).
+    mitigation: The caller map is generated from http-allowlist.json + the push/sweep routes and checked against the
+      manifests. The runbook flips ingress one service at a time, behind a tagged revision probe.
+  - id: R-P7-3
+    risk: The kind proof is heavy (Istio + Knative + Kafka) and flaky on a full Docker VM disk.
+    mitigation: Pin versions, check disk first (`docker run --rm alpine df -h /`), a 4-service subset only. Retry once on
+      infrastructure errors, as with the npm network errors in P6-09.
+  - id: R-P7-4
+    risk: Snapshot drift. The rendered cloudrun overlay differs from what is live, so the first CD replace would change
+      production config unintentionally.
+    mitigation: The operator exports snapshots before P7-06. The oracle diffs render vs snapshot field by field, with an
+      explicit allowlist of intended differences (OTEL env, ingress, egress) that the runbook applies on purpose.
+  - id: R-P7-5
+    risk: Adding traceparent to the outbox touches eight producer schemas.
+    mitigation: Additive nullable column only; no backfill; relays tolerate NULL; migrations tested per schema on
+      throwaway DBs (testdb.sh). Use the regclass/EXECUTE form for GRANTs, as in P4/P5, to keep the
+      no_outbox_copies grep clean.
+
+phases:
+  P7-01:
+    name: 'api-core telemetry: OTel SDK preload, W3C propagation, correlation id on spans, trace ids in logs; every in-repo API adopts it'
+    decisions: [D-P7-1]
+    files_expected: 'packages/api-core/src/telemetry/** (+ tests), packages/api-core/package.json, apps/*-api/src bootstraps and Dockerfile.*-api CMD (--import preload), packages/api-integrations/src/platform-catalogue (1.6.0 amendment if not in the plan commit), docs/spec/adr006-p0/conformance-baseline.json (regenerated), package-lock.json'
+    tests: 'api-core unit tests (in-memory exporter: SERVER span per request with correlation_id; inbound traceparent continued; outbound allowlisted fetch carries traceparent + X-Correlation-Id; no endpoint → no-op); each API suite still green; the conformance kit CF-TRACE against read-side-api and dopams-api containers'
+    exit: 'checks/p7-01.sh (api-core tests; every API image boots with and without OTEL_EXPORTER_OTLP_ENDPOINT and answers /health; kit CF-TRACE green on two in-repo containers; catalogue guard OK; conformance baseline shows CF-TRACE pass for every in-repo Node service)'
+    rollback: git reset --hard <phase snapshot>
+  P7-02:
+    name: 'Trace context through events: outbox trace_context column, relay PRODUCER span + headers, Kafka and Pub/Sub push CONSUMER spans'
+    depends_on: [P7-01]
+    decisions: [D-P7-2]
+    files_expected: 'packages/api-core/src/events/{outbox,envelope,consumer,pubsub-push,transports}.ts (+ tests), one additive migration per producer schema (platform-api, dopams, forensic, social-media, kavach, case-fir, entity-registry, read-side), apps/kavach-api/src/events/fir-consumer.ts'
+    tests: 'api-core events tests (memory transport: header round trip, CONSUMER span is a child of PRODUCER span, NULL trace_context starts a fresh root, DLQ keeps headers); migrations up on throwaway DBs via testdb.sh; each producer/consumer suite'
+    exit: 'checks/p7-02.sh (unit tests; each migration applies twice idempotently and adds only a nullable column; the P4 events probe extended: an outbox row with a known traceparent arrives on Kafka with that header and the consumer logs the same trace_id; no_outbox_copies grep still clean)'
+    rollback: git reset --hard <phase snapshot>
+  P7-03:
+    name: 'Edge and shell: nginx OTel module at the edge, traceparent from the shell and domain UIs'
+    depends_on: [P7-01]
+    decisions: [D-P7-3]
+    files_expected: 'Dockerfile.platform-web, deploy/edge/** (otel directives in api-proxy.inc / templates, render-edge.sh env), apps/platform-web/src (API client), packages/shared/src (API client traceparent), tests'
+    tests: 'edge render tests; an edge container against an echo upstream: inbound valid traceparent continued, invalid one replaced, X-Request-Id still the edge $request_id; shell and shared client unit tests (new trace id per action, sampled flag)'
+    exit: 'checks/p7-03.sh (edge image builds; echo upstream sees traceparent whose trace id equals the inbound one when valid; edge exports a SERVER span to a stub OTLP receiver; D-P2-2 correlation checks from P2 oracles still green; UI builds)'
+    rollback: git reset --hard <phase snapshot>
+  P7-04:
+    name: 'Collector config and local observability: otel-collector + Jaeger on the one-URL stack'
+    depends_on: [P7-01]
+    decisions: [D-P7-4]
+    files_expected: 'deploy/otel-collector/** (config with googlecloud and otlp exporters by env), deploy/docker-compose/one-url.yml, one-url-up.sh (prints JAEGER_URL), one-url-down.sh'
+    tests: 'collector config validated (otelcol validate); one-URL stack up: a request through the edge produces a trace in Jaeger with edge + one API span'
+    exit: 'checks/p7-04.sh (otelcol validate for both exporter modes; stack up; JAEGER_URL printed; a probe request trace found in Jaeger with ≥ 2 services; stack down leaves no containers)'
+    rollback: git reset --hard <phase snapshot>
+  P7-05:
+    name: 'Service-to-service auth: route caller allowlist, ID token in X-Serverless-Authorization, kavach clients mint ID tokens'
+    depends_on: [P7-01]
+    decisions: [D-P7-5]
+    files_expected: 'packages/api-core/src/auth/internal-auth.ts (+ tests; googleOidcVerifier generalised), packages/api-integrations/src/platform-catalogue/callers.json (+ schema, generated from http-allowlist.json and machine routes), apps/kavach-api/src (delegated-command, identity and analytics clients), apps/{dopams,forensic,social-media}-api/src (delegated-command routes declare caller kavach-api), apps/*-api push/sweep routes'
+    tests: 'internal-auth tests (valid token for allowed SA accepted; other SA 403; missing token 401; Authorization on-behalf-of token still verified separately); kavach client tests with a token double; delegated-command suites green'
+    exit: 'checks/p7-05.sh (unit tests; every http-allowlist delegated-command/identity/intra-domain target route declares its callers; callers.json matches the allowlist; no route accepts the ID token in Authorization where an on-behalf-of token is expected; catalogue guard OK)'
+    rollback: git reset --hard <phase snapshot>
+  P7-06:
+    name: 'Manifests: Knative base per service, cloudrun and onprem overlays, render script, snapshot drift check'
+    depends_on: [P7-02, P7-04, P7-05]
+    decisions: [D-P7-6]
+    operator_prerequisite: 'Export live Cloud Run snapshots for the in-scope services into deploy/manifests/snapshots/ (gcloud run services describe --format export, secret values never included). Read-only; done before the phase starts.'
+    files_expected: 'deploy/manifests/base/<service>/** for every in-scope deployable, deploy/manifests/overlays/{cloudrun,onprem}/**, deploy/manifests/snapshots/** (operator), scripts/render-manifests.mjs (+ tests), deploy/manifests/intended-diff.yaml'
+    tests: 'render tests; kustomize build of both overlays for every service; kubeconform against Knative + Istio CRD schemas; snapshot diff'
+    exit: 'checks/p7-06.sh (every in-scope service has a base; both overlays build; kubeconform clean; rendered cloudrun vs snapshot differs only by intended-diff.yaml entries; onprem overlay has PeerAuthentication STRICT, default-deny NetworkPolicy and one AuthorizationPolicy per callers.json edge; no secret values in the tree)'
+    rollback: git reset --hard <phase snapshot>
+  P7-07:
+    name: 'On-prem proof on kind: Knative + Istio STRICT mTLS + Kafka + collector + Jaeger, 4-service subset'
+    depends_on: [P7-06]
+    decisions: [D-P7-7]
+    files_expected: 'deploy/kind/** (cluster config, pinned installers for Knative Serving, net-istio, Istio, Kafka, Postgres, collector, Jaeger; up.sh / down.sh), onprem overlay fixes found here'
+    tests: 'kind up; the four services Ready; mTLS negative controls; a sign-in through platform-web on kind'
+    exit: 'checks/p7-07.sh (disk check first; cluster up; 4 services Ready; plain-text pod outside the mesh cannot reach any API; in-mesh pod with a non-allowed identity gets 403; platform sign-in through the kind edge returns a token; cluster deleted afterwards)'
+    rollback: git reset --hard <phase snapshot>; kind delete cluster
+  P7-08:
+    name: 'Per-service CI/CD: reusable CI and CD workflows, one caller per service, generator with drift check; decoy deploy workflow removed'
+    depends_on: [P7-06]
+    decisions: [D-P7-8]
+    files_expected: '.github/workflows/_service-ci.yml, .github/workflows/_service-cd.yml, .github/workflows/svc-*.yml (one per in-scope deployable), scripts/gen-service-workflows.mjs (+ tests), .github/workflows/deploy-cloudrun.yml (deleted), .github/workflows/ci.yml (service jobs moved out), .claude/skills/policing-deploy/SKILL.md section 3 note (operator edit if refused)'
+    tests: 'generator tests (path filters include every imported workspace package); actionlint; a local dry run of the CI steps for two services (the same commands the workflow runs)'
+    exit: 'checks/p7-08.sh (actionlint clean; generator output equals committed workflows; every in-scope deployable has a caller; CD uses region asia-southeast1, --no-traffic-equivalent replace with a tag, a promote job gated by environment production, WIF auth and no JSON key; deploy-cloudrun.yml gone; CI steps for platform-api and dopams-api pass locally)'
+    rollback: git reset --hard <phase snapshot>
+  P7-09:
+    name: 'Exit: one trace from the shell to a Kafka consumer on the one-URL stack and on kind; exit report; cloud rollout runbook'
+    depends_on: [P7-03, P7-07, P7-08]
+    decisions: [D-P7-9]
+    files_expected: 'docs/spec/pipeline-adr006-p7/checks/_trace_journey.mjs (oracle-owned), docs/spec/adr006-p7/exit-report.md, docs/spec/adr006-p7/deploy-runbook.md, docs/adr/006-unified-police-platform-microservices.md (row 7 status), deploy/docker-compose seed for the AI finding if needed'
+    tests: 'the trace journey on both environments; aggregate of p7-01..08'
+    exit: 'checks/p7-09.sh (journey: span chain shell → edge → forensic-api → outbox pg → PRODUCER forensic.finding.v1 → dopams CONSUMER → forensic_finding_link pg, one trace id, correlation_id equal to the edge X-Request-Id on every span; same on kind; aggregate p7-01..08 still GREEN; exit report and runbook present with every D-P7 decision referenced)'
+    rollback: git reset --hard <phase snapshot>
+
+parallel_groups:   # the pipeline runs sequentially; these may run as parallel forks if wanted
+  - [P7-02, P7-03, P7-04, P7-05]   # all depend only on P7-01
+  - [P7-07, P7-08]                 # both depend on P7-06
+
+retry_policy:
+  default: one automatic retry of the oracle on infrastructure errors (npm network, image pull, kind/Docker start); a
+    second RED files a blocker in docs/spec/adr006-p7/blockers.md and stops the pipeline.
+  oracle_amendments: operator only, recorded as their own commit, as in P6.
+  environment: before each phase, kill background services left by earlier runs and check Docker disk (P6 lessons).
+
+operator_steps_after_exit:
+  - Push adr006-p7-run, open the PR, and read the per-service CI evidence in GitHub (first real run of the new
+    workflows).
+  - Create the GitHub environment `production` with required reviewers, and the WIF provider + deploy SA.
+  - Run docs/spec/adr006-p7/deploy-runbook.md with its own approval (OD-P7-5).
+  - Check one production trace on Pub/Sub in Cloud Trace (OD-P7-4).
