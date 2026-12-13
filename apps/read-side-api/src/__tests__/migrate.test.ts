@@ -23,7 +23,7 @@ describe("read-side migrations", () => {
     for (const n of ["case_view", "finding_view", "person_record", "person_case", "entity_view", "entity_member", "entity_link", "search_document", "event_outbox", "event_consumed", "schema_migrations"])
       expect(t).toContain(n);
     const applied = (await pool.query<{ filename: string }>("SELECT filename FROM read_side.schema_migrations ORDER BY filename")).rows.map((r) => r.filename);
-    expect(applied).toEqual(["001_read_side_schema.sql", "002_event_outbox.sql"]);
+    expect(applied).toEqual(["001_read_side_schema.sql", "002_event_outbox.sql", "003_outbox_trace_context.sql"]);
   });
 
   it("no column is named for a fingerprint, a raw identifier, a name or an age", async () => {

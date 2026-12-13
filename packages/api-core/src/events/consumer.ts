@@ -4,6 +4,8 @@ import type { PlatformEventEnvelope } from "./catalogue";
 import { dlqTopic, envelopeHeaders, EventContractError, isEventContractError, orderingKeyOf, validatePlatformEvent } from "./envelope";
 import { defaultEventLogger, schemaIdent, type EventLogger } from "./outbox";
 import { createKafkaClient, type EventTransport } from "./transports";
+import { SpanKind } from "@opentelemetry/api";
+import { headersToStrings, messagingAttributes, parentContextOf, TRACEPARENT_HEADER, TRACESTATE_HEADER, withMessagingSpan } from "./tracing";
 
 export type ConsumeOutcome = "processed" | "duplicate" | "dead-lettered";
 
@@ -33,6 +35,13 @@ export interface EventConsumerOptions {
 export interface HandleMessageMeta {
   /** Topic the message arrived on (Kafka) or the schema attribute (Pub/Sub); the envelope must match it. */
   topic?: string;
+  /**
+   * Kafka message headers (as strings) or Pub/Sub attributes (D-P7-2). A valid traceparent (+ tracestate) is the
+   * parent of the CONSUMER span; both are kept on a <topic>.dlq message.
+   */
+  headers?: Record<string, string>;
+  /** messaging.system of the CONSUMER span: "kafka" (runKafkaConsumer) | "gcp_pubsub" (registerPubSubPush). */
+  messagingSystem?: string;
 }
 
 export interface EventConsumer {
@@ -55,7 +64,14 @@ export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
   const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 50);
   const log = opts.logger ?? defaultEventLogger;
 
-  async function deadLetter(topic: string, raw: Buffer, env: Partial<PlatformEventEnvelope> | undefined, error: string, attempts: number): Promise<ConsumeOutcome> {
+  async function deadLetter(
+    topic: string,
+    raw: Buffer,
+    env: Partial<PlatformEventEnvelope> | undefined,
+    error: string,
+    attempts: number,
+    inbound: Record<string, string> | undefined,
+  ): Promise<ConsumeOutcome> {
     let key = "";
     try {
       key = env ? orderingKeyOf(topic, env) : "";
@@ -70,6 +86,11 @@ export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
     headers.error = error.slice(0, 2000);
     headers.attempts = String(attempts);
     headers.consumer = opts.consumer;
+    // D-P7-2: the dead-lettered message keeps the trace context it arrived with
+    for (const h of [TRACEPARENT_HEADER, TRACESTATE_HEADER]) {
+      const v = inbound?.[h];
+      if (typeof v === "string" && v) headers[h] = v;
+    }
     // A DLQ publish failure propagates: the message is not acknowledged and is redelivered.
     await opts.dlq.publish(dlqTopic(topic), [{ key, orderingKey: key, value: raw, headers }]);
     log.warn("event.consumer.dead_lettered", { consumer: opts.consumer, topic, event_key: env?.event_key, attempts, error: headers.error });
@@ -128,14 +149,29 @@ export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
     const env = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Partial<PlatformEventEnvelope>) : undefined;
     const topic = meta.topic ?? (typeof env?.schema === "string" ? env.schema : undefined);
     if (!topic) throw new EventContractError(undefined, parseError ?? "message carries no topic (schema)");
-    if (parseError || !env) return deadLetter(topic, raw, undefined, parseError ?? "envelope is not an object", 0);
+    // D-P7-2: SpanKind.CONSUMER span "process <topic>", parent = a valid inbound traceparent, else a new root; the
+    // handler (and any outbox row it writes) runs inside it.
+    const attributes = messagingAttributes({ system: meta.messagingSystem, destination: topic, messageId: env?.event_id, correlationId: env?.correlation_id });
+    return withMessagingSpan(SpanKind.CONSUMER, `process ${topic}`, parentContextOf(meta.headers), attributes, () =>
+      settle(topic, raw, env, parseError, meta.headers),
+    );
+  }
+
+  async function settle(
+    topic: string,
+    raw: Buffer,
+    env: Partial<PlatformEventEnvelope> | undefined,
+    parseError: string | undefined,
+    inbound: Record<string, string> | undefined,
+  ): Promise<ConsumeOutcome> {
+    if (parseError || !env) return deadLetter(topic, raw, undefined, parseError ?? "envelope is not an object", 0, inbound);
 
     let envelope: PlatformEventEnvelope;
     try {
       envelope = validatePlatformEvent(topic, env);
     } catch (e) {
       if (!isEventContractError(e)) throw e;
-      return deadLetter(topic, raw, env, (e as Error).message, 0);
+      return deadLetter(topic, raw, env, (e as Error).message, 0, inbound);
     }
 
     let lastError: unknown;
@@ -156,7 +192,7 @@ export function createEventConsumer(opts: EventConsumerOptions): EventConsumer {
         }
       }
     }
-    return deadLetter(topic, raw, envelope, String((lastError as Error)?.message ?? lastError), attempts);
+    return deadLetter(topic, raw, envelope, String((lastError as Error)?.message ?? lastError), attempts, inbound);
   }
 
   return { name: opts.consumer, handleMessage };
@@ -187,7 +223,7 @@ export async function runKafkaConsumer(consumer: EventConsumer, opts: RunKafkaCo
       autoCommit: false,
       eachMessage: async ({ topic, partition, message }) => {
         try {
-          await consumer.handleMessage(message.value ?? Buffer.alloc(0), { topic });
+          await consumer.handleMessage(message.value ?? Buffer.alloc(0), { topic, headers: headersToStrings(message.headers), messagingSystem: "kafka" });
         } catch (e) {
           log.error("event.consumer.message_failed", { consumer: consumer.name, topic, partition, offset: message.offset, error: String((e as Error)?.message ?? e) });
           throw e;

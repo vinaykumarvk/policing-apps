@@ -91,9 +91,13 @@ export function registerPubSubPush(app: FastifyInstance, consumer: EventConsumer
     const body = request.body;
     if (!isPushBody(body)) return reply.code(400).send({ error: { code: "PUSH_BODY_INVALID", message: "Body is not a Pub/Sub push envelope" } });
     const data = Buffer.from(body.message.data, "base64");
-    const topic = body.message.attributes?.schema;
+    const attributes = body.message.attributes ?? {};
+    const topic = attributes.schema;
+    // D-P7-2: the message attributes (traceparent / tracestate among them) are the consumer's headers
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(attributes)) if (typeof v === "string") headers[k] = v;
     try {
-      await consumer.handleMessage(data, topic ? { topic } : {});
+      await consumer.handleMessage(data, { ...(topic ? { topic } : {}), headers, messagingSystem: "gcp_pubsub" });
       return reply.code(204).send();
     } catch (e) {
       if (isEventContractError(e)) return reply.code(400).send({ error: { code: "PUSH_BODY_INVALID", message: "Push message carries no platform event topic" } });

@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { auditEventId, outboxDdl, validatePlatformEvent } from "@puda/api-core";
+import { auditEventId, outboxDdl, OUTBOX_TRACE_CONTEXT_COLUMN, validatePlatformEvent } from "@puda/api-core";
 import { adminDecisionEvidence } from "../auth/admin-routes";
 import { appendEvidenceOn, createPgEvidenceStore } from "../auth/pg-evidence-store";
 import { AUDIT_TOPIC, evidenceAuditInput } from "../events/audit-events";
@@ -42,9 +42,15 @@ async function evidenceCount(decisionId: string) {
 }
 
 describe("audit.event.v1 from the decision-evidence ledger (D-P4-4)", () => {
-  it("migration 009 is exactly api-core outboxDdl('platform')", () => {
+  it("migration 009 is exactly api-core outboxDdl('platform'), and 011 adds its D-P7-2 trace_context column", () => {
+    // 009 is frozen (G-P7-002) at the P4 shape; D-P7-2 added one column line to outboxDdl and migration 011 adds it.
     const sql = readFileSync(join(__dirname, "../migrations/009_event_outbox.sql"), "utf8");
-    expect(sql).toContain(outboxDdl("platform").trim());
+    const line = `\n${OUTBOX_TRACE_CONTEXT_COLUMN}\n`;
+    const ddl = outboxDdl("platform");
+    expect(ddl).toContain(line);
+    expect(sql).toContain(ddl.replace(line, "\n").trim());
+    const p7 = readFileSync(join(__dirname, "../migrations/011_outbox_trace_context.sql"), "utf8");
+    expect(p7).toContain(`ALTER TABLE "platform".event_outbox ADD COLUMN IF NOT EXISTS ${OUTBOX_TRACE_CONTEXT_COLUMN.trim().replace(/ NULL,$/, "")};`);
   });
 
   it("an evidence append leaves the ledger row and one audit.event.v1 outbox row; a replay adds none", async () => {

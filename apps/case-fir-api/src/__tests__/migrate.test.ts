@@ -22,10 +22,10 @@ describe("case-fir migrations", () => {
     for (const n of ["connector_cursor", "connector_dead_letter", "event_outbox", "event_consumed", "audit_event", "schema_migrations"]) expect(t).toContain(n);
     const cols = (await pool.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'case_fir'")).rows;
     const has = (tb: string, c: string) => cols.some((r) => r.table_name === tb && r.column_name === c);
-    for (const c of ["id", "event_id", "topic", "event_key", "ordering_key", "envelope", "created_at", "published_at", "attempts", "last_error"]) expect(has("event_outbox", c), c).toBe(true);
+    for (const c of ["id", "event_id", "topic", "event_key", "ordering_key", "envelope", "created_at", "published_at", "attempts", "last_error", "trace_context"]) expect(has("event_outbox", c), c).toBe(true);
     for (const c of ["consumer", "topic", "event_key", "event_id", "consumed_at"]) expect(has("event_consumed", c), c).toBe(true);
     const applied = (await pool.query<{ filename: string }>("SELECT filename FROM case_fir.schema_migrations ORDER BY filename")).rows.map((r) => r.filename);
-    expect(applied).toEqual(["001_case_fir_schema.sql", "002_event_outbox.sql"]);
+    expect(applied).toEqual(["001_case_fir_schema.sql", "002_event_outbox.sql", "003_outbox_trace_context.sql"]);
   });
 
   it("the outbox marker expands to outboxDdl('case_fir'); other SQL is unchanged", () => {

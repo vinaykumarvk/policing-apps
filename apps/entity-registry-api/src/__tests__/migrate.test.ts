@@ -22,7 +22,7 @@ describe("entity-registry migrations", () => {
     for (const n of ["observation", "entity", "entity_member", "merge_candidate", "pair_suppression", "merge_record", "audit_event", "event_outbox", "event_consumed", "schema_migrations"])
       expect(t).toContain(n);
     const applied = (await pool.query<{ filename: string }>("SELECT filename FROM entity_registry.schema_migrations ORDER BY filename")).rows.map((r) => r.filename);
-    expect(applied).toEqual(["001_entity_registry_schema.sql", "002_event_outbox.sql"]);
+    expect(applied).toEqual(["001_entity_registry_schema.sql", "002_event_outbox.sql", "003_outbox_trace_context.sql"]);
   });
 
   it("no column is named for a raw identifier, name or age", async () => {

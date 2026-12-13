@@ -11,6 +11,8 @@ export interface EventMessage {
 }
 
 export interface EventTransport {
+  /** messaging.system of the relay's PRODUCER spans (D-P7-2): "kafka" | "gcp_pubsub" | "memory". */
+  readonly system?: string;
   publish(topic: string, messages: EventMessage[]): Promise<void>;
   ensureTopics(topics: string[]): Promise<void>;
   close(): Promise<void>;
@@ -34,11 +36,12 @@ export interface MemoryTransport extends EventTransport {
   setFailure(fail: MemoryFailure | Error | null): void;
 }
 
-export function memoryTransport(opts: { fail?: MemoryFailure | Error } = {}): MemoryTransport {
+export function memoryTransport(opts: { fail?: MemoryFailure | Error; system?: string } = {}): MemoryTransport {
   const published: PublishedMessage[] = [];
   const topics = new Set<string>();
   let fail: MemoryFailure | Error | null = opts.fail ?? null;
   return {
+    system: opts.system ?? "memory",
     published,
     topics,
     setFailure(f) {
@@ -124,6 +127,7 @@ export function kafkaTransport(opts: KafkaTransportOptions): EventTransport {
     return connecting;
   };
   return {
+    system: "kafka",
     async publish(topic, messages) {
       if (messages.length === 0) return;
       const p = await connected();
@@ -172,6 +176,7 @@ export function pubsubTransport(opts: PubSubTransportOptions): EventTransport {
     return t;
   };
   return {
+    system: "gcp_pubsub",
     async publish(topic, messages) {
       const t = topicOf(topic);
       for (const m of messages) {
