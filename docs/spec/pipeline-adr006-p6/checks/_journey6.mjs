@@ -4,7 +4,8 @@
 // For the state user and the station user: one platform sign-in at the edge, then /iqw/ and /knowledge/ open and their
 // APIs answer through the pp_at_<aud> cookie with no second sign-in. Every record the station user sees lies inside the
 // station user's token scope; the state user sees strictly more; Knowledge serves reference documents (no node) to both;
-// each app publishes audit.event.v1 carrying the correlation id the journey sent.
+// each app publishes audit.event.v1 carrying the platform correlation id: the edge's $request_id, which the edge sets
+// as X-Correlation-ID upstream (client values overwritten, D-P2-2) and returns as X-Request-Id.
 // The local edge uses a self-signed certificate; p6-09.sh sets NODE_TLS_REJECT_UNAUTHORIZED=0 for this process only.
 import { readFileSync } from "node:fs";
 import crypto from "node:crypto";
@@ -82,7 +83,9 @@ async function journey(user) {
     const act = a.manifest.audit.action; const cid2 = corr();
     const ar = await s.call(edgePath(a.aud, act.path), { method: act.method ?? "POST", body: act.body, headers: { "x-correlation-id": cid2 } });
     check(ar.status < 500, `${user}: ${a.aud} audited action answers (${ar.status})`);
-    seen[a.aud] = { ids: new Set(ids), corr: [cid, cid2] };
+    const rid = (r) => r.headers.get("x-request-id");
+    check(!!rid(list) && !!rid(ar) && rid(ar) !== cid2, `${user}: edge issues its own correlation id (X-Request-Id), not the client's`);
+    seen[a.aud] = { ids: new Set(ids), corr: [rid(list), rid(ar)].filter(Boolean) };
   }
   return seen;
 }
@@ -102,7 +105,7 @@ async function main() {
   for (const a of APPS) {
     const want = new Set([...(state?.[a.aud]?.corr ?? []), ...(station?.[a.aud]?.corr ?? [])]);
     const hit = events.filter((e) => e.producer === a.producer && e.schema === "audit.event.v1" && want.has(e.correlation_id));
-    check(hit.length > 0, `${a.aud}: audit.event.v1 arrives with the journey's correlation id`, `${events.length} audit events seen`);
+    check(hit.length > 0, `${a.aud}: audit.event.v1 arrives with the edge-issued correlation id of a journey request`, `${events.length} audit events seen`);
   }
 }
 main().catch((e) => red(`journey crashed: ${e?.stack ?? e}`)).finally(() => process.exit(fail));
