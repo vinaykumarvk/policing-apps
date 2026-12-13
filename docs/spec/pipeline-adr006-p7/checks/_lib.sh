@@ -141,7 +141,7 @@ api_green(){ local a db v url; for a in "$@"; do
   case "$a" in platform|kavach) ws_green "apps/$a-api"; continue;; esac
   pg_up "$SUITE_PG_IMAGE" || return 1
   [ -n "${KAFKA_BROKERS:-}" ] || kafka_up || return 1
-  db="suite_${a//-/_}"; v="$(url_var "$a")"; url="$PG_BASE/$db"
+  db="${a//-/_}"; v="$(url_var "$a")"; url="$PG_BASE/$db"   # the real names: the domain grants.sql accept only these
   psql_c -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1
   psql_c -d postgres -c "CREATE DATABASE \"$db\"" >/dev/null || { red "createdb $db"; continue; }
   run "migrate $a" env DATABASE_SSL=false NODE_ENV=test "$v=$url" "$(mig_prefix "$a")_MIGRATOR_DATABASE_URL=" npm --workspace "apps/$a-api" run -s migrate || continue

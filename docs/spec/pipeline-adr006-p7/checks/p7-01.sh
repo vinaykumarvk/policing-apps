@@ -53,13 +53,13 @@ else red "$REG not built"; fi
 kit_install && pubsub_up || finish P7-01
 img_build adr006-p7-read-side:oracle Dockerfile.read-side-api . || finish P7-01
 pg_up || finish P7-01
-psql_c -d postgres -c "CREATE DATABASE read_side" >/dev/null || red "createdb read_side"
+psql_c -d postgres -c "CREATE DATABASE kit_read_side" >/dev/null || red "createdb kit_read_side"
 mkdir -p "$TMPD/rs-scan"; echo "read-side kit run" >"$TMPD/rs-scan/README"
-node "$PIPE/checks/_kit_manifest.mjs" "$TMPD/readside.yaml" "postgres://postgres:oracle@kit:$PG_PORT/read_side" "$PG_BASE/read_side" "$PG_CONTAINER" "$TMPD/rs-scan" adr006-p7-read-side:oracle
+node "$PIPE/checks/_kit_manifest.mjs" "$TMPD/readside.yaml" "postgres://postgres:oracle@kit:$PG_PORT/kit_read_side" "$PG_BASE/kit_read_side" "$PG_CONTAINER" "$TMPD/rs-scan" adr006-p7-read-side:oracle
 kit_eval "read-side-api image under the kit: CF-TOKEN, CF-TRACE" "$TMPD/readside.yaml" green CF-TOKEN,CF-TRACE
 N="adr006-p7-rs-noexp-$$"
 ctr_run "$N" --add-host=pg:host-gateway -p 127.0.0.1::8080 -e PORT=8080 -e NODE_ENV=test -e DATABASE_SSL=false \
-  -e READSIDE_DATABASE_URL="postgres://postgres:oracle@pg:$PG_PORT/read_side" -e PLATFORM_TOKEN_JWKS_URL=http://pg:1/jwks \
+  -e READSIDE_DATABASE_URL="postgres://postgres:oracle@pg:$PG_PORT/kit_read_side" -e PLATFORM_TOKEN_JWKS_URL=http://pg:1/jwks \
   -e PLATFORM_LOGIN_URL=https://platform.oracle.invalid -e ALLOWED_ORIGINS=https://platform.oracle.invalid -e OTEL_SERVICE_NAME=read-side-api adr006-p7-read-side:oracle
 P="$(host_port "$N" 8080)"
 if [ -n "$P" ] && wait_http "http://127.0.0.1:$P/health" 90; then

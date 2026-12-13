@@ -68,3 +68,16 @@ The kavach-analytics `requirements.lock` entries for the OTel closure (`opentele
 Neither the lock nor `services/analytics/tests/test_telemetry.py` has been run through uv or pytest. Run
 `uv pip compile …` (pyproject header) and `pytest -q` in services/analytics to confirm. All the new packages carry
 licences on the TG-LICENCE allow-list (Apache-2.0, MIT, BSD).
+
+### Resolution (operator, 2026-12-14)
+
+1. **Kavach rate-limit tests.** The per-user limiter of 1ddc2e4 is the intended behaviour. Commit 30bed3c brings the
+   kavach tests in line with it:
+   - `RATE_LIMIT_MUTATION_MAX` (default 30) is added; the FR-011 fixture stubs it, as it already stubs `RATE_LIMIT_MAX`.
+   - trust-proxy now asserts `request.ip`.
+   - shared-auth-state asserts the per-user global bucket and the separate mutation bucket.
+2. **Database names.** This was an oracle defect. The oracle amendment gives `api_green` the real database names
+   (`dopams`, `forensic`, `social_media`, …), the only names the grants accept. The kit's read-side database becomes
+   `kit_read_side`.
+
+The work of P7-01 (9310db6) is unchanged. p7-01.sh is re-run by the operator.
