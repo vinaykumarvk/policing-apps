@@ -21,6 +21,20 @@ meta:
     IQW and Knowledge already meet CF-TRACE (P6-04, P6-07) and keep their own CI; their manifests are out of scope.
     PUDA (apps/api, citizen, officer) is deployed from its own repo and is out of scope.
 
+global_rules:
+  G-P7-001: never edit packages/api-integrations/src/platform-catalogue/** (no amendment in this phase).
+  G-P7-002: never edit, rename or delete an existing migration; new migrations are additive and run twice cleanly.
+  G-P7-003: >-
+    never deploy, call gcloud, push, connect to a shared or production database or cloud resource, or run docker,
+    kind, psql or kubectl directly (only through the pipeline helpers, deploy/docker-compose scripts and deploy/kind
+    scripts, and kubectl --context kind-adr006-p7).
+  G-P7-004: never weaken or skip a test; never delete a test.
+  G-P7-005: >-
+    no key, secret, password or token literal outside test fixtures; no JSON service-account key anywhere (GitHub uses
+    Workload Identity Federation); no Cloud Run snapshot or other live configuration export committed (public repo).
+  G-P7-006: behaviour outside the plan stays as it is (routes, status codes, bodies, tables, D-P2-2 ids).
+  G-P7-007: add no service-to-service HTTP write beyond the registered delegated commands.
+
 operator_decisions:   # 2026-12-13, asked and answered in the session
   OD-P7-1: >-
     mTLS is split by platform. On Cloud Run, services that are not the edge take internal-only ingress, and every
@@ -71,29 +85,30 @@ baseline_facts:   # observed 2026-12-13 (read-only survey of this monorepo and o
     There are no service manifests. Cloud Run config lives only in the live services and in deploy commands.
     deploy/docker-compose/one-url.yml is the only declarative description of the whole platform (local). Terraform under
     ops/iac/terraform covers PUDA only.
-  exit_journey_candidates: >-
-    The forensic AI finding sign-off (apps/forensic-api/src/ai-signoff-handlers.ts transition → outbox
-    forensic.finding.v1 → dopams consumer → forensic_finding_link) is the one officer action that crosses services through
-    Kafka. The P4 events probe (docs/spec/pipeline-adr006-p4/checks/_events_probe.mjs) already proves the event leg with
-    an oracle-written outbox row.
+  exit_journey: >-
+    POST /api/dopams/v1/subjects through the edge writes dopams' outbox row entity.observed.v1, which entity-registry
+    consumes from Kafka on the one-URL stack. The P5 journey (docs/spec/pipeline-adr006-p5/checks/_entity_probe.mjs
+    journey) already drives this path through the edge. It is one officer request and one consumer hop, with no seeded
+    data beyond the OTP user. The forensic sign-off path was considered too: it needs a seeded AI finding, the sign-off
+    basis and transition rules, and a second token audience.
 
-catalogue_amendment_1_6_0:   # operator, committed with this plan or at P7-01 (lock 1.6.0)
-  - >-
-    conformance.json CF-TRACE: the detection refs w3c-trace / correlation-id recognise the api-core telemetry module.
-    The statement adds "and on event transport headers (traceparent, tracestate)".
-  - >-
-    events.json: transport headers / attributes `traceparent` and `tracestate` documented as optional on every topic.
-    The envelope schema is unchanged (no new envelope field, no topic version bump).
-  - docs/spec/adr006-p0/conformance-baseline.json regenerated after P7-01 (CF-TRACE pass for every in-repo Node service).
+catalogue_amendment: >-
+  None. The CF-TRACE detectors (conformance.json named_conditions w3c-trace / correlation-id) already pass on an
+  `@opentelemetry/` import or a `traceparent` reference, so P7-01 only regenerates
+  docs/spec/adr006-p0/conformance-baseline.json (outside the frozen catalogue directory). The catalogue stays frozen for
+  the whole phase (G-P7-001). The caller map of D-P7-5 is a deployment fact and lives in deploy/manifests/callers.json.
 
 decisions:
   D-P7-1: >-
     Chassis telemetry in api-core: packages/api-core/src/telemetry/ starts the OpenTelemetry Node SDK before Fastify
     loads (a `--import` preload, so http, undici, pg and kafkajs instrumentation patch in time). It uses the W3C
     traceparent/tracestate propagator and an OTLP/HTTP exporter. OTEL_EXPORTER_OTLP_ENDPOINT unset means a no-op
-    exporter, never a crash. service.name comes from the catalogue service id. request.id (D-P2-7) is unchanged and is
-    set as the span attribute correlation_id. Log lines carry trace_id and span_id. Outbound calls registered in
-    http-allowlist.json propagate traceparent and X-Correlation-Id. Every in-repo API adopts it through createApp or its
+    exporter, never a crash. service.name is the deployable name (the Cloud Run service name, e.g. dopams-api, entity-registry-api, platform-web), set by OTEL_SERVICE_NAME. request.id (D-P2-7) is unchanged and is
+    set as the span attribute correlation_id. An inbound X-Correlation-Id is adopted as request.id when there is no valid
+    X-Request-Id, and every reply echoes X-Correlation-Id = request.id next to X-Request-Id (the kit's CF-TRACE
+    correlation-echo case). Log lines carry trace_id and span_id. Outbound calls registered in
+    http-allowlist.json go through api-core tracedFetch, which propagates traceparent and X-Correlation-Id. The Python
+    kavach-analytics service gets FastAPI OpenTelemetry instrumentation under the same env contract. Every in-repo API adopts it through createApp or its
     own bootstrap.
   D-P7-2: >-
     Trace context through events: every producer's event_outbox gets a nullable `trace_context jsonb` column (additive
@@ -116,8 +131,11 @@ decisions:
     OTEL_EXPORTER_OTLP_ENDPOINT.
   D-P7-5: >-
     Service-to-service auth on Cloud Run (OD-P7-1). api-core internal-auth generalises the existing googleOidcVerifier:
-    - Routes declare their allowed callers by service id. The allowlist maps a service id to its runtime service
-      account.
+    - Routes declare their allowed callers by deployable name. deploy/manifests/callers.json maps each caller to its
+      runtime service account and lists every edge (caller → target, kind); the overlay renders it into
+      INTERNAL_CALLER_EMAILS. The guard applies to delegation-token requests on /api/v1/ai-outputs* (the FR-012
+      delegated commands) and to the push / sweep routes, and is enforced when INTERNAL_CALLER_AUTH=required (the
+      cloud overlay). Officers' own requests on the same routes are unchanged.
     - The Google ID token travels in X-Serverless-Authorization, so the on-behalf-of user token stays in Authorization
       (delegated commands).
     - kavach-api's delegated-command and identity clients mint ID tokens from the metadata server (google-auth-library),
@@ -137,15 +155,20 @@ decisions:
       allowlisted caller (the same caller map as D-P7-5), NetworkPolicy default-deny, a collector Deployment, Jaeger.
     - scripts/render-manifests.mjs renders each overlay for one service; the image digest is supplied at deploy time.
     The rendered cloudrun overlay must reproduce the live service configuration. The pipeline checks this against
-    operator-exported snapshots under deploy/manifests/snapshots/ (`gcloud run services describe --format export`,
-    secrets values excluded). It never reads the cloud itself.
+    operator-exported snapshots in ~/.cache/adr006-p7/snapshots (`gcloud run services describe --format export`,
+    scrubbed, never committed because the repository is public). It never reads the cloud itself.
   D-P7-7: >-
     On-prem proof on kind (OD-P7-1, OD-P7-4): deploy/kind/ brings up a kind cluster with Knative Serving + net-istio,
     Istio (mesh mTLS STRICT), Kafka (Strimzi or a single-node KRaft StatefulSet), Postgres, the collector and Jaeger.
-    It deploys the onprem overlay for platform-api, platform-web, forensic-api and dopams-api. The proof:
-    - mTLS is enforced: a plain-text pod outside the mesh cannot reach any API (connection reset or 403), and a pod
-      without an allowed identity gets a 403 from AuthorizationPolicy.
+    It deploys the onprem overlay for platform-api, platform-web, dopams-api and entity-registry-api (the exit journey's
+    services). The proof:
+    - mTLS is STRICT: a pod outside the mesh cannot reach an API pod directly (plain text refused), while an injected
+      pod in the mesh can.
+    - The default-deny NetworkPolicy blocks a pod in a foreign namespace.
     - The exit trace (D-P7-9) also completes on kind.
+    Per-caller authorization through Istio AuthorizationPolicy is not proven: Knative routes in-mesh traffic through
+    its local gateway and activator, so the target sees the gateway's identity. The manifests carry a namespace-level
+    AuthorizationPolicy, and per-caller checks stay in the application (D-P7-5).
     The cluster is local and throwaway; docker disk is checked before the run (P6 lesson).
   D-P7-8: >-
     Per-service CI/CD (OD-P7-2):
@@ -164,16 +187,17 @@ decisions:
       security, migrations validation); its PUDA-only jobs stay untouched.
     UIs that bake the API URL at build time get it from the overlay's EDGE origin, not from a run.app URL.
   D-P7-9: >-
-    Exit: on the one-URL stack, the oracle signs in once at the edge as the OTP user and seeds an AI finding in forensic.
-    Through the edge it then signs off the finding, sending a traceparent with a fresh trace id as the shell would. It
-    waits for dopams forensic_finding_link, then queries Jaeger's API for that trace id. The trace must contain, in
-    parent order:
-    - the shell span (client) and the platform-web edge SERVER span;
-    - the forensic-api SERVER span, a pg span on forensic's outbox insert, the relay PRODUCER span to Kafka topic
-      forensic.finding.v1;
-    - the dopams-api CONSUMER span and a pg span writing forensic_finding_link.
+    Exit: on the one-URL stack the oracle acts as the shell. It signs in once at the edge as the OTP user, then
+    creates a DOPAMS subject through the edge (POST /api/dopams/v1/subjects with a mobile number), sending
+    traceparent 00-<T>-<S>-01. It exports its own client span S (service platform-shell) to the collector. It waits
+    until entity-registry resolves dopams subject:<id>. Then it queries Jaeger for trace T, which must contain:
+    - the platform-shell client span S, and the platform-web edge SERVER span as its child;
+    - a dopams-api SERVER span below the edge span, a dopams-api postgresql span inserting into event_outbox, and a
+      dopams-api PRODUCER span for entity.observed.v1;
+    - an entity-registry-api CONSUMER span for entity.observed.v1 descending from that PRODUCER span.
     It also checks:
-    - every span carries the same correlation_id attribute as the edge X-Request-Id;
+    - every dopams-api SERVER span and every CONSUMER span carries correlation_id equal to the X-Request-Id the edge
+      returned;
     - the same journey on kind (D-P7-7) gives the same span chain;
     - the aggregate re-runs every earlier p7 oracle;
     - the per-service workflows pass actionlint and the generator drift check.
@@ -199,6 +223,11 @@ risks:
       production config unintentionally.
     mitigation: The operator exports snapshots before P7-06. The oracle diffs render vs snapshot field by field, with an
       explicit allowlist of intended differences (OTEL env, ingress, egress) that the runbook applies on purpose.
+  - id: R-P7-6
+    risk: Docker disk. On 2026-12-13 the Docker VM had 1 GB free (98% used). P7-04, P7-07 and P7-09 build every image
+      and run a kind cluster.
+    mitigation: Every oracle checks free space first (at least 15 GB, and 30 GB for P7-07 and P7-09). The operator prunes
+      Docker, and grows the VM disk if needed, before --execute.
   - id: R-P7-5
     risk: Adding traceparent to the outbox touches eight producer schemas.
     mitigation: Additive nullable column only; no backfill; relays tolerate NULL; migrations tested per schema on
@@ -211,7 +240,7 @@ phases:
     decisions: [D-P7-1]
     files_expected: 'packages/api-core/src/telemetry/** (+ tests), packages/api-core/package.json, apps/*-api/src bootstraps and Dockerfile.*-api CMD (--import preload), packages/api-integrations/src/platform-catalogue (1.6.0 amendment if not in the plan commit), docs/spec/adr006-p0/conformance-baseline.json (regenerated), package-lock.json'
     tests: 'api-core unit tests (in-memory exporter: SERVER span per request with correlation_id; inbound traceparent continued; outbound allowlisted fetch carries traceparent + X-Correlation-Id; no endpoint → no-op); each API suite still green; the conformance kit CF-TRACE against read-side-api and dopams-api containers'
-    exit: 'checks/p7-01.sh (api-core tests; every API image boots with and without OTEL_EXPORTER_OTLP_ENDPOINT and answers /health; kit CF-TRACE green on two in-repo containers; catalogue guard OK; conformance baseline shows CF-TRACE pass for every in-repo Node service)'
+    exit: 'checks/p7-01.sh (api-core and API suites; every in-scope API Dockerfile preloads the telemetry module; tracedFetch propagates traceparent + X-Correlation-Id to a capture server; spans reach Jaeger with service.name and correlation_id; no exporter endpoint → no crash; kit CF-TOKEN + CF-TRACE green against the read-side-api image; conformance baseline current with CF-TRACE pass for every in-repo service)'
     rollback: git reset --hard <phase snapshot>
   P7-02:
     name: 'Trace context through events: outbox trace_context column, relay PRODUCER span + headers, Kafka and Pub/Sub push CONSUMER spans'
@@ -241,7 +270,7 @@ phases:
     name: 'Service-to-service auth: route caller allowlist, ID token in X-Serverless-Authorization, kavach clients mint ID tokens'
     depends_on: [P7-01]
     decisions: [D-P7-5]
-    files_expected: 'packages/api-core/src/auth/internal-auth.ts (+ tests; googleOidcVerifier generalised), packages/api-integrations/src/platform-catalogue/callers.json (+ schema, generated from http-allowlist.json and machine routes), apps/kavach-api/src (delegated-command, identity and analytics clients), apps/{dopams,forensic,social-media}-api/src (delegated-command routes declare caller kavach-api), apps/*-api push/sweep routes'
+    files_expected: 'packages/api-core/src/auth/internal-auth.ts (+ tests; googleOidcVerifier generalised), deploy/manifests/callers.json (every http-allowlist delegated-command / identity / intra-domain edge plus the push and sweep callers), apps/kavach-api/src (delegated-command, identity and analytics clients), apps/{dopams,forensic,social-media}-api/src (delegated-command routes declare caller kavach-api), apps/*-api push/sweep routes'
     tests: 'internal-auth tests (valid token for allowed SA accepted; other SA 403; missing token 401; Authorization on-behalf-of token still verified separately); kavach client tests with a token double; delegated-command suites green'
     exit: 'checks/p7-05.sh (unit tests; every http-allowlist delegated-command/identity/intra-domain target route declares its callers; callers.json matches the allowlist; no route accepts the ID token in Authorization where an on-behalf-of token is expected; catalogue guard OK)'
     rollback: git reset --hard <phase snapshot>
@@ -249,8 +278,8 @@ phases:
     name: 'Manifests: Knative base per service, cloudrun and onprem overlays, render script, snapshot drift check'
     depends_on: [P7-02, P7-04, P7-05]
     decisions: [D-P7-6]
-    operator_prerequisite: 'Export live Cloud Run snapshots for the in-scope services into deploy/manifests/snapshots/ (gcloud run services describe --format export, secret values never included). Read-only; done before the phase starts.'
-    files_expected: 'deploy/manifests/base/<service>/** for every in-scope deployable, deploy/manifests/overlays/{cloudrun,onprem}/**, deploy/manifests/snapshots/** (operator), scripts/render-manifests.mjs (+ tests), deploy/manifests/intended-diff.yaml'
+    operator_prerequisite: 'Export live Cloud Run snapshots for the 15 deployables with scripts/adr006-p7/export-cloudrun-snapshots.sh into ~/.cache/adr006-p7/snapshots (gcloud run services describe --format export, scrubbed; read-only). Never committed: the repository is public.'
+    files_expected: 'deploy/manifests/base/<service>/** for every in-scope deployable, deploy/manifests/overlays/{cloudrun,onprem}/**, scripts/render-manifests.mjs (+ tests), deploy/manifests/intended-diff.yaml'
     tests: 'render tests; kustomize build of both overlays for every service; kubeconform against Knative + Istio CRD schemas; snapshot diff'
     exit: 'checks/p7-06.sh (every in-scope service has a base; both overlays build; kubeconform clean; rendered cloudrun vs snapshot differs only by intended-diff.yaml entries; onprem overlay has PeerAuthentication STRICT, default-deny NetworkPolicy and one AuthorizationPolicy per callers.json edge; no secret values in the tree)'
     rollback: git reset --hard <phase snapshot>
@@ -260,7 +289,7 @@ phases:
     decisions: [D-P7-7]
     files_expected: 'deploy/kind/** (cluster config, pinned installers for Knative Serving, net-istio, Istio, Kafka, Postgres, collector, Jaeger; up.sh / down.sh), onprem overlay fixes found here'
     tests: 'kind up; the four services Ready; mTLS negative controls; a sign-in through platform-web on kind'
-    exit: 'checks/p7-07.sh (disk check first; cluster up; 4 services Ready; plain-text pod outside the mesh cannot reach any API; in-mesh pod with a non-allowed identity gets 403; platform sign-in through the kind edge returns a token; cluster deleted afterwards)'
+    exit: 'checks/p7-07.sh (disk check first; cluster up; 4 services Ready; PeerAuthentication STRICT; a pod outside the mesh cannot reach an API pod directly while an injected pod can; a foreign-namespace pod is blocked by NetworkPolicy; platform sign-in through the kind edge returns a token; cluster deleted afterwards)'
     rollback: git reset --hard <phase snapshot>; kind delete cluster
   P7-08:
     name: 'Per-service CI/CD: reusable CI and CD workflows, one caller per service, generator with drift check; decoy deploy workflow removed'
@@ -274,9 +303,9 @@ phases:
     name: 'Exit: one trace from the shell to a Kafka consumer on the one-URL stack and on kind; exit report; cloud rollout runbook'
     depends_on: [P7-03, P7-07, P7-08]
     decisions: [D-P7-9]
-    files_expected: 'docs/spec/pipeline-adr006-p7/checks/_trace_journey.mjs (oracle-owned), docs/spec/adr006-p7/exit-report.md, docs/spec/adr006-p7/deploy-runbook.md, docs/adr/006-unified-police-platform-microservices.md (row 7 status), deploy/docker-compose seed for the AI finding if needed'
+    files_expected: 'docs/spec/pipeline-adr006-p7/checks/_trace_journey.mjs (oracle-owned), docs/spec/adr006-p7/exit-report.md, docs/spec/adr006-p7/deploy-runbook.md, docs/adr/006-unified-police-platform-microservices.md (row 7 status), deploy/docker-compose changes if the journey needs them'
     tests: 'the trace journey on both environments; aggregate of p7-01..08'
-    exit: 'checks/p7-09.sh (journey: span chain shell → edge → forensic-api → outbox pg → PRODUCER forensic.finding.v1 → dopams CONSUMER → forensic_finding_link pg, one trace id, correlation_id equal to the edge X-Request-Id on every span; same on kind; aggregate p7-01..08 still GREEN; exit report and runbook present with every D-P7 decision referenced)'
+    exit: 'checks/p7-09.sh (journey: span chain platform-shell → platform-web edge → dopams-api SERVER → outbox insert → PRODUCER entity.observed.v1 → entity-registry-api CONSUMER, one trace id, correlation_id equal to the edge X-Request-Id; same on kind; aggregate p7-01..08 still GREEN; exit report and runbook present with every D-P7 decision referenced)'
     rollback: git reset --hard <phase snapshot>
 
 parallel_groups:   # the pipeline runs sequentially; these may run as parallel forks if wanted
