@@ -95,7 +95,8 @@ pulled `otel/opentelemetry-collector-contrib:0.116.0` (digest
 
     exec /otelcol-contrib: no such file or directory
 
-and exited 255 before reading any config. The host is `arm64` (`uname -m`). The Docker disk had 31 GB free
+and exited 255 before reading any config. A third run of config.local.yaml and a run of
+`tools.sh otelcol config.cloud.yaml` printed the same line. The host is `arm64` (`uname -m`). The Docker disk had 31 GB free
 (`tools.sh disk`). The image's own entrypoint binary is missing or unusable in the container. Likely causes are an
 incomplete or corrupted layer in the local image store, or a platform mismatch. This session cannot inspect, remove
 or re-pull an image: G-P7-003 forbids running docker directly, and `docker image inspect` was denied.
