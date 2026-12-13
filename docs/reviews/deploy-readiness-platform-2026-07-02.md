@@ -617,3 +617,97 @@ inserted by hand.
 - **Tests.** `src/__tests__/rate-limit-scoping.test.ts` has 5 tests; 4 of them fail on the old code. api-core passes
   473 tests and `tsc` is clean.
 - **Deploy.** It reaches production when the api-core consumers are next rebuilt, which needs a deploy approval.
+
+## Addendum 2026-12-13 — ADR-006 Phase 6: rate-limit fix, platform edge, IQW cutover (Knowledge held)
+
+Operator instruction (2026-12-13): "commit, merge, push and deploy whatever services are needed to be deployed afresh".
+
+**Code merged.**
+- policing-apps `main` = `f800cb9`: the Phase 6 pipeline (P6-01 … P6-09, all oracles GREEN) and `fix/rate-limit-scoping`.
+- compliant-parser `main`:
+  - PR #1 `6e869f5`, Phase 6.
+  - PR #2 `4a1a533`, the `users.role` CHECK fix.
+  - PR #3 `81d6d2f`, enum column widths.
+
+  GitHub Actions passed on each PR, including the vendored conformance kit (all 8 CF).
+- Generic-RAG-app `main` = `d0d2c1c` (PR #1): Phase 6 plus the pool-hardening fix. GitHub Actions passed: typecheck,
+  Vitest, web build, worker pytest, conformance kit. GitGuardian flagged 4 test values in PR #1 of both repos: two
+  `test-` kit Postgres passwords, a test UUID, and `Basic kit:kit` in a negative test. All are false positives; mark
+  them in the GitGuardian dashboard.
+
+**Deployed.** All image-only (plus the named `--update-*`/`--remove-*` below), on `--no-traffic --tag p6rl`, health
+probed on the tag, then `update-traffic` to 100%. Images were built from the merge commits listed above (external
+repos from a clean `git archive`).
+
+| Service | Before → after | Change |
+|---|---|---|
+| forensic-api | 00034-rex → 00036-bey | rate-limit fix |
+| kavach-api | 00010-daj → 00012-poz | rate-limit fix |
+| case-fir-api | 00005-dip → 00007-geh | rate-limit fix |
+| entity-registry-api | 00002-tbm → 00003-qay | rate-limit fix |
+| read-side-api | 00002-d2b → 00003-xas | rate-limit fix |
+| dopams-api | 00057-xoy → 00059-rof | rate-limit fix |
+| social-media-api | 00041-qow → 00043-pep | rate-limit fix |
+| platform-api | 00027-saz → 00029-zap → 00031-tim | P6-02 code; then `PLATFORM_EDGE_MOUNTS=iqw` (launcher opens `/iqw/`) |
+| platform-web | 00020-xom → 00022-boj | P6-02 edge; `IQW_UI_HOST`/`IQW_API_HOST` = police-complaints run.app host; startup log: `domains routed: … iqw …` |
+| knowledge-intelligence-service (IQW's KIS) | 00009-9mj → 00010-nab | new image; `--update-secrets KIS_DATABASE_URL=police-kb-database-url:latest --remove-secrets DATABASE_URL`; `/api/v1/ready` reports database ok |
+| police-complaints (IQW) | 00053-q9n → 00056-gas → 00058-gak → 00060-tah | Phase 6 cutover; env added: `PLATFORM_TOKEN_JWKS_URL`, `_ISSUER`, `_AUDIENCE=iqw`, `EVENT_TRANSPORT=pubsub`, `PUBSUB_PROJECT_ID`; removed: `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD`, `APP_SESSION_HTTPS_ONLY`, `APP_SESSION_SECRET`, secret `PLATFORM_SSO_SECRET` |
+
+**IQW cutover steps and evidence.**
+- **Backup before the cutover:** `gs://policing-apps-adr006-backups/adr006-p6/20261213T105657Z/police_complaints-pre-cutover.sql.gz`
+  (12.8 MiB). To allow the export, the Cloud SQL instance service account was granted `roles/storage.objectCreator`
+  on that bucket.
+- **Users:**
+  - IQW production had 1 user (`admin`, System_Admin), matched to the platform `admin`. Dry run: 0 unmatched, 0
+    unknown roles. Apply inserted 1 row.
+  - The platform `admin` has no posting, so its IQW token carries no scope nodes and IQW shows it no cases until it
+    gets one. This is an operator decision.
+  - Stations: 5, all mapped to `ap` (state level only). 26 cases.
+- **Pub/Sub:** the default compute SA (IQW's runtime SA) already had `roles/pubsub.publisher` on `audit.event.v1`
+  (Phase 4). No IAM change.
+- **Migrations applied in production:** `20261213_001` … `_006`. `users.password_hash`, `sso_launch_nonce` and
+  `auth_support_requests` are dropped; `platform_username`, `police_stations.node_path` and `event_outbox` added;
+  `users.role` CHECK and width fixed; `cases.status` widened.
+- **Two pre-existing schema drifts fixed during the cutover (PR #2, PR #3):**
+  - The production `userrole` CHECK constraint only allowed IO, Clerk, AI_Admin and System_Admin, and `users.role`
+    was `VARCHAR(12)`. Platform profiles of SHO and Senior_Command officers failed with HTTP 500.
+  - A model-vs-production schema comparison of 102 columns found one more: `cases.status` was `VARCHAR(19)`, but the
+    longest status has 20 characters.
+- **Verification on the one URL**, with test officers `ap.dgp.test` (state posting, `iqw` Senior_Command) and
+  `ap.sho.vjwd` (station posting, `iqw` SHO). These test-only grants are marked `granted_by='adr006-p6-verify'`.
+  - Platform sign-in works, the `pp_at_iqw` token is minted, and `/iqw/` loads with no second sign-in.
+  - The state officer gets 20 cases (first page) and the case detail returns 200.
+  - The station officer gets 0 cases. That is correct: every IQW case is at `ap`.
+  - The tag probes for the old login (`POST /api/v1/auth/login`) return 404. The API without a token returns 401
+    `TOKEN_MISSING`.
+  - `audit.event.v1` from producer `iqw` (`cases.read`, success, actor kind `user`, scope `ap`) arrived with the
+    journey's edge request id as `correlation_id`. Outbox: 2 published, 0 pending.
+  - The verification subscription `audit-iqw-verify` was deleted afterwards.
+
+**Not deployed: Knowledge (police-cases-kb, -api, -worker).** Blocked on facts found during preparation:
+1. **Production runs code that is not in git.** The images are tagged `pending-party-202606251438`, built 2026-06-25,
+   and the database has migration `036_district_pending_party_jobs`, which no commit in Generic-RAG-app contains.
+   Deploying `main` would remove that feature. The migration runner skips by version, so Phase 6's
+   `036_platform_profiles` would never run against production.
+2. **No production user has a Knowledge role.** There are 0 rows in `user_role`; 4 users, 1 with a platform account.
+   The import would grant nothing, so after a cutover nobody could use Knowledge.
+3. **Knowledge and IQW's KIS share database `police_kb`.** Both secrets name it, which violates CF-NO-CROSS-DB in
+   production.
+
+Next steps (operator):
+- Recover the pending-party source.
+- Renumber Phase 6's Knowledge migrations after `036`.
+- Decide how Knowledge roles map to platform roles.
+- Decide whether to give KIS its own database.
+
+**Open follow-ups.**
+- **IQW image:** lacks `httpx`. Telemetry logs `No module named 'httpx'` at start; this is non-fatal (outbound httpx
+  tracing only). Add `httpx` to `requirements.txt`.
+- **IQW migrations race:** two instances starting together race on `schema_migrations` (duplicate key). The race
+  predates Phase 6; the migrations apply once and the loser logs a warning.
+- **IQW database URL:** IQW's `DATABASE_URL`, with its password, is a plain environment variable, not a Secret
+  Manager secret.
+- **IQW service account:** IQW still runs as the shared default compute SA.
+- **Old hosts:** `police-complaints.adssoftek.com` still serves IQW directly; there is no 301 to `/iqw/` yet (exit
+  report).
+- **Admin posting:** the platform `admin` needs a posting to see IQW data.
