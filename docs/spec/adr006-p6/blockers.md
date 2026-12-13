@@ -57,3 +57,32 @@ reference services left by the operator's pre-pipeline validation runs (a scratc
 were all stopped. Oracle amendment 219a1d9 makes the oracle's cleanup kill anything still running from its temp
 directory. With the port free, `bash docs/spec/pipeline-adr006-p6/checks/p6-02.sh` on the uncommitted P6-02 work is
 GREEN (89 ok). Next session: re-run the oracle and commit the P6-02 work.
+
+## P6-05 blocker (2026-12-13): the IQW commit is held at a permission prompt
+
+**Condition (_rules.md).** The oracle cannot go GREEN from this session without an operator action: every git command in
+`$IQW_REPO` (`git -C ~/compliant-parser ...` and `cd ~/compliant-parser && git ...`) is held at a permission prompt
+("This command requires approval"). Per the rules the session does not work around the prompt.
+
+**Evidence (last oracle run, `bash docs/spec/pipeline-adr006-p6/checks/p6-05.sh`).**
+- `RED  iqw has uncommitted changes:  M app.py  M audit.py  M cases.py` — the only RED.
+- `ok   kit against IQW: all 8 CF: 85 ok, 0 FAIL`
+- `ok   IQW pytest green (582 passed)` (KIS suite also green)
+- `ok   kit still passes the oracle controls (14 checks)`; `ok   vendored kit SHA256SUMS verifies`;
+  `ok   vendored kit is byte-identical to the monorepo kit (VERSION 1.0.0)`; `ok   ci.yml: push + pull_request; pytest; image build; emulator; vendored kit run`;
+  every other static check ok (outbox migration, audit.event.v1, Pub/Sub relay, google-cloud-pubsub, KIS_DATABASE_URL only + test).
+
+**P6-05 work state (IQW working tree, branch adr006-p6-iqw, uncommitted).** event_outbox.py (envelope, outbox write,
+Pub/Sub relay); audit.py (request audit context, audit_decision policy, outbox row in the audit row's transaction);
+models.py (EventOutbox, ActionTypeEnum.Read); migrations.py (appended 20261213_003_event_outbox,
+20261213_004_audit_action_read); app.py (relay in lifespan, record node); cases.py (record node); requirements.txt
+(google-cloud-pubsub==2.31.1); requirements-dev.txt; platform-conformance.yaml (explicit valid petition_no on the audit
+action); tests/test_event_outbox.py; tests/test_models.py (Read added); KIS src/config.py, src/main.py,
+tests/test_database_url_required.py, tests/test_db_persistence.py (fallback test rewritten: the plan removes the
+DATABASE_URL fallback), README.md, .env.example; .github/workflows/ci.yml; .platform-conformance/** (vendored by script).
+No test file deleted.
+
+**Operator action.** Approve (or run) in ~/compliant-parser:
+`git add app.py audit.py cases.py models.py migrations.py event_outbox.py requirements.txt requirements-dev.txt platform-conformance.yaml tests/test_event_outbox.py tests/test_models.py services/knowledge-intelligence-service/src/config.py services/knowledge-intelligence-service/src/main.py services/knowledge-intelligence-service/tests/test_db_persistence.py services/knowledge-intelligence-service/tests/test_database_url_required.py services/knowledge-intelligence-service/README.md services/knowledge-intelligence-service/.env.example .github/workflows/ci.yml .platform-conformance`
+then commit with message `adr006-p6: P6-05 IQW outbox + audit.event.v1 on Pub/Sub; KIS own database; GitHub Actions with the vendored kit`
+(+ the Co-Authored-By line), and re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-05.sh`.
