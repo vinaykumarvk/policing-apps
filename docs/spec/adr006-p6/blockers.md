@@ -273,3 +273,18 @@ the database is away, plus a regression test that kills the database under an id
   `docs/spec/adr006-p6/deploy-runbook-iqw.md`, `deploy-runbook-knowledge.md` and `exit-report.md`.
 
 After either decision, re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-09.sh`. No other P6-09 change is expected.
+
+**Resolved by the operator (2026-12-13).**
+- **B-P6-09-1: option (a).** Oracle amendment 0f36542. `_journey6.mjs` now reads each response's `X-Request-Id` (the
+  id the edge issues). It checks that the edge did not pass the client's value through, and expects that id in
+  `audit.event.v1`. D-P2-2 is unchanged.
+- **B-P6-09-2: fixed on adr006-p6-kb, commit e63fe22.**
+  - **Cause, confirmed from the container log** (the container was kept for diagnosis): when the kit stopped the
+    database, a client that was checked out at that moment emitted an unhandled `error` (57P01). node-postgres only
+    listens on idle pooled clients, so the error was unhandled and Node exited.
+  - **Fix:** api-core `hardenPool()` puts an error listener on the pool and on every client it creates. Both pools use
+    it. Regression test: `packages/api-core/src/__tests__/db-harden.test.ts`.
+  - **Result:** the P6-07 kit set went from 4/4 runs with 2 FAIL to 4/4 runs with 76 ok and 0 FAIL. The log shows 9
+    `DB_CLIENT_ERROR` caught and 0 unhandled.
+- **Next session:** update `exit-report.md` (both items resolved, plus the admin-routes audit_log column defect noted
+  in P6-08), re-run `p6-09.sh`, and commit the P6-09 work.
