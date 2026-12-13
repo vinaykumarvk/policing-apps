@@ -156,7 +156,7 @@ returns "This command requires approval". Wrapping it in a script to dodge the p
 `ADR006_PG_IMAGE=pgvector/pgvector:pg16 bash docs/spec/pipeline-adr006-p6/checks/testdb.sh npx --prefix ~/Generic-RAG-app/apps/api tsx ~/Generic-RAG-app/apps/api/scripts/scope-latency-bench.ts`
 Alternatively, accept the lexical-only evidence.
 
-### P6-08 — one foreign DB env name in Knowledge's `.claude/` skill doc; the edit is held at a permission prompt (2026-12-13, OPEN)
+### P6-08 — one foreign DB env name in Knowledge's `.claude/` skill doc; the edit is held at a permission prompt (2026-12-13, RESOLVED)
 
 **Condition (_rules.md).** "do not work around a permission prompt". The phase constraint says no other service's
 `*_DATABASE_URL` name may remain anywhere in the repo, and the kit's static scan reads `.claude/`. The only hit is
@@ -189,3 +189,8 @@ and I did not add a `static_scan.exclude`, which would weaken the check.
 `$KB_REPO/.claude/skills/deploy-app/SKILL.md:1625`, replace `` (e.g., `DOPAMS_DATABASE_URL`) `` with
 `(a service-prefixed name)`. Then re-run `bash docs/spec/pipeline-adr006-p6/checks/p6-08.sh`; the remaining RED case
 should then pass.
+
+**Resolution (2026-12-13).** The operator made the edit and committed it as Knowledge `35d5f5a` on adr006-p6-kb
+("drop a foreign DB env example from the deploy-app skill doc"). Line 1625 now reads `(a service-prefixed name)`, and
+`grep -c DOPAMS_DATABASE_URL` on the file returns 0. Re-run of `bash docs/spec/pipeline-adr006-p6/checks/p6-08.sh`:
+every line `ok`, including `kit against Knowledge: all 8 CF: 85 ok, 0 FAIL`, ending `== GREEN — P6-08 exit-criteria met ==`.
