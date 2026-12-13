@@ -132,6 +132,10 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   // Stricter rate limits for mutation endpoints. Registered BEFORE @fastify/rate-limit: the plugin reads
   // routeOptions.config.rateLimit in its own onRoute hook, and onRoute hooks run in registration order, so a hook added
   // after the plugin set the 30/min config too late and every mutation fell back to the global 100/min.
+  // RATE_LIMIT_MUTATION_MAX (default 30) mirrors RATE_LIMIT_MAX: functional test suites that stub RATE_LIMIT_MAX high
+  // stub this too; the limiter itself is proven in rate-limit-scoping.test.ts at the default.
+  const mutationRateLimitEnv = Number.parseInt(process.env.RATE_LIMIT_MUTATION_MAX || "30", 10);
+  const mutationRateLimitMax = Number.isFinite(mutationRateLimitEnv) && mutationRateLimitEnv > 0 ? mutationRateLimitEnv : 30;
   app.addHook("onRoute", (routeOptions) => {
     // config.rateLimit === false: the route opts out of every limiter (OIDC-authenticated machine routes, whose callers
     // share the proxy's IP and pace themselves: Pub/Sub push, Cloud Scheduler triggers)
@@ -152,7 +156,7 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
     if (isMutation) {
       routeOptions.config = routeOptions.config || {};
       (routeOptions.config as Record<string, unknown>).rateLimit = {
-        max: 30,
+        max: mutationRateLimitMax,
         timeWindow: "1 minute",
       };
     }
