@@ -53,3 +53,5 @@ Escalate (stop, append to docs/spec/adr006-p6/blockers.md with evidence, commit 
 - a fact the plan assumes is false in a repo (name the plan line and the contradicting path:line);
 - a catalogue change, an edit outside your phase's files or a data change would be needed;
 - the oracle command itself cannot be run from your session (do not work around a permission prompt).
+After committing a blocker, end the session at once. Never wait or poll for the operator to act (the driver
+re-runs the oracle when the session ends; the operator resumes the run).
