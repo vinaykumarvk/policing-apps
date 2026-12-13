@@ -40,6 +40,17 @@
 # ENTITY_REGISTRY_URL / READ_MODELS_URL). The three producers (case-fir-api, dopams-api, social-media-api), and only
 # they, get the per-run fingerprint key (D-P5-1, R-P5-2); the registry and the read side never see it. case-fir's
 # simulator client carries cctns.person.identifiers.read (registered in one-url-up.sh).
+#
+# ADR-006 Phase 6 (P6-09, D-P6-9): the two external apps behind the same edge. iqw is built from ${IQW_REPO} (the
+# compliant-parser checkout; one FastAPI service serves the /iqw/ UI and the API, database iqw); knowledge-api,
+# knowledge-web and knowledge-worker are built from ${KB_REPO} (Generic-RAG-app; database knowledge). Both apps verify
+# platform access tokens against platform-api's JWKS like the in-repo domains (APP_ENV / NODE_ENV development: an http
+# JWKS URL on a single-label host is accepted only outside production) and publish audit.event.v1 through their outbox
+# relays to pubsub, the Google Pub/Sub emulator (EVENT_TRANSPORT=pubsub). one-url-up.sh starts the emulator first,
+# creates the audit.event.v1 topic, publishes the emulator on a loopback port (ONE_URL_PUBSUB_PORT, printed as
+# PUBSUB_EMULATOR_HOST=127.0.0.1:<port> with PUBSUB_PROJECT_ID) and seeds both apps (one-url-seed-iqw.py,
+# one-url-seed-knowledge.sql). platform-api lists iqw and knowledge in PLATFORM_EDGE_MOUNTS, so the launcher opens
+# /iqw/ and /knowledge/. Neither app gets a model or OCR key: the journey exercises sign-in, scope and audit only.
 name: policing-one-url
 
 x-domain-api-env: &domain-api-env
@@ -71,6 +82,14 @@ x-entity-svc-env: &entity-svc-env
   ALLOWED_ORIGINS: ${ONE_URL_EDGE_ORIGIN:-}
   PLATFORM_LOGIN_URL: ${ONE_URL_EDGE_ORIGIN:-}/
   PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+
+# D-P6-9: the external apps verify platform tokens like the domain APIs and publish to the Pub/Sub emulator
+x-external-app-env: &external-app-env
+  PLATFORM_TOKEN_JWKS_URL: http://platform-api:8080/api/v1/platform/.well-known/jwks.json
+  PLATFORM_TOKEN_ISSUER: platform-api
+  EVENT_TRANSPORT: pubsub
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+  PUBSUB_PROJECT_ID: ${ONE_URL_PUBSUB_PROJECT_ID:-one-url-local}
 
 x-node-ready: &node-ready
   test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
@@ -123,9 +142,12 @@ services:
       PLATFORM_SESSION_SECRET: ${ONE_URL_SESSION_SECRET:-}
       PLATFORM_TOKEN_SIGNING_KEY: ${ONE_URL_SIGNING_KEY:-}
       PLATFORM_MFA_MODE: otp
-      PLATFORM_OTP_USERS: ${ONE_URL_USER:-oneurl.officer}
+      # D-P6-9: the state officer and the station officer, same password and OTP
+      PLATFORM_OTP_USERS: ${ONE_URL_USER:-oneurl.officer},${ONE_URL_STATION_USER:-oneurl.sho}
       PLATFORM_OTP_CODE: ${ONE_URL_OTP:-}
       PLATFORM_DEMO_ALLOW_ALL_LAUNCHES: "true"
+      # D-P6-2: the edge serves the external apps at /iqw/ and /knowledge/
+      PLATFORM_EDGE_MOUNTS: iqw,knowledge
       PLATFORM_PROJECTION_TTL_SECONDS: "31536000"
       <<: *events
     volumes:
@@ -378,6 +400,107 @@ services:
     healthcheck: *node-ready
     networks: [one-url]
 
+  # ---- ADR-006 Phase 6 (D-P6-9): IQW and Knowledge behind the edge, Pub/Sub emulator ---------------------------------
+  # The Google Pub/Sub emulator (the image the conformance kit uses). one-url-up.sh starts it first and creates the
+  # audit.event.v1 topic before the apps start; its loopback port is printed as PUBSUB_EMULATOR_HOST.
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=${ONE_URL_PUBSUB_PROJECT_ID:-one-url-local}"]
+    ports:
+      - "127.0.0.1:${ONE_URL_PUBSUB_PORT:-18085}:8085"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -o /dev/null http://127.0.0.1:8085/ || python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8085/')\" || exit 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+    networks: [one-url]
+
+  # IQW (compliant-parser, D-P6-3..5): one FastAPI service, UI at /iqw/ and API at /api/v1/...; it migrates its own
+  # database (migrations.py) at start. DocAI values are placeholders (/ready requires the configuration to be present;
+  # no OCR call is made); the KIS, translation, extraction and dashboard background features are off.
+  iqw:
+    build: {context: "${IQW_REPO:-.}", dockerfile: Dockerfile}
+    image: policing-one-url/iqw:local
+    environment:
+      <<: *external-app-env
+      PORT: "8080"
+      APP_ENV: development
+      WEB_CONCURRENCY: "1"
+      DATABASE_URL: postgresql+asyncpg://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/iqw
+      PLATFORM_TOKEN_AUDIENCE: iqw
+      DOC_AI_PROJECT_ID: one-url-local
+      DOC_AI_LOCATION: eu
+      DOC_AI_PROCESSOR_ID: one-url-local
+      IQW_KIS_ENABLED: "false"
+      IQW_KIS_BACKGROUND_INDEXING: "false"
+      IQW_DASHBOARD_BACKGROUND_WORKER: "false"
+      OPENAI_TRANSLATION_ENABLED: "false"
+      TRANSLATION_REFINEMENT_ENABLED: "false"
+      OPENAI_EXTRACTION_ENABLED: "false"
+    volumes:
+      - ./one-url-seed-iqw.py:/opt/one-url/one-url-seed-iqw.py:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      pubsub: {condition: service_healthy}
+      platform-api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready')\" || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  # Knowledge (Generic-RAG-app, D-P6-6..8): the API migrates its database at start (migrate-runner) and relays the
+  # outbox (API and worker rows) to Pub/Sub; the web image serves /knowledge/; the worker polls ingestion jobs.
+  knowledge-api:
+    build: {context: "${KB_REPO:-.}", dockerfile: Dockerfile.api}
+    image: policing-one-url/knowledge-api:local
+    environment:
+      <<: *external-app-env
+      NODE_ENV: development
+      PORT: "8080"
+      DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/knowledge
+      DATABASE_SSL: "false"
+      PLATFORM_TOKEN_AUDIENCE: knowledge
+      ALLOWED_ORIGINS: ${ONE_URL_EDGE_ORIGIN:-}
+      SKIP_BOOTSTRAP_PROVIDERS: "true"
+      STORAGE_PROVIDER: local
+      STORAGE_BASE_DIR: /app/uploads
+      RATE_LIMIT_MAX: "10000"
+    depends_on:
+      postgres: {condition: service_healthy}
+      pubsub: {condition: service_healthy}
+      platform-api: {condition: service_healthy}
+    healthcheck: *node-ready
+    networks: [one-url]
+
+  knowledge-worker:
+    build: {context: "${KB_REPO:-.}", dockerfile: apps/worker/Dockerfile}
+    image: policing-one-url/knowledge-worker:local
+    environment:
+      DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/knowledge
+      STORAGE_BASE_DIR: /app/uploads
+      WORKER_POLL_INTERVAL_S: "2"
+      WORKER_POLLER_THREADS: "1"
+    depends_on:
+      knowledge-api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/ready')\" || exit 1"]
+      <<: *api-health
+    networks: [one-url]
+
+  knowledge-web:
+    build: {context: "${KB_REPO:-.}", dockerfile: Dockerfile.web}
+    image: policing-one-url/knowledge-web:local
+    environment:
+      # nginx.web.conf proxies /api/knowledge/ and /health for direct (non-edge) access; the edge routes the API itself
+      API_UPSTREAM: http://knowledge-api:8080
+    depends_on:
+      knowledge-api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/knowledge/ || exit 1"]
+      <<: *ui-health
+    networks: [one-url]
+
   # The edge (D-P2-1/D-P2-2): the production platform-web image, rendered from env at start.
   platform-web:
     build: {context: ../.., dockerfile: Dockerfile.platform-web}
@@ -397,6 +520,11 @@ services:
       KAVACH_API_HOST: kavach-api:8086
       ENTITY_REGISTRY_API_HOST: entity-registry-api:8080
       READ_MODELS_API_HOST: read-side-api:8080
+      # D-P6-2: the external apps (IQW serves its UI and API from one host)
+      IQW_UI_HOST: iqw:8080
+      IQW_API_HOST: iqw:8080
+      KNOWLEDGE_UI_HOST: knowledge-web:8080
+      KNOWLEDGE_API_HOST: knowledge-api:8080
     depends_on:
       # nginx resolves every upstream name when it starts
       platform-api: {condition: service_healthy}
@@ -410,6 +538,9 @@ services:
       kavach-ui: {condition: service_healthy}
       entity-registry-api: {condition: service_healthy}
       read-side-api: {condition: service_healthy}
+      iqw: {condition: service_healthy}
+      knowledge-api: {condition: service_healthy}
+      knowledge-web: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       <<: *ui-health

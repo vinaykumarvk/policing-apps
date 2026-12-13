@@ -20,6 +20,13 @@
 # social-media-api only; never printed, never written to disk), registers the simulator's case-fir client with
 # cctns.person.identifiers.read, and prints ENTITY_REGISTRY_URL=http://127.0.0.1:<port> and
 # READ_MODELS_URL=http://127.0.0.1:<port> before KAFKA_BROKERS=... and EDGE_URL=... (still the last line).
+# ADR-006 Phase 6 (P6-09, D-P6-9): also builds IQW from IQW_REPO (default ~/compliant-parser) and Knowledge (api, web,
+# worker) from KB_REPO (default ~/Generic-RAG-app), starts the Pub/Sub emulator first and creates the audit.event.v1
+# topic, mounts both apps at /iqw/ and /knowledge/ on the edge, creates a second platform user ONE_URL_STATION_USER
+# (default oneurl.sho; same password and OTP; an SHO posting at NTR PS 01) next to ONE_URL_USER (state posting), grants
+# both the iqw and knowledge app roles, seeds IQW cases and Knowledge case documents at that station, at another station
+# of the same district, in another district and at the state level (plus Knowledge reference documents), and prints
+# PUBSUB_EMULATOR_HOST=127.0.0.1:<port> and PUBSUB_PROJECT_ID=<id> before KAFKA_BROKERS=... (EDGE_URL stays last).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -35,6 +42,14 @@ export ONE_URL_USER="${ONE_URL_USER:-oneurl.officer}"
 [ "${#ONE_URL_PASSWORD}" -ge 12 ] || die "ONE_URL_PASSWORD must be at least 12 characters"
 [[ "${ONE_URL_OTP:-}" =~ ^[0-9]{6}$ ]] || die "ONE_URL_OTP must be set to a 6-digit code"
 export ONE_URL_PASSWORD ONE_URL_OTP
+export ONE_URL_STATION_USER="${ONE_URL_STATION_USER:-oneurl.sho}"
+[[ "$ONE_URL_STATION_USER" =~ ^[A-Za-z0-9._-]{3,64}$ ]] || die "ONE_URL_STATION_USER must match ^[A-Za-z0-9._-]{3,64}$"
+[ "$ONE_URL_STATION_USER" != "$ONE_URL_USER" ] || die "ONE_URL_STATION_USER must differ from ONE_URL_USER"
+# D-P6-9: the two external repositories the stack builds IQW and Knowledge from (their checked-out work branches)
+export IQW_REPO="${IQW_REPO:-$HOME/compliant-parser}" KB_REPO="${KB_REPO:-$HOME/Generic-RAG-app}"
+[ -f "$IQW_REPO/Dockerfile" ] || die "IQW_REPO ($IQW_REPO) has no Dockerfile"
+[ -f "$KB_REPO/Dockerfile.api" ] && [ -f "$KB_REPO/Dockerfile.web" ] && [ -f "$KB_REPO/apps/worker/Dockerfile" ] \
+  || die "KB_REPO ($KB_REPO) lacks Dockerfile.api, Dockerfile.web or apps/worker/Dockerfile"
 export ONE_URL_PORT="${ONE_URL_PORT:-9443}"
 [[ "$ONE_URL_PORT" =~ ^[0-9]{2,5}$ ]] || die "ONE_URL_PORT must be numeric"
 export ONE_URL_EDGE_ORIGIN="https://localhost:${ONE_URL_PORT}"
@@ -85,6 +100,12 @@ ONE_URL_READ_MODELS_PORT="$(free_port)" || die "could not pick a free port for r
 [ "$ONE_URL_ENTITY_REGISTRY_PORT" != "$ONE_URL_READ_MODELS_PORT" ] || ONE_URL_READ_MODELS_PORT="$(free_port)"
 export ONE_URL_ENTITY_REGISTRY_PORT ONE_URL_READ_MODELS_PORT
 
+# ---- ADR-006 Phase 6 (P6-09, D-P6-9): the Pub/Sub emulator's loopback port and project ---------------------------
+ONE_URL_PUBSUB_PORT="$(free_port)" || die "could not pick a free port for the Pub/Sub emulator"
+while [ "$ONE_URL_PUBSUB_PORT" = "$ONE_URL_ENTITY_REGISTRY_PORT" ] || [ "$ONE_URL_PUBSUB_PORT" = "$ONE_URL_READ_MODELS_PORT" ] \
+   || [ "$ONE_URL_PUBSUB_PORT" = "$ONE_URL_KAFKA_PORT" ]; do ONE_URL_PUBSUB_PORT="$(free_port)"; done
+export ONE_URL_PUBSUB_PORT ONE_URL_PUBSUB_PROJECT_ID="one-url-local"
+
 # ---- TLS certificate (git-ignored deploy/tls/certs, SAN localhost) --------------------------------------------------
 if [ ! -s deploy/tls/certs/tls.crt ] || [ ! -s deploy/tls/certs/tls.key ] \
    || ! openssl x509 -checkend 86400 -noout -in deploy/tls/certs/tls.crt >/dev/null 2>&1; then
@@ -98,11 +119,24 @@ dc() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" "$@"; }
 log "building images (first run takes several minutes; later runs use the build cache)"
 dc build >&2 || die "image build failed"
 
+# D-P6-9: the emulator first, then the audit topic, so the apps' outbox relays never publish to a missing topic
+log "starting the Pub/Sub emulator and creating topic audit.event.v1"
+dc up -d --wait --wait-timeout 300 pubsub >&2 || die "the Pub/Sub emulator did not become healthy"
+PUBSUB_URL="http://127.0.0.1:$ONE_URL_PUBSUB_PORT/v1/projects/$ONE_URL_PUBSUB_PROJECT_ID/topics/audit.event.v1"
+code=""
+for _ in $(seq 1 30); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' -d '{}' "$PUBSUB_URL" || true)"
+  # 200 created, 409 already exists
+  if [ "$code" = "200" ] || [ "$code" = "409" ]; then break; fi
+  sleep 2
+done
+[ "$code" = "200" ] || [ "$code" = "409" ] || die "creating topic audit.event.v1 on the emulator answered $code"
+
 log "starting the stack and waiting for every service to be healthy"
 if ! dc up -d --wait --wait-timeout 1500 >&2; then
   log "the stack did not become healthy; service states and recent logs follow"
   dc ps -a >&2 || true
-  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api entity-registry-api read-side-api platform-web one-url-tls; do
+  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api entity-registry-api read-side-api pubsub iqw knowledge-api knowledge-worker knowledge-web platform-web one-url-tls; do
     echo "----- $s -----" >&2
     dc logs --no-color --tail 40 "$s" >&2 || true
   done
@@ -120,9 +154,9 @@ if ! dc up -d --wait --wait-timeout 1500 >&2; then
 fi
 
 # ---- the journey officer -------------------------------------------------------------------------------------------
-log "creating platform user $ONE_URL_USER with roles for dopams, forensic, social-media, kavach, entity-registry, read-models and a state posting"
-dc exec -T -e ONE_URL_USER -e ONE_URL_PASSWORD platform-api node /app/one-url-seed-user.cjs >&2 \
-  || die "seeding the platform user failed"
+log "creating platform user $ONE_URL_USER (roles for every audience, state posting) and $ONE_URL_STATION_USER (iqw and knowledge, station posting)"
+dc exec -T -e ONE_URL_USER -e ONE_URL_PASSWORD -e ONE_URL_STATION_USER platform-api node /app/one-url-seed-user.cjs >&2 \
+  || die "seeding the platform users failed"
 
 # The officer's actor row in each api-core domain (dopams, forensic, social_media), as ADR-006 Phase 1 left every real
 # officer: the domains match the token's preferred_username to user_account.username (D-P1-8) and keep their own UUID
@@ -134,6 +168,14 @@ for db in dopams forensic social_media; do
     || die "creating the $db actor for $ONE_URL_USER failed"
 done
 
+# ---- D-P6-9: IQW cases and Knowledge documents at the station, its district, another district and the state ------
+log "seeding IQW stations and cases"
+dc exec -T -e PYTHONPATH=/app iqw python /opt/one-url/one-url-seed-iqw.py >&2 || die "seeding IQW failed"
+log "seeding Knowledge reference and case documents and the two users' profiles"
+dc exec -T postgres psql -U postgres -d knowledge -X -q -v ON_ERROR_STOP=1 \
+  -v state_user="$ONE_URL_USER" -v station_user="$ONE_URL_STATION_USER" < deploy/docker-compose/one-url-seed-knowledge.sql >&2 \
+  || die "seeding Knowledge failed"
+
 # ---- the edge answers on the TLS origin ----------------------------------------------------------------------------
 ok=""
 for _ in $(seq 1 60); do
@@ -142,13 +184,18 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 [ -n "$ok" ] || die "edge $ONE_URL_EDGE_ORIGIN did not answer /api/v1/platform/health"
-for m in dopams forensic social kavach; do
+for m in dopams forensic social kavach iqw knowledge; do
   code="$(curl -sk -o /dev/null -w '%{http_code}' "$ONE_URL_EDGE_ORIGIN/$m/")"
   [ "$code" = "200" ] || die "edge mount /$m/ answered $code"
 done
 # D-P5-5: the edge's registry and read-side routes are live (no token -> 401 from the service), and the host ports answer
 for a in entity-registry read-models; do
   code="$(curl -sk -o /dev/null -w '%{http_code}' "$ONE_URL_EDGE_ORIGIN/api/$a/v1/candidates")"
+  [ "$code" = "401" ] || die "edge route /api/$a/ answered $code without a token (want 401)"
+done
+# D-P6-2: the external apps' API routes are live (no token -> the edge's 401)
+for a in iqw knowledge; do
+  code="$(curl -sk -o /dev/null -w '%{http_code}' "$ONE_URL_EDGE_ORIGIN/api/$a/v1/health")"
   [ "$code" = "401" ] || die "edge route /api/$a/ answered $code without a token (want 401)"
 done
 for p in "$ONE_URL_ENTITY_REGISTRY_PORT" "$ONE_URL_READ_MODELS_PORT"; do
@@ -159,5 +206,8 @@ log "stack healthy"
 # D-P5-6: the registry and read-side host ports; D-P4-6: the broker's loopback listener; the edge origin last
 echo "ENTITY_REGISTRY_URL=http://127.0.0.1:$ONE_URL_ENTITY_REGISTRY_PORT"
 echo "READ_MODELS_URL=http://127.0.0.1:$ONE_URL_READ_MODELS_PORT"
+# D-P6-9: the Pub/Sub emulator the apps publish audit.event.v1 to
+echo "PUBSUB_EMULATOR_HOST=127.0.0.1:$ONE_URL_PUBSUB_PORT"
+echo "PUBSUB_PROJECT_ID=$ONE_URL_PUBSUB_PROJECT_ID"
 echo "KAFKA_BROKERS=127.0.0.1:$ONE_URL_KAFKA_PORT"
 echo "EDGE_URL=$ONE_URL_EDGE_ORIGIN"
