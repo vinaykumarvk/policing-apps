@@ -81,3 +81,43 @@ licences on the TG-LICENCE allow-list (Apache-2.0, MIT, BSD).
    `kit_read_side`.
 
 The work of P7-01 (9310db6) is unchanged. p7-01.sh is re-run by the operator.
+
+## B-P7-04-1 (2026-12-14): the pinned collector image does not start on this Docker engine
+
+**Phase:** P7-04. **Oracle:** `bash docs/spec/pipeline-adr006-p7/checks/p7-04.sh`. Not run to the end, because it
+needs the same image for "collector config validates" and for the `otel-collector` stack service.
+
+### Evidence
+
+`bash docs/spec/pipeline-adr006-p7/checks/tools.sh otelcol config.local.yaml` (twice, 2026-12-14). The first run
+pulled `otel/opentelemetry-collector-contrib:0.116.0` (digest
+`sha256:70217a89d27c678ead44f196d80aa8c2717cb68d0301dbdc40331dbec0a3e605`). Both runs printed
+
+    exec /otelcol-contrib: no such file or directory
+
+and exited 255 before reading any config. The host is `arm64` (`uname -m`). The Docker disk had 31 GB free
+(`tools.sh disk`). The image's own entrypoint binary is missing or unusable in the container. Likely causes are an
+incomplete or corrupted layer in the local image store, or a platform mismatch. This session cannot inspect, remove
+or re-pull an image: G-P7-003 forbids running docker directly, and `docker image inspect` was denied.
+
+### Work in the working tree (not committed; P7-04 is not done)
+
+- `deploy/otel-collector/config.local.yaml`: OTLP gRPC 4317 + HTTP 4318 receivers, `memory_limiter` + `batch`, and
+  the `otlp` exporter to `${env:JAEGER_OTLP_ENDPOINT}`.
+- `deploy/otel-collector/config.cloud.yaml`: the same receivers, with the `googlecloud` exporter (project
+  `${env:GOOGLE_CLOUD_PROJECT}`).
+- `deploy/docker-compose/one-url.yml`: services `jaeger` (`jaegertracing/all-in-one:1.62.0`, query on 127.0.0.1:
+  `ONE_URL_JAEGER_PORT`) and `otel-collector` (pinned image, `config.local.yaml`, 4318 on 127.0.0.1:
+  `ONE_URL_OTLP_HTTP_PORT`). The 8 Node APIs get `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` and their
+  `OTEL_SERVICE_NAME`, and `platform-web` gets `EDGE_OTLP_GRPC_ENDPOINT=otel-collector:4317`. The oracle's
+  compose-wiring script passes on its own: "ok 8 APIs".
+- `deploy/docker-compose/one-url-up.sh`: picks both ports per run and waits for Jaeger `/api/services` and the
+  collector's `/v1/traces`. It prints `JAEGER_URL=` and `OTLP_HTTP_URL=` before `KAFKA_BROKERS=`, so `EDGE_URL` stays
+  the last line.
+
+### Operator action needed
+
+Make the pinned image runnable on this engine (for example `docker rmi otel/opentelemetry-collector-contrib:0.116.0`
+and pull it again, or check Docker Desktop's image store and platform settings). Confirm with
+`bash docs/spec/pipeline-adr006-p7/checks/tools.sh otelcol config.local.yaml`, then resume P7-04. The stack loop and
+the trace probe have not run yet.
