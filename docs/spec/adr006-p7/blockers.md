@@ -1,0 +1,70 @@
+# ADR-006 Phase 7 blockers
+
+## B-P7-01-1 (2026-12-14): P7-01 oracle RED only on pre-existing suite failures outside the phase's files
+
+**Phase:** P7-01. **Oracle:** `bash docs/spec/pipeline-adr006-p7/checks/p7-01.sh` exits 1.
+
+### What is green (the P7-01 deliverable)
+
+From the oracle run of 2026-12-14:
+
+- Static wiring: `register.ts`, the api-core `@opentelemetry/*` deps and exports, the `trace_id` log fields, the
+  X-Correlation-Id handling, test coverage, all 8 `Dockerfile.*-api` CMDs (`--import …/telemetry/register.js`), and
+  kavach-analytics (`opentelemetry-instrumentation-fastapi`, `FastAPIInstrumentor`, the X-Correlation-Id echo).
+- api-core build, typecheck and full suite. The baseline is current, with CF-TRACE pass for all 9 in-repo services.
+- These API suites pass: platform-api, case-fir-api, entity-registry-api, read-side-api.
+- `telemetry probe (export): 12 ok` and `telemetry probe (no exporter): runs, nothing breaks`.
+- The read-side-api image under the kit: `CF-TOKEN, CF-TRACE: 16 ok, 0 FAIL`. The image without an exporter answers
+  /health and echoes X-Correlation-Id.
+
+### RED 1: apps/kavach-api, 6 tests (pre-existing, caused by 1ddc2e4)
+
+Failing tests:
+
+- `trust-proxy.test.ts`: "two real clients via the proxy have separate buckets…".
+- `shared-auth-state.test.ts`: "the global limiter (one bucket per IP across routes)…".
+- `recommendations.test.ts`: 4 tests, each hit by HTTP 429 (`expected [429,'ERROR'] to deeply equal [400,'VALIDATION_ERROR']`).
+
+Cause: commit 1ddc2e4 (2026-12-12, "fix(api-core): rate limits per verified user") changed `rateLimitKey` in
+`packages/api-core/src/app-builder.ts` to `user:<id>` for authenticated requests. These tests send every request with
+one user's cookie and still expect per-IP buckets, or more than RATE_LIMIT_MAX requests per minute from one user.
+
+Evidence that P7-01 did not cause them: api-core was rebuilt from HEAD's sources (the P7-01 api-core changes removed),
+and the three kavach client files P7-01 touched were restored from HEAD. `vitest run trust-proxy shared-auth-state
+recommendations` then gives the same 6 failures, with the same names, as on the P7-01 tree.
+
+Fixing them means choosing between the per-user limiter (1ddc2e4) and the per-IP expectations (AM-P12-TRUSTPROXY,
+PPB-002). Both options sit outside P7-01's files: rewriting kavach tests (G-P7-004 risk), or changing api-core
+rate-limit behaviour (G-P7-006).
+
+### RED 2: dopams-api / forensic-api / social-media-api migrate + `legacy-gate` tests (oracle assumption vs code)
+
+The output reads `[MIGRATE] FAILED grants.sql (always-apply): domain runtime section applied to unexpected database
+suite_dopams`, and the same for `suite_forensic` and `suite_social_media`. The follow-on failure is `role
+"dopams_runtime" does not exist` (and `forensic_runtime`, `sm_runtime`) in `legacy-gate.test.ts`.
+
+Cause: `apps/{dopams,forensic,social-media}-api/migrations-grants/grants.sql:33-36` maps `current_database()` to a
+role prefix only for the database names `dopams`, `forensic` and `social_media`, and raises otherwise.
+`checks/_lib.sh` `api_green` creates `suite_${a//-/_}` (e.g. `suite_dopams`). P7-01 touched no migration or grants
+file.
+
+Fixing it needs either an oracle amendment (operator: database names the grants accept, or a role-prefix override) or
+a change to the existing grants files. Both are outside this session's remit.
+
+### Operator decisions needed
+
+1. kavach rate-limit tests vs the 1ddc2e4 per-user limiter: which behaviour is intended?
+2. The `api_green` database names vs `grants.sql`: amend the oracle or the grants?
+
+Then re-run `p7-01.sh`.
+
+### Also noted
+
+The kavach-analytics `requirements.lock` entries for the OTel closure (`opentelemetry-*` 1.46.1 / 0.67b1, `protobuf`
+7.37.0, `requests` 2.34.2, `urllib3` 2.8.0, `charset-normalizer` 3.5.3, `wrapt` 2.5.2, `asgiref` 3.13.0,
+`googleapis-common-protos` 1.76.0) were resolved from the PyPI JSON API, with every file hash, because `uv` and the
+`.venv-analytics` Python were not approved in this session.
+
+Neither the lock nor `services/analytics/tests/test_telemetry.py` has been run through uv or pytest. Run
+`uv pip compile …` (pyproject header) and `pytest -q` in services/analytics to confirm. All the new packages carry
+licences on the TG-LICENCE allow-list (Apache-2.0, MIT, BSD).

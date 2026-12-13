@@ -4,7 +4,7 @@ import Fastify from "fastify";
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app-builder";
-import { genRequestId, isValidRequestId, registerRequestIdEcho, requestIdOptions } from "../request-id";
+import { correlateNodeRequest, genRequestId, isValidRequestId, registerRequestIdEcho, requestIdOptions } from "../request-id";
 
 const VALID = "0123456789abcdef0123456789abcdef";
 const INVALID = ["short", "has space in it 123", "x".repeat(65), "<script>alert(1)</script>", "a;b=c-1234567", "abc_defgh1", ""];
@@ -111,6 +111,58 @@ describe("requestIdOptions + registerRequestIdEcho on a Fastify app", () => {
     await app.close();
     const logged = lines.map((l) => JSON.parse(l) as { reqId?: string });
     expect(logged.some((l) => l.reqId === VALID)).toBe(true);
+  });
+});
+
+describe("X-Correlation-Id (ADR-006 D-P7-1)", () => {
+  const CORR = "kitcorr-0123456789abcdef01234567";
+
+  it("genRequestId: X-Request-Id first, then a valid X-Correlation-Id, then a fresh id", () => {
+    expect(genRequestId({ headers: { "x-correlation-id": CORR } })).toBe(CORR);
+    expect(genRequestId({ headers: { "x-request-id": VALID, "x-correlation-id": CORR } })).toBe(VALID);
+    expect(genRequestId({ headers: { "x-request-id": "bad id", "x-correlation-id": CORR } })).toBe(CORR);
+    for (const bad of INVALID) {
+      const id = genRequestId({ headers: { "x-correlation-id": bad } });
+      expect(id, bad).not.toBe(bad);
+      expect(id, bad).toMatch(ID_SHAPE);
+    }
+  });
+
+  it("a valid inbound X-Correlation-Id becomes request.id; replies echo X-Correlation-Id and X-Request-Id", async () => {
+    const app = bareApp();
+    const r = await app.inject({ method: "GET", url: "/id", headers: { "x-correlation-id": CORR } });
+    expect(r.json().id).toBe(CORR);
+    expect(r.headers["x-correlation-id"]).toBe(CORR);
+    expect(r.headers["x-request-id"]).toBe(CORR);
+    await app.close();
+  });
+
+  it("404, 500 and generated ids echo X-Correlation-Id = X-Request-Id", async () => {
+    const app = bareApp();
+    for (const [url, status] of [["/nope", 404], ["/boom", 500], ["/id", 200]] as const) {
+      const r = await app.inject({ method: "GET", url });
+      expect(r.statusCode).toBe(status);
+      expect(r.headers["x-correlation-id"]).toMatch(ID_SHAPE);
+      expect(r.headers["x-correlation-id"]).toBe(r.headers["x-request-id"]);
+    }
+    await app.close();
+  });
+
+  it("createApp echoes X-Correlation-Id on routes, /health and 404s", async () => {
+    const app = await createApp(base, false);
+    for (const url of ["/api/v1/id", "/health", "/api/v1/missing"]) {
+      const r = await app.inject({ method: "GET", url, headers: { "x-correlation-id": CORR } });
+      expect(r.headers["x-correlation-id"], url).toBe(CORR);
+      expect(r.headers["x-request-id"], url).toBe(CORR);
+    }
+    await app.close();
+  });
+
+  it("correlateNodeRequest applies the same contract on node:http (platform-api)", () => {
+    const set: Record<string, string> = {};
+    const res = { setHeader: (k: string, v: string) => { set[k] = v; } } as any;
+    expect(correlateNodeRequest({ headers: { "x-correlation-id": CORR } }, res)).toBe(CORR);
+    expect(set).toEqual({ "X-Request-Id": CORR, "X-Correlation-Id": CORR });
   });
 });
 

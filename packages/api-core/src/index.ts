@@ -12,15 +12,26 @@ export type {
 // Errors
 export { sendError, sendApiError, send400, send401, send403, send404, validateFilePath } from "./errors";
 
-// ADR-006 D-P2-7: correlation id (edge X-Request-Id adopted and echoed)
+// ADR-006 D-P2-7 / D-P7-1: correlation id (edge X-Request-Id or X-Correlation-Id adopted; both echoed)
 export {
   requestIdOptions,
   registerRequestIdEcho,
+  correlateNodeRequest,
   genRequestId,
   isValidRequestId,
   REQUEST_ID_HEADER,
+  CORRELATION_ID_REQUEST_HEADER,
   REQUEST_ID_PATTERN,
 } from "./request-id";
+// ADR-006 D-P7-1: telemetry helpers (the SDK itself starts in the telemetry/register preload)
+export {
+  tracedFetch,
+  currentTraceparent,
+  telemetryLogFields,
+  annotateServerSpan,
+  CORRELATION_ID_ATTRIBUTE,
+} from "./telemetry/context";
+export type { TracedFetchOptions } from "./telemetry/context";
 
 // Logging
 export { logInfo, logWarn, logError } from "./logging/logger";

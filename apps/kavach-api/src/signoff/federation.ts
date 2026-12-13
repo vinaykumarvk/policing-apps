@@ -8,6 +8,7 @@ import type { Pool } from "pg";
 import { decodeCursor, get, isSignableBy, list, type AiOutput, type VerifiedPrincipal } from "@puda/ai-signoff";
 import { DelegationUnavailable, type DelegationClient, type DelegationSession, type TargetApp } from "./delegation-client";
 import type { SourceApp } from "./queue-cursor";
+import { getLogContext, tracedFetch } from "@puda/api-core";
 
 export const FEDERATION_TIMEOUT_MS = 4000;
 export const COUNT_BUDGET_MS = 1500;
@@ -67,7 +68,8 @@ function isOutputLike(x: unknown): x is AiOutput {
 }
 
 export function createFederation(deps: FederationDeps) {
-  const doFetch = deps.fetch ?? fetch;
+  // ADR-006 D-P7-1: tracedFetch (traceparent + X-Correlation-Id = the kavach request id)
+  const doFetch = deps.fetch ?? ((input: Parameters<typeof fetch>[0], init?: RequestInit) => tracedFetch(input, init, { correlationId: getLogContext()?.requestId }));
   const now = deps.now ?? (() => Date.now());
   const countCache = new Map<string, { at: number; value: CountResult }>();
 

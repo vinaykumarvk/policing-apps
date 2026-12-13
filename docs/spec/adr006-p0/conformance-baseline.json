@@ -43,7 +43,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/case-fir-api/src/app.ts:7",
-            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/app-builder.ts:227",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -72,8 +72,14 @@
           "reason": "No import of the @policing-platform/authz platform-token verifier."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/case-fir-api/src/app.ts:7",
+            "apps/case-fir-api/src/audit.ts:23",
+            "apps/case-fir-api/src/entity-observations.ts:49",
+            "apps/case-fir-api/src/fir-events.ts:47",
+            "packages/api-core/src/app-builder.ts:103"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -86,7 +92,7 @@
         "CF-NO-LOCAL-LOGIN": "unknown",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "fail",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "case-fir"
     },
@@ -106,7 +112,7 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/dopams-api/src/app.ts:270",
+            "apps/dopams-api/src/app.ts:272",
             "apps/dopams-api/src/app.ts:58",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -148,8 +154,14 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/dopams-api/src/app.ts:95",
+            "apps/dopams-api/src/app.ts:96",
+            "apps/dopams-api/src/events/audit-events.ts:31",
+            "apps/dopams-api/src/events/entity-observations.ts:119",
+            "apps/dopams-api/src/middleware/platform-auth.ts:53"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -162,7 +174,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "dopams"
     },
@@ -183,7 +195,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/entity-registry-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/app-builder.ts:227",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -218,8 +230,14 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/entity-registry-api/src/app.ts:8",
+            "apps/entity-registry-api/src/consumer.ts:46",
+            "apps/entity-registry-api/src/events.ts:29",
+            "apps/entity-registry-api/src/registry.ts:328",
+            "apps/entity-registry-api/src/routes.ts:93"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -232,7 +250,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "entity-registry"
     },
@@ -252,7 +270,7 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/forensic-api/src/app.ts:241",
+            "apps/forensic-api/src/app.ts:243",
             "apps/forensic-api/src/app.ts:41",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -294,8 +312,14 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/forensic-api/src/app.ts:87",
+            "apps/forensic-api/src/app.ts:88",
+            "apps/forensic-api/src/middleware/platform-auth.ts:49",
+            "apps/forensic-api/src/routes/dopams-sync.routes.ts:138",
+            "apps/forensic-api/src/services/audit-events.ts:6"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -308,7 +332,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "forensic"
     },
@@ -328,8 +352,8 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/platform-api/src/routes/platform.routes.ts:79",
-            "apps/platform-api/src/routes/platform.routes.ts:80"
+            "apps/platform-api/src/routes/platform.routes.ts:81",
+            "apps/platform-api/src/routes/platform.routes.ts:82"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
         },
@@ -360,8 +384,14 @@
           "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/platform-api/src/auth/admin-routes.ts:62",
+            "apps/platform-api/src/auth/delegation-routes.ts:171",
+            "apps/platform-api/src/auth/launch-routes.ts:225",
+            "apps/platform-api/src/auth/pg-evidence-store.ts:18",
+            "apps/platform-api/src/events/audit-events.ts:5"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -374,7 +404,7 @@
         "CF-NO-LOCAL-LOGIN": "n/a",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "identity-postings"
     },
@@ -446,7 +476,7 @@
             "apps/kavach-api/src/app.ts:6",
             "apps/kavach-api/src/worker/health-server.ts:32",
             "apps/kavach-api/src/worker/health-server.ts:33",
-            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/app-builder.ts:227",
             "packages/api-core/src/routes/health-routes.ts:32"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
@@ -489,8 +519,14 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/kavach-api/src/analytics/client.ts:13",
+            "apps/kavach-api/src/app.ts:6",
+            "apps/kavach-api/src/events/audit-events.ts:67",
+            "apps/kavach-api/src/signoff/delegation-client.ts:54",
+            "apps/kavach-api/src/signoff/federation.ts:71"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -503,7 +539,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "kavach"
     },
@@ -573,7 +609,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/read-side-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/app-builder.ts:227",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -608,8 +644,13 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "apps/read-side-api/src/events.ts:40",
+            "apps/read-side-api/src/routes.ts:68",
+            "packages/api-core/src/app-builder.ts:103"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -622,7 +663,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "read-models"
     },
@@ -643,7 +684,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/read-side-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:210",
+            "packages/api-core/src/app-builder.ts:227",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -678,8 +719,13 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/read-side-api/src/app.ts:8",
+            "apps/read-side-api/src/events.ts:40",
+            "apps/read-side-api/src/routes.ts:68",
+            "packages/api-core/src/app-builder.ts:103"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -692,7 +738,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "pass",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "search"
     },
@@ -712,7 +758,7 @@
         },
         "CF-HEALTH": {
           "evidence": [
-            "apps/social-media-api/src/app.ts:236",
+            "apps/social-media-api/src/app.ts:238",
             "apps/social-media-api/src/app.ts:51",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
@@ -754,8 +800,14 @@
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
         "CF-TRACE": {
-          "evidence": [],
-          "reason": "No W3C traceparent or OpenTelemetry handling in the service or its chassis."
+          "evidence": [
+            "apps/social-media-api/src/app.ts:83",
+            "apps/social-media-api/src/app.ts:84",
+            "apps/social-media-api/src/events/audit-events.ts:5",
+            "apps/social-media-api/src/events/entity-observations.ts:66",
+            "apps/social-media-api/src/middleware/platform-auth.ts:49"
+          ],
+          "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
       },
       "kind": "in-repo",
@@ -768,7 +820,7 @@
         "CF-NO-LOCAL-LOGIN": "pass",
         "CF-SCOPE": "fail",
         "CF-TOKEN": "pass",
-        "CF-TRACE": "fail"
+        "CF-TRACE": "pass"
       },
       "service_id": "social-media"
     }
@@ -824,10 +876,10 @@
       "unknown": 2
     },
     "CF-TRACE": {
-      "fail": 9,
+      "fail": 0,
       "hard_gate_phase": 7,
       "n/a": 0,
-      "pass": 0,
+      "pass": 9,
       "unknown": 2
     }
   }

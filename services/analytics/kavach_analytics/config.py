@@ -17,6 +17,16 @@ import os
 import sys
 from dataclasses import dataclass
 
+from opentelemetry import trace as otel_trace
+
+
+def log_fields() -> dict[str, str]:
+    """ADR-006 D-P7-1: trace_id / span_id of the active span for log lines ({} outside a span)."""
+    ctx = otel_trace.get_current_span().get_span_context()
+    if not ctx.is_valid:
+        return {}
+    return {"trace_id": format(ctx.trace_id, "032x"), "span_id": format(ctx.span_id, "016x")}
+
 DEFAULT_ARTIFACT_DIR = "/var/lib/kavach/artifacts"
 MIN_TOKEN_LEN = 32
 
@@ -89,6 +99,7 @@ class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         out = {"level": record.levelname.lower(), "logger": record.name, "message": record.getMessage(),
                "time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S")}
+        out.update(log_fields())  # ADR-006 D-P7-1: trace_id / span_id of the active span
         for k, v in record.__dict__.items():
             if k not in _STD and not k.startswith("_"):
                 out[k] = v

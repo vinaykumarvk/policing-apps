@@ -5,6 +5,7 @@
 // officer × audience × subject jti until 30 s before exp. Any failure → DelegationUnavailable (logged with the platform
 // error code; never a token or the secret). Tokens leave this process only as `Authorization: Bearer` to the owning app.
 import { decodeJwt } from "jose";
+import { getLogContext, tracedFetch } from "@puda/api-core";
 
 export type TargetApp = "dopams" | "forensic" | "social-media";
 
@@ -50,7 +51,8 @@ export function createDelegationClient(
   opts: { now?: () => number; fetch?: typeof fetch; timeoutMs?: number } = {},
 ): DelegationClient {
   const now = opts.now ?? (() => Date.now());
-  const doFetch = opts.fetch ?? fetch;
+  // ADR-006 D-P7-1: tracedFetch (traceparent + X-Correlation-Id = the kavach request id)
+  const doFetch = opts.fetch ?? ((input: Parameters<typeof fetch>[0], init?: RequestInit) => tracedFetch(input, init, { correlationId: getLogContext()?.requestId }));
   const cache = new Map<string, { token: string; expMs: number }>();
   let mints = 0;
 

@@ -99,7 +99,10 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
       ? rawAllowedOrigins.split(",").map((o) => o.trim()).filter(Boolean)
       : isTestRuntime ? true : [];
 
-  // ADR-006 D-P2-7: request.id from a valid inbound X-Request-Id (else generated), echoed on every reply.
+  // ADR-006 D-P2-7 / D-P7-1: request.id from a valid inbound X-Request-Id or X-Correlation-Id (else generated); every
+  // reply echoes both. The W3C traceparent is continued by the telemetry preload (telemetry/register.ts, the
+  // "@opentelemetry/sdk-node" SDK): each request is a SERVER span with correlation_id = request.id, and request log lines
+  // carry trace_id / span_id (pino instrumentation; logInfo/logWarn/logError through telemetryLogFields).
   const app = Fastify({ logger, bodyLimit: 10_485_760, ...requestIdOptions, ...(fastifyOptions ?? {}) } as FastifyServerOptions);
   registerRequestIdEcho(app);
 

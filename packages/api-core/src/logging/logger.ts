@@ -1,5 +1,6 @@
 import { getLogContext } from "./log-context";
 import { redactValue } from "./redact";
+import { telemetryLogFields } from "../telemetry/context";
 
 type LogLevel = "info" | "warn" | "error";
 type LogFields = Record<string, unknown>;
@@ -11,6 +12,8 @@ function write(level: LogLevel, message: string, fields?: LogFields): void {
     level,
     message,
     requestId: context?.requestId ?? null,
+    // ADR-006 D-P7-1: trace_id / span_id of the active span (absent outside a span)
+    ...telemetryLogFields(),
     ...(fields ? (redactValue(fields) as LogFields) : {}),
   };
   const line = JSON.stringify(payload);

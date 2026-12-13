@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import anomaly, evaluation_runs, hotspots, recommend, risk, trends
+from . import anomaly, evaluation_runs, hotspots, recommend, risk, telemetry, trends
 from .common.heads import TOP_HEADS
 from .common.registry import NoApprovedModel
 from .config import ConfigError, Settings, fatal, load_settings, setup_logging
@@ -172,6 +172,9 @@ def create_app(settings: Settings | None = None, start_scheduler: bool | None = 
         if request.url.path != "/health" and not _authenticated(request):
             return _envelope(401, "AUTHENTICATION_REQUIRED", "service authentication required")
         return await call_next(request)
+
+    # ADR-006 D-P7-1: OpenTelemetry (FastAPIInstrumentor) and the X-Correlation-Id echo, outside service_auth
+    telemetry.instrument(app)
 
     def require_service(request: Request) -> None:
         if not _authenticated(request):  # defence in depth (the middleware already refused)

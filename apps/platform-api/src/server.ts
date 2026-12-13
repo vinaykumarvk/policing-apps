@@ -13,6 +13,7 @@ import { createPgSessionStore } from "./auth/session-store";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 import { disabledRelay, startOutboxRelay, type PlatformRelay } from "./events/event-relay";
 import { handleOutboxSweep } from "./events/outbox-sweep";
+import { correlateNodeRequest } from "@puda/api-core";
 
 const port = Number(process.env.PORT ?? 8080);
 const fixedNow = process.env.PLATFORM_FIXED_NOW
@@ -90,6 +91,10 @@ const app = createPlatformApp({
 });
 
 const server = createServer(async (req, res) => {
+  // ADR-006 D-P7-1: request.id from a valid X-Request-Id or X-Correlation-Id (else generated), echoed on every reply as
+  // both headers and set as correlation_id on this request's SERVER span. The W3C traceparent is continued by the
+  // api-core telemetry preload (CMD --import dist/packages/api-core/src/telemetry/register.js).
+  correlateNodeRequest(req, res);
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {

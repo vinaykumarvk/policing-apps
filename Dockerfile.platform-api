@@ -79,4 +79,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:${PORT:-8080}/health || exit 1
 
-CMD ["sh", "-c", "node dist/packages/api-core/src/migrations/cli.js dist/apps/platform-api/src/migration-manifest.js && exec node dist/apps/platform-api/src/server.js"]
+CMD ["sh", "-c", "node dist/packages/api-core/src/migrations/cli.js dist/apps/platform-api/src/migration-manifest.js && exec node --import ./dist/packages/api-core/src/telemetry/register.js dist/apps/platform-api/src/server.js"]
