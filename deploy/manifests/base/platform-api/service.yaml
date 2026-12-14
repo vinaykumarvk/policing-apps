@@ -1,0 +1,43 @@
+# platform-api: the one Knative Service description (ADR-006 D-P7-6; p7-contract.md section 6). Environment-neutral settings
+# only; overlays/cloudrun and overlays/onprem add the per-environment env, annotations and secret references.
+# The image is the placeholder "platform-api", replaced by scripts/render-manifests.mjs --image (kustomize images).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: platform-api
+  labels:
+    app.kubernetes.io/name: platform-api
+    app.kubernetes.io/part-of: policing-platform
+spec:
+  template:
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: platform-api
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: PLATFORM_PROJECTION_TTL_SECONDS
+              value: "31536000"
+            - name: KAVACH_SERVICE_CLIENT_ID
+              value: kavach-api
+            - name: PLATFORM_MFA_MODE
+              value: otp
+            - name: PLATFORM_OTP_USERS
+              value: dopams.operator,forensic.analyst,intel.analyst,io.officer
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+            periodSeconds: 10
+            failureThreshold: 3

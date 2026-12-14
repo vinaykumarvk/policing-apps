@@ -1,0 +1,23 @@
+# Cloud Run settings of kavach-api: ingress, service-level and revision scaling, Cloud SQL, egress, service account.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kavach-api
+  labels:
+    cloud.googleapis.com/location: asia-southeast1
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/maxScale: "100"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: "1"
+        autoscaling.knative.dev/minScale: "1"
+        run.googleapis.com/cloudsql-instances: policing-apps:asia-southeast1:policing-db-v2
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
+    spec:
+      serviceAccountName: kavach-run@policing-apps.iam.gserviceaccount.com

@@ -1,0 +1,206 @@
+# Cloud Run container settings of kavach-api: Cloud Run's default TCP startup probe instead of the base HTTP probes (the live
+# service has none; adding them is not part of P7), and the Cloud Run env: Secret Manager references (name = secret,
+# key = version) and project values. No secret value appears here.
+- op: remove
+  path: /spec/template/spec/containers/0/livenessProbe
+- op: remove
+  path: /spec/template/spec/containers/0/readinessProbe
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    failureThreshold: 1
+    periodSeconds: 240
+    tcpSocket:
+      port: 8080
+    timeoutSeconds: 240
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_ENDPOINT
+    value: https://storage.googleapis.com
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_BUCKET_IMAGES
+    value: policing-apps-kavach-images
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_BUCKET_DOCUMENTS
+    value: policing-apps-kavach-documents
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OBJECT_STORE_SSE
+    value: provider
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_URL
+    value: https://kavach-analytics-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: TILE_SERVER_URL
+    value: https://kavach-martin-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ALLOWED_ORIGINS
+    value: https://police-case-history.adssoftek.com
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_LOGIN_URL
+    value: https://police-case-history.adssoftek.com/
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_API_URL
+    value: https://platform-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_TOKEN_PUBLIC_KEYS
+    valueFrom:
+      secretKeyRef:
+        name: platform-token-public-keys
+        key: latest
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-database-url
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_QUERY_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-query-database-url
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: JWT_SECRET
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-jwt-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PII_ENCRYPTION_KEY
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-pii-encryption-key
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_SERVICE_TOKEN
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-analytics-service-token
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_SERVICE_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-service-client-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-objects-hmac-access
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-objects-hmac-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_API_KEY
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: gemini-api-key
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: pubsub
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PUBSUB_PROJECT_ID
+    value: policing-apps
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_OIDC_AUDIENCE
+    value: https://kavach-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_BASE_URL
+    value: https://cctns-simulator-ik2uvb7epq-as.a.run.app/cctns/v1
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_WORKER_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-worker-database-url
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: cctns-sim-client-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_OIDC_ALLOWED_EMAILS
+    value: pubsub-push-invoker@policing-apps.iam.gserviceaccount.com,outbox-scheduler@policing-apps.iam.gserviceaccount.com
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: https://otel-collector-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: kavach-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_AUTH
+    value: required
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_EMAILS
+    value: '{"pubsub-push":"pubsub-push-invoker@policing-apps.iam.gserviceaccount.com","cloud-scheduler":"outbox-scheduler@policing-apps.iam.gserviceaccount.com"}'
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_AUDIENCE
+    value: https://kavach-api-ik2uvb7epq-as.a.run.app

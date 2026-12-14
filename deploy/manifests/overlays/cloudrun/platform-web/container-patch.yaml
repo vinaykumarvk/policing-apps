@@ -1,0 +1,96 @@
+# Cloud Run container settings of platform-web: Cloud Run's default TCP startup probe instead of the base HTTP probes (the live
+# service has none; adding them is not part of P7), and the Cloud Run env: Secret Manager references (name = secret,
+# key = version) and project values. No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    failureThreshold: 1
+    periodSeconds: 240
+    tcpSocket:
+      port: 8080
+    timeoutSeconds: 240
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_API_HOST
+    value: platform-api-809677427844.asia-southeast1.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_UI_HOST
+    value: kavach-ui-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_API_HOST
+    value: kavach-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: DOPAMS_UI_HOST
+    value: dopams-ui-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: DOPAMS_API_HOST
+    value: dopams-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: FORENSIC_UI_HOST
+    value: forensic-ui-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: FORENSIC_API_HOST
+    value: forensic-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: SOCIAL_MEDIA_UI_HOST
+    value: social-media-ui-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: SOCIAL_MEDIA_API_HOST
+    value: social-media-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EDGE_CLIENT_IP_FROM
+    value: xff-last
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ENTITY_REGISTRY_API_HOST
+    value: entity-registry-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: READ_MODELS_API_HOST
+    value: read-side-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: IQW_UI_HOST
+    value: police-complaints-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: IQW_API_HOST
+    value: police-complaints-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KNOWLEDGE_UI_HOST
+    value: police-cases-kb-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KNOWLEDGE_API_HOST
+    value: police-cases-kb-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EDGE_TRACE_SAMPLE_RATIO
+    value: "0.1"

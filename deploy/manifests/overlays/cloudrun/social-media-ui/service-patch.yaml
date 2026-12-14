@@ -1,0 +1,18 @@
+# Cloud Run settings of social-media-ui: ingress, service-level and revision scaling, Cloud SQL, egress, service account.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: social-media-ui
+  labels:
+    cloud.googleapis.com/location: asia-southeast1
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/maxScale: "12"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: "5"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      serviceAccountName: 809677427844-compute@developer.gserviceaccount.com

@@ -1,0 +1,25 @@
+# dopams-ui: the one Knative Service description (ADR-006 D-P7-6; p7-contract.md section 6). Environment-neutral settings
+# only; overlays/cloudrun and overlays/onprem add the per-environment env, annotations and secret references.
+# The image is the placeholder "dopams-ui", replaced by scripts/render-manifests.mjs --image (kustomize images).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: dopams-ui
+  labels:
+    app.kubernetes.io/name: dopams-ui
+    app.kubernetes.io/part-of: policing-platform
+spec:
+  template:
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: dopams-ui
+          ports:
+            - name: http1
+              containerPort: 8080
+          env: []
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi

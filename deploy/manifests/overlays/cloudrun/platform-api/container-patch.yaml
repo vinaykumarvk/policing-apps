@@ -1,0 +1,123 @@
+# Cloud Run container settings of platform-api: Cloud Run's default TCP startup probe instead of the base HTTP probes (the live
+# service has none; adding them is not part of P7), and the Cloud Run env: Secret Manager references (name = secret,
+# key = version) and project values. No secret value appears here.
+- op: remove
+  path: /spec/template/spec/containers/0/livenessProbe
+- op: remove
+  path: /spec/template/spec/containers/0/readinessProbe
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    failureThreshold: 1
+    periodSeconds: 240
+    tcpSocket:
+      port: 8080
+    timeoutSeconds: 240
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: platform-database-url
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_SESSION_SECRET
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: platform-session-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: platform-admin-bootstrap-password
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_ADMIN_TOTP_SECRET
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: platform-admin-totp-secret
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_LAUNCH_TARGETS
+    value: '{"iqw":"https://police-complaints.adssoftek.com","knowledge":"https://puda-kbase.adssoftek.com"}'
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_TOKEN_SIGNING_KEY
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: platform-token-signing-key
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_SERVICE_CLIENT_SECRET_HASH
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-service-client-secret-hash
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_APP_ORIGINS
+    value: https://police-case-history.adssoftek.com
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: pubsub
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PUBSUB_PROJECT_ID
+    value: policing-apps
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_OIDC_AUDIENCE
+    value: https://platform-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_OIDC_ALLOWED_EMAILS
+    value: pubsub-push-invoker@policing-apps.iam.gserviceaccount.com,outbox-scheduler@policing-apps.iam.gserviceaccount.com
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_EDGE_MOUNTS
+    value: iqw,knowledge
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: https://otel-collector-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: platform-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_AUTH
+    value: required
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_EMAILS
+    value: '{"kavach-api":"kavach-run@policing-apps.iam.gserviceaccount.com","cloud-scheduler":"outbox-scheduler@policing-apps.iam.gserviceaccount.com"}'
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: INTERNAL_CALLER_AUDIENCE
+    value: https://platform-api-ik2uvb7epq-as.a.run.app

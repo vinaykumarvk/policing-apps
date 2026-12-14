@@ -1,0 +1,7 @@
+# case-fir-api is reachable only inside the cluster (the edge platform-web is the one public entry).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: case-fir-api
+  labels:
+    networking.knative.dev/visibility: cluster-local
