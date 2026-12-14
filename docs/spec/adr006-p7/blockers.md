@@ -235,3 +235,43 @@ ONE_URL_PASSWORD/ONE_URL_OTP and then seeds no officer. The oracle always sets t
 The cloudrun overlay of entity-registry-api keeps the base `command: node …/index.js`. That bypasses the image's
 `--import …/telemetry/register.js` preload, so on Cloud Run entity-registry-api would emit no spans. It mirrors the
 live snapshot, so changing it belongs to an intended-diff decision.
+
+## B-P7-08-1 (2026-12-14): the oracle's actionlint invocation is invalid, so p7-08.sh cannot go GREEN
+
+The oracle cannot go GREEN without editing it. `actionlint_repo` (docs/spec/pipeline-adr006-p7/checks/_lib.sh:160)
+runs the pinned `rhysd/actionlint:1.7.4` with `-color=never`. In 1.7.4 `-color` is a boolean flag (`-no-color` disables
+colour), so actionlint exits 2 before it reads any workflow. The same call backs `tools.sh actionlint` and the P7-09
+aggregate. Editing checks/ is operator-only (oracle.sha256), and the session may not run docker directly, so the
+workflows could not be linted another way. No host actionlint or shellcheck exists (`which actionlint shellcheck`: not found).
+
+### Evidence
+
+`bash docs/spec/pipeline-adr006-p7/checks/p7-08.sh` (2026-12-14), every line except actionlint is ok:
+- guards ok (oracle sha, catalogue, migrations, secret/WIF guard); generator file present; generator tests ok (9/9);
+  `generator --check` ok; `workflows check: 135 ok`;
+- package builds ok; platform-api typecheck + tests ok (green on the oracle's one retry, flaky first run);
+  dopams migrate, seed, typecheck, tests ok;
+- `RED actionlint`: `invalid boolean value "never" for -color: parse error` followed by the usage text;
+- image builds ok: Dockerfile.platform-api, Dockerfile.dopams-api.
+- `== RED — P7-08 not complete ==`
+
+### Work in the working tree (not committed; P7-08 is not done)
+
+- `.github/workflows/_service-ci.yml`, `_service-cd.yml` (reusable CI/CD, WIF only, asia-southeast1, promote behind
+  `environment: production`), `svc-<deployable>.yml` x15 (generated);
+- `scripts/gen-service-workflows.mjs` (+ `--check`) and `scripts/__tests__/gen-service-workflows.test.mjs`;
+- `.github/workflows/deploy-cloudrun.yml` deleted (staged `git rm`); `ci.yml`: policing-api-tests and the platform-web
+  build/test steps moved to the per-service workflows (their migrate-twice/seed-twice/DB-ready checks are kept in
+  `_service-ci.yml`).
+- The `.claude/skills/policing-deploy/SKILL.md` §3 edit was refused by the session (operator edit): replace the
+  deploy-cloudrun.yml decoy line with "deleted in P7-08; per-service svc-*.yml workflows stage a no-traffic tagged
+  revision and promote behind the production environment".
+- Not verified locally: the stage step's kustomize traffic patch (a `kubectl kustomize` dry run was refused by the
+  session's permissions). The workflows have never been linted, because actionlint never ran.
+
+### Operator action needed
+
+1. Oracle amendment (operator commit `adr006-p7 oracle amendment (operator): …`): in `_lib.sh:160` replace
+   `-color=never` with `-no-color` (or drop the flag), and refresh `oracle.sha256`.
+2. Re-run `bash docs/spec/pipeline-adr006-p7/checks/p7-08.sh`. If actionlint then reports findings in the new
+   workflows, resume the P7-08 session to fix them, then commit the P7-08 files.
