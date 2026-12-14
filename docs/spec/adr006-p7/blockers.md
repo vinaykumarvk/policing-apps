@@ -275,3 +275,27 @@ workflows could not be linted another way. No host actionlint or shellcheck exis
    `-color=never` with `-no-color` (or drop the flag), and refresh `oracle.sha256`.
 2. Re-run `bash docs/spec/pipeline-adr006-p7/checks/p7-08.sh`. If actionlint then reports findings in the new
    workflows, resume the P7-08 session to fix them, then commit the P7-08 files.
+
+### Resolution (operator, 2026-12-14)
+
+Oracle defect, confirmed: `rhysd/actionlint:1.7.4` takes `-no-color`, not `-color=never`. Oracle amendment: `actionlint_repo`
+now passes `-no-color`. The policing-deploy SKILL.md §3 line is an operator edit; it is made separately.
+
+## B-P7-08-2 (2026-12-14): the oracle amendment commit 0cd96a0 also deletes a workflow, so oracle_guard is RED
+
+After the amendment, actionlint is clean: `bash docs/spec/pipeline-adr006-p7/checks/tools.sh actionlint` exits 0 with
+no findings. `p7-08.sh` has exactly one RED:
+`RED  oracle.sha256 modified outside an operator amendment: 0cd96a036235dbc72f23e7b7ac121b0281dfcfb2`.
+
+Cause: `oracle_guard` (_lib.sh) accepts a commit that changes oracle.sha256 only when it touches nothing outside
+docs/spec/. `git show --stat 0cd96a0` lists `.github/workflows/deploy-cloudrun.yml | 91 -----`. The P7-08 session had
+left that deletion staged (`git rm`, see B-P7-08-1), and the amendment commit picked it up. A later commit cannot fix
+this; only a history rewrite of 0cd96a0 can. That is an operator commit, so the session does not rewrite it.
+
+### Operator action needed
+
+1. Split 0cd96a0 (branch adr006-p7-run, not pushed) so it touches only docs/spec/. One way: an interactive rebase that
+   stops at 0cd96a0; there, `git restore --source=HEAD~1 --staged --worktree .github/workflows/deploy-cloudrun.yml`,
+   then `git commit --amend --no-edit` and `git rebase --continue`.
+2. Delete `.github/workflows/deploy-cloudrun.yml` again in the working tree, unstaged, for the P7-08 commit.
+3. Re-run p7-08.sh. Every other line was ok in the run that showed this RED, including actionlint.

@@ -157,7 +157,7 @@ CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Gro
 otelcol_validate(){ local cfg="$1"; shift
   docker run --rm -v "$ROOT/deploy/otel-collector:/cfg:ro" "$@" "$COLLECTOR_IMAGE" validate --config "/cfg/$(basename "$cfg")"; }
 kubeconform_dir(){ docker run --rm -v "$1:/m:ro" "$KUBECONFORM_IMAGE" -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" /m; }
-actionlint_repo(){ docker run --rm -v "$ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color=never; }
+actionlint_repo(){ docker run --rm -v "$ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color; }
 
 # ---- conformance kit (P6) ----
 kit_install(){ [ -f "$KIT/package-lock.json" ] || { red "$KIT/package-lock.json missing"; return 1; }
