@@ -69,6 +69,10 @@ x-events: &events
   KAFKA_BROKERS: kafka:19092
   OUTBOX_RELAY_INTERVAL_MS: "2000"
 
+# D-P7-4: every Node API exports its spans over OTLP/HTTP to the stack's collector (each service adds its OTEL_SERVICE_NAME)
+x-otel: &otel
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+
 # D-P5-6: the per-run entity fingerprint key, for the three producers only (case-fir, dopams, social-media)
 x-fingerprint: &fingerprint
   ENTITY_FINGERPRINT_KEY: ${ONE_URL_ENTITY_FINGERPRINT_KEY:-}
@@ -149,7 +153,8 @@ services:
       # D-P6-2: the edge serves the external apps at /iqw/ and /knowledge/
       PLATFORM_EDGE_MOUNTS: iqw,knowledge
       PLATFORM_PROJECTION_TTL_SECONDS: "31536000"
-      <<: *events
+      OTEL_SERVICE_NAME: platform-api
+      <<: [*events, *otel]
     volumes:
       - ./one-url-seed-user.cjs:/app/one-url-seed-user.cjs:ro
     depends_on:
@@ -164,7 +169,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.dopams-api}
     image: policing-one-url/dopams-api:local
     environment:
-      <<: [*domain-api-env, *events, *fingerprint]
+      <<: [*domain-api-env, *events, *fingerprint, *otel]
+      OTEL_SERVICE_NAME: dopams-api
       DOPAMS_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/dopams
     depends_on:
       postgres: {condition: service_healthy}
@@ -178,7 +184,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.forensic-api}
     image: policing-one-url/forensic-api:local
     environment:
-      <<: [*domain-api-env, *events]
+      <<: [*domain-api-env, *events, *otel]
+      OTEL_SERVICE_NAME: forensic-api
       FORENSIC_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/forensic
     depends_on:
       postgres: {condition: service_healthy}
@@ -192,7 +199,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.social-media-api}
     image: policing-one-url/social-media-api:local
     environment:
-      <<: [*domain-api-env, *events, *fingerprint]
+      <<: [*domain-api-env, *events, *fingerprint, *otel]
+      OTEL_SERVICE_NAME: social-media-api
       SM_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/social_media
     depends_on:
       postgres: {condition: service_healthy}
@@ -206,7 +214,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.kavach-api}
     image: policing-one-url/kavach-api:local
     environment:
-      <<: [*domain-api-env, *events]
+      <<: [*domain-api-env, *events, *otel]
+      OTEL_SERVICE_NAME: kavach-api
       PORT: "8086"
       KAVACH_MODE: api
       KAVACH_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/kavach
@@ -317,7 +326,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.case-fir-api}
     image: policing-one-url/case-fir-api:local
     environment:
-      <<: [*events, *cctns-client, *fingerprint]
+      <<: [*events, *cctns-client, *fingerprint, *otel]
+      OTEL_SERVICE_NAME: case-fir-api
       NODE_ENV: development
       PORT: "8080"
       DATABASE_SSL: "false"
@@ -374,7 +384,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.entity-registry-api}
     image: policing-one-url/entity-registry-api:local
     environment:
-      <<: [*entity-svc-env, *events]
+      <<: [*entity-svc-env, *events, *otel]
+      OTEL_SERVICE_NAME: entity-registry-api
       ENTITY_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/entity_registry
     ports:
       - "127.0.0.1:${ONE_URL_ENTITY_REGISTRY_PORT:-18081}:8080"
@@ -389,7 +400,8 @@ services:
     build: {context: ../.., dockerfile: Dockerfile.read-side-api}
     image: policing-one-url/read-side-api:local
     environment:
-      <<: [*entity-svc-env, *events]
+      <<: [*entity-svc-env, *events, *otel]
+      OTEL_SERVICE_NAME: read-side-api
       READSIDE_DATABASE_URL: postgres://postgres:${ONE_URL_DB_PASSWORD:-}@postgres:5432/read_side
     ports:
       - "127.0.0.1:${ONE_URL_READ_MODELS_PORT:-18082}:8080"
@@ -501,6 +513,32 @@ services:
       <<: *ui-health
     networks: [one-url]
 
+  # ---- ADR-006 Phase 7 (D-P7-4): tracing -------------------------------------------------------------------------
+  # Jaeger all-in-one: the span store and UI. Its OTLP receivers are reached only inside the network (by the collector);
+  # the query UI/API publishes on a loopback port picked per run by one-url-up.sh (printed as JAEGER_URL).
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${ONE_URL_JAEGER_PORT:-16686}:16686"
+    networks: [one-url]
+
+  # The OpenTelemetry Collector (deploy/otel-collector/config.local.yaml): OTLP gRPC 4317 (the edge) and HTTP 4318 (the
+  # Node APIs) in, OTLP to Jaeger out. 4318 also publishes on a loopback port picked per run (printed as OTLP_HTTP_URL).
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.117.0
+    command: ["--config=/etc/otelcol-contrib/config.local.yaml"]
+    environment:
+      JAEGER_OTLP_ENDPOINT: jaeger:4317
+    volumes:
+      - ../otel-collector/config.local.yaml:/etc/otelcol-contrib/config.local.yaml:ro
+    ports:
+      - "127.0.0.1:${ONE_URL_OTLP_HTTP_PORT:-14318}:4318"
+    depends_on:
+      jaeger: {condition: service_started}
+    networks: [one-url]
+
   # The edge (D-P2-1/D-P2-2): the production platform-web image, rendered from env at start.
   platform-web:
     build: {context: ../.., dockerfile: Dockerfile.platform-web}
@@ -525,7 +563,10 @@ services:
       IQW_API_HOST: iqw:8080
       KNOWLEDGE_UI_HOST: knowledge-web:8080
       KNOWLEDGE_API_HOST: knowledge-api:8080
+      # D-P7-3/D-P7-4: the edge's /api/ spans go to the collector over OTLP/gRPC
+      EDGE_OTLP_GRPC_ENDPOINT: otel-collector:4317
     depends_on:
+      otel-collector: {condition: service_started}
       # nginx resolves every upstream name when it starts
       platform-api: {condition: service_healthy}
       dopams-api: {condition: service_healthy}

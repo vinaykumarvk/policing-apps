@@ -27,6 +27,10 @@
 # both the iqw and knowledge app roles, seeds IQW cases and Knowledge case documents at that station, at another station
 # of the same district, in another district and at the state level (plus Knowledge reference documents), and prints
 # PUBSUB_EMULATOR_HOST=127.0.0.1:<port> and PUBSUB_PROJECT_ID=<id> before KAFKA_BROKERS=... (EDGE_URL stays last).
+# ADR-006 Phase 7 (P7-04, D-P7-4): also starts jaeger (all-in-one) and otel-collector (deploy/otel-collector/
+# config.local.yaml); every Node API exports OTLP/HTTP to the collector and the edge exports OTLP/gRPC. Prints
+# JAEGER_URL=http://127.0.0.1:<port> (Jaeger query) and OTLP_HTTP_URL=http://127.0.0.1:<port> (the collector's 4318)
+# before KAFKA_BROKERS=... (EDGE_URL stays last).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
@@ -106,6 +110,16 @@ while [ "$ONE_URL_PUBSUB_PORT" = "$ONE_URL_ENTITY_REGISTRY_PORT" ] || [ "$ONE_UR
    || [ "$ONE_URL_PUBSUB_PORT" = "$ONE_URL_KAFKA_PORT" ]; do ONE_URL_PUBSUB_PORT="$(free_port)"; done
 export ONE_URL_PUBSUB_PORT ONE_URL_PUBSUB_PROJECT_ID="one-url-local"
 
+# ---- ADR-006 Phase 7 (P7-04, D-P7-4): Jaeger query and the collector's OTLP/HTTP receiver on loopback ports --------
+taken() { local p="$1" q; shift; for q in "$@"; do [ "$p" = "$q" ] && return 0; done; return 1; }
+ONE_URL_JAEGER_PORT="$(free_port)" || die "could not pick a free port for Jaeger"
+while taken "$ONE_URL_JAEGER_PORT" "$ONE_URL_ENTITY_REGISTRY_PORT" "$ONE_URL_READ_MODELS_PORT" "$ONE_URL_KAFKA_PORT" "$ONE_URL_PUBSUB_PORT"; do
+  ONE_URL_JAEGER_PORT="$(free_port)"; done
+ONE_URL_OTLP_HTTP_PORT="$(free_port)" || die "could not pick a free port for the collector's OTLP/HTTP receiver"
+while taken "$ONE_URL_OTLP_HTTP_PORT" "$ONE_URL_ENTITY_REGISTRY_PORT" "$ONE_URL_READ_MODELS_PORT" "$ONE_URL_KAFKA_PORT" "$ONE_URL_PUBSUB_PORT" "$ONE_URL_JAEGER_PORT"; do
+  ONE_URL_OTLP_HTTP_PORT="$(free_port)"; done
+export ONE_URL_JAEGER_PORT ONE_URL_OTLP_HTTP_PORT
+
 # ---- TLS certificate (git-ignored deploy/tls/certs, SAN localhost) --------------------------------------------------
 if [ ! -s deploy/tls/certs/tls.crt ] || [ ! -s deploy/tls/certs/tls.key ] \
    || ! openssl x509 -checkend 86400 -noout -in deploy/tls/certs/tls.crt >/dev/null 2>&1; then
@@ -117,7 +131,22 @@ dc() { docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" "$@"; }
 
 # ---- build and start -----------------------------------------------------------------------------------------------
 log "building images (first run takes several minutes; later runs use the build cache)"
-dc build >&2 || die "image build failed"
+# A parallel build opens many registry connections at once; on some hosts (seen on Colima: DNS drops at the VM's host
+# resolver, connection resets from auth.docker.io) one of them fails. Then fall back to one service at a time, with
+# retries; the build cache keeps finished layers, so this only redoes what failed.
+if ! dc build >&2; then
+  log "parallel image build failed; building one service at a time"
+  build_svcs="$(dc config --format json | python3 -c 'import json,sys; print(" ".join(k for k,v in json.load(sys.stdin)["services"].items() if "build" in v))')"
+  for svc in $build_svcs; do
+    ok=0
+    for attempt in 1 2 3 4; do
+      if dc build "$svc" >&2; then ok=1; break; fi
+      log "build of $svc failed (attempt $attempt); retrying"
+      sleep $((attempt * 5))
+    done
+    [ "$ok" = 1 ] || die "image build failed ($svc)"
+  done
+fi
 
 # D-P6-9: the emulator first, then the audit topic, so the apps' outbox relays never publish to a missing topic
 log "starting the Pub/Sub emulator and creating topic audit.event.v1"
@@ -136,7 +165,7 @@ log "starting the stack and waiting for every service to be healthy"
 if ! dc up -d --wait --wait-timeout 1500 >&2; then
   log "the stack did not become healthy; service states and recent logs follow"
   dc ps -a >&2 || true
-  for s in postgres kafka cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api entity-registry-api read-side-api pubsub iqw knowledge-api knowledge-worker knowledge-web platform-web one-url-tls; do
+  for s in postgres kafka jaeger otel-collector cctns-simulator case-fir-api kavach-worker platform-api dopams-api forensic-api social-media-api kavach-api entity-registry-api read-side-api pubsub iqw knowledge-api knowledge-worker knowledge-web platform-web one-url-tls; do
     echo "----- $s -----" >&2
     dc logs --no-color --tail 40 "$s" >&2 || true
   done
@@ -202,6 +231,22 @@ for p in "$ONE_URL_ENTITY_REGISTRY_PORT" "$ONE_URL_READ_MODELS_PORT"; do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/health")"
   [ "$code" = "200" ] || die "http://127.0.0.1:$p/health answered $code"
 done
+# D-P7-4: Jaeger's query API answers on its loopback port; the collector's OTLP/HTTP receiver accepts an empty export
+ok=""
+for _ in $(seq 1 60); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$ONE_URL_JAEGER_PORT/api/services" || true)"
+  if [ "$code" = "200" ]; then ok=1; break; fi
+  sleep 2
+done
+[ -n "$ok" ] || die "Jaeger http://127.0.0.1:$ONE_URL_JAEGER_PORT/api/services did not answer 200"
+ok=""
+for _ in $(seq 1 60); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"resourceSpans":[]}' \
+    "http://127.0.0.1:$ONE_URL_OTLP_HTTP_PORT/v1/traces" || true)"
+  if [ "$code" = "200" ]; then ok=1; break; fi
+  sleep 2
+done
+[ -n "$ok" ] || die "the collector's OTLP/HTTP receiver http://127.0.0.1:$ONE_URL_OTLP_HTTP_PORT/v1/traces did not answer 200"
 log "stack healthy"
 # D-P5-6: the registry and read-side host ports; D-P4-6: the broker's loopback listener; the edge origin last
 echo "ENTITY_REGISTRY_URL=http://127.0.0.1:$ONE_URL_ENTITY_REGISTRY_PORT"
@@ -209,5 +254,8 @@ echo "READ_MODELS_URL=http://127.0.0.1:$ONE_URL_READ_MODELS_PORT"
 # D-P6-9: the Pub/Sub emulator the apps publish audit.event.v1 to
 echo "PUBSUB_EMULATOR_HOST=127.0.0.1:$ONE_URL_PUBSUB_PORT"
 echo "PUBSUB_PROJECT_ID=$ONE_URL_PUBSUB_PROJECT_ID"
+# D-P7-4: the Jaeger query UI/API and the collector's OTLP/HTTP receiver
+echo "JAEGER_URL=http://127.0.0.1:$ONE_URL_JAEGER_PORT"
+echo "OTLP_HTTP_URL=http://127.0.0.1:$ONE_URL_OTLP_HTTP_PORT"
 echo "KAFKA_BROKERS=127.0.0.1:$ONE_URL_KAFKA_PORT"
 echo "EDGE_URL=$ONE_URL_EDGE_ORIGIN"
