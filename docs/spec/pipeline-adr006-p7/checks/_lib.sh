@@ -150,7 +150,7 @@ api_green(){ local a db v url; for a in "$@"; do
 done; return $fail; }
 
 # ---- dockerised tools (pinned; nothing installed on the host) ----
-COLLECTOR_IMAGE=otel/opentelemetry-collector-contrib:0.116.0
+COLLECTOR_IMAGE=otel/opentelemetry-collector-contrib:0.117.0
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.6.7-alpine
 ACTIONLINT_IMAGE=rhysd/actionlint:1.7.4
 CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'

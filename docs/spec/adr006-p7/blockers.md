@@ -122,3 +122,12 @@ Make the pinned image runnable on this engine (for example `docker rmi otel/open
 and pull it again, or check Docker Desktop's image store and platform settings). Confirm with
 `bash docs/spec/pipeline-adr006-p7/checks/tools.sh otelcol config.local.yaml`, then resume P7-04. The stack loop and
 the trace probe have not run yet.
+
+### Resolution (operator, 2026-12-14)
+
+Root cause: the upstream `otel/opentelemetry-collector-contrib:0.116.0` linux/arm64 image ships a dynamically linked
+`/otelcol-contrib` (interpreter `/lib/ld-linux-aarch64.so.1`) in a scratch image with no loader, so exec fails with
+ENOENT. A re-pull gave the same digest and the same error. 0.117.0 and 0.118.0 both run on this engine. The pin moves to
+`0.117.0` in the oracle (oracle amendment) and in the P7-04 working-tree files. `tools.sh otelcol` passes for
+config.local.yaml and config.cloud.yaml. The P7-04 oracle run's second failure (Docker Hub DNS lookup for
+`nginx:1.27-alpine`) was transient; the registry now resolves.

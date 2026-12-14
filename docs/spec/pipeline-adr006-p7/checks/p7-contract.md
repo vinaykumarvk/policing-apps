@@ -109,7 +109,7 @@ Producers with an outbox (section 2) and their migration directories:
   `${env:JAEGER_OTLP_ENDPOINT}`.
 - `deploy/otel-collector/config.cloud.yaml`: the same receivers export through `googlecloud`, with project
   `${env:GOOGLE_CLOUD_PROJECT}`.
-- Both configs pass `validate --config` with `otel/opentelemetry-collector-contrib:0.116.0`.
+- Both configs pass `validate --config` with `otel/opentelemetry-collector-contrib:0.117.0`.
 - `deploy/docker-compose/one-url.yml`:
   - adds the services `otel-collector` (that image, `config.local.yaml`) and `jaeger` (`jaegertracing/all-in-one:1.62.0`);
   - every Node API service gets `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` and its `OTEL_SERVICE_NAME`;

@@ -19,7 +19,7 @@ def env(svc):
     if isinstance(e, list): e = dict(x.split("=", 1) for x in e if "=" in x)
     # merged anchors are already resolved by yaml.safe_load
     return e or {}
-for n, img in (("otel-collector", "otel/opentelemetry-collector-contrib:0.116.0"), ("jaeger", "jaegertracing/all-in-one:1.62.0")):
+for n, img in (("otel-collector", "otel/opentelemetry-collector-contrib:0.117.0"), ("jaeger", "jaegertracing/all-in-one:1.62.0")):
     if s.get(n, {}).get("image") != img: bad.append(f"service {n} image must be {img}")
 for a in sys.argv[2:]:
     if a not in s: continue  # not every API runs in the stack
