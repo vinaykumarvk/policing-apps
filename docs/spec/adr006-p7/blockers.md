@@ -331,3 +331,13 @@ GREEN.
    p7-07 then need 30 GB free after both journeys. Starting with only 30–40 GB free fails again in the same way.
 2. Re-run `bash docs/spec/pipeline-adr006-p7/checks/p7-09.sh`. If it is GREEN, commit the working-tree files as
    `adr006-p7: P7-09 Exit`.
+
+### Resolution (operator, 2026-12-14)
+
+Disk: the Colima VM disk was grown from 60 to 120 GB (68 GB free); the user approved the restart. The re-run of p7-09.sh
+then passed both journeys, but the aggregate's p7-01/02/05/08 were RED on full unit suites. Root cause (oracle defect):
+`stack_up` exports `KAFKA_BROKERS`, `JAEGER_URL`, `OTLP_HTTP_URL` and `EDGE_URL`, and they outlive `stack_down`. The
+aggregate's child oracles inherit the dead one-URL addresses. `api_green` then skips `kafka_up`, so the real-broker
+tests (for example api-core `events-brokers.test.ts`) fail. This reproduces standalone: api-core with
+`KAFKA_BROKERS=127.0.0.1:1` gives 4 failed, and without it 519 passed. Oracle amendment: `stack_down` unsets those
+four variables.

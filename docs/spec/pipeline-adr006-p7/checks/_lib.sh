@@ -194,5 +194,7 @@ stack_up(){ # -> EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS (printed by the
     export EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS
   else red "one-url-up.sh failed"; tail -30 "$TMPD/up.err" | sed 's/^/       /'; EDGE_URL=""; return 1; fi; }
 stack_down(){ bash "$DOWN" >"$TMPD/down.log" 2>&1 || true
+  # the stack is gone: drop its exported addresses so later checks (P7-09 aggregate children) start their own
+  unset EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS
   local left; left="$(docker ps -a --format '{{.Names}}' | grep -E 'one-url|oneurl' || true)"
   [ -z "$left" ] && grn "down script removed the stack" || red "containers left after one-url-down.sh: $left"; }
