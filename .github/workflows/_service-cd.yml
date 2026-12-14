@@ -1,0 +1,167 @@
+# Reusable per-deployable CD (ADR-006 D-P7-8; p7-contract.md section 8). Called by the generated svc-<deployable>.yml
+# workflows on a push to main only, after CI. Project policing-apps, region asia-southeast1 (explicit in every command).
+#   stage   — Workload Identity Federation auth (no JSON key), build and push gcr.io/policing-apps/<service>:<sha>, render
+#             the cloudrun overlay (scripts/render-manifests.mjs) with that image, hold 100% of the traffic on the
+#             revision serving now and put tag c<short sha> at 0% on the new revision, `gcloud run services replace`,
+#             then probe the tag URL (/health and /ready for APIs; the mount for UIs, which send X-Platform-Edge: 1).
+#   promote — behind the GitHub `production` environment (required reviewers): moves 100% to the staged revision.
+name: service-cd
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: Deployable name (Cloud Run service name)
+        required: true
+        type: string
+      dockerfile:
+        description: Dockerfile at the repository root
+        required: true
+        type: string
+      build_args:
+        description: Docker build arguments, one NAME=value per line (UIs get the edge origin, never a run.app URL)
+        required: false
+        default: ""
+        type: string
+      smoke_paths:
+        description: Space-separated paths probed on the tag URL
+        required: false
+        default: /health /ready
+        type: string
+      ui:
+        description: The deployable is a UI behind the edge (probe with X-Platform-Edge 1)
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        required: true
+      GCP_SERVICE_ACCOUNT:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: service-cd-${{ inputs.service }}
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    name: ${{ inputs.service }} stage (no-traffic tagged revision)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      revision: ${{ steps.render.outputs.revision }}
+      tag: ${{ steps.render.outputs.tag }}
+    env:
+      SERVICE: ${{ inputs.service }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push gcr.io/policing-apps/<service>:<sha>
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          BUILD_ARGS: ${{ inputs.build_args }}
+        run: |
+          gcloud auth configure-docker gcr.io --quiet
+          image="gcr.io/policing-apps/${SERVICE}:${GITHUB_SHA}"
+          args=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && args+=(--build-arg "$line")
+          done <<< "$BUILD_ARGS"
+          DOCKER_BUILDKIT=1 docker build -f "$DOCKERFILE" "${args[@]}" -t "$image" .
+          docker push "$image"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Render the cloudrun overlay with a no-traffic tagged revision
+        id: render
+        run: |
+          short="${GITHUB_SHA::7}"
+          tag="c${short}"
+          revision="${SERVICE}-${tag}-r${GITHUB_RUN_ATTEMPT}"
+          current="$(gcloud run services describe "$SERVICE" --project policing-apps --region asia-southeast1 --format=json \
+            | jq -r '[.status.traffic[]? | select((.percent // 0) == 100)][0].revisionName // empty')"
+          if [ -z "$current" ]; then
+            echo "::error::$SERVICE has no revision serving 100% in asia-southeast1; a first deploy is an operator step (deploy runbook)"
+            exit 1
+          fi
+          work="$(mktemp -d)"
+          node scripts/render-manifests.mjs --overlay cloudrun --service "$SERVICE" --image "$IMAGE" > "$work/rendered.yaml"
+          # Traffic: 100% stays on the serving revision; the new revision gets tag c<short sha> at 0%.
+          jq -n --arg cur "$current" --arg rev "$revision" --arg tag "$tag" '[
+            {op: "add", path: "/spec/template/metadata/name", value: $rev},
+            {op: "add", path: "/spec/traffic", value: [
+              {revisionName: $cur, percent: 100},
+              {revisionName: $rev, tag: $tag, percent: 0}]}]' > "$work/traffic-patch.json"
+          printf '%s\n' "apiVersion: kustomize.config.k8s.io/v1beta1" "kind: Kustomization" "resources:" "  - rendered.yaml" \
+            "patches:" "  - path: traffic-patch.json" "    target:" "      kind: Service" "      name: ${SERVICE}" > "$work/kustomization.yaml"
+          kubectl kustomize "$work" > service.yaml
+          cat service.yaml
+          { echo "revision=$revision"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+
+      - name: gcloud run services replace (asia-southeast1)
+        run: gcloud run services replace service.yaml --project policing-apps --region asia-southeast1 --quiet
+
+      - name: Smoke probe of the tag URL
+        env:
+          TAG: ${{ steps.render.outputs.tag }}
+          SMOKE_PATHS: ${{ inputs.smoke_paths }}
+          UI: ${{ inputs.ui }}
+        run: |
+          # /health (and /ready for APIs) per p7-contract section 8; UIs serve no /health, they probe their mount.
+          url="$(gcloud run services describe "$SERVICE" --project policing-apps --region asia-southeast1 --format=json \
+            | jq -r --arg t "$TAG" '.status.traffic[]? | select(.tag == $t) | .url')"
+          [ -n "$url" ] || { echo "::error::no URL for tag $TAG"; exit 1; }
+          headers=()
+          if token="$(gcloud auth print-identity-token --audiences="$url" 2>/dev/null)" && [ -n "$token" ]; then
+            headers+=(-H "Authorization: Bearer $token")
+          fi
+          if [ "$UI" = "true" ]; then headers+=(-H "X-Platform-Edge: 1"); fi
+          read -ra paths <<< "$SMOKE_PATHS"
+          for p in "${paths[@]}"; do
+            echo "probe $url$p"
+            curl -fsS -o /dev/null --retry 10 --retry-all-errors --retry-delay 6 --max-time 20 "${headers[@]}" "$url$p"
+          done
+          echo "Staged $SERVICE tag $TAG at 0% traffic: $url"
+
+  promote:
+    name: ${{ inputs.service }} promote (production)
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Move 100% of the traffic to the staged revision
+        env:
+          SERVICE: ${{ inputs.service }}
+          REVISION: ${{ needs.stage.outputs.revision }}
+        run: |
+          gcloud run services update-traffic "$SERVICE" --project policing-apps --region asia-southeast1 \
+            --to-revisions "${REVISION}=100" --quiet
+          echo "Promoted $REVISION to 100% of $SERVICE."
