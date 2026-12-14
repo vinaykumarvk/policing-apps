@@ -8,6 +8,7 @@
 //   OTEL_TRACES_SAMPLER(_ARG)    SDK default parentbased_always_on.
 // Only traces are exported. The SDK would default metrics and logs to OTLP exporters (network attempts to localhost
 // when no endpoint is set), so OTEL_METRICS_EXPORTER / OTEL_LOGS_EXPORTER default to "none" here unless set.
+import type { Span } from "@opentelemetry/api";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { BatchSpanProcessor, NoopSpanProcessor, type SpanProcessor } from "@opentelemetry/sdk-trace-base";
@@ -44,6 +45,17 @@ export function otlpTracesUrl(endpoint: string | undefined): string | undefined 
   return base ? `${base}/v1/traces` : undefined;
 }
 
+/**
+ * D-P7-9: the kafkajs instrumentation's own PRODUCER / CONSUMER spans carry correlation_id too, read from the envelope's
+ * `correlation_id` Kafka header (events/envelope.ts envelopeHeaders), like the api-core messaging spans.
+ */
+export function kafkaCorrelationHook(span: Span, info: { message: { headers?: Record<string, Buffer | string | (Buffer | string)[] | undefined> } }): void {
+  let v = info.message?.headers?.correlation_id;
+  if (Array.isArray(v)) v = v[0];
+  const id = v === undefined ? "" : Buffer.isBuffer(v) ? v.toString("utf8") : String(v);
+  if (id) span.setAttribute("correlation_id", id);
+}
+
 export function startTelemetry(opts: TelemetryOptions = {}): TelemetryHandle {
   const holder = globalThis as HandleHolder;
   if (holder[STARTED]) return holder[STARTED];
@@ -65,7 +77,7 @@ export function startTelemetry(opts: TelemetryOptions = {}): TelemetryHandle {
       new HttpInstrumentation(),
       new UndiciInstrumentation(),
       new PgInstrumentation(),
-      new KafkaJsInstrumentation(),
+      new KafkaJsInstrumentation({ producerHook: kafkaCorrelationHook, consumerHook: kafkaCorrelationHook }),
       new PinoInstrumentation({ disableLogSending: true }),
     ],
   });
