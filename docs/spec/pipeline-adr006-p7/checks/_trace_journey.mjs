@@ -47,7 +47,11 @@ async function main() {
   check(!!ent?.entity_id, `${L}entity-registry consumed entity.observed.v1 and resolves dopams subject:${subjectId}`);
 
   // One trace, shell to Kafka consumer.
-  const want = (s) => s.some((x) => x.service === "entity-registry-api" && x.kind === "consumer" && dest(x) === TOPIC);
+  // Wait for every service's spans, not just the consumer: each exports on its own batch schedule, and on the first
+  // request after startup the consumer's spans can land before dopams-api's (operator amendment, P7-09).
+  const want = (s) => s.some((x) => x.service === "entity-registry-api" && x.kind === "consumer" && dest(x) === TOPIC)
+    && s.some((x) => x.service === "dopams-api" && x.kind === "server")
+    && s.some((x) => x.service === "dopams-api" && x.kind === "producer" && dest(x) === TOPIC);
   const spans = await waitTrace(E.JAEGER_URL, T, want, 120000);
   const shell = spans.find((x) => x.id === S && x.service === "platform-shell");
   const edge = spans.find((x) => x.service === "platform-web" && x.kind === "server");

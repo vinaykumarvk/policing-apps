@@ -341,3 +341,10 @@ aggregate's child oracles inherit the dead one-URL addresses. `api_green` then s
 tests (for example api-core `events-brokers.test.ts`) fail. This reproduces standalone: api-core with
 `KAFKA_BROKERS=127.0.0.1:1` gives 4 failed, and without it 519 passed. Oracle amendment: `stack_down` unsets those
 four variables.
+
+Second oracle defect (operator, 2026-12-14): with the aggregate fixed, the one-URL journey still went RED in 2 of 3 runs.
+dopams-api SERVER, outbox-insert and PRODUCER spans were missing. Reproduced with `stack_up`: only the first journey after
+stack start fails. Jaeger queried afterwards holds the full 67-span trace with dopams-api, so no span was lost.
+`_trace_journey.mjs` stopped polling once the entity-registry CONSUMER span appeared, and right after startup
+dopams-api's batch export lands later. Oracle amendment: the wait condition also requires the dopams-api SERVER span
+and the PRODUCER span (same 120 s cap). Validated: first-after-startup journey GREEN, 3 of 3.
