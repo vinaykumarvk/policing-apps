@@ -131,3 +131,42 @@ ENOENT. A re-pull gave the same digest and the same error. 0.117.0 and 0.118.0 b
 `0.117.0` in the oracle (oracle amendment) and in the P7-04 working-tree files. `tools.sh otelcol` passes for
 config.local.yaml and config.cloud.yaml. The P7-04 oracle run's second failure (Docker Hub DNS lookup for
 `nginx:1.27-alpine`) was transient; the registry now resolves.
+
+## B-P7-04-2 (2026-12-14): Docker disk below the oracle's 30 GB floor
+
+**Phase:** P7-04. **Oracle:** `bash docs/spec/pipeline-adr006-p7/checks/p7-04.sh`. This is an operator prerequisite
+(_rules.md: "an operator prerequisite is missing (… Docker disk)"). The session cannot free space itself: G-P7-003
+forbids running docker directly, so it cannot run `docker system prune`.
+
+### Evidence
+
+- `bash docs/spec/pipeline-adr006-p7/checks/tools.sh otelcol config.local.yaml` and `… config.cloud.yaml`: both exit 0
+  on `otel/opentelemetry-collector-contrib:0.117.0`. The Configs loop is done.
+- `tools.sh disk` before the first oracle run printed `ok   docker disk: 30 GB free`.
+- Oracle run 1 passed every check up to and including `docker disk: 30 GB free (need 30)`, so it reached the stack
+  step. It then printed `RED  one-url-up.sh failed`. The cause was an npm registry network error during the image
+  build, at `Dockerfile.social-media-ui:17` (`RUN npm ci …`, "npm error network … behind a proxy or have bad network
+  settings"). No P7-04 file is involved in that build step.
+- Oracle run 2 passed all the static checks again, including "one-url.yml wiring: collector + jaeger present; 8 APIs
+  export; edge exports", "up script prints JAEGER_URL and OTLP_HTTP_URL" and both config validations. It then printed
+  `RED  docker disk: 29 GB free, need 30 GB (operator: docker system prune / grow the VM disk)` and stopped before
+  the stack step. Run 1's partial image builds used up the margin.
+
+### Work in the working tree (not committed; P7-04 is not done)
+
+The files are unchanged from B-P7-04-1, apart from its 0.117.0 pin:
+- `deploy/otel-collector/config.{local,cloud}.yaml`;
+- the `jaeger` and `otel-collector` services and the OTEL env in `deploy/docker-compose/one-url.yml`;
+- the per-run loopback ports, the readiness waits and the `JAEGER_URL=` / `OTLP_HTTP_URL=` lines in `one-url-up.sh`.
+
+The stack, the trace probe and the `trace_context` database checks have not run yet.
+
+### Operator action needed
+
+1. Free Docker VM disk to at least 30 GB, with some headroom: each full stack build uses several GB. For example, run
+   `docker system prune` / `docker builder prune`, or grow the Docker Desktop disk.
+2. Confirm with `bash docs/spec/pipeline-adr006-p7/checks/tools.sh disk`.
+3. Resume P7-04.
+
+The run 1 npm network error was most likely transient. If it recurs, check the host's network or proxy settings for
+Docker builds.
