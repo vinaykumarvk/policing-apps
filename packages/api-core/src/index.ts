@@ -245,6 +245,22 @@ export {
 } from "./security/pg-rate-limit-store";
 export type { PgRateLimitStoreOptions } from "./security/pg-rate-limit-store";
 
+// ADR-006 D-P7-5: service-to-service auth (route caller allowlist; Google ID token in X-Serverless-Authorization)
+export {
+  createInternalCallerGuard,
+  internalCallerAuthRequired,
+  internalCallerEmails,
+  assertInternalCaller,
+  googleIdTokenVerifier,
+  createGoogleIdTokenProvider,
+  idTokenAudienceOf,
+  internalCallerHeaders,
+  delegationTokenRequestOn,
+  INTERNAL_CALLER_HEADER,
+  INTERNAL_CALLER_AUTH_REQUIRED,
+} from "./auth/internal-auth";
+export type { InternalCallerGuardOptions, InternalCallerErrorCode, IdTokenProvider, IdTokenClientSource } from "./auth/internal-auth";
+
 // ADR-006 D-P4-1: the platform event chassis (the only outbox / relay / consumer implementation)
 export * from "./events";
 

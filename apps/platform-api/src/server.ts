@@ -13,6 +13,7 @@ import { createPgSessionStore } from "./auth/session-store";
 import { createEvidenceProjectionService } from "./services/evidence-projection";
 import { disabledRelay, startOutboxRelay, type PlatformRelay } from "./events/event-relay";
 import { handleOutboxSweep } from "./events/outbox-sweep";
+import { createDelegationTokensCallerGuard } from "./auth/internal-caller";
 import { correlateNodeRequest } from "@puda/api-core";
 
 const port = Number(process.env.PORT ?? 8080);
@@ -37,6 +38,9 @@ if (process.env.DATABASE_URL && process.env.PLATFORM_SESSION_SECRET) {
   console.log("platform-api: outbox relay disabled (no database: DATABASE_URL / PLATFORM_SESSION_SECRET not set)");
 }
 const internalAudience = (process.env.INTERNAL_OIDC_AUDIENCE ?? "").trim() || null;
+// ADR-006 D-P7-5: caller kavach-api on POST /api/v1/platform/delegation-tokens (exchange mode), audience
+// INTERNAL_CALLER_AUDIENCE, enforced only when INTERNAL_CALLER_AUTH=required.
+const delegationTokensCallerGuard = createDelegationTokensCallerGuard();
 
 /**
  * Gateway mode (LLD FR-015 §2.2): the Ed25519 signing key is mandatory. A missing or invalid
@@ -117,6 +121,13 @@ const server = createServer(async (req, res) => {
     const sweepResponse = await handleOutboxSweep(new Request(url, { method, headers }), { audience: internalAudience, sweep: () => relay.sweep() });
     if (sweepResponse) {
       await writeResponse(res, sweepResponse);
+      return;
+    }
+
+    // ADR-006 D-P7-5: the delegation-token exchange admits only kavach-api's ID token when INTERNAL_CALLER_AUTH=required.
+    const callerRefusal = await delegationTokensCallerGuard(new Request(url, { method, headers }));
+    if (callerRefusal) {
+      await writeResponse(res, callerRefusal);
       return;
     }
 
