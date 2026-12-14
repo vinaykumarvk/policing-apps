@@ -1,0 +1,50 @@
+# Direct in-mesh addresses of the API pods on the kind proof (D-P7-7: "an injected pod in the mesh can reach an API pod
+# directly"). Knative publishes the user port (8080) on no Service, so Istio does not know that <pod IP>:8080 is a mesh
+# workload: a meshed caller sends such a call in plain text (PassthroughCluster), and STRICT refuses it. One headless
+# Service per API makes every pod endpoint known to the mesh. Its port is tcp, because for a headless TCP port Istio
+# builds one outbound listener per endpoint (<pod IP>:8080) with mTLS, while an http port would route by Host header and
+# a bare pod IP would match no route. A caller outside the mesh is still refused (PeerAuthentication STRICT), and a
+# caller in a foreign namespace is still dropped by the NetworkPolicy.
+# platform-api-direct is also the JWKS host of dopams-api and entity-registry-api on kind (Secret platform-token-jwks-url,
+# written by up.sh): a plain-http JWKS URL must have a single-label host, and Knative's route answers no bare name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: platform-api-direct
+  namespace: policing
+spec:
+  clusterIP: None
+  selector:
+    serving.knative.dev/service: platform-api
+  ports:
+    - name: tcp-direct
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dopams-api-direct
+  namespace: policing
+spec:
+  clusterIP: None
+  selector:
+    serving.knative.dev/service: dopams-api
+  ports:
+    - name: tcp-direct
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entity-registry-api-direct
+  namespace: policing
+spec:
+  clusterIP: None
+  selector:
+    serving.knative.dev/service: entity-registry-api
+  ports:
+    - name: tcp-direct
+      port: 8080
+      targetPort: 8080

@@ -1,0 +1,116 @@
+# The kind edge (ADR-006 D-P7-7). Kind-only glue; the onprem overlays themselves are applied unchanged.
+#
+# 1. kind-edge: every request reaching the Istio ingress gateway (NodePort 31080, published on a loopback host port and
+#    printed as KIND_EDGE_URL=http://127.0.0.1:<port>) under any Host goes to the platform-web Knative Service through
+#    knative-local-gateway, exactly as an in-mesh caller of platform-web.policing.svc.cluster.local would. A browser on
+#    127.0.0.1 carries no Knative host name, so the catch-all stands in for the site's DNS name.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: kind-edge
+  namespace: knative-serving
+spec:
+  gateways:
+    - knative-serving/knative-ingress-gateway
+  hosts:
+    - "*"
+  http:
+    - rewrite:
+        authority: platform-web.policing.svc.cluster.local
+      route:
+        - destination:
+            host: knative-local-gateway.istio-system.svc.cluster.local
+            port:
+              number: 80
+      timeout: 300s
+---
+# 2. The deployables outside the 4-service subset. The onprem platform-web overlay names every upstream of the edge, and
+#    nginx resolves each name when it starts. Knative gives each Service an ExternalName to knative-local-gateway; these
+#    stand-ins are the same record for the services not deployed on kind, so their routes answer 404 from the gateway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dopams-ui
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forensic-ui
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forensic-api
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-media-ui
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: social-media-api
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kavach-ui
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kavach-api
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: read-side-api
+  namespace: policing
+  labels:
+    app.kubernetes.io/part-of: adr006-p7-kind-placeholder
+spec:
+  type: ExternalName
+  externalName: knative-local-gateway.istio-system.svc.cluster.local

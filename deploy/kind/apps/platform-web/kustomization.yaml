@@ -1,0 +1,30 @@
+# platform-web (the edge) on the kind proof (ADR-006 D-P7-7): the onprem overlay unchanged, plus
+# - small CPU/memory requests: the base sets limits only, so each pod would request a whole CPU of the node.
+# - image: built and loaded by up.sh; the tag "kind" is replaced with the image id;
+# - one warm revision, so the first sign-in through KIND_EDGE_URL does not wait for a cold start.
+# The upstream names of the deployables outside the 4-service subset resolve through deploy/kind/infra/edge.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../manifests/overlays/onprem/platform-web
+images:
+  - name: platform-web
+    newName: dev.local/platform-web
+    newTag: kind
+patches:
+  - target:
+      group: serving.knative.dev
+      version: v1
+      kind: Service
+      name: platform-web
+    patch: |-
+      - op: add
+        path: /spec/template/metadata
+        value:
+          annotations:
+            autoscaling.knative.dev/min-scale: "1"
+      - op: add
+        path: /spec/template/spec/containers/0/resources/requests
+        value:
+          cpu: 100m
+          memory: 128Mi

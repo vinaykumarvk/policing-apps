@@ -1,0 +1,38 @@
+# entity-registry-api on the kind proof (ADR-006 D-P7-7): the onprem overlay unchanged, plus what only the local proof
+# needs.
+# - small CPU/memory requests: the base sets limits only, so each pod would request a whole CPU of the node.
+# - image: built and loaded by up.sh; the tag "kind" is replaced with the image id.
+# - NODE_ENV=development, as on the one-URL stack: production demands an https JWKS URL, and platform-api's JWKS is
+#   served in plain text inside the mesh.
+# - a 2 s outbox relay, as on the one-URL stack.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../manifests/overlays/onprem/entity-registry-api
+images:
+  - name: entity-registry-api
+    newName: dev.local/entity-registry-api
+    newTag: kind
+patches:
+  - target:
+      group: serving.knative.dev
+      version: v1
+      kind: Service
+      name: entity-registry-api
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/env/0/name
+        value: NODE_ENV
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: development
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OUTBOX_RELAY_INTERVAL_MS
+          value: "2000"
+      - op: add
+        path: /spec/template/spec/containers/0/resources/requests
+        value:
+          cpu: 100m
+          memory: 128Mi

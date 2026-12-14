@@ -48,4 +48,4 @@
   path: /spec/template/spec/containers/0/env/-
   value:
     name: KAFKA_BROKERS
-    value: kafka.policing.svc.cluster.local:9092
+    value: kafka.policing-data.svc.cluster.local:9092

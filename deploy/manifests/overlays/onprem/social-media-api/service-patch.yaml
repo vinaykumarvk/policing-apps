@@ -5,3 +5,9 @@ metadata:
   name: social-media-api
   labels:
     networking.knative.dev/visibility: cluster-local
+spec:
+  template:
+    metadata:
+      annotations:
+        # the outbox relay and the Kafka consumers run in-process: a revision scaled to zero would stop them
+        autoscaling.knative.dev/min-scale: "1"
