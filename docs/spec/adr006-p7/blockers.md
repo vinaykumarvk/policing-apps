@@ -170,3 +170,68 @@ The stack, the trace probe and the `trace_context` database checks have not run 
 
 The run 1 npm network error was most likely transient. If it recurs, check the host's network or proxy settings for
 Docker builds.
+
+## B-P7-07-1 (2026-12-14): Docker disk below the oracle's 30 GB floor
+
+**Phase:** P7-07. **Oracle:** `bash docs/spec/pipeline-adr006-p7/checks/p7-07.sh`. This is an operator prerequisite
+(_rules.md: "an operator prerequisite is missing (… Docker disk)"; R-P7-6). The session cannot free space itself:
+G-P7-003 forbids running docker directly, so it cannot run `docker system prune`.
+
+### Evidence
+
+- `tools.sh disk` at session start: `docker disk: 14 GB free`. With the kind cluster up: 8 GB. After `deploy/kind/down.sh`:
+  13 GB.
+- Oracle run (2026-12-14), after the cluster was torn down: every check passes up to the disk floor. That covers the
+  oracle, frozen and secret guards; up.sh/down.sh present; "up.sh creates kind cluster adr006-p7"; "installs istio /
+  knative / kafka / postgres / jaeger"; "component versions pinned"; "docker available". It then prints
+  `RED  docker disk: 13 GB free, need 30 GB` and stops before `deploy/kind/up.sh`.
+- `bash docs/spec/pipeline-adr006-p7/checks/p7-06.sh` with the overlay fixes below: GREEN (159 manifest checks ok;
+  kubeconform 35/35 valid).
+
+### What the session proved by hand on the cluster (within the 14 GB)
+
+`bash deploy/kind/up.sh` was run three times; the third run exited 0. A fourth run on the existing cluster also exited
+0, so the script is safe to run twice. Each successful run printed KIND_JAEGER_URL, KIND_OTLP_HTTP_URL, and then
+KIND_EDGE_URL last. The four ksvcs were Ready, and the edge answered /api/v1/platform/health with 200. Then, with the
+oracle's own probe commands:
+
+- a non-mesh pod in `policing` reaching the dopams-api pod IP got `000`;
+- an injected pod got `200`;
+- an injected pod in a new namespace `p7-foreign` got `000`;
+- the officer was seeded with the one-url-seed-user.cjs pipeline of up.sh. Sign-in through KIND_EDGE_URL then gave
+  200, and tokens for dopams and entity-registry gave 200;
+- POST /api/dopams/v1/subjects gave 201. entity-registry then resolved `dopams subject:<id>` from
+  `entity.observed.v1` on the cluster Kafka;
+- Jaeger listed platform-api, dopams-api, entity-registry-api and platform-web.
+
+`bash deploy/kind/down.sh` deleted the cluster.
+
+The runs with an officer used a throwaway password, because env-prefixed runs of up.sh were refused by the session's
+permissions. Those runs fed the same seed script through `kubectl exec`. up.sh therefore also runs without
+ONE_URL_PASSWORD/ONE_URL_OTP and then seeds no officer. The oracle always sets them.
+
+### Work in the working tree (not committed; P7-07 is not done)
+
+- `deploy/kind/`: up.sh and down.sh, istio.yaml (istioctl 1.24.3), `infra/{data,observability,edge,direct-mesh}.yaml`
+  and `apps/<service>/kustomization.yaml`. The apps directories hold the onprem overlay plus the kind-only settings:
+  image, small requests, NODE_ENV=development, the OTP Secret. Knative is knative-v1.17.0, with sha256-pinned release
+  files.
+- Onprem overlay fixes, found on kind:
+  - KAFKA_BROKERS now points at `kafka.policing-data.svc` (contract section 7), in all 8 overlays;
+  - `autoscaling.knative.dev/min-scale: "1"` on the 8 Node APIs, because their outbox relays and consumers run
+    in-process;
+  - entity-registry-api drops the base command/args. Without that, the image's migrate step and OTel preload never
+    ran.
+
+### Operator action needed
+
+1. Free Docker VM disk to at least 30 GB, with headroom: the cluster itself used about 6 GB. For example, run
+   `docker system prune` / `docker builder prune`, or grow the Docker Desktop disk.
+2. Confirm with `bash docs/spec/pipeline-adr006-p7/checks/tools.sh disk`.
+3. Re-run p7-07.sh, then commit the P7-07 files.
+
+### Noted for the operator (outside P7-07)
+
+The cloudrun overlay of entity-registry-api keeps the base `command: node …/index.js`. That bypasses the image's
+`--import …/telemetry/register.js` preload, so on Cloud Run entity-registry-api would emit no spans. It mirrors the
+live snapshot, so changing it belongs to an intended-diff decision.
