@@ -299,3 +299,35 @@ this; only a history rewrite of 0cd96a0 can. That is an operator commit, so the 
    then `git commit --amend --no-edit` and `git rebase --continue`.
 2. Delete `.github/workflows/deploy-cloudrun.yml` again in the working tree, unstaged, for the P7-08 commit.
 3. Re-run p7-08.sh. Every other line was ok in the run that showed this RED, including actionlint.
+
+## B-P7-09-1 (2026-12-14): Docker disk 12 GB after run 1; P7-09 needs 30 GB and its own aggregate needs 15–30 GB
+
+Run 1 of `bash docs/spec/pipeline-adr006-p7/checks/p7-09.sh` started with `ok docker disk: 40 GB free (need 30)`. It
+built the one-URL stack and the kind images. Afterwards `bash docs/spec/pipeline-adr006-p7/checks/tools.sh disk`
+prints `docker disk: 12 GB free`. Neither down script removes images. So the run's own aggregate went RED on the disk
+floor:
+`RED aggregate: p7-04 RED — docker disk: 12 GB free, need 30 GB`, the same for p7-07, and p7-01 `13 GB free, need 15 GB`.
+p7-01, p7-02, p7-05 and p7-08 also went RED on full unit suites (api-core, kavach-api, dopams-api) during that
+low-disk aggregate. Standalone after the run, `bash docs/spec/pipeline-adr006-p7/checks/p7-02.sh` is
+`== GREEN — P7-02 exit-criteria met ==`, including the api-core full suite, and
+`npm --workspace packages/api-core run test` gives 519 passed, 0 failed.
+
+What run 1 proved (evidence in `docs/spec/adr006-p7/exit-report.md` section 2):
+- **one-URL journey:** every chain line ok. The one RED was `correlation_id` missing on the kafkajs CONSUMER span. It
+  is fixed in `packages/api-core/src/telemetry/sdk.ts` (`kafkaCorrelationHook`, kafkajs producerHook / consumerHook),
+  with the test `packages/api-core/src/__tests__/telemetry-kafka-hook.test.ts`.
+- **kind journey:** every line ok, including the correlation_id line. Its images were built after the fix.
+- P2/P3 and P5 journeys still green; aggregate p7-03 and p7-06 GREEN.
+
+Docs: `deploy-runbook.md`, `exit-report.md` and the ADR row 7 note are written and match every keyword the oracle checks.
+The fix, the test and the docs are left **uncommitted** in the working tree for the P7-09 commit once the oracle is
+GREEN.
+
+### Operator action needed
+
+1. Free Docker VM disk to at least **60 GB free**, preferably by growing the VM disk (Docker Desktop → Settings →
+   Resources → Disk). Keep the images from run 1: the next run reuses their layers, so it needs far less new space.
+   A full `docker system prune -a` resets that, and one run uses about 28 GB (40 → 12). The aggregate's p7-04 and
+   p7-07 then need 30 GB free after both journeys. Starting with only 30–40 GB free fails again in the same way.
+2. Re-run `bash docs/spec/pipeline-adr006-p7/checks/p7-09.sh`. If it is GREEN, commit the working-tree files as
+   `adr006-p7: P7-09 Exit`.
