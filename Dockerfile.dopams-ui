@@ -4,7 +4,7 @@
 # ==============================================================================
 
 # --- Stage 1: Install dependencies and build ---
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -34,7 +34,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build:dopams-ui
 
 # --- Stage 2: Serve with nginx (unprivileged — runs as non-root out of the box) ---
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS production
+FROM nginxinc/nginx-unprivileged:1.30-alpine AS production
 
 # The bundle lives under its mount, matching the vite base
 COPY --from=build /app/apps/dopams-ui/dist/ /usr/share/nginx/html/dopams/
