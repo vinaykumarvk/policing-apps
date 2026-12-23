@@ -802,3 +802,40 @@ Operator decisions (2026-12-13):
 - **Old Knowledge tables:** drop the copy in `police_kb` after a soak period. The backup above is the restore point.
 - **RAG latency:** the 49 s end-to-end query time has not been benchmarked against the pre-cutover service.
 - **Case documents:** none are filed with a hierarchy node yet, so the split-corpus scoping has nothing to filter.
+
+## Addendum 2026-12-23 — ADR-006 Phase 7, stage 1 (code and tracing)
+
+Images built from `72ce131` (application code of `d936620`). Stage 2 (caller auth, VPC egress, internal ingress, GitHub CD) is
+not deployed. The operator waived the officers' notice and accepted a public trace collector. Database backup before the
+run: `1798045027641` (policing-db-v2).
+
+| Service | Now serving | Rollback to | Image digest |
+|---|---|---|---|
+| entity-registry-api | entity-registry-api-p7s1-2 | entity-registry-api-00003-qay | `sha256:9ebfb024510f` |
+| dopams-api | dopams-api-p7s1-2 | dopams-api-00059-rof | `sha256:ff0bde372482` |
+| read-side-api | read-side-api-p7s1-2 | read-side-api-00003-xas | `sha256:17b2adab9f49` |
+| case-fir-api | case-fir-api-p7s1-2 | case-fir-api-00007-geh | `sha256:62b3a5065ab7` |
+| kavach-api | kavach-api-p7s1-2 | kavach-api-00012-poz | `sha256:5b9296b9df1e` |
+| platform-api | platform-api-p7s1-2 | platform-api-00033-gej | `sha256:811085a52e0d` |
+| forensic-api | forensic-api-p7s1-2 | forensic-api-00036-bey | `sha256:6af12c2dcec5` |
+| social-media-api | social-media-api-p7s1-2 | social-media-api-00043-pep | `sha256:aff8cb6bf12e` |
+| kavach-analytics | kavach-analytics-p7s1-2 | kavach-analytics-00002-snh | `sha256:d045c6c477fd` |
+| dopams-ui | dopams-ui-p7s1-2 | dopams-ui-00022-vew | `sha256:68cdbad4de47` |
+| forensic-ui | forensic-ui-p7s1-2 | forensic-ui-00011-gel | `sha256:7df07621433c` |
+| social-media-ui | social-media-ui-p7s1-2 | social-media-ui-00014-hih | `sha256:594a03ac3134` |
+| kavach-ui | kavach-ui-p7s1-2 | kavach-ui-00004-vuh | `sha256:04599d6b2864` |
+| platform-web | platform-web-p7s1-2 | platform-web-00024-xuf | `sha256:52e271838e75` |
+
+- **otel-collector** `otel-collector-00001-7zq`: new, ingress `all`, own account with `roles/cloudtrace.agent`.
+- **Migrations:** one additive `trace_context` column in each of the eight producer databases. From the operator machine for
+  entity-registry, read-side, case-fir and kavach (second run applied 0); at container start for the others.
+- **Checks:** `/health` 200 on every API; 24 edge probes identical before and after each promotion; JS and CSS of the five
+  UIs 200; old hosts 301; outbox sweeps and the CCTNS poll 200; Pub/Sub backlog 0, no dead letters.
+- **Trace:** a request through the edge gave a dopams-api SERVER span with `correlation_id` = the edge X-Request-Id, its
+  database spans and `publish audit.event.v1`. **Open:** the consumer half (`entity.observed.v1` →
+  entity-registry-api, runbook section 7), which needs an officer to create a DOPAMS test subject.
+- **Found on the way:** the serve commands of four services skipped the telemetry preload (overlays fixed); an invalid label
+  and a 2-character tag were refused by Cloud Run before anything changed.
+- **Older defects, also logged by the previous revisions:** dopams `MR_SCANNER_ERROR` (column `uploaded_at`), social-media
+  `SLA check failed` (relation `task`), `Retention check failed` (column `drp.is_active`) and screenshot service (`/data` not
+  writable), occasional scheduler connection timeouts at start.

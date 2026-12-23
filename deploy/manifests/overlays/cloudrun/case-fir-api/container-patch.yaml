@@ -97,3 +97,10 @@
   value:
     name: INTERNAL_CALLER_AUDIENCE
     value: https://case-fir-api-ik2uvb7epq-as.a.run.app
+# The serve command replaces the image CMD (migrations run from the operator machine), so it must load telemetry itself.
+- op: replace
+  path: /spec/template/spec/containers/0/args
+  value:
+    - --import
+    - ./packages/api-core/dist/telemetry/register.js
+    - apps/case-fir-api/dist/index.js

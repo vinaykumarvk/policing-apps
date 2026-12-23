@@ -2,7 +2,7 @@
 // ADR-006 P7 cloud rollout, STAGE 1 (code + tracing): one deployable's Knative Service from the cloudrun overlay, minus
 // everything that belongs to stage 2 (internal caller auth, Direct VPC egress, internal ingress).
 //
-//   node scripts/adr006-p7/render-stage1.mjs --service <deployable> --image <ref@sha256:..> --live <describe --format=json file> [--tag p7]
+//   node scripts/adr006-p7/render-stage1.mjs --service <deployable> --image <ref@sha256:..> --live <describe --format=json file> [--tag p7s1] [--seq 1]
 //
 // Traffic stays 100% on the revision serving now; the new revision gets the tag at 0%. The result is compared with the
 // live service, and the script exits 1, printing no YAML, when anything outside ALLOWED changes. Differences go to
@@ -29,12 +29,16 @@ export function servingRevision(live) {
   return t[0].revisionName;
 }
 
-export function toStage1(doc, live, tag) {
+export function toStage1(doc, live, tag, seq = 1) {
   const d = structuredClone(doc);
   const name = d.metadata.name;
   d.metadata.annotations = { ...d.metadata.annotations, [INGRESS]: live.metadata.annotations?.[INGRESS] ?? "all" };
   const tm = (d.spec.template.metadata ??= {});
   for (const k of VPC) delete tm.annotations?.[k];
+  // Cloud Run rejects Kubernetes-style label keys (app.kubernetes.io/name); its own location label is the exception.
+  for (const m of [d.metadata, tm]) for (const k of Object.keys(m.labels ?? {})) {
+    if (!/^[a-z][a-z0-9_-]{0,62}$/.test(k) && k !== "cloud.googleapis.com/location") delete m.labels[k];
+  }
   const c = d.spec.template.spec.containers[0];
   c.env = (c.env ?? []).filter((e) => !CALLER_ENV.includes(e.name));
   const liveEnv = live.spec.template.spec.containers[0].env ?? [];
@@ -44,7 +48,7 @@ export function toStage1(doc, live, tag) {
     if (!e) throw new Error("kavach-api: PLATFORM_API_URL missing");
     e.value = EDGE; // stage 2 moves it to platform-api's own URL
   }
-  tm.name = `${name}-${tag}-1`;
+  tm.name = `${name}-${tag}-${seq}`;
   d.spec.traffic = [{ revisionName: servingRevision(live), percent: 100 }, { revisionName: tm.name, tag, percent: 0 }];
   return d;
 }
@@ -77,13 +81,17 @@ export function changes(live, next) {
 function main() {
   const a = {};
   for (let i = 2; i < process.argv.length; i += 2) a[process.argv[i].replace(/^--/, "")] = process.argv[i + 1];
-  if (!a.service || !a.image || !a.live) { console.error("usage: render-stage1.mjs --service <s> --image <ref> --live <json> [--tag p7]"); process.exit(2); }
+  if (!a.service || !a.image || !a.live) { console.error("usage: render-stage1.mjs --service <s> --image <ref> --live <json> [--tag p7s1] [--seq 1]"); process.exit(2); }
   const live = JSON.parse(readFileSync(a.live, "utf8"));
   if (live.metadata?.name !== a.service) throw new Error(`--live is ${live.metadata?.name}, not ${a.service}`);
-  const next = toStage1(YAML.parse(render({ overlay: "cloudrun", service: a.service, image: a.image })), live, a.tag ?? "p7");
+  const next = toStage1(YAML.parse(render({ overlay: "cloudrun", service: a.service, image: a.image })), live, a.tag ?? "p7s1", a.seq ?? 1);
   const diff = changes(live, next);
-  for (const x of diff) console.error(`${ALLOWED.has(x.key) ? "ok " : "BAD"} ${a.service} ${x.kind} ${x.key}`);
-  if (diff.some((x) => !ALLOWED.has(x.key))) { console.error(`render-stage1: ${a.service} has changes outside stage 1`); process.exit(1); }
+  // The four services with their own serve command gain the telemetry preload in front of it, nothing else.
+  const args = (d) => d.spec.template.spec.containers[0].args ?? [];
+  const preload = JSON.stringify(args(next)) === JSON.stringify(["--import", "./packages/api-core/dist/telemetry/register.js", ...args(live)]);
+  const ok = (k) => ALLOWED.has(k) || (k === "container.args" && preload);
+  for (const x of diff) console.error(`${ok(x.key) ? "ok " : "BAD"} ${a.service} ${x.kind} ${x.key}`);
+  if (diff.some((x) => !ok(x.key))) { console.error(`render-stage1: ${a.service} has changes outside stage 1`); process.exit(1); }
   process.stdout.write(YAML.stringify(next));
 }
 
