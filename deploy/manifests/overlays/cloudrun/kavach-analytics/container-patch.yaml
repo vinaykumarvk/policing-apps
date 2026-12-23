@@ -39,3 +39,18 @@
   value:
     name: OTEL_SERVICE_NAME
     value: kavach-analytics
+# Model artefacts live in a Cloud Storage bucket mounted at ANALYTICS_ARTIFACT_DIR's default (live since 2026-12-08).
+- op: add
+  path: /spec/template/spec/containers/0/volumeMounts
+  value:
+    - mountPath: /var/lib/kavach/artifacts
+      name: artifacts
+- op: add
+  path: /spec/template/spec/volumes
+  value:
+    - name: artifacts
+      csi:
+        driver: gcsfuse.run.googleapis.com
+        volumeAttributes:
+          bucketName: policing-apps-kavach-analytics
+          mountOptions: uid=1001,gid=1001
