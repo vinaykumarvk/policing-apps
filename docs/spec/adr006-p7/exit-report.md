@@ -30,17 +30,20 @@ All oracles: `docs/spec/pipeline-adr006-p7/checks/p7-0N.sh`. "Aggregate" = the l
 
 ## 2. P7-09 oracle runs
 
-Verdict: **not yet GREEN — blocked on Docker disk (B-P7-09-1).** Both exit journeys have passed: one-URL in run 1 for
-every chain check (its `correlation_id` RED was fixed, see P7-09 above) and kind in run 1 on every check, after the
-fix. The oracle does not print the trace id T. The journey's evidence is the edge X-Request-Id, the subject ids and
+Verdict: **GREEN (final run, 2026-12-14).** Both exit journeys passed and the P7-01..08 aggregate is all GREEN. Blocker
+B-P7-09-1 (Docker disk) is resolved; its record in `blockers.md` also covers the two oracle amendments made between
+run 1 and the final run (`185a2d2`, `683a4b7`).
+The oracle does not print the trace id T. The journey's evidence is the edge X-Request-Id, the subject ids and
 the span counts below.
 
 | Run | Date | Result | Notes |
 |---|---|---|---|
 | 1 | 2026-12-14 | RED | Disk 40 GB free at start. Docs not yet written (doc lines RED). **one-URL journey:** every chain line ok (shell span, edge SERVER child of the shell span, dopams-api SERVER, `event_outbox` insert, PRODUCER `entity.observed.v1`, entity-registry-api CONSUMER descending from it, `messaging.system=kafka`, 67 spans across 6 services); one RED: `correlation_id` missing on the CONSUMER span (`{"api":"6f5c63346a135a6f55943441c909d693","rid":"6f5c63346a135a6f55943441c909d693"}`). Fixed in api-core (`kafkaCorrelationHook`) while the run continued. P2/P3 and P5 journeys still green; down script removed the stack. **kind journey (images built after the fix): every line ok**, including `correlation_id = the edge X-Request-Id on the dopams-api SERVER and the CONSUMER span`. Aggregate: p7-03 and p7-06 GREEN; p7-04 and p7-07 RED only on `docker disk: 12 GB free, need 30 GB`; p7-01 RED on the disk floor (13 GB, need 15) and the api-core full suite; p7-02, p7-05, p7-08 RED on full suites (api-core, kavach-api, dopams-api), run with the VM disk at 12–13 GB. |
 | — | 2026-12-14 | p7-02 GREEN | Standalone `bash docs/spec/pipeline-adr006-p7/checks/p7-02.sh` after run 1, with the fix in the tree: `== GREEN — P7-02 exit-criteria met ==` (api-core full suite included). `npm --workspace packages/api-core run test`: 519 passed, 0 failed. |
+| Re-runs | 2026-12-14 | RED, then fixed | VM disk grown from 60 to 120 GB. Two oracle defects, no product defect: (1) `stack_down` left the dead stack's `KAFKA_BROKERS`, `JAEGER_URL`, `OTLP_HTTP_URL` and `EDGE_URL` exported, so the aggregate's unit suites failed (`185a2d2`); (2) the journey stopped polling before dopams-api's first batch export arrived (`683a4b7`). |
+| Final | 2026-12-14 | **GREEN** | one-URL: 67 spans across 6 services; kind: 65 spans across 5 services; aggregate P7-01..08 all GREEN. Recorded in the P7-09 commit `ee00938`. |
 
-Run 1, the journeys, verbatim from the oracle output:
+Run 1 (not the final run), the journeys, verbatim from the oracle output. Its one RED line was fixed as described above:
 
 ```
   ok   [one-url] platform sign-in at the edge (once)
