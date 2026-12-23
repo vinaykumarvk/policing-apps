@@ -30,7 +30,7 @@ RUN npm --workspace apps/platform-web run build
 # --- Stage 2: Serve with nginx (unprivileged — runs as non-root out of the box) ---
 # The -otel variant is the same unprivileged 1.27 alpine image plus the nginx OpenTelemetry module
 # (modules/ngx_otel_module.so, ADR-006 D-P7-3). render-edge.sh loads it only when EDGE_OTLP_GRPC_ENDPOINT is set.
-FROM nginxinc/nginx-unprivileged:1.27-alpine-otel AS production
+FROM nginxinc/nginx-unprivileged:1.30-alpine-otel AS production
 
 COPY --from=build /app/apps/platform-web/dist/ /usr/share/nginx/html/
 
