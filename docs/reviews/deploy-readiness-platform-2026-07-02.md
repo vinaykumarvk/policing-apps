@@ -839,3 +839,21 @@ run: `1798045027641` (policing-db-v2).
 - **Older defects, also logged by the previous revisions:** dopams `MR_SCANNER_ERROR` (column `uploaded_at`), social-media
   `SLA check failed` (relation `task`), `Retention check failed` (column `drp.is_active`) and screenshot service (`/data` not
   writable), occasional scheduler connection timeouts at start.
+
+### Follow-up 2026-12-23 — background-job fixes (PR #4)
+
+Image-only redeploy of two services; no migration and no configuration change.
+
+| Service | Now serving | Rollback to | Image digest |
+|---|---|---|---|
+| dopams-api | dopams-api-fix1-1 | dopams-api-p7s1-2 | `sha256:006d41dd1020` |
+| social-media-api | social-media-api-fix1-1 | social-media-api-p7s1-2 | `sha256:013a71d50474` |
+
+- **Fixed:** the `MR_SCANNER_ERROR`, `SLA check failed` (relation `task`) and `Retention check failed` (column) defects
+  listed above.
+- **Checks:** `/health` 200, edge probes unchanged, no 5xx in the following hour.
+- **Retention check:** the 18:25 UTC run completed without an error. No content rules exist, so nothing is marked for purge.
+- **MR scanner:** no error over two 30-minute intervals on a continuously running instance. It logs nothing on success, so
+  this is inferred from the absence of the error. No code path writes `mr_upload` yet, so it has no files to process.
+- **Still open:** the screenshot service (`/data` not writable), and occasional database connection timeouts, mostly in the
+  first minutes after start (one at 17:49 UTC, 24 minutes in). The jobs recover on their next run.
