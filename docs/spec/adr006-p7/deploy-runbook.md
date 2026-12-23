@@ -1,6 +1,36 @@
 # ADR-006 Phase 7 (Operations) — cloud rollout runbook
 
-**DO NOT RUN YET — blockers found in the pre-flight of 2026-12-23** (read-only; drift check 159 ok, 0 RED):
+**Two stages (operator decision 2026-12-23).** Stage 1 is the section right below: code and tracing only. Sections 3
+(invoker grants), 4 (enforcement, VPC egress), 5 and 6 are **stage 2** and stay blocked by the list below.
+
+## Stage 1 — code and tracing
+
+In: the new images, `OTEL_*`, `EDGE_TRACE_SAMPLE_RATIO`, the additive `trace_context` migrations, the collector (sections
+1 and 2, public ingress accepted by the operator 2026-12-23). Out: `INTERNAL_CALLER_*`, VPC egress, ingress changes.
+
+1. Officers get one working day's notice (0.4). No revision is staged and no traffic moves before it has passed; a
+   staged API revision runs its migration when it starts.
+2. Sections 0.3, 0.5, 1 and 2.
+3. kavach-api migrations run from the operator machine first (policing-deploy section 7), not at container start.
+4. Per service, in the order entity-registry-api, dopams-api, read-side-api, case-fir-api, kavach-api, platform-api,
+   forensic-api, social-media-api, kavach-analytics, the four UIs, platform-web:
+
+```bash
+gcloud run services describe "$S" --project policing-apps --region asia-southeast1 --format=json > "$S.live.json"
+node scripts/adr006-p7/render-stage1.mjs --service "$S" --image "gcr.io/policing-apps/$S@$D" --live "$S.live.json" > "$S.yaml" \
+  && gcloud run services replace "$S.yaml" --project policing-apps --region asia-southeast1
+```
+
+   The script keeps 100% on the serving revision, tags the new one `p7` at 0%, and prints no YAML if anything but the
+   image, `OTEL_*` and `EDGE_TRACE_SAMPLE_RATIO` would change. Then the tag-URL checks, promote and rollback of section 4
+   (without the `INTERNAL_CALLER_*` check). cctns-simulator has no code change and is not deployed.
+5. Section 7: one production trace.
+
+GitHub deploy credentials (section 6) stay absent through stage 1: CD renders the full overlay, which is stage 2.
+
+## Stage 2 blockers
+
+**DO NOT RUN STAGE 2 YET — blockers found in the pre-flight of 2026-12-23** (read-only; drift check 159 ok, 0 RED):
 
 1. **No VPC.** The runbook and the overlays need Direct VPC egress on network `default` for platform-web, kavach-api and
    case-fir-api. No live service has it (section 5 calls kavach-api's "live"; it is not) and `compute.googleapis.com` is
@@ -9,6 +39,9 @@
    token, so delegated commands to DOPAMS would fail in between.
 3. **Token signature (open, PR #1 review).** Cloud Run may strip the signature of `X-Serverless-Authorization` before the
    container sees it; `createInternalCallerGuard` would then reject every caller. Prove it on a tag URL before enforcing.
+4. **Missing secrets.** The overlays read `PLATFORM_TOKEN_JWKS_URL` / `PLATFORM_TOKEN_PUBLIC_KEYS` from the secrets
+   `platform-token-jwks-url` / `platform-token-public-keys`, which do not exist. The drift check does not report this
+   (it treats redacted values as equal), nor volumes (kavach-analytics' model bucket was missing; fixed 2026-12-23).
 
 Status: **not executed.** Authored in P7-09 (D-P7-9). No gcloud command, deploy or database statement was run while
 writing it (G-P7-003). It is a separate change with its own operator approval (OD-P7-5): nothing in the Phase 7
