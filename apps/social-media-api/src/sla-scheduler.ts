@@ -5,6 +5,7 @@ import { forwardToSiem, startSiemForwarder, stopSiemForwarder } from "./services
 
 const scheduler = createSlaScheduler({
   lockId: 900_003,
+  taskTableName: "case_task",
   queryFn: query,
   getClientFn: getClient,
   executeTransition,
