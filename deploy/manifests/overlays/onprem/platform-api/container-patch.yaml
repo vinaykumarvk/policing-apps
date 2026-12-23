@@ -1,0 +1,75 @@
+# On-prem env of platform-api: Kafka transport, in-cluster URLs, the collector in namespace observability, Kubernetes Secrets
+# by reference (name = Secret, key = "value"). No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: platform-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_SESSION_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: platform-session-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_ADMIN_BOOTSTRAP_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: platform-admin-bootstrap-password
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_ADMIN_TOTP_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: platform-admin-totp-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_TOKEN_SIGNING_KEY
+    valueFrom:
+      secretKeyRef:
+        name: platform-token-signing-key
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_SERVICE_CLIENT_SECRET_HASH
+    valueFrom:
+      secretKeyRef:
+        name: kavach-service-client-secret-hash
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_APP_ORIGINS
+    value: https://policing.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: kafka
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector.observability.svc.cluster.local:4318
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: platform-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAFKA_BROKERS
+    value: kafka.policing-data.svc.cluster.local:9092

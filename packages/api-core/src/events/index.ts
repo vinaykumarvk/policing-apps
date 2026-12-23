@@ -11,7 +11,10 @@ export {
   envelopeHeaders,
 } from "./envelope";
 export type { BuildEnvelopeInput } from "./envelope";
-export { outboxDdl, enqueueEvent, createOutboxRelay, defaultEventLogger } from "./outbox";
+export { outboxDdl, enqueueEvent, createOutboxRelay, defaultEventLogger, OUTBOX_TRACE_CONTEXT_COLUMN } from "./outbox";
+// ADR-006 D-P7-2: trace context through the outbox, relay and consumers
+export { captureTraceContext, parentContextOf, traceHeadersOf, headersToStrings, TRACEPARENT_HEADER, TRACESTATE_HEADER } from "./tracing";
+export type { StoredTraceContext } from "./tracing";
 export type { EventLogger, OutboxRelay, OutboxRelayOptions, SweepResult, Queryable } from "./outbox";
 export { kafkaTransport, pubsubTransport, memoryTransport, transportFromEnv } from "./transports";
 export type {

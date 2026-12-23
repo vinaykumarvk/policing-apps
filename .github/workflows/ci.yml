@@ -306,11 +306,8 @@ jobs:
       - name: Build (workspace typecheck gate)
         run: npm run build:all
 
-      - name: Build platform-web (FR-016 i18n compiles in CI)
-        run: npm --workspace apps/platform-web run build
-
-      - name: platform-web unit tests (FR-016 i18n)
-        run: npm --workspace apps/platform-web run test
+      # ADR-006 D-P7-8: the platform-web build and unit tests (FR-016 i18n) moved to svc-platform-web.yml
+      # (_service-ci.yml), which runs them on every change to platform-web or what it imports.
 
   validate-migrations:
     needs: [build-and-typecheck]
@@ -658,74 +655,9 @@ jobs:
 
   # --- New API test suites ---
 
-  # FR-001 (AP KAVACH P01, operator decision): the three policing API suites run against a fresh
-  # database built from deploy/kavach-db (PG15 + PostGIS + pgvector + ltree, no TimescaleDB — AM-CLOUDSQL-NOTSDB; the
-  # same build as docs/spec/ap-kavach/data-model/verify.sh). Migrations run twice (the second must be a
-  # no-op), seed runs twice, and DB_READY=false is a failure, not a skip (testing-contract TH-DB-READY).
-  policing-api-tests:
-    name: policing-api-tests-${{ matrix.app }}
-    needs: [build-and-typecheck]
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { app: dopams-api, db: dopams, prefix: DOPAMS, script: test:dopams }
-          - { app: forensic-api, db: forensic, prefix: FORENSIC, script: test:forensic }
-          - { app: social-media-api, db: social_media, prefix: SM, script: test:social-media }
-    env:
-      NODE_ENV: test
-      VITEST: "true"
-      JWT_SECRET: ci-test-secret
-      PII_ENCRYPTION_KEY: ci-test-only-pii-key-0123456789abcdef
-      DATABASE_SSL: "false"
-      RATE_LIMIT_MAX: "10000"
-      PGPASSWORD: ci-test-only
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build shared packages
-        run: npm run build:packages && npm --workspace packages/authz run build
-
-      - name: Start kavach-db (deploy/kavach-db build)
-        run: |
-          docker build -q -t kavach-db:ci deploy/kavach-db
-          docker run -d --name kavach-db -e POSTGRES_PASSWORD="$PGPASSWORD" -p 5432:5432 kavach-db:ci
-          for i in $(seq 1 60); do pg_isready -h localhost -p 5432 && break; sleep 1; done
-          sleep 3
-          psql -h localhost -U postgres -c "create database ${{ matrix.db }}"
-          url="postgres://postgres:${PGPASSWORD}@localhost:5432/${{ matrix.db }}"
-          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
-          echo "${{ matrix.prefix }}_DATABASE_URL=$url" >> "$GITHUB_ENV"
-
-      - name: Migrate (app migrations, then packages/api-core shared migrations)
-        run: npm --workspace apps/${{ matrix.app }} run migrate
-
-      - name: Migrate again (must apply nothing, AC-001-4)
-        run: |
-          npm --workspace apps/${{ matrix.app }} run migrate | tee migrate-2.log
-          grep -q "Applied 0 new migration" migrate-2.log
-          if grep -q "Applied:" migrate-2.log; then echo "second migrate applied files"; exit 1; fi
-
-      - name: Seed twice (idempotent)
-        run: |
-          npm --workspace apps/${{ matrix.app }} run seed
-          npm --workspace apps/${{ matrix.app }} run seed
-
-      - name: Run API tests (DB_READY must be true)
-        run: |
-          npm run ${{ matrix.script }} 2>&1 | tee vitest.log
-          grep -q "database ready: DB-backed tests will run" vitest.log
+  # ADR-006 D-P7-8: the policing API suites (FR-001: fresh deploy/kavach-db database, migrate twice with the second a
+  # no-op, seed twice, DB_READY=false a failure) moved to the per-service workflows svc-<api>.yml (_service-ci.yml),
+  # which run them for every domain API on changes to that API or what it imports.
 
   security-scan:
     runs-on: ubuntu-latest

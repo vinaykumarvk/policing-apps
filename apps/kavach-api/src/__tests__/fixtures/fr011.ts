@@ -168,6 +168,7 @@ export async function tokenCookie(app: FastifyInstance, user: TokenUser): Promis
 
 export async function buildFr011App(over: KavachAppOverrides["fr011"] = {}, extra: Partial<KavachAppOverrides> = {}): Promise<FastifyInstance> {
   vi.stubEnv("RATE_LIMIT_MAX", "1000000");
+  vi.stubEnv("RATE_LIMIT_MUTATION_MAX", "1000000"); // functional suite: the 30/min mutation limit (1ddc2e4) is proven in api-core
   const app = await buildKavachApp(testConfig(), {
     logger: false, rateLimitNamespace: randomBytes(8).toString("hex"),
     jwks: await testJwks(),

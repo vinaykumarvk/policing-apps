@@ -1,0 +1,13 @@
+# platform-api on Cloud Run (gcloud run services replace). Must reproduce the live service except deploy/manifests/intended-diff.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../base/platform-api
+patches:
+  - path: service-patch.yaml
+  - path: container-patch.yaml
+    target:
+      group: serving.knative.dev
+      version: v1
+      kind: Service
+      name: platform-api

@@ -1,0 +1,51 @@
+# On-prem env of case-fir-api: Kafka transport, in-cluster URLs, the collector in namespace observability, Kubernetes Secrets
+# by reference (name = Secret, key = "value"). No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: kafka
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_BASE_URL
+    value: http://cctns-simulator.policing.svc.cluster.local/cctns/v1
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: case-fir-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: case-fir-cctns-client-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ENTITY_FINGERPRINT_KEY
+    valueFrom:
+      secretKeyRef:
+        name: entity-fingerprint-key
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector.observability.svc.cluster.local:4318
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: case-fir-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAFKA_BROKERS
+    value: kafka.policing-data.svc.cluster.local:9092

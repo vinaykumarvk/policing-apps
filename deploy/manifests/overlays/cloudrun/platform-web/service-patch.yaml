@@ -1,0 +1,20 @@
+# Cloud Run settings of platform-web: ingress, service-level and revision scaling, Cloud SQL, egress, service account.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: platform-web
+  labels:
+    cloud.googleapis.com/location: asia-southeast1
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/maxScale: "20"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/maxScale: "3"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
+    spec:
+      serviceAccountName: 809677427844-compute@developer.gserviceaccount.com

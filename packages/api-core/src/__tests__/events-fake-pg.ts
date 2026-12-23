@@ -13,6 +13,7 @@ export interface OutboxRow {
   published_at: Date | null;
   attempts: number;
   last_error: string | null;
+  trace_context: Record<string, string> | null;
 }
 export interface ConsumedRow { consumer: string; topic: string; event_key: string; event_id: string; consumed_at: Date }
 
@@ -75,10 +76,13 @@ function exec(pool: FakePool, sql: string, p: unknown[]): Result {
   const one = sql.replace(/\s+/g, " ");
   if (one.startsWith("SELECT pg_try_advisory_xact_lock")) return res([{ ok: true }]);
   if (/^INSERT INTO "\w+"\.event_outbox/.test(one)) {
-    const [event_id, topic, event_key, ordering_key, envelope] = p as string[];
+    const [event_id, topic, event_key, ordering_key, envelope, trace_context] = p as Array<string | null>;
     if (s.outbox.some((r) => r.topic === topic && r.event_key === event_key)) return res([], 0);
     if (s.outbox.some((r) => r.event_id === event_id)) throw new Error("duplicate key value violates unique constraint event_outbox_event_id_key");
-    s.outbox.push({ id: ++s.seq, event_id, topic, event_key, ordering_key, envelope: JSON.parse(envelope), created_at: new Date(), published_at: null, attempts: 0, last_error: null });
+    s.outbox.push({
+      id: ++s.seq, event_id: event_id!, topic: topic!, event_key: event_key!, ordering_key: ordering_key!, envelope: JSON.parse(envelope!),
+      created_at: new Date(), published_at: null, attempts: 0, last_error: null, trace_context: trace_context ? JSON.parse(trace_context) : null,
+    });
     return res([], 1);
   }
   if (/^SELECT o\.id, o\.topic/.test(one)) {
@@ -88,7 +92,7 @@ function exec(pool: FakePool, sql: string, p: unknown[]): Result {
       .filter((o) => !s.outbox.some((h) => h.published_at === null && h.attempts >= max && h.topic === o.topic && h.ordering_key === o.ordering_key && h.id < o.id))
       .sort((a, b) => a.id - b.id)
       .slice(0, limit)
-      .map((o) => ({ id: String(o.id), topic: o.topic, event_key: o.event_key, ordering_key: o.ordering_key, envelope: o.envelope, attempts: o.attempts }));
+      .map((o) => ({ id: String(o.id), topic: o.topic, event_key: o.event_key, ordering_key: o.ordering_key, envelope: o.envelope, attempts: o.attempts, trace_context: o.trace_context }));
     return res(rows);
   }
   if (/^UPDATE "\w+"\.event_outbox SET published_at = now\(\)/.test(one)) {

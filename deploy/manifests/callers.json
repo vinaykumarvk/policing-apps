@@ -1,0 +1,37 @@
+{
+  "notes": "ADR-006 D-P7-5 / R-P7-2 (p7-contract.md section 5): the service-to-service caller map. service_accounts maps each deployable (and the two Google-managed callers, Pub/Sub push and Cloud Scheduler) to its runtime service account id, without the @<project>.iam.gserviceaccount.com domain; the overlay renders the callers into INTERNAL_CALLER_EMAILS (JSON: deployable -> email). edges lists every registered service-to-service call: one per http-allowlist.json entry of kind delegated-command / identity / intra-domain (same kind and env, from = its used_by app), plus the Pub/Sub push subscriptions and the Cloud Scheduler jobs, whose routes keep their INTERNAL_OIDC_ALLOWED_EMAILS check. kavach-run, pubsub-push-invoker and outbox-scheduler are the accounts of the existing runbooks (deploy/kavach-cloudrun/RUNBOOK.md, docs/spec/adr006-p4/deploy-runbook.md); the other <name>-run accounts are created by the P7 deploy runbook (OD-P7-5).",
+  "service_accounts": {
+    "platform-api": "platform-run",
+    "dopams-api": "dopams-run",
+    "forensic-api": "forensic-run",
+    "social-media-api": "social-media-run",
+    "kavach-api": "kavach-run",
+    "kavach-analytics": "kavach-analytics-run",
+    "case-fir-api": "case-fir-run",
+    "entity-registry-api": "entity-registry-run",
+    "read-side-api": "read-side-run",
+    "pubsub-push": "pubsub-push-invoker",
+    "cloud-scheduler": "outbox-scheduler"
+  },
+  "edges": [
+    { "from": "kavach-api", "to": "dopams-api", "kind": "delegated-command", "env": "DOPAMS_API_URL", "routes": ["/api/v1/ai-outputs*"] },
+    { "from": "kavach-api", "to": "forensic-api", "kind": "delegated-command", "env": "FORENSIC_API_URL", "routes": ["/api/v1/ai-outputs*"] },
+    { "from": "kavach-api", "to": "social-media-api", "kind": "delegated-command", "env": "SOCIAL_MEDIA_API_URL", "routes": ["/api/v1/ai-outputs*"] },
+    { "from": "kavach-api", "to": "platform-api", "kind": "identity", "env": "PLATFORM_API_URL", "routes": ["POST /api/v1/platform/delegation-tokens"] },
+    { "from": "kavach-api", "to": "kavach-analytics", "kind": "intra-domain", "env": "ANALYTICS_URL", "routes": ["/v1/*", "/health"] },
+
+    { "from": "pubsub-push", "to": "kavach-api", "kind": "pubsub-push", "routes": ["POST /internal/pubsub/cctns.fir.v1"] },
+    { "from": "pubsub-push", "to": "dopams-api", "kind": "pubsub-push", "routes": ["POST /internal/pubsub/forensic.finding.v1"] },
+    { "from": "pubsub-push", "to": "entity-registry-api", "kind": "pubsub-push", "routes": ["POST /internal/pubsub/entity.observed.v1"] },
+    { "from": "pubsub-push", "to": "read-side-api", "kind": "pubsub-push", "routes": ["POST /internal/pubsub/*"] },
+
+    { "from": "cloud-scheduler", "to": "platform-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "dopams-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "forensic-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "social-media-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "kavach-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "case-fir-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep", "POST /internal/cctns/poll"] },
+    { "from": "cloud-scheduler", "to": "entity-registry-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] },
+    { "from": "cloud-scheduler", "to": "read-side-api", "kind": "scheduler-sweep", "routes": ["POST /internal/outbox/sweep"] }
+  ]
+}

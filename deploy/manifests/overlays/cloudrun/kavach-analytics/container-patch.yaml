@@ -1,0 +1,41 @@
+# Cloud Run container settings of kavach-analytics: Cloud Run's default TCP startup probe instead of the base HTTP probes (the live
+# service has none; adding them is not part of P7), and the Cloud Run env: Secret Manager references (name = secret,
+# key = version) and project values. No secret value appears here.
+- op: remove
+  path: /spec/template/spec/containers/0/livenessProbe
+- op: remove
+  path: /spec/template/spec/containers/0/readinessProbe
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    failureThreshold: 1
+    periodSeconds: 240
+    tcpSocket:
+      port: 8000
+    timeoutSeconds: 240
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-analytics-database-url
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_SERVICE_TOKEN
+    valueFrom:
+      secretKeyRef:
+        key: latest
+        name: kavach-analytics-service-token
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: https://otel-collector-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: kavach-analytics

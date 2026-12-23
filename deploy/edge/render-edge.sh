@@ -8,6 +8,11 @@
 #                            both are set; with none set the edge still serves platform-web and platform-api.
 #   ENTITY_REGISTRY_API_HOST, READ_MODELS_API_HOST: API-only routes /api/entity-registry/ and /api/read-models/
 #                            (D-P5-5), each rendered only when its variable is set.
+#   EDGE_OTLP_GRPC_ENDPOINT  OTLP/gRPC collector host:port (ADR-006 D-P7-3). Set: the nginx OpenTelemetry module is
+#                            loaded and otel.conf.template renders to conf.d/edge-otel.conf (a SERVER span per /api/
+#                            request, traceparent continued or created). Unset/empty: nothing of it is rendered or
+#                            loaded, and an inbound traceparent passes through unchanged.
+#   EDGE_TRACE_SAMPLE_RATIO  0..1, default 1.0 (only read with EDGE_OTLP_GRPC_ENDPOINT).
 # Usage: render-edge.sh [--no-exec]   (--no-exec renders and returns; used to inspect the result)
 set -eu
 MODE="${1:-}"
@@ -84,5 +89,26 @@ render_api READ_MODELS read-models "${READ_MODELS_API_HOST:-}"
 
 echo "render-edge: upstream scheme $EDGE_UPSTREAM_SCHEME; domains routed:${rendered:- none}" >&2
 
+# Edge tracing (D-P7-3): only with EDGE_OTLP_GRPC_ENDPOINT. conf.d/*.conf is included at http level by nginx.conf.
+otel_conf="$OUT_DIR/edge-otel.conf"
+rm -f "$otel_conf"
+NGINX_MAIN=''
+if [ -n "${EDGE_OTLP_GRPC_ENDPOINT:-}" ]; then
+  valid_host "$EDGE_OTLP_GRPC_ENDPOINT" || die "EDGE_OTLP_GRPC_ENDPOINT must be host:port without scheme (got '$EDGE_OTLP_GRPC_ENDPOINT')"
+  ratio="${EDGE_TRACE_SAMPLE_RATIO:-1.0}"
+  printf '%s' "$ratio" | grep -Eq '^([01]|[01]?\.[0-9]+)$' || die "EDGE_TRACE_SAMPLE_RATIO must be a number in 0..1 (got '$ratio')"
+  pct="$(awk -v r="$ratio" 'BEGIN { if (r + 0 > 1) exit 1; printf "%.2f", r * 100 }')" \
+    || die "EDGE_TRACE_SAMPLE_RATIO must be a number in 0..1 (got '$ratio')"
+  case "$pct" in
+    100.00) EDGE_OTEL_SAMPLER='map $uri $edge_otel_sampled { default on; }' ;;
+    0.00) EDGE_OTEL_SAMPLER='map $uri $edge_otel_sampled { default off; }' ;;
+    *) EDGE_OTEL_SAMPLER="split_clients \"\$otel_trace_id\" \$edge_otel_sampled { ${pct}% on; * off; }" ;;
+  esac
+  export EDGE_OTLP_GRPC_ENDPOINT EDGE_OTEL_SAMPLER
+  envsubst '$EDGE_OTLP_GRPC_ENDPOINT $EDGE_OTEL_SAMPLER' < "$EDGE_DIR/otel.conf.template" > "$otel_conf"
+  NGINX_MAIN='load_module modules/ngx_otel_module.so; '
+  echo "render-edge: tracing to $EDGE_OTLP_GRPC_ENDPOINT (service platform-web, /api/ sample ${pct}%)" >&2
+fi
+
 [ "$MODE" = "--no-exec" ] && exit 0
-exec nginx -g 'daemon off;'
+exec nginx -g "${NGINX_MAIN}daemon off;"

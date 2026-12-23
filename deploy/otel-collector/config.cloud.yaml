@@ -1,0 +1,41 @@
+# OpenTelemetry Collector, cloud overlay (ADR-006 Phase 7, D-P7-4 / OD-P7-4; p7-contract.md section 4).
+# Image: otel/opentelemetry-collector-contrib:0.117.0. Same OTLP receivers as config.local.yaml; spans go to Cloud Trace
+# through the googlecloud exporter. Credentials come from the runtime service account (metadata server / ADC); no key
+# file is used or referenced.
+#
+#   GOOGLE_CLOUD_PROJECT  the project Cloud Trace writes to
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  batch:
+    send_batch_size: 512
+    timeout: 5s
+
+exporters:
+  googlecloud:
+    project: ${env:GOOGLE_CLOUD_PROJECT}
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [googlecloud]

@@ -52,7 +52,7 @@ describe("PPB-002 two instances sharing one database", () => {
     expect((await me(b, "192.0.2.10")).statusCode).toBe(200);
   });
 
-  it("the global limiter (one bucket per IP across routes) counts across A and B; another namespace is separate", async () => {
+  it("the global limiter (one bucket per verified user across routes, since 1ddc2e4) counts across A and B; mutations have their own bucket; another namespace is separate", async () => {
     const [a, b] = await replicas();
     const ip = `198.51.100.${1 + Math.floor(Math.random() * 200)}`;
     const max = Number.parseInt(process.env.RATE_LIMIT_MAX || "100", 10);
@@ -63,12 +63,10 @@ describe("PPB-002 two instances sharing one database", () => {
       expect(Number(r.headers["retry-after"])).toBeGreaterThan(0);
     }
 
-    // the global bucket is per IP across routes: a POST without its own limiter config from the same IP is refused too.
-    // (Finding, unchanged by PPB-002: createApp's "30/min for mutations" onRoute hook runs after the plugin's own onRoute
-    // hook, so the plugin never sees it and mutations fall under the global limit.)
+    // mutations have their own 30/min bucket (1ddc2e4 registers createApp's mutation hook before the plugin, so the
+    // plugin sees it): the exhausted global bucket does not refuse a POST, which reaches the route's own validation.
     const r = await b.inject({ method: "POST", url: "/api/v1/alert-rules", remoteAddress: ip, headers: { cookie }, payload: {} });
-    expect(r.statusCode).toBe(429);
-    expect(Number(r.headers["retry-after"])).toBeGreaterThan(0);
+    expect(r.statusCode).toBe(400);
 
     // control: a separate namespace (another test app) has its own counters
     const other = await buildTestApp(null);

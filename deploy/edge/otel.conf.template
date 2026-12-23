@@ -1,0 +1,32 @@
+# Edge tracing (ADR-006 Phase 7, D-P7-3; p7-contract.md section 3), nginx OpenTelemetry module (ngx_otel_module).
+# Rendered by render-edge.sh into conf.d/edge-otel.conf (http level) ONLY when EDGE_OTLP_GRPC_ENDPOINT is set; envsubst
+# of exactly EDGE_OTLP_GRPC_ENDPOINT and EDGE_OTEL_SAMPLER, every other $name is an nginx variable. Without the endpoint
+# this file is not rendered and the module is not loaded: the edge is the D-P2-2 edge and an inbound traceparent passes
+# through unchanged.
+#
+# Every /api/ request gets a SERVER span (service.name platform-web) that continues a valid inbound traceparent or
+# starts a new trace; the upstream receives a traceparent whose parent id is the edge span (propagate = extract +
+# inject; an invalid inbound value is replaced). The span carries correlation_id = $request_id, the same value D-P2-2
+# sends upstream as X-Request-Id / X-Correlation-ID.
+
+otel_exporter {
+    endpoint ${EDGE_OTLP_GRPC_ENDPOINT};
+}
+otel_service_name platform-web;
+otel_span_attr correlation_id $request_id;
+
+# Only /api/ requests are traced; platform pages, assets and the domain UI mounts make no spans.
+map $uri $edge_otel_api {
+    "~^/api/"   1;
+    default     0;
+}
+
+# EDGE_TRACE_SAMPLE_RATIO -> $edge_otel_sampled (on | off), keyed on the trace id so one trace is all-in or all-out.
+${EDGE_OTEL_SAMPLER}
+
+map "$edge_otel_api:$edge_otel_sampled" $edge_otel_trace {
+    "1:on"      on;
+    default     off;
+}
+otel_trace $edge_otel_trace;
+otel_trace_context propagate;

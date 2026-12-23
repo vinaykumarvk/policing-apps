@@ -5,6 +5,8 @@ import type { PlatformEventEnvelope } from "./catalogue";
 import { envelopeHeaders, orderingKeyOf, validatePlatformEvent } from "./envelope";
 import { ENTITY_OBSERVED_TOPIC, withCanonicalFingerprints } from "../entity/observation";
 import type { EventTransport } from "./transports";
+import { SpanKind } from "@opentelemetry/api";
+import { captureTraceContext, messagingAttributes, parentContextOf, traceHeadersOf, withMessagingSpan, type StoredTraceContext } from "./tracing";
 
 export interface EventLogger {
   warn(message: string, fields?: Record<string, unknown>): void;
@@ -21,7 +23,13 @@ export function schemaIdent(schema: string): string {
   return `"${schema}"`;
 }
 
-/** SQL creating <schema>.event_outbox and <schema>.event_consumed; idempotent. The schema must already exist. */
+/** The outboxDdl() column added by D-P7-2 (each producer's NNN_outbox_trace_context.sql adds it to existing tables). */
+export const OUTBOX_TRACE_CONTEXT_COLUMN = "  trace_context jsonb NULL,";
+
+/**
+ * SQL creating <schema>.event_outbox and <schema>.event_consumed; idempotent. The schema must already exist.
+ * event_outbox.trace_context (D-P7-2) holds { traceparent, tracestate? } of the context that enqueued the row, or NULL.
+ */
 export function outboxDdl(schema: string): string {
   const s = schemaIdent(schema);
   return `
@@ -36,6 +44,7 @@ CREATE TABLE IF NOT EXISTS ${s}.event_outbox (
   published_at timestamptz NULL,
   attempts int NOT NULL DEFAULT 0,
   last_error text NULL,
+${OUTBOX_TRACE_CONTEXT_COLUMN}
   UNIQUE (topic, event_key)
 );
 CREATE INDEX IF NOT EXISTS event_outbox_pending_idx ON ${s}.event_outbox (topic, ordering_key, id) WHERE published_at IS NULL;
@@ -56,18 +65,24 @@ export interface Queryable {
 
 /**
  * Inserts the validated envelope into <schema>.event_outbox inside the caller's transaction. Returns true when a row
- * was inserted, false when (topic, event_key) is already there.
+ * was inserted, false when (topic, event_key) is already there. trace_context = traceparent / tracestate of the active
+ * context (D-P7-2): the request span, or the CONSUMER span inside a consumer handler; NULL when no span is active.
  */
 export async function enqueueEvent(client: Queryable, envelope: PlatformEventEnvelope<unknown>, opts: { schema: string }): Promise<boolean> {
   const topic = envelope?.schema;
   validatePlatformEvent(topic, envelope);
   const orderingKey = orderingKeyOf(topic, envelope);
   const r = await client.query(
-    `INSERT INTO ${schemaIdent(opts.schema)}.event_outbox (event_id, topic, event_key, ordering_key, envelope)
-     VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (topic, event_key) DO NOTHING`,
-    [envelope.event_id, topic, envelope.event_key, orderingKey, JSON.stringify(envelope)],
+    `INSERT INTO ${schemaIdent(opts.schema)}.event_outbox (event_id, topic, event_key, ordering_key, envelope, trace_context)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb) ON CONFLICT (topic, event_key) DO NOTHING`,
+    [envelope.event_id, topic, envelope.event_key, orderingKey, JSON.stringify(envelope), traceContextParam()],
   );
   return (r.rowCount ?? 0) === 1;
+}
+
+function traceContextParam(): string | null {
+  const tc = captureTraceContext();
+  return tc ? JSON.stringify(tc) : null;
 }
 
 export interface OutboxRelayOptions {
@@ -103,12 +118,15 @@ interface OutboxRow {
   ordering_key: string;
   envelope: PlatformEventEnvelope;
   attempts: number;
+  trace_context?: StoredTraceContext | null;
 }
 
 /**
  * Publishes unpublished outbox rows in id order. A transport error increments attempts, stores last_error, leaves the
  * row unpublished and holds the later rows of the same (topic, ordering key) for that sweep. One sweep per schema runs
  * at a time (transaction advisory lock), so per-key order also holds across relay instances.
+ * D-P7-2: each publish runs in a PRODUCER span "publish <topic>" whose parent is the row's stored trace_context (a new
+ * root when NULL); the message carries that span's traceparent / tracestate next to the envelope headers.
  */
 export function createOutboxRelay(opts: OutboxRelayOptions): OutboxRelay {
   const s = schemaIdent(opts.schema);
@@ -131,7 +149,7 @@ export function createOutboxRelay(opts: OutboxRelayOptions): OutboxRelay {
       }
       // Rows past maxAttempts are not retried and keep holding the later rows of their key (per-key order).
       const { rows } = await client.query<OutboxRow>(
-        `SELECT o.id, o.topic, o.event_key, o.ordering_key, o.envelope, o.attempts
+        `SELECT o.id, o.topic, o.event_key, o.ordering_key, o.envelope, o.attempts, o.trace_context
            FROM ${s}.event_outbox o
           WHERE o.published_at IS NULL AND o.attempts < $2
             AND NOT EXISTS (SELECT 1 FROM ${s}.event_outbox h
@@ -149,9 +167,15 @@ export function createOutboxRelay(opts: OutboxRelayOptions): OutboxRelay {
         try {
           // jsonb reorders keys: entity.observed.v1 fingerprints go out in the D-P5-1 order
           const wire = row.topic === ENTITY_OBSERVED_TOPIC ? withCanonicalFingerprints(row.envelope) : row.envelope;
-          await opts.transport.publish(row.topic, [
-            { key: row.ordering_key, orderingKey: row.ordering_key, value: Buffer.from(JSON.stringify(wire)), headers: envelopeHeaders(row.envelope) },
-          ]);
+          const attributes = messagingAttributes({
+            system: opts.transport.system, destination: row.topic, messageId: row.envelope?.event_id, correlationId: row.envelope?.correlation_id,
+          });
+          // SpanKind.PRODUCER span per published row; parent = the stored trace_context (a new root for NULL)
+          await withMessagingSpan(SpanKind.PRODUCER, `publish ${row.topic}`, parentContextOf(row.trace_context), attributes, () =>
+            opts.transport.publish(row.topic, [
+              { key: row.ordering_key, orderingKey: row.ordering_key, value: Buffer.from(JSON.stringify(wire)), headers: { ...envelopeHeaders(row.envelope), ...traceHeadersOf() } },
+            ]),
+          );
           await client.query(`UPDATE ${s}.event_outbox SET published_at = now() WHERE id = $1`, [row.id]);
           published++;
         } catch (e) {

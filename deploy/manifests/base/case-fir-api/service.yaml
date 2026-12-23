@@ -1,0 +1,49 @@
+# case-fir-api: the one Knative Service description (ADR-006 D-P7-6; p7-contract.md section 6). Environment-neutral settings
+# only; overlays/cloudrun and overlays/onprem add the per-environment env, annotations and secret references.
+# The image is the placeholder "case-fir-api", replaced by scripts/render-manifests.mjs --image (kustomize images).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: case-fir-api
+  labels:
+    app.kubernetes.io/name: case-fir-api
+    app.kubernetes.io/part-of: policing-platform
+spec:
+  template:
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: case-fir-api
+          command:
+            - node
+          args:
+            - apps/case-fir-api/dist/index.js
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: DATABASE_SSL
+              value: "false"
+            - name: CONNECTOR_MODE_CCTNS
+              value: simulator
+            - name: CCTNS_SIM_CLIENT_ID
+              value: case-fir
+            - name: ENTITY_FINGERPRINT_KEY_ID
+              value: fpk-2026-12
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+            periodSeconds: 10
+            failureThreshold: 3

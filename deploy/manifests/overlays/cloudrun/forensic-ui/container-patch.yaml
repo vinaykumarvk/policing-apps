@@ -1,0 +1,16 @@
+# Cloud Run container settings of forensic-ui: Cloud Run's default TCP startup probe instead of the base HTTP probes (the live
+# service has none; adding them is not part of P7), and the Cloud Run env: Secret Manager references (name = secret,
+# key = version) and project values. No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/startupProbe
+  value:
+    failureThreshold: 1
+    periodSeconds: 240
+    tcpSocket:
+      port: 8080
+    timeoutSeconds: 240
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_EDGE_ORIGIN
+    value: https://police-case-history.adssoftek.com

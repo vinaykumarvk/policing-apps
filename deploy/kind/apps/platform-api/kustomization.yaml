@@ -1,0 +1,56 @@
+# platform-api on the kind proof (ADR-006 D-P7-7): the onprem overlay unchanged, plus what only the local proof needs.
+# - small CPU/memory requests: the base sets limits only, so each pod would request a whole CPU of the node.
+# - image: built and loaded by up.sh (dev.local is never tag-resolved by Knative); up.sh replaces the tag "kind" with the
+#   image id it built.
+# - the journey officer signs in with a fixed OTP, as on the one-URL stack: PLATFORM_OTP_USERS and PLATFORM_OTP_CODE
+#   come from Secret kind-platform-otp (written by up.sh from ONE_URL_USER / ONE_URL_OTP; no value here).
+# - PLATFORM_DEMO_ALLOW_ALL_LAUNCHES and a 2 s outbox relay, as on the one-URL stack.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../manifests/overlays/onprem/platform-api
+images:
+  - name: platform-api
+    newName: dev.local/platform-api
+    newTag: kind
+patches:
+  - target:
+      group: serving.knative.dev
+      version: v1
+      kind: Service
+      name: platform-api
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/env/3/name
+        value: PLATFORM_OTP_USERS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/3
+        value:
+          name: PLATFORM_OTP_USERS
+          valueFrom:
+            secretKeyRef:
+              name: kind-platform-otp
+              key: users
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PLATFORM_OTP_CODE
+          valueFrom:
+            secretKeyRef:
+              name: kind-platform-otp
+              key: code
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PLATFORM_DEMO_ALLOW_ALL_LAUNCHES
+          value: "true"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OUTBOX_RELAY_INTERVAL_MS
+          value: "2000"
+      - op: add
+        path: /spec/template/spec/containers/0/resources/requests
+        value:
+          cpu: 100m
+          memory: 128Mi

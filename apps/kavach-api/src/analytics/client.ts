@@ -10,6 +10,11 @@
 //   UPSTREAM_DOWN); analytics' own 503 NO_APPROVED_MODEL is passed through with that reason; analytics' 400 → VALIDATION_ERROR.
 // - Timeouts: 10 000 ms default, 5 000 ms for evaluation start; the worker passes 600 000 ms for state-level AN-002/AN-004.
 // No token, person reference or response body is logged by this module.
+// - Tracing (ADR-006 D-P7-1): calls go through api-core tracedFetch (traceparent + X-Correlation-Id = request.id).
+// - Caller identity (ADR-006 D-P7-5): with INTERNAL_CALLER_AUTH=required, X-Serverless-Authorization carries kavach-api's
+//   Google ID token (../auth/internal-fetch).
+import type { IdTokenProvider } from "@puda/api-core";
+import { correlatedTracedFetch, createInternalFetch } from "../auth/internal-fetch";
 
 export const ANALYTICS_DEFAULT_TIMEOUT_MS = 10_000;
 export const ANALYTICS_EVALUATION_START_TIMEOUT_MS = 5_000;
@@ -76,6 +81,10 @@ export interface AnalyticsClientOptions {
   baseUrl: string;
   serviceToken: string;
   fetchImpl?: typeof fetch;
+  /** D-P7-5: ID token source for X-Serverless-Authorization (default: metadata server); tests inject a double. */
+  idTokenProvider?: IdTokenProvider;
+  /** D-P7-5: INTERNAL_CALLER_AUTH source (default process.env). */
+  env?: NodeJS.ProcessEnv;
 }
 
 function within(path: string, scopes: readonly string[]): boolean {
@@ -102,7 +111,9 @@ export function createAnalyticsClient(opts: AnalyticsClientOptions) {
   if (typeof opts.serviceToken !== "string" || opts.serviceToken.length < 32) {
     throw new Error("ANALYTICS_SERVICE_TOKEN must be at least 32 characters");
   }
-  const doFetch = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  // D-P7-5: plus kavach-api's Google ID token in X-Serverless-Authorization when INTERNAL_CALLER_AUTH=required (the
+  // analytics service token stays in Authorization).
+  const doFetch = createInternalFetch({ fetchImpl: opts.fetchImpl ?? correlatedTracedFetch, idTokenProvider: opts.idTokenProvider, env: opts.env });
 
   async function call<T>(method: "GET" | "POST", path: string, body: object | null, timeoutMs: number): Promise<T> {
     const ac = new AbortController();

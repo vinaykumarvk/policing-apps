@@ -1,0 +1,206 @@
+# ADR-006 P7-06 (D-P7-6, R-P7-4; p7-contract.md section 6): every intended difference between the rendered cloudrun
+# overlay and the live Cloud Run service (operator snapshot, never committed). The oracle diffs these fields:
+# env, resources.limits, containerConcurrency, timeoutSeconds, serviceAccountName, the scaling / Cloud SQL / egress /
+# cpu template annotations and the ingress service annotation. Anything else that differs is drift and fails the check;
+# every entry here must match a real difference. The rollout runbook (OD-P7-5) applies these on purpose, one service
+# at a time behind a tagged revision.
+#
+# Not listed because the oracle treats them as equal, but still changes the operator must prepare before the first
+# replace (they are not secrets; the oracle requires secret-like names to be references):
+#   - PLATFORM_TOKEN_JWKS_URL (dopams-api, forensic-api, social-media-api, entity-registry-api, read-side-api) and
+#     PLATFORM_TOKEN_PUBLIC_KEYS (kavach-api) are plain values live; the overlay reads them from the Secret Manager
+#     secrets platform-token-jwks-url and platform-token-public-keys (version latest).
+#   - The base HTTP liveness/readiness probes are removed in the cloudrun overlay, which keeps the live default TCP
+#     startup probe (unchanged behaviour on Cloud Run).
+- service: platform-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: platform-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: platform-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: platform-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: platform-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: platform-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: dopams-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: dopams-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: dopams-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: dopams-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: dopams-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: dopams-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: forensic-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: forensic-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: forensic-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: forensic-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: forensic-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: forensic-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: social-media-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: social-media-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: social-media-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: social-media-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: social-media-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: social-media-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: kavach-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: kavach-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: kavach-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: kavach-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: kavach-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: kavach-api
+  path: env.PLATFORM_API_URL
+  reason: "D-P7-5: the delegation-token call goes straight to platform-api's Cloud Run URL (internal ingress, via Direct VPC egress) so the minted ID token's audience equals platform-api's INTERNAL_CALLER_AUDIENCE; it no longer goes through the public edge."
+- service: kavach-api
+  path: annotations.run.googleapis.com/network-interfaces
+  reason: "D-P7-5: Direct VPC egress on the project's default network/subnet (operator confirms in the runbook, OD-P7-5): kavach-api calls platform-api, kavach-analytics and cctns-simulator directly, whose ingress becomes internal."
+- service: kavach-api
+  path: annotations.run.googleapis.com/vpc-access-egress
+  reason: "D-P7-5: all-traffic so requests to *.run.app leave through the VPC and count as internal (Private Google Access on the subnet): kavach-api calls platform-api, kavach-analytics and cctns-simulator directly, whose ingress becomes internal."
+- service: kavach-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: case-fir-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: case-fir-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: case-fir-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: case-fir-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: case-fir-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: case-fir-api
+  path: annotations.run.googleapis.com/network-interfaces
+  reason: "D-P7-5: Direct VPC egress on the project's default network/subnet (operator confirms in the runbook, OD-P7-5): case-fir-api polls cctns-simulator, whose ingress becomes internal."
+- service: case-fir-api
+  path: annotations.run.googleapis.com/vpc-access-egress
+  reason: "D-P7-5: all-traffic so requests to *.run.app leave through the VPC and count as internal (Private Google Access on the subnet): case-fir-api polls cctns-simulator, whose ingress becomes internal."
+- service: case-fir-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: entity-registry-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: entity-registry-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: entity-registry-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: entity-registry-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: entity-registry-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: entity-registry-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: read-side-api
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."
+- service: read-side-api
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: read-side-api
+  path: env.INTERNAL_CALLER_AUTH
+  reason: "D-P7-5: the cloud overlay enforces the route caller allowlist (createInternalCallerGuard); new in P7."
+- service: read-side-api
+  path: env.INTERNAL_CALLER_EMAILS
+  reason: "D-P7-5: allowed callers of this service (deploy/manifests/callers.json edges -> service account emails); new in P7."
+- service: read-side-api
+  path: env.INTERNAL_CALLER_AUDIENCE
+  reason: "D-P7-5: the guard verifies the caller's ID token audience against this service's own Cloud Run URL (same value as INTERNAL_OIDC_AUDIENCE); new in P7."
+- service: read-side-api
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: kavach-analytics
+  path: env.OTEL_EXPORTER_OTLP_ENDPOINT
+  reason: "D-P7-1: the Python analytics service exports FastAPI spans to the otel-collector Cloud Run service; new in P7."
+- service: kavach-analytics
+  path: env.OTEL_SERVICE_NAME
+  reason: "D-P7-1: service.name is the deployable name; new in P7."
+- service: kavach-analytics
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: platform-web
+  path: env.EDGE_TRACE_SAMPLE_RATIO
+  reason: "D-P7-3: the cloud edge samples 10% of new traces (read only once EDGE_OTLP_GRPC_ENDPOINT is set by the rollout runbook); new in P7."
+- service: platform-web
+  path: annotations.run.googleapis.com/network-interfaces
+  reason: "D-P7-5: Direct VPC egress on the project's default network/subnet (operator confirms in the runbook, OD-P7-5): the edge reaches the APIs, whose ingress becomes internal."
+- service: platform-web
+  path: annotations.run.googleapis.com/vpc-access-egress
+  reason: "D-P7-5: all-traffic so requests to *.run.app leave through the VPC and count as internal (Private Google Access on the subnet): the edge reaches the APIs, whose ingress becomes internal."
+- service: dopams-ui
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: forensic-ui
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: social-media-ui
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: kavach-ui
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: cctns-simulator
+  path: service-annotations.run.googleapis.com/ingress
+  reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."

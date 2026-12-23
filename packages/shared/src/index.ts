@@ -7,3 +7,4 @@ export * from "./validation";
 export * from "./india-data";
 export * from "./hash-router";
 export * from "./platform-session";
+export * from "./traceparent";

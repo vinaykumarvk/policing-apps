@@ -8,6 +8,8 @@ import type { Pool } from "pg";
 import { decodeCursor, get, isSignableBy, list, type AiOutput, type VerifiedPrincipal } from "@puda/ai-signoff";
 import { DelegationUnavailable, type DelegationClient, type DelegationSession, type TargetApp } from "./delegation-client";
 import type { SourceApp } from "./queue-cursor";
+import type { IdTokenProvider } from "@puda/api-core";
+import { correlatedTracedFetch, createInternalFetch } from "../auth/internal-fetch";
 
 export const FEDERATION_TIMEOUT_MS = 4000;
 export const COUNT_BUDGET_MS = 1500;
@@ -35,6 +37,10 @@ export interface FederationDeps {
   appUrls: Partial<Record<TargetApp, string>>;
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /** D-P7-5: ID token source for X-Serverless-Authorization (default: metadata server); tests inject a double. */
+  idTokenProvider?: IdTokenProvider;
+  /** D-P7-5: INTERNAL_CALLER_AUTH source (default process.env). */
+  env?: NodeJS.ProcessEnv;
   log: FederationLogger;
   now?: () => number;
 }
@@ -67,7 +73,10 @@ function isOutputLike(x: unknown): x is AiOutput {
 }
 
 export function createFederation(deps: FederationDeps) {
-  const doFetch = deps.fetch ?? fetch;
+  // ADR-006 D-P7-1: tracedFetch (traceparent + X-Correlation-Id = the kavach request id); D-P7-5: plus kavach-api's
+  // Google ID token in X-Serverless-Authorization when INTERNAL_CALLER_AUTH=required (the officer's token stays in
+  // Authorization).
+  const doFetch = createInternalFetch({ fetchImpl: deps.fetch ?? correlatedTracedFetch, idTokenProvider: deps.idTokenProvider, env: deps.env });
   const now = deps.now ?? (() => Date.now());
   const countCache = new Map<string, { at: number; value: CountResult }>();
 

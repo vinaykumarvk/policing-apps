@@ -1,0 +1,163 @@
+# On-prem env of kavach-api: Kafka transport, in-cluster URLs, the collector in namespace observability, Kubernetes Secrets
+# by reference (name = Secret, key = "value"). No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_ENDPOINT
+    value: http://minio.policing.svc.cluster.local:9000
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_BUCKET_IMAGES
+    value: kavach-images
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_BUCKET_DOCUMENTS
+    value: kavach-documents
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_URL
+    value: http://kavach-analytics.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: TILE_SERVER_URL
+    value: http://kavach-martin.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ALLOWED_ORIGINS
+    value: https://policing.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_LOGIN_URL
+    value: https://policing.local/
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_API_URL
+    value: http://platform-api.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_TOKEN_PUBLIC_KEYS
+    valueFrom:
+      secretKeyRef:
+        name: platform-token-public-keys
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: kavach-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_QUERY_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: kavach-query-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: JWT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: kavach-jwt-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PII_ENCRYPTION_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kavach-pii-encryption-key
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ANALYTICS_SERVICE_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: kavach-analytics-service-token
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_SERVICE_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: kavach-service-client-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kavach-objects-hmac-access
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: MINIO_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kavach-objects-hmac-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gemini-api-key
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: kafka
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_BASE_URL
+    value: http://cctns-simulator.policing.svc.cluster.local/cctns/v1
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAVACH_WORKER_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: kavach-worker-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CCTNS_SIM_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: cctns-sim-client-secret
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector.observability.svc.cluster.local:4318
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: kavach-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAFKA_BROKERS
+    value: kafka.policing-data.svc.cluster.local:9092

@@ -77,6 +77,7 @@ describe("migrate order and allow-list (FR-004 §4.8, P09 'migrations')", () => 
       "016_drop_session_revocation.sql", // ADR-006 P1-09 (D-P1-6): drops the 015 deny-list; rate-limit counters kept
       "017_event_consumed_p4.sql", // ADR-006 P4-02 (D-P4-2): kavach.event_consumed + copy of the consumed_event keys
       "018_event_outbox_p4.sql", // ADR-006 P4-04 (D-P4-4): kavach.event_outbox (audit.event.v1)
+      "019_outbox_trace_context.sql", // ADR-006 P7-02 (D-P7-2): kavach.event_outbox.trace_context (nullable jsonb)
     ]);
   });
 
@@ -159,7 +160,7 @@ describe("CAV-B05 kavach logins (FR-015 WP-6)", () => {
   it("the shared test database (globalSetup) was built the same way: migrations recorded as the migrator", async () => {
     const shared = testDb();
     const r = await as(shared.migratorUrl, "SELECT count(*)::int AS n FROM _migrations");
-    expect(r.rows).toEqual([{ n: 20 }]); // + 018_event_outbox_p4.sql (ADR-006 P4-04) // + 017_event_consumed_p4.sql (ADR-006 P4-02) // + 016_drop_session_revocation.sql (ADR-006 P1-09) // + 015_shared_auth_state_ppb002.sql (PPB-002) // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 007_rehearsal_fr007.sql (FR-007, P19), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17), 014_recommendations_fr014.sql (FR-014, P18)
+    expect(r.rows).toEqual([{ n: 21 }]); // + 019_outbox_trace_context.sql (ADR-006 P7-02) // + 018_event_outbox_p4.sql (ADR-006 P4-04) // + 017_event_consumed_p4.sql (ADR-006 P4-02) // + 016_drop_session_revocation.sql (ADR-006 P1-09) // + 015_shared_auth_state_ppb002.sql (PPB-002) // + 004_query_fr004.sql (FR-004, P13), 006_image_fr006.sql (FR-006, P14), 007_rehearsal_fr007.sql (FR-007, P19), 009_station_scope.sql (FR-009, P10), 010_analytics_fr010.sql (FR-010, P15), 011_map_dashboards_fr011.sql (FR-011, P16), 012_runtime_roles_fr012.sql (FR-012, P11), 013_evaluation_fr013.sql (FR-013, P17), 014_recommendations_fr014.sql (FR-014, P18)
   });
 });
 

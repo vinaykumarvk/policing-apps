@@ -1,0 +1,54 @@
+# On-prem env of entity-registry-api: Kafka transport, in-cluster URLs, the collector in namespace observability, Kubernetes Secrets
+# by reference (name = Secret, key = "value"). No secret value appears here.
+# On-prem has no separate migrate job: drop the base command/args so the image's own CMD runs (migrate, then the server
+# with the OpenTelemetry preload --import .../telemetry/register.js), as every other API image does.
+- op: remove
+  path: /spec/template/spec/containers/0/command
+- op: remove
+  path: /spec/template/spec/containers/0/args
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: EVENT_TRANSPORT
+    value: kafka
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_TOKEN_JWKS_URL
+    valueFrom:
+      secretKeyRef:
+        name: platform-token-jwks-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: PLATFORM_LOGIN_URL
+    value: https://policing.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ALLOWED_ORIGINS
+    value: https://policing.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: ENTITY_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: entity-registry-database-url
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector.observability.svc.cluster.local:4318
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_SERVICE_NAME
+    value: entity-registry-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: KAFKA_BROKERS
+    value: kafka.policing-data.svc.cluster.local:9092

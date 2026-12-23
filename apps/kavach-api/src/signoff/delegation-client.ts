@@ -5,6 +5,8 @@
 // officer × audience × subject jti until 30 s before exp. Any failure → DelegationUnavailable (logged with the platform
 // error code; never a token or the secret). Tokens leave this process only as `Authorization: Bearer` to the owning app.
 import { decodeJwt } from "jose";
+import type { IdTokenProvider } from "@puda/api-core";
+import { correlatedTracedFetch, createInternalFetch } from "../auth/internal-fetch";
 
 export type TargetApp = "dopams" | "forensic" | "social-media";
 
@@ -47,10 +49,12 @@ const SUBJECT_MIN_REMAINING_MS = 5000;
 export function createDelegationClient(
   env: DelegationClientEnv,
   log: DelegationLogger,
-  opts: { now?: () => number; fetch?: typeof fetch; timeoutMs?: number } = {},
+  opts: { now?: () => number; fetch?: typeof fetch; timeoutMs?: number; idTokenProvider?: IdTokenProvider; env?: NodeJS.ProcessEnv } = {},
 ): DelegationClient {
   const now = opts.now ?? (() => Date.now());
-  const doFetch = opts.fetch ?? fetch;
+  // ADR-006 D-P7-1: tracedFetch (traceparent + X-Correlation-Id = the kavach request id); D-P7-5: plus kavach-api's
+  // Google ID token in X-Serverless-Authorization when INTERNAL_CALLER_AUTH=required (Basic credential unchanged).
+  const doFetch = createInternalFetch({ fetchImpl: opts.fetch ?? correlatedTracedFetch, idTokenProvider: opts.idTokenProvider, env: opts.env });
   const cache = new Map<string, { token: string; expMs: number }>();
   let mints = 0;
 

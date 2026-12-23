@@ -141,7 +141,7 @@ api_green(){ local a db v url; for a in "$@"; do
   case "$a" in platform|kavach) ws_green "apps/$a-api"; continue;; esac
   pg_up "$SUITE_PG_IMAGE" || return 1
   [ -n "${KAFKA_BROKERS:-}" ] || kafka_up || return 1
-  db="suite_${a//-/_}"; v="$(url_var "$a")"; url="$PG_BASE/$db"
+  db="${a//-/_}"; v="$(url_var "$a")"; url="$PG_BASE/$db"   # the real names: the domain grants.sql accept only these
   psql_c -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1
   psql_c -d postgres -c "CREATE DATABASE \"$db\"" >/dev/null || { red "createdb $db"; continue; }
   run "migrate $a" env DATABASE_SSL=false NODE_ENV=test "$v=$url" "$(mig_prefix "$a")_MIGRATOR_DATABASE_URL=" npm --workspace "apps/$a-api" run -s migrate || continue
@@ -150,14 +150,14 @@ api_green(){ local a db v url; for a in "$@"; do
 done; return $fail; }
 
 # ---- dockerised tools (pinned; nothing installed on the host) ----
-COLLECTOR_IMAGE=otel/opentelemetry-collector-contrib:0.116.0
+COLLECTOR_IMAGE=otel/opentelemetry-collector-contrib:0.117.0
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.6.7-alpine
 ACTIONLINT_IMAGE=rhysd/actionlint:1.7.4
 CRD_SCHEMAS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 otelcol_validate(){ local cfg="$1"; shift
   docker run --rm -v "$ROOT/deploy/otel-collector:/cfg:ro" "$@" "$COLLECTOR_IMAGE" validate --config "/cfg/$(basename "$cfg")"; }
 kubeconform_dir(){ docker run --rm -v "$1:/m:ro" "$KUBECONFORM_IMAGE" -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" /m; }
-actionlint_repo(){ docker run --rm -v "$ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color=never; }
+actionlint_repo(){ docker run --rm -v "$ROOT:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -no-color; }
 
 # ---- conformance kit (P6) ----
 kit_install(){ [ -f "$KIT/package-lock.json" ] || { red "$KIT/package-lock.json missing"; return 1; }
@@ -194,5 +194,7 @@ stack_up(){ # -> EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS (printed by the
     export EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS
   else red "one-url-up.sh failed"; tail -30 "$TMPD/up.err" | sed 's/^/       /'; EDGE_URL=""; return 1; fi; }
 stack_down(){ bash "$DOWN" >"$TMPD/down.log" 2>&1 || true
+  # the stack is gone: drop its exported addresses so later checks (P7-09 aggregate children) start their own
+  unset EDGE_URL JAEGER_URL OTLP_HTTP_URL KAFKA_BROKERS
   local left; left="$(docker ps -a --format '{{.Names}}' | grep -E 'one-url|oneurl' || true)"
   [ -z "$left" ] && grn "down script removed the stack" || red "containers left after one-url-down.sh: $left"; }

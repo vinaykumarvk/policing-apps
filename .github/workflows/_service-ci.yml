@@ -1,0 +1,205 @@
+# Reusable per-deployable CI (ADR-006 D-P7-8; p7-contract.md section 8). Called by the generated svc-<deployable>.yml
+# workflows (scripts/gen-service-workflows.mjs) on pull requests and on pushes to main. Each deployable is green or red
+# on its own: npm ci, the builds of the workspace packages it imports, its typecheck and tests (domain APIs against a
+# fresh deploy/kavach-db database and Kafka, as the oracles run them), the image build of its Dockerfile, and a Trivy
+# image scan in report mode (it never fails the job).
+name: service-ci
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: Deployable name (apps/<service>, deploy/manifests/base/<service>)
+        required: true
+        type: string
+      dockerfile:
+        description: Dockerfile at the repository root
+        required: true
+        type: string
+      workspace:
+        description: npm workspace (apps/<service>); empty for the Python service (services/analytics)
+        required: true
+        type: string
+      packages:
+        description: Space-separated workspace package directories to build first, in build order
+        required: false
+        default: ""
+        type: string
+      database:
+        description: Database the API suite runs against (empty = none)
+        required: false
+        default: ""
+        type: string
+      database_url_var:
+        description: The app's database URL variable (e.g. DOPAMS_DATABASE_URL)
+        required: false
+        default: ""
+        type: string
+      seed:
+        description: Seed the database after migrating
+        required: false
+        default: false
+        type: boolean
+      kafka:
+        description: Start a single-node Kafka broker for the suite (KAFKA_BROKERS)
+        required: false
+        default: false
+        type: boolean
+      build_args:
+        description: Docker build arguments, one NAME=value per line
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ inputs.service }} build, typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_ENV: test
+      VITEST: "true"
+      JWT_SECRET: ci-test-secret
+      PII_ENCRYPTION_KEY: ci-test-only-pii-key-0123456789abcdef
+      DATABASE_SSL: "false"
+      RATE_LIMIT_MAX: "10000"
+      PGPASSWORD: ci-test-only
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Also for kavach-analytics (no workspace): its test_cli.py runs scripts/sync-thresholds.mjs, which needs yaml.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the workspace packages it imports
+        if: inputs.workspace != '' && inputs.packages != ''
+        env:
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          read -ra pkgs <<< "$PACKAGES"
+          for p in "${pkgs[@]}"; do
+            echo "::group::build $p"
+            npm --workspace "$p" run build
+            echo "::endgroup::"
+          done
+
+      - name: Typecheck
+        if: inputs.workspace != ''
+        env:
+          WORKSPACE: ${{ inputs.workspace }}
+        run: npm --workspace "$WORKSPACE" run --if-present typecheck
+
+      - name: Start Kafka (single-node KRaft)
+        if: inputs.workspace != '' && inputs.kafka
+        run: |
+          docker run -d --name kafka -p 127.0.0.1:9094:9094 \
+            -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+            -e KAFKA_LISTENERS=INTERNAL://:19092,HOST://:9094,CONTROLLER://:9093 \
+            -e KAFKA_ADVERTISED_LISTENERS=INTERNAL://localhost:19092,HOST://127.0.0.1:9094 \
+            -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT \
+            -e KAFKA_INTER_BROKER_LISTENER_NAME=INTERNAL -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+            -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+            -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+            -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=true -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
+            apache/kafka:3.8.1
+          for _ in $(seq 1 90); do
+            docker exec kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null 2>&1 && break
+            sleep 1
+          done
+          echo "KAFKA_BROKERS=127.0.0.1:9094" >> "$GITHUB_ENV"
+
+      - name: Start the database (deploy/kavach-db build), migrate and seed
+        if: inputs.workspace != '' && inputs.database != ''
+        env:
+          DB: ${{ inputs.database }}
+          URL_VAR: ${{ inputs.database_url_var }}
+          WORKSPACE: ${{ inputs.workspace }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          docker build -q -t kavach-db:ci deploy/kavach-db
+          docker run -d --name kavach-db -e POSTGRES_PASSWORD="$PGPASSWORD" -p 127.0.0.1:5432:5432 kavach-db:ci
+          for _ in $(seq 1 60); do pg_isready -h 127.0.0.1 -p 5432 && break; sleep 1; done
+          sleep 3
+          psql -h 127.0.0.1 -U postgres -c "create database \"$DB\""
+          url="postgres://postgres:${PGPASSWORD}@127.0.0.1:5432/${DB}"
+          { echo "DATABASE_URL=$url"; echo "${URL_VAR}=$url"; } >> "$GITHUB_ENV"
+          export DATABASE_URL="$url"
+          export "${URL_VAR}=$url"
+          npm --workspace "$WORKSPACE" run migrate
+          # Migrate again: it must apply nothing (AC-001-4, carried over from ci.yml policing-api-tests).
+          npm --workspace "$WORKSPACE" run migrate | tee migrate-2.log
+          if grep -q "Applied:" migrate-2.log; then echo "::error::second migrate applied files"; exit 1; fi
+          if grep -q "Done. Applied" migrate-2.log && ! grep -q "Applied 0 new migration" migrate-2.log; then
+            echo "::error::second migrate applied migrations"; exit 1
+          fi
+          # Seed twice (idempotent).
+          if [ "$SEED" = "true" ]; then
+            npm --workspace "$WORKSPACE" run seed
+            npm --workspace "$WORKSPACE" run seed
+          fi
+
+      - name: Unit and integration tests
+        if: inputs.workspace != ''
+        env:
+          WORKSPACE: ${{ inputs.workspace }}
+          NEEDS_DB: ${{ inputs.database != '' }}
+        run: |
+          npm --workspace "$WORKSPACE" run test 2>&1 | tee test.log
+          # DB_READY=false is a failure, not a skip (testing-contract TH-DB-READY).
+          # Suites that report readiness must report "ready: DB-backed tests will run".
+          if [ "$NEEDS_DB" = "true" ] && grep -q "DB-backed tests will" test.log \
+            && ! grep -q "ready: DB-backed tests will run" test.log; then
+            echo "::error::the database was not ready: DB-backed tests did not run"; exit 1
+          fi
+
+      - name: Setup Python (kavach-analytics)
+        if: inputs.workspace == ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tests (kavach-analytics, hash-pinned requirements)
+        if: inputs.workspace == ''
+        working-directory: services/analytics
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pytest -q
+
+  image:
+    name: ${{ inputs.service }} image build and Trivy scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the image
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          SERVICE: ${{ inputs.service }}
+          BUILD_ARGS: ${{ inputs.build_args }}
+        run: |
+          args=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && args+=(--build-arg "$line")
+          done <<< "$BUILD_ARGS"
+          DOCKER_BUILDKIT=1 docker build -f "$DOCKERFILE" "${args[@]}" -t "ci/${SERVICE}:${GITHUB_SHA}" .
+
+      - name: Trivy image scan (report only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ci/${{ inputs.service }}:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"

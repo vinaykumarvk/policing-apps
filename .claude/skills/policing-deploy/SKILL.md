@@ -39,7 +39,7 @@ gcloud builds submit --config cloudbuild-frontend.yaml --project policing-apps \
 Decoys. **Never run these** to deploy:
 - `deploy-cloudrun.sh`: defaults to europe-west1, uses `--tag` together with `--dockerfile` (unsupported), and targets a free-trial Cloud SQL instance.
 - `scripts/setup-cloudrun.sh` and `scripts/setup-all-cloudrun.sh`: one-time bootstrap that creates or rotates secrets. `scripts/migrate-region.sh` was a one-time migration.
-- `.github/workflows/deploy-cloudrun.yml` and `scripts/deploy-cloudrun-canary.sh`: the region defaults to asia-south1. Use them only with an explicit `asia-southeast1`.
+- `scripts/deploy-cloudrun-canary.sh`: the region defaults to asia-south1. Use it only with an explicit `asia-southeast1`. (`.github/workflows/deploy-cloudrun.yml` was deleted in ADR-006 P7-08. The per-service `svc-*.yml` workflows stage a no-traffic tagged revision, and promotion runs behind the GitHub `production` environment.)
 - `cloudbuild-api.yaml`, `cloudbuild-citizen.yaml`, `cloudbuild-officer.yaml`: their in-config deploy step fails (T11) and they need COMMIT_SHA (T10).
 
 ## 4. Redeploy policy: image-only

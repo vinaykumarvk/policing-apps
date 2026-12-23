@@ -30,6 +30,11 @@ dependencies = [
   "fairlearn==0.11.*",
   "shapely==2.0.*",
   "httpx==0.27.*",
+  # ADR-006 D-P7-1: OpenTelemetry (FastAPI SERVER spans, W3C traceparent, OTLP/HTTP export when configured)
+  "opentelemetry-api>=1.29,<2",
+  "opentelemetry-sdk>=1.29,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.29,<2",
+  "opentelemetry-instrumentation-fastapi>=0.50b0",
 ]
 
 [project.optional-dependencies]

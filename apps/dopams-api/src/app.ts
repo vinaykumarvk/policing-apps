@@ -92,7 +92,9 @@ export async function buildApp(
   // Strict request validation (LLD FR-001 D-3): reject undeclared body fields instead of stripping them.
   // AM-P12-TRUSTPROXY: X-Forwarded-For is honoured only from the configured reverse proxy (TRUST_PROXY), so per-IP
   // login limits and audit IPs see the real client and a client-supplied header from anywhere else is ignored.
-  // ADR-006 D-P2-7: request.id from a valid edge X-Request-Id (else generated), echoed on every reply.
+  // ADR-006 D-P2-7 / D-P7-1: request.id from a valid X-Request-Id or X-Correlation-Id (else generated); every reply
+  // echoes both. The W3C traceparent is continued by the api-core telemetry preload (Dockerfile CMD --import
+  // telemetry/register.js): each request is a SERVER span with correlation_id = request.id, logs carry trace_id / span_id.
   const app = Fastify({ logger, ...requestIdOptions, trustProxy: parseTrustProxy(process.env.TRUST_PROXY), bodyLimit: 10_485_760, ajv: { customOptions: { removeAdditional: false } } }); // 10 MB
   registerRequestIdEcho(app);
 

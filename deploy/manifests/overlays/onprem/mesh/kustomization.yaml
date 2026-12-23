@@ -1,0 +1,14 @@
+# On-prem mesh policies for namespace policing (ADR-006 D-P7-6 / D-P7-7; p7-contract.md section 6):
+# - Istio PeerAuthentication: mTLS STRICT for every workload in the namespace;
+# - NetworkPolicy: default-deny ingress, plus ingress allowed only from the namespaces policing, knative-serving
+#   (activator), istio-system (ingress gateway) and observability (collector / Jaeger);
+# - AuthorizationPolicy: allow only mTLS principals from those namespaces. Knative routes in-mesh traffic through its
+#   gateway and activator, so per-caller checks stay in the application (D-P7-5, INTERNAL_CALLER_*).
+# Render: kubectl kustomize deploy/manifests/overlays/onprem/mesh
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - peer-authentication.yaml
+  - network-policy.yaml
+  - authorization-policy.yaml

@@ -1,0 +1,47 @@
+# Istio for the kind proof (ADR-006 D-P7-7): installed by deploy/kind/up.sh with the pinned istioctl
+# (`istioctl install -f deploy/kind/istio.yaml`). istiod + the ingress gateway, which net-istio uses twice:
+# knative-ingress-gateway (port 80 -> 8080) and knative-local-gateway (Service from net-istio, port 80 -> 8081).
+# The ingress gateway is a NodePort (31080) that the kind node publishes on a loopback host port (KIND_EDGE_URL).
+# holdApplicationUntilProxyStarts: the apps open Postgres and Kafka connections at start; they wait for the sidecar.
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  profile: default
+  meshConfig:
+    defaultConfig:
+      holdApplicationUntilProxyStarts: true
+  components:
+    pilot:
+      k8s:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+    ingressGateways:
+      - name: istio-ingressgateway
+        enabled: true
+        k8s:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          service:
+            type: NodePort
+            ports:
+              - name: status-port
+                port: 15021
+                targetPort: 15021
+              - name: http2
+                port: 80
+                targetPort: 8080
+                nodePort: 31080
+              - name: https
+                port: 443
+                targetPort: 8443
+  values:
+    global:
+      proxy:
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
