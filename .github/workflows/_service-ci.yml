@@ -197,7 +197,7 @@ jobs:
           DOCKER_BUILDKIT=1 docker build -f "$DOCKERFILE" "${args[@]}" -t "ci/${SERVICE}:${GITHUB_SHA}" .
 
       - name: Trivy image scan (report only)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ci/${{ inputs.service }}:${{ github.sha }}
           format: table
