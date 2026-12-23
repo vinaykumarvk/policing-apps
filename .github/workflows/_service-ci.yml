@@ -71,15 +71,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Also for kavach-analytics (no workspace): its test_cli.py runs scripts/sync-thresholds.mjs, which needs yaml.
       - name: Setup Node
-        if: inputs.workspace != ''
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies (npm ci)
-        if: inputs.workspace != ''
         run: npm ci --no-audit --no-fund
 
       - name: Build the workspace packages it imports

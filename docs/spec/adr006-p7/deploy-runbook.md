@@ -1,5 +1,15 @@
 # ADR-006 Phase 7 (Operations) — cloud rollout runbook
 
+**DO NOT RUN YET — blockers found in the pre-flight of 2026-12-23** (read-only; drift check 159 ok, 0 RED):
+
+1. **No VPC.** The runbook and the overlays need Direct VPC egress on network `default` for platform-web, kavach-api and
+   case-fir-api. No live service has it (section 5 calls kavach-api's "live"; it is not) and `compute.googleapis.com` is
+   disabled in `policing-apps`. With `all-traffic` egress, destinations outside Google need Cloud NAT, which is not planned here.
+2. **Order in section 4.** `dopams-api` is rolled out with `INTERNAL_CALLER_AUTH=required` before `kavach-api` sends the ID
+   token, so delegated commands to DOPAMS would fail in between.
+3. **Token signature (open, PR #1 review).** Cloud Run may strip the signature of `X-Serverless-Authorization` before the
+   container sees it; `createInternalCallerGuard` would then reject every caller. Prove it on a tag URL before enforcing.
+
 Status: **not executed.** Authored in P7-09 (D-P7-9). No gcloud command, deploy or database statement was run while
 writing it (G-P7-003). It is a separate change with its own operator approval (OD-P7-5): nothing in the Phase 7
 pipeline changed production. A human operator runs it, **one service at a time**, and records revisions, digests and
