@@ -40,7 +40,9 @@ Shell variables (set once per shell; none holds a secret value):
 P=policing-apps; R=asia-southeast1; PN="$(gcloud projects describe policing-apps --format='value(projectNumber)')"
 EDGE=https://police-case-history.adssoftek.com
 url(){ gcloud run services describe "$1" --project policing-apps --region asia-southeast1 --format='value(status.url)'; }
-rev(){ gcloud run services describe "$1" --project policing-apps --region asia-southeast1 --format='value(status.traffic[0].revisionName)'; }
+# the revision serving 100%; never status.traffic[0], which is an old 0% tagged revision on most services
+rev(){ gcloud run services describe "$1" --project policing-apps --region asia-southeast1 --format=json \
+  | jq -er '[.status.traffic[] | select(.percent == 100)][0].revisionName // error("no revision at 100%")'; }
 ```
 
 ## 0. Before the window
@@ -71,8 +73,9 @@ the overlay in a reviewed commit (render-manifests), re-run. Rollback: none (rea
 ```bash
 for s in platform-api dopams-api forensic-api social-media-api kavach-api case-fir-api entity-registry-api read-side-api \
          kavach-analytics platform-web dopams-ui forensic-ui social-media-ui kavach-ui cctns-simulator; do
-  gcloud run services describe "$s" --project policing-apps --region asia-southeast1 \
-    --format='value(metadata.name,status.traffic[0].revisionName,status.traffic[0].percent,metadata.annotations["run.googleapis.com/ingress"],spec.template.spec.serviceAccountName)'
+  gcloud run services describe "$s" --project policing-apps --region asia-southeast1 --format=json | jq -r '
+    [.metadata.name, ([.status.traffic[] | select(.percent == 100)][0].revisionName // "NONE-AT-100"),
+     .metadata.annotations["run.googleapis.com/ingress"], .spec.template.spec.serviceAccountName] | @tsv'
 done | tee pre-adr006-p7-revisions.txt
 ```
 
@@ -185,7 +188,7 @@ Order (the exit journey's chain first, the senders before the receivers that enf
 For each service `S` with digest `D`:
 
 ```bash
-S=dopams-api; IMG="gcr.io/policing-apps/$S@$D"; CUR="$(rev $S)"; TAG="p7"
+S=dopams-api; IMG="gcr.io/policing-apps/$S@$D"; CUR="$(rev $S)"; TAG="p7"; [ -n "$CUR" ] || echo "STOP: no serving revision"
 node scripts/render-manifests.mjs --overlay cloudrun --service "$S" --image "$IMG" > "$S.yaml"
 # hold traffic and ingress: 100% stays on $CUR, tag p7 at 0% on the new revision, ingress kept at its live value
 node -e '
