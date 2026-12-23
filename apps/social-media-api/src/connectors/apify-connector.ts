@@ -109,13 +109,18 @@ export class ApifyConnector {
     }
   }
 
+  /** The token goes in a header: URLs end up in traces and proxy logs. */
+  private authHeaders(): Record<string, string> {
+    return { Authorization: `Bearer ${this.apiToken}` };
+  }
+
   private async runActor(actorId: string, input: Record<string, unknown>, platform: string): Promise<FetchedItem[]> {
     try {
       // 1. Start actor run — Apify API uses ~ as namespace separator in URLs
       const actorPath = actorId.replace("/", "~");
-      const startRes = await fetch(`${APIFY_BASE_URL}/acts/${actorPath}/runs?token=${this.apiToken}`, {
+      const startRes = await fetch(`${APIFY_BASE_URL}/acts/${actorPath}/runs`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...this.authHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify(input),
         signal: AbortSignal.timeout(30_000),
       });
@@ -139,8 +144,8 @@ export class ApifyConnector {
 
       // 3. Fetch dataset items
       const itemsRes = await fetch(
-        `${APIFY_BASE_URL}/datasets/${datasetId}/items?token=${this.apiToken}&limit=100`,
-        { signal: AbortSignal.timeout(30_000) },
+        `${APIFY_BASE_URL}/datasets/${datasetId}/items?limit=100`,
+        { headers: this.authHeaders(), signal: AbortSignal.timeout(30_000) },
       );
       if (!itemsRes.ok) {
         logError("Apify: failed to fetch dataset", { datasetId, status: itemsRes.status });
@@ -163,8 +168,8 @@ export class ApifyConnector {
 
       try {
         const res = await fetch(
-          `${APIFY_BASE_URL}/actor-runs/${runId}?token=${this.apiToken}`,
-          { signal: AbortSignal.timeout(15_000) },
+          `${APIFY_BASE_URL}/actor-runs/${runId}`,
+          { headers: this.authHeaders(), signal: AbortSignal.timeout(15_000) },
         );
         if (!res.ok) continue;
 
