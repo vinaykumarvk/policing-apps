@@ -3,15 +3,17 @@
 **Two stages (operator decision 2026-12-23).** Stage 1 is the section right below: code and tracing only. Sections 3
 (invoker grants), 4 (enforcement, VPC egress), 5 and 6 are **stage 2** and stay blocked by the list below.
 
-## Stage 1 — code and tracing
+## Stage 1 — code and tracing (DONE 2026-12-23; record: deploy-readiness addendum of that date)
 
 In: the new images, `OTEL_*`, `EDGE_TRACE_SAMPLE_RATIO`, the additive `trace_context` migrations, the collector (sections
 1 and 2, public ingress accepted by the operator 2026-12-23). Out: `INTERNAL_CALLER_*`, VPC egress, ingress changes.
 
-1. Officers get one working day's notice (0.4). No revision is staged and no traffic moves before it has passed; a
+1. Officers get one working day's notice (0.4; waived by the operator for the 2026-12-23 run). No revision is staged and no traffic moves before it has passed; a
    staged API revision runs its migration when it starts.
 2. Sections 0.3, 0.5, 1 and 2.
-3. kavach-api migrations run from the operator machine first (policing-deploy section 7), not at container start.
+3. entity-registry-api, read-side-api, case-fir-api and kavach-api replace the image CMD with a serve command, so their
+   migrations run from the operator machine first, as the `*-migrator-database-url` logins. The new code fails in the outbox
+   sweep without `trace_context`. The other APIs migrate at container start.
 4. Per service, in the order entity-registry-api, dopams-api, read-side-api, case-fir-api, kavach-api, platform-api,
    forensic-api, social-media-api, kavach-analytics, the four UIs, platform-web:
 
@@ -21,7 +23,7 @@ node scripts/adr006-p7/render-stage1.mjs --service "$S" --image "gcr.io/policing
   && gcloud run services replace "$S.yaml" --project policing-apps --region asia-southeast1
 ```
 
-   The script keeps 100% on the serving revision, tags the new one `p7` at 0%, and prints no YAML if anything but the
+   The script keeps 100% on the serving revision, tags the new one `p7s1` at 0%, and prints no YAML if anything but the
    image, `OTEL_*` and `EDGE_TRACE_SAMPLE_RATIO` would change. Then the tag-URL checks, promote and rollback of section 4
    (without the `INTERNAL_CALLER_*` check). cctns-simulator has no code change and is not deployed.
 5. Section 7: one production trace.
@@ -42,6 +44,8 @@ GitHub deploy credentials (section 6) stay absent through stage 1: CD renders th
 4. **Missing secrets.** The overlays read `PLATFORM_TOKEN_JWKS_URL` / `PLATFORM_TOKEN_PUBLIC_KEYS` from the secrets
    `platform-token-jwks-url` / `platform-token-public-keys`, which do not exist. The drift check does not report this
    (it treats redacted values as equal), nor volumes (kavach-analytics' model bucket was missing; fixed 2026-12-23).
+5. **Labels.** Cloud Run rejects the `app.kubernetes.io/name` label the overlays carry; `render-stage1.mjs` drops it, the CD
+   workflow and section 4 do not. Validate every render with `gcloud run services replace --dry-run` first.
 
 Status: **not executed.** Authored in P7-09 (D-P7-9). No gcloud command, deploy or database statement was run while
 writing it (G-P7-003). It is a separate change with its own operator approval (OD-P7-5): nothing in the Phase 7
@@ -231,9 +235,9 @@ Order (the exit journey's chain first, the senders before the receivers that enf
 For each service `S` with digest `D`:
 
 ```bash
-S=dopams-api; IMG="gcr.io/policing-apps/$S@$D"; CUR="$(rev $S)"; TAG="p7"; [ -n "$CUR" ] || echo "STOP: no serving revision"
+S=dopams-api; IMG="gcr.io/policing-apps/$S@$D"; CUR="$(rev $S)"; TAG="p7s2"; [ -n "$CUR" ] || echo "STOP: no serving revision"
 node scripts/render-manifests.mjs --overlay cloudrun --service "$S" --image "$IMG" > "$S.yaml"
-# hold traffic and ingress: 100% stays on $CUR, tag p7 at 0% on the new revision, ingress kept at its live value
+# hold traffic and ingress: 100% stays on $CUR, tag p7s2 at 0% on the new revision, ingress kept at its live value
 node -e '
   const fs=require("fs"),Y=require("yaml");const [f,cur,tag,ing]=process.argv.slice(1);const d=Y.parse(fs.readFileSync(f,"utf8"));
   d.metadata.annotations["run.googleapis.com/ingress"]=ing; d.spec.template.metadata.name=`${d.metadata.name}-${tag}-1`;
@@ -243,7 +247,7 @@ diff <(gcloud run services describe "$S" --project policing-apps --region asia-s
 gcloud run services replace "$S.yaml" --project policing-apps --region asia-southeast1
 ```
 
-Checks on the tag URL (`TAGURL=https://p7---$(url $S | sed 's#https://##')`):
+Checks on the tag URL (`TAGURL=https://p7s2---$(url $S | sed 's#https://##')`):
 - `curl -s "$TAGURL/health"` → 200, and `/ready` → 200 for APIs; UIs: `curl -s -H 'X-Platform-Edge: 1' "$TAGURL/<mount>/"` → 200.
 - Start log: `[MIGRATE] Done.` with the one `trace_context` migration on the first producer start; no
   `OTLP exporter` error; one line with `trace_id`.
@@ -251,7 +255,7 @@ Checks on the tag URL (`TAGURL=https://p7---$(url $S | sed 's#https://##')`):
   `/api/v1/ai-outputs` with a delegation token and **no** `X-Serverless-Authorization` → 401
   `INTERNAL_CALLER_TOKEN_MISSING`; an officer's own request → unchanged.
 
-Promote: `gcloud run services update-traffic "$S" --to-revisions "$S-p7-1=100" --project policing-apps --region asia-southeast1`.
+Promote: `gcloud run services update-traffic "$S" --to-revisions "$S-p7s2-1=100" --project policing-apps --region asia-southeast1`.
 Check: through the edge, the domain's smoke (policing-deploy §8) and, for kavach after the receivers, one FR-012
 delegated command succeeds (no `INTERNAL_CALLER_TOKEN_INVALID` in the receiver log; if the log shows a token whose
 signature was replaced by Cloud Run, roll back the receiver and record it). **Rollback:**
