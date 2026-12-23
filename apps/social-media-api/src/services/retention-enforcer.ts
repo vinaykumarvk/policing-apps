@@ -8,13 +8,17 @@ export interface RetentionStats {
   legalHolds: number;
 }
 
+// data_retention_policy holds one row per table (audit_log, notification, …). Only an enabled, state-wide row for
+// content_item may touch content: without the table_name filter the 90-day notification policy would mark content for purge.
+const CONTENT_POLICY = `drp.table_name = 'content_item' AND drp.enabled = TRUE AND drp.jurisdiction_id IS NULL`;
+
 /** Flag content items nearing their retention expiry window */
 export async function flagNearingExpiry(): Promise<number> {
   const result = await query(
-    `UPDATE content_item ci SET retention_expiry_warning = TRUE, updated_at = NOW()
+    `UPDATE content_item ci SET retention_expiry_warning = TRUE
      FROM data_retention_policy drp
      WHERE ci.retention_expiry_warning = FALSE
-       AND drp.is_active = TRUE
+       AND ${CONTENT_POLICY}
        AND ci.created_at + (drp.retention_days || ' days')::interval
            - (COALESCE(drp.nearing_expiry_days, 30) || ' days')::interval <= NOW()
        AND ci.created_at + (drp.retention_days || ' days')::interval > NOW()
@@ -30,10 +34,10 @@ export async function flagNearingExpiry(): Promise<number> {
 /** Enforce retention by marking expired content for purge (respects legal holds) */
 export async function enforceRetention(): Promise<number> {
   const result = await query(
-    `UPDATE content_item ci SET auto_purge_eligible = TRUE, auto_purge_after = NOW(), updated_at = NOW()
+    `UPDATE content_item ci SET auto_purge_eligible = TRUE, auto_purge_after = NOW()
      FROM data_retention_policy drp
      WHERE ci.auto_purge_eligible = FALSE
-       AND drp.is_active = TRUE
+       AND ${CONTENT_POLICY}
        AND ci.created_at + (drp.retention_days || ' days')::interval <= NOW()
        AND NOT EXISTS (
          SELECT 1 FROM evidence_legal_hold elh
@@ -52,7 +56,7 @@ export async function enforceRetention(): Promise<number> {
 /** Get retention dashboard stats */
 export async function getRetentionDashboardStats(): Promise<RetentionStats> {
   const [policies, nearing, expired, holds] = await Promise.all([
-    query("SELECT COUNT(*) AS c FROM data_retention_policy WHERE is_active = TRUE"),
+    query("SELECT COUNT(*) AS c FROM data_retention_policy WHERE enabled = TRUE"),
     query("SELECT COUNT(*) AS c FROM content_item WHERE retention_expiry_warning = TRUE AND auto_purge_eligible = FALSE"),
     query("SELECT COUNT(*) AS c FROM content_item WHERE auto_purge_eligible = TRUE"),
     query("SELECT COUNT(*) AS c FROM evidence_legal_hold WHERE is_active = TRUE"),

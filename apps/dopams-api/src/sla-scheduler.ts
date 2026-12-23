@@ -81,13 +81,13 @@ export function stopReportScheduler(): void {
 // ---------------------------------------------------------------------------
 let mrInterval: ReturnType<typeof setInterval> | null = null;
 
-async function scanMrFiles(): Promise<void> {
+export async function scanMrFiles(): Promise<void> {
   try {
     const unprocessed = await query(
-      `SELECT file_id, file_name, file_path, uploaded_at
+      `SELECT file_id, file_name, file_path, created_at
        FROM mr_upload
        WHERE processing_status = 'PENDING'
-       ORDER BY uploaded_at ASC
+       ORDER BY created_at ASC
        LIMIT 20`,
     );
     for (const file of unprocessed.rows) {
