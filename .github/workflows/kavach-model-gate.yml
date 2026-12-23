@@ -51,7 +51,12 @@ jobs:
       - name: Thresholds in sync with nfr-thresholds.yaml (D-7, TC-044)
         run: node services/analytics/scripts/sync-thresholds.mjs --check
 
-      - name: Analytics environment (hash-pinned lock; ubuntu-latest ships Python 3.12 — no extra action)
+      # The lock is resolved for 3.12 (as in Dockerfile.analytics); the runner's own python3 moves ahead of it.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Analytics environment (hash-pinned lock)
         run: |
           python3 --version
           python3 -m venv .venv-analytics
