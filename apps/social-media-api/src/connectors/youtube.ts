@@ -18,12 +18,12 @@ export class YouTubeConnector implements PlatformConnector {
       type: "video",
       order: "date",
       maxResults: "25",
-      key: this.apiKey,
     });
     const url = `${YOUTUBE_SEARCH_URL}?${params}`;
 
     try {
       const response = await fetch(url, {
+        headers: { "X-Goog-Api-Key": this.apiKey }, // never in the URL: URLs end up in traces and proxy logs
         signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {

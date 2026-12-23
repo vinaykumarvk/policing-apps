@@ -20,6 +20,7 @@ import { PgInstrumentation } from "@opentelemetry/instrumentation-pg";
 import { KafkaJsInstrumentation } from "@opentelemetry/instrumentation-kafkajs";
 import { PinoInstrumentation } from "@opentelemetry/instrumentation-pino";
 import { markFetchInstrumented } from "./context";
+import { UrlRedactingProcessor } from "./redact";
 
 export interface TelemetryOptions {
   env?: NodeJS.ProcessEnv;
@@ -70,7 +71,7 @@ export function startTelemetry(opts: TelemetryOptions = {}): TelemetryHandle {
 
   const sdk = new NodeSDK({
     ...(serviceName ? { serviceName } : {}),
-    spanProcessors,
+    spanProcessors: spanProcessors.map((p) => new UrlRedactingProcessor(p)),
     textMapPropagator: new W3CTraceContextPropagator(),
     resourceDetectors: [envDetector, processDetector, hostDetector],
     instrumentations: [

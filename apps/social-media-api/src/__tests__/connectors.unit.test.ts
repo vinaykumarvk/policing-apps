@@ -319,14 +319,15 @@ describe("Connectors — Unit Tests", () => {
       expect(items[0].contentText).toContain("Video description");
     });
 
-    it("includes API key in request URL", async () => {
+    it("sends the API key in a header, never in the URL", async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true, json: () => Promise.resolve({ items: [] }),
       } as any);
 
       await connector.fetchByKeyword("test");
       const calledUrl = (globalThis.fetch as any).mock.calls[0][0] as string;
-      expect(calledUrl).toContain("key=test-api-key");
+      expect(calledUrl).not.toContain("test-api-key");
+      expect((globalThis.fetch as any).mock.calls[0][1].headers["X-Goog-Api-Key"]).toBe("test-api-key");
     });
 
     it("returns empty array on 403 (suspended key)", async () => {

@@ -117,6 +117,20 @@ describe("inbound requests (SERVER span per request)", () => {
   });
 });
 
+describe("query strings never reach an exporter", () => {
+  it("strips them from SERVER and CLIENT spans (search text, tokens)", async () => {
+    exporter.reset();
+    const traceId = "99990000999900009999000099990000";
+    await rawGet(port, "/api/v1/items/10?q=secret-name&phone=9999999999", { traceparent: `00-${traceId}-${PARENT_ID}-01` });
+    await serverSpanFor(traceId);
+    await fetch(`${captureUrl}?token=secret-token`);
+    const client = await waitFor(() => exporter.getFinishedSpans().find((s) => s.kind === SpanKind.CLIENT && String(s.attributes["url.full"] ?? s.attributes["http.url"]).endsWith("/capture")));
+    expect(client.attributes["url.query"]).toBeUndefined();
+    const all = JSON.stringify(exporter.getFinishedSpans().map((s) => [s.name, s.attributes, s.events]));
+    for (const secret of ["secret-name", "9999999999", "secret-token"]) expect(all).not.toContain(secret);
+  });
+});
+
 describe("tracedFetch under the SDK", () => {
   it("propagates the active trace in one traceparent, sends X-Correlation-Id, keeps Authorization; the call is a CLIENT span under the active span", async () => {
     exporter.reset();
