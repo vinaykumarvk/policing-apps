@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isWithinScope } from "@policing-platform/authz";
 import type { Pool } from "pg";
 import { AREA_ROLES, ASSIGNED_ROLES, type IncidentData, type RaiseRole } from "./access";
 
@@ -82,7 +83,8 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
       ORDER BY i.received_at DESC, i.incident_id LIMIT $6`,
     [c.userId, assigned, c.scope, area.length > 0, o.incidentId ?? null, o.limit ?? 50],
   );
-  return r.rows.map((x) => ({
+  // the platform's own scope check on every row as well: a fault in the SQL above must not show another area's incident
+  return r.rows.filter((x) => isWithinScope(x.area_path, c.scope)).map((x) => ({
     incidentId: x.incident_id,
     areaPath: x.area_path,
     receivedAt: x.received_at.toISOString(),

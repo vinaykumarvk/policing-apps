@@ -1,7 +1,12 @@
 // RAISE-112 P02: audience raise112 with fixed roles, the ZONE level and the optional Telangana demo tree. Real Postgres.
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { evaluateEntitlement } from "../../../../packages/authz/src";
+import { createPlatformAppRegistry, entitlementRequestForTenant } from "../app-registry";
 import { PLATFORM_AUDIENCE_ROLES } from "../auth/app-role-store";
+import { mintPlatformClaims } from "../auth/identity";
+import { MOUNTED_LAUNCH_TARGETS } from "../auth/launch-routes";
+import { findRoleTemplate, ROLE_TEMPLATES } from "../auth/role-templates";
 import { seedHierarchy } from "../seed/hierarchy-seed";
 import { cloneDb, createUser, type Persona } from "./fr008-helpers";
 
@@ -71,5 +76,22 @@ describe("level rules", () => {
   it("Telangana: a zone sits only under a commissionerate, and a station not directly under a zone", async () => {
     await expect(insertNode("BAD_Z2", "ZONE", "TS", "ts.bad_z2")).rejects.toThrow(/HIERARCHY_PATH_INVALID/);
     await expect(insertNode("BAD_S2", "POLICE_STATION", "TS_ZON_1", "ts.com_demo.zon_1.bad_s2")).rejects.toThrow(/HIERARCHY_PATH_INVALID/);
+  });
+});
+
+describe("opening RAISE-112", () => {
+  const app = createPlatformAppRegistry().find((a) => a.id === "raise112")!;
+  const allowed = (templateId: string) => {
+    const t = findRoleTemplate(templateId)!;
+    const now = new Date();
+    const claims = mintPlatformClaims({
+      user: { ...t, userId: "u1", username: "u1", passwordHash: "", totpSecret: "", displayName: t.label, status: "active" },
+      entitlements: t.entitlements, sessionId: "s1", mfaVerifiedAt: now.toISOString(), now,
+    });
+    return evaluateEntitlement(claims, { ...entitlementRequestForTenant(app, t.tenantId)!, serverVerified: true }, { now }).reason === "ALLOW";
+  };
+  it("only the Telangana RAISE-112 template may open it, at the fixed mount", () => {
+    expect(MOUNTED_LAUNCH_TARGETS.raise112).toBe("/raise112/");
+    expect(ROLE_TEMPLATES.filter((t) => allowed(t.id)).map((t) => t.id)).toEqual(["telangana_raise112_officer"]);
   });
 });

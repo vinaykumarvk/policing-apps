@@ -23,8 +23,8 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const WORKFLOWS_DIR = ".github/workflows";
 export const GENERATOR = "scripts/gen-service-workflows.mjs";
 
-export const NODE_APIS = ["platform-api", "dopams-api", "forensic-api", "social-media-api", "kavach-api", "case-fir-api", "entity-registry-api", "read-side-api"];
-export const UIS = ["platform-web", "dopams-ui", "forensic-ui", "social-media-ui", "kavach-ui"];
+export const NODE_APIS = ["platform-api", "dopams-api", "forensic-api", "social-media-api", "kavach-api", "case-fir-api", "entity-registry-api", "read-side-api", "raise112-api"];
+export const UIS = ["platform-web", "dopams-ui", "forensic-ui", "social-media-ui", "kavach-ui", "raise112-ui"];
 export const DEPLOYABLES = [...NODE_APIS, "kavach-analytics", ...UIS, "cctns-simulator"];
 
 // Domain API suites run against a fresh database (deploy/kavach-db build) and Kafka, as the P5-P7 oracles run them
@@ -37,6 +37,7 @@ export const API_DB = {
   "case-fir-api": { name: "case_fir", urlVar: "CCTNS_DATABASE_URL", seed: false },
   "entity-registry-api": { name: "entity_registry", urlVar: "ENTITY_DATABASE_URL", seed: false },
   "read-side-api": { name: "read_side", urlVar: "READSIDE_DATABASE_URL", seed: false },
+  "raise112-api": { name: "raise112", urlVar: "RAISE112_DATABASE_URL", seed: false },
 };
 
 // UI mounts behind the edge (docs/spec/adr006-p2/edge-routes.json) and the API URL each bakes in at build time.
@@ -47,6 +48,7 @@ export const UI_BUILD = {
   "forensic-ui": { mount: "/forensic/", args: (edge) => ({ VITE_API_BASE_URL: `${edge}/api/forensic` }) },
   "social-media-ui": { mount: "/social/", args: (edge) => ({ VITE_API_BASE_URL: `${edge}/api/social-media` }) },
   "kavach-ui": { mount: "/kavach/", args: () => ({}) },
+  "raise112-ui": { mount: "/raise112/", args: () => ({}) },
 };
 
 // Build order of the workspace packages (the order of the root build:packages script); others follow alphabetically.

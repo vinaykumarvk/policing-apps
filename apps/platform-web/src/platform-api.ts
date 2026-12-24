@@ -169,7 +169,7 @@ export async function platformLogout(options: PlatformApiClientOptions = {}): Pr
 // ---------------------------------------------------------------- domain hand-off (ADR-006 Phase 1, D-P1-2 / D-P1-3)
 
 /** Audiences whose apps accept only the platform access token (cookie pp_at_<audience>). */
-export const DOMAIN_TOKEN_AUDIENCES = ["dopams", "forensic", "social-media", "kavach"] as const;
+export const DOMAIN_TOKEN_AUDIENCES = ["dopams", "forensic", "social-media", "kavach", "raise112"] as const;
 export type DomainTokenAudience = (typeof DOMAIN_TOKEN_AUDIENCES)[number];
 
 export function isDomainTokenAudience(value: unknown): value is DomainTokenAudience {
@@ -198,7 +198,7 @@ export function launchTokenAudience(app: Pick<PlatformAppView, "id" | "launch_mo
 
 /** `/domains/<slug>[?…]` → slug when it is a domain-token audience, else null. */
 export function audienceOfLaunchPath(path: string | null | undefined): DomainTokenAudience | null {
-  const match = typeof path === "string" ? /^\/domains\/([a-z-]+)(?:[/?#]|$)/.exec(path) : null;
+  const match = typeof path === "string" ? /^\/domains\/([a-z0-9-]+)(?:[/?#]|$)/.exec(path) : null;
   return match && isDomainTokenAudience(match[1]) ? match[1] : null;
 }
 

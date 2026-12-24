@@ -24,7 +24,7 @@ const clone = (): ServiceCatalogue => structuredClone(servicesJson) as ServiceCa
 const EXPECTED_TIERS: Record<string, string> = {
   "identity-postings": "platform", "audit-ledger": "platform", "ai-gateway": "platform", notifications: "platform", "documents-ocr": "platform",
   "case-fir": "core", "entity-registry": "core", evidence: "core", search: "core",
-  dopams: "domain", "social-media": "domain", forensic: "domain", kavach: "domain", iqw: "domain", knowledge: "domain",
+  dopams: "domain", "social-media": "domain", forensic: "domain", kavach: "domain", raise112: "domain", iqw: "domain", knowledge: "domain",
   "read-models": "read",
 };
 const IN_PLATFORM_BACKEND = /^(apps\/[^/]+-api|apps\/platform-api|domains\/.+)$/;
@@ -37,10 +37,10 @@ describe("platform-catalogue services.json", () => {
     expect(v(servicesJson), JSON.stringify(v.errors)).toBe(true);
   });
 
-  it("loader validates and returns exactly the 16 ADR-006 ids with their tiers", () => {
+  it("loader validates and returns exactly the 17 catalogue ids with their tiers", () => {
     const cat = loadServiceCatalogue();
     const ids = cat.services.map((s) => s.id);
-    expect(new Set(ids).size).toBe(16);
+    expect(new Set(ids).size).toBe(17);
     expect([...ids].sort()).toEqual([...PLATFORM_SERVICE_IDS].sort());
     expect(Object.keys(EXPECTED_TIERS).sort()).toEqual([...PLATFORM_SERVICE_IDS].sort());
     for (const s of cat.services) expect(s.tier, s.id).toBe(EXPECTED_TIERS[s.id]);

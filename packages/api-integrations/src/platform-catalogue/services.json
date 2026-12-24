@@ -17,6 +17,7 @@
     { "id": "kavach", "rationale": "Existing deployable (Dockerfile.kavach-api) with its own database, plus its Python analytics sidecar (Dockerfile.analytics)." },
     { "id": "knowledge", "rationale": "External repository (Generic-RAG-app): TypeScript API (police-cases-kb-api), React web (police-cases-kb) and Python ingestion worker (police-cases-kb-worker); RAG workload scales on its own (ADR-006 Consequences)." },
     { "id": "platform-services", "rationale": "Audit ledger, notifications and documents/OCR are low-traffic shared capabilities consumed mostly through events; one deployment, separate schemas (variant 4a)." },
+    { "id": "raise112", "rationale": "Emergency response must stay up and scale on its own; own Dockerfile (Dockerfile.raise112-api) and database." },
     { "id": "read-side", "rationale": "Search index and Case360/dashboard read models are both rebuilt from events (D6 CQRS) and can be dropped and replayed together." },
     { "id": "social-media", "rationale": "Existing deployable (Dockerfile.social-media-api) with its own database; connector load scales independently." }
   ],
@@ -199,6 +200,17 @@
       "notes": "Deployed as police-cases-kb (web), police-cases-kb-api and police-cases-kb-worker. language records the API (TypeScript Fastify), the platform-facing surface; the Python worker is internal and shares only the service's own database (amendment 1.5.0). domains/knowledge is the in-repo stub adapter."
     },
     {
+      "id": "raise112",
+      "name": "RAISE-112",
+      "tier": "domain",
+      "owns": ["emergency_incident"],
+      "origin": { "kind": "repo-path", "ref": "apps/raise112-api" },
+      "language": "ts",
+      "deployable_unit": "raise112",
+      "introduced_in_phase": 7,
+      "notes": "Risk assessment and insights for Dial 112 incidents (amendment 1.6.0: 17 entries in 12 units). Own database and its own hash-chained audit trail; publishes no events yet."
+    },
+    {
       "id": "read-models",
       "name": "Case360 and dashboards",
       "tier": "read",
@@ -217,6 +229,7 @@
     { "path": "apps/forensic-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /forensic (D1), not a backend service." },
     { "path": "apps/kavach-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /kavach (D1), not a backend service." },
     { "path": "apps/platform-web", "category": "frontend", "reason": "The single shell UI (D1); hosts domain micro-frontends, owns no data." },
+    { "path": "apps/raise112-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /raise112 (D1), not a backend service." },
     { "path": "apps/social-media-ui", "category": "frontend", "reason": "Domain UI; mounts inside platform-web under /social (D1), not a backend service." }
   ]
 }

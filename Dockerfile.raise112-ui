@@ -1,0 +1,49 @@
+# RAISE-112 web UI: static files under /raise112/ (vite base), served by the shared domain-UI nginx template.
+
+# --- Stage 1: Install dependencies and build ---
+FROM node:22-alpine AS build
+
+WORKDIR /app
+
+# Copy workspace-level package files
+COPY package.json package-lock.json ./
+COPY apps/raise112-ui/package.json apps/raise112-ui/package.json
+COPY packages/shared/package.json packages/shared/package.json
+
+# Install dependencies (including devDependencies for vite build)
+RUN npm ci --workspace=apps/raise112-ui --workspace=packages/shared --include-workspace-root
+
+# Copy source files needed for compilation
+COPY tsconfig.base.json ./
+COPY packages/shared/tsconfig.json packages/shared/
+COPY packages/shared/src/ packages/shared/src/
+COPY apps/raise112-ui/tsconfig.json apps/raise112-ui/
+COPY apps/raise112-ui/vite.config.ts apps/raise112-ui/
+COPY apps/raise112-ui/index.html apps/raise112-ui/
+COPY apps/raise112-ui/src/ apps/raise112-ui/src/
+
+# Build the SPA
+RUN npm --workspace apps/raise112-ui run build
+
+# --- Stage 2: Serve with nginx (unprivileged — runs as non-root out of the box) ---
+FROM nginxinc/nginx-unprivileged:1.30-alpine AS production
+
+# The bundle lives under its mount, matching the vite base
+COPY --from=build /app/apps/raise112-ui/dist/ /usr/share/nginx/html/raise112/
+
+# Shared domain-UI template (static only, old-host redirect, CSP)
+COPY nginx.domain-ui.conf /etc/nginx/templates/default.conf.template
+
+# Cloud Run requires the container to listen on $PORT (default 8080)
+ENV PORT=8080
+# The edge mount this bundle is built for (must equal the vite base)
+ENV UI_MOUNT=/raise112/
+# PLATFORM_EDGE_ORIGIN (optional, runtime): https origin of the one-URL edge. When set, any request without
+# "X-Platform-Edge: 1" (i.e. a visit to the old host) is answered 301 <PLATFORM_EDGE_ORIGIN>/raise112/.
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider --header "X-Platform-Edge: 1" http://127.0.0.1:${PORT:-8080}${UI_MOUNT} || exit 1
+
+CMD ["sh", "-c", "export PLATFORM_EDGE_ORIGIN=\"${PLATFORM_EDGE_ORIGIN%/}\" UI_MOUNT_BARE=\"${UI_MOUNT%/}\" && envsubst '$PORT $UI_MOUNT $UI_MOUNT_BARE $PLATFORM_EDGE_ORIGIN' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]

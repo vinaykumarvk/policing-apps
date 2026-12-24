@@ -92,5 +92,15 @@
 - op: add
   path: /spec/template/spec/containers/0/env/-
   value:
+    name: RAISE112_UI_HOST
+    value: raise112-ui-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_API_HOST
+    value: raise112-api-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
     name: EDGE_TRACE_SAMPLE_RATIO
     value: "0.1"

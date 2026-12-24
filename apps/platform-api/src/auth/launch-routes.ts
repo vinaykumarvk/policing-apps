@@ -39,7 +39,7 @@ export function isStepUpLaunch(url: URL): boolean {
 }
 
 /**
- * ADR-006 D-P2-4: the four mounted domains launch to their same-origin mount behind the platform-web edge (D-P2-1 mount
+ * ADR-006 D-P2-4: the mounted domains launch to their same-origin mount behind the platform-web edge (D-P2-1 mount
  * table). Fixed in code: no environment variable can point a mounted domain at another host.
  */
 export const MOUNTED_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
@@ -47,6 +47,7 @@ export const MOUNTED_LAUNCH_TARGETS: Readonly<Record<string, string>> = {
   forensic: "/forensic/",
   "social-media": "/social/",
   kavach: "/kavach/",
+  raise112: "/raise112/",
 };
 
 /** External apps keep their own hosts until ADR phase 6 (D-P2-8); PLATFORM_LAUNCH_TARGETS may override only these. */
@@ -65,7 +66,7 @@ export const EXTERNAL_MOUNT_TARGETS: Readonly<Record<string, string>> = {
   knowledge: "/knowledge/",
 };
 
-/** Whether `slug` is one of the four mounted domains whose launch target is fixed in code (D-P2-4). */
+/** Whether `slug` is one of the mounted domains whose launch target is fixed in code (D-P2-4). */
 export function isMountedLaunchSlug(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(MOUNTED_LAUNCH_TARGETS, slug);
 }

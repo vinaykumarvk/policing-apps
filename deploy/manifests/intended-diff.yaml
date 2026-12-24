@@ -184,6 +184,12 @@
   path: env.EDGE_TRACE_SAMPLE_RATIO
   reason: "D-P7-3: the cloud edge samples 10% of new traces (read only once EDGE_OTLP_GRPC_ENDPOINT is set by the rollout runbook); new in P7."
 - service: platform-web
+  path: env.RAISE112_UI_HOST
+  reason: "RAISE-112 P02: the edge routes /raise112/ and /api/raise112/ once both hosts are set; set when raise112 is first deployed."
+- service: platform-web
+  path: env.RAISE112_API_HOST
+  reason: "RAISE-112 P02: the edge routes /raise112/ and /api/raise112/ once both hosts are set; set when raise112 is first deployed."
+- service: platform-web
   path: annotations.run.googleapis.com/network-interfaces
   reason: "D-P7-5: Direct VPC egress on the project's default network/subnet (operator confirms in the runbook, OD-P7-5): the edge reaches the APIs, whose ingress becomes internal."
 - service: platform-web

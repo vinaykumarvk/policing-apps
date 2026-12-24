@@ -58,6 +58,16 @@
 - op: add
   path: /spec/template/spec/containers/0/env/-
   value:
+    name: RAISE112_UI_HOST
+    value: raise112-ui.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_API_HOST
+    value: raise112-api.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
     name: EDGE_UPSTREAM_SCHEME
     value: http
 - op: add
