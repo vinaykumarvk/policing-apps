@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
-import { CORRECT_ROLES, knownRoles, NOTE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
+import type { SourceConfigs } from "@puda/api-integrations";
+import { CORRECT_ROLES, knownRoles, NEARBY_ROLES, NOTE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
+import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
+import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
 import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
 import { CATEGORIES, FACTS, SAFETY_FACTS, type Category, type FactName } from "./understanding/vocabulary";
@@ -40,7 +43,7 @@ function withKnown(i: VisibleIncident, k: Known): IncidentData {
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
 
-export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): void {
+export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs }): void {
   app.addHook("preHandler", async (request, reply) => {
     if (!request.routeOptions.url?.startsWith("/api/")) return; // /health and /ready have no user
     reply.header("cache-control", "no-store");
@@ -107,7 +110,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): vo
         detail: { via: i.via, fields: Object.keys(view.data).sort() },
       });
       const purposeNeeded = !purpose && viewFor(i.via, data, "check").withheld.length < view.withheld.length;
-      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES) } };
+      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES) } };
     },
   );
 
@@ -163,6 +166,43 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): vo
       if (!text || CONTROL.test(text)) return reply.code(400).send({ error: { code: "NOTE_INVALID", message: "Write the note as ordinary text" } });
       await addNote(d.pool, w.c, w.i.via.find((r) => NOTE_ROLES.includes(r))!, w.i.incidentId, text);
       return reply.code(201).send({ ok: true });
+    },
+  );
+
+  // The period ends when the call came in, so the answer is the same whenever it is asked. Without a category in the request
+  // the incident's own is used; null asks for every category.
+  app.post<{ Params: { id: string }; Body: { radiusM?: number; days?: number; from?: string; to?: string; category?: Category | null; mo?: string } | null }>(
+    "/api/v1/incidents/:id/nearby",
+    {
+      schema: {
+        params: ID_PARAMS,
+        body: {
+          type: ["object", "null"], additionalProperties: false,
+          properties: {
+            radiusM: { type: "integer", minimum: 100, maximum: 10_000 }, days: { enum: [...PERIOD_DAYS] }, from: { type: "string", format: "date-time" }, to: { type: "string", format: "date-time" },
+            category: { enum: [...CATEGORIES, null] }, mo: { type: "string", minLength: 1, maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "NEARBY_VIEW", NEARBY_ROLES);
+      if (!w) return reply;
+      const b = request.body ?? {};
+      const to = Math.min(Date.now(), Date.parse(b.to ?? w.i.receivedAt)); // days that have not happened yet are not quiet days
+      const from = b.from ? Date.parse(b.from) : to - (b.days ?? 90) * DAY;
+      if (!b.from !== !b.to || !(from < to) || to - from > MAX_DAYS * DAY || (b.from && b.days)) {
+        return reply.code(400).send({ error: { code: "PERIOD_INVALID", message: `Give a start and a later end, at most ${MAX_DAYS} days apart` } });
+      }
+      const known = (await readKnown(d.pool, [w.i.incidentId])).get(w.i.incidentId)!;
+      const own = known.category?.category;
+      const category = b.category !== undefined ? b.category : own && own !== "other" ? own : null;
+      const found = await findNearby(d.sources, { incidentId: w.i.incidentId, sourceRef: w.i.sourceRef, place: w.i.data.place }, { radiusM: b.radiusM ?? 2000, from, to, category, mo: b.mo ?? null });
+      await writeAudit(d.pool, {
+        actorId: w.c.userId, roles: w.c.roles, action: "NEARBY_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
+        detail: { radius_m: found.filter.radiusM, from: found.filter.from, to: found.filter.to, category, items: found.items.length },
+      });
+      return found;
     },
   );
 

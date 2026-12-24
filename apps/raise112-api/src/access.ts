@@ -50,6 +50,8 @@ export const ASSIGNED_ROLES: readonly RaiseRole[] = ["first_responder", "investi
 /** Who may correct what the system understood (AC-03-2, AC-04-3), and who may add to the timeline (AC-01-3). */
 export const CORRECT_ROLES: readonly RaiseRole[] = ["call_taker"];
 export const NOTE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "first_responder", "investigating_officer", "supervisor"];
+/** Who may ask what else happened nearby. The call taker sees the score and its reasons; the first responder never sees history. */
+export const NEARBY_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 /** Fields that need a recorded purpose. */
 export const PURPOSE_FIELDS: readonly (keyof IncidentData)[] = ["suspectLeads"];
 

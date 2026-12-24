@@ -14,7 +14,8 @@ async function main(): Promise<void> {
   if (process.env.NODE_ENV === "production" && (await canRewriteAudit(pool))) {
     throw new Error("RAISE112_DATABASE_URL can rewrite the audit trail; serve with a login that is only a member of raise112_runtime, and migrate with RAISE112_MIGRATOR_DATABASE_URL");
   }
-  const app = await buildRaiseApp({ pool });
+  const app = await buildRaiseApp({ pool, sources: config.sources });
+  if (Object.keys(config.sources).length === 0) logWarn("RAISE112_SOURCES_BASE_URL is not set: nearby crime is not known");
   await app.listen({ port: config.port, host: "0.0.0.0" });
   logInfo("raise112-api started", { port: config.port });
   const stops: (() => Promise<void>)[] = [];
@@ -26,8 +27,8 @@ async function main(): Promise<void> {
     stops.push(repeat("112 feed", async () => {
       const r = await pollFeed(pool, intake);
       return { status: r.status, more: r.taken > 0 };
-    }, 1000, 5000));
-    if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 500, 5000));
+    }, 500, 5000)); // with the AI's 1 s or so, a reading is on screen within 3 s (AC-03-1)
+    if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   let closing = false;
   const stop = async () => {

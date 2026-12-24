@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addNote, ApiError, fetchAiState, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
+import { addNote, errorKey, fetchAiState, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage } from "./i18n";
+import { Nearby, nearbyKey } from "./Nearby";
 import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
-
-export function errorKey(e: unknown): string {
-  const status = e instanceof ApiError ? e.status : -1;
-  return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";
-}
 
 const idFromHash = () => /^#\/incident\/([0-9a-f-]{36})$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -144,6 +140,7 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onPurpose={(p) => void open(p)} onChange={change} />}
+      {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>
   );
 }
