@@ -100,6 +100,8 @@ describe("nearby crime (FR-05)", () => {
     expect((await of({ radiusM: 3000 })).periods).toEqual([
       { days: 1, calls: 1, firs: 0 }, { days: 7, calls: 2, firs: 0 }, { days: 30, calls: 3, firs: 1 }, { days: 90, calls: 4, firs: 2 }, { days: 180, calls: 4, firs: 3 }, { days: 365, calls: 5, firs: 3 },
     ]);
+    expect((await of({ radiusM: 1500 })).periods[3].calls).toBe(2); // c2 lies exactly on this circle
+    expect((await of({ radiusM: 1499 })).periods[3].calls).toBe(1);
     expect((await of({ days: 7 })).rings[2]).toMatchObject({ calls: 2, firs: 0 });
     expect((await of({ from: new Date(NOW - 70 * DAY).toISOString(), to: new Date(NOW - 15 * DAY).toISOString() })).rings[2]).toMatchObject({ calls: 2, firs: 0 });
     expect((await of({ category: "robbery" })).rings[0]).toMatchObject({ calls: 1, firs: 0, hotspots: 1 });
