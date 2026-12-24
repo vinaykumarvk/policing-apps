@@ -77,6 +77,9 @@ export function changeRules(old: Rules, c: RuleChange): Rules | "WEIGHTS_NOT_100
   return { ...old, weights: Object.fromEntries(PARTS.map((p) => [p, c.weights[p]])) as Rules["weights"], bands: { GREEN: 0, YELLOW, ORANGE, RED } };
 }
 
+/** While danger to life is reported nobody sets a lower colour: the wrong fact has to be corrected first. */
+export const mayNotLower = (floor: ScoreResult["floor"], to: Band | null): boolean => floor?.band === "RED" && to !== null && to !== "RED";
+
 export interface OverrideFacts {
   band: Band | null;
   calculatedBand: Band;

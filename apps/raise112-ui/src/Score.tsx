@@ -59,6 +59,8 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
   // a choice made before the risk changed does not count: the officer has to look and choose again
   const outdated = !!choice && !!seen && (seen.band !== score.band || seen.inUse !== score.inUse || score.safety.some((f) => !seen.safety.includes(f)));
   const pick = outdated || choice === score.inUse || (choice === "CALCULATED" && !score.override) ? "" : choice;
+  // while danger to life is reported the colour stays Red; all an officer can do is take back a colour that is still in force
+  const locked = score.floor?.band === "RED";
   const known = score.parts.filter((p) => p.level !== null).sort((a, b) => b.points - a.points);
   const unknown = score.parts.filter((p) => p.level === null);
   const silent = score.sources.filter((s) => s.status !== "ok");
@@ -99,12 +101,13 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
       {score.asking && <p className="r-muted" role="status">{t("score.asking")}</p>}
       {!score.asking && silent.length > 0 && <p className="r-warning">{t("score.silent", { names: silent.map((s) => t(`source.${s.source}`)).join(", ") })}</p>}
       <p className="r-muted">{t("score.made", { time: when(score.at), version: score.ruleVersion })}</p>
-      {incident.can?.override && (
+      {incident.can?.override && locked && <p>{t("score.locked")}</p>}
+      {incident.can?.override && (!locked || (score.override && !score.override.lapsed)) && (
         <form className="r-form" onSubmit={(e) => void submit(e)}>
           <label htmlFor="colour">{t("score.set")}</label>
           <select ref={list} id="colour" value={pick} onChange={(e) => { setPick(e.target.value); setSeen({ band: score.band, inUse: score.inUse, safety: score.safety }); }}>
             <option value="">{t("understanding.choose")}</option>
-            {BANDS.filter((b) => b !== score.inUse).map((b) => <option key={b} value={b}>{t(`band.${b}`)}</option>)}
+            {BANDS.filter((b) => b !== score.inUse && (!locked || b === "RED")).map((b) => <option key={b} value={b}>{t(`band.${b}`)}</option>)}
             {score.override && <option value="CALCULATED">{t("score.use_calculated", { band: t(`band.${score.band}`) })}</option>}
           </select>
           {outdated && <p className="r-warning" role="alert">{t("score.choose_again")}</p>}

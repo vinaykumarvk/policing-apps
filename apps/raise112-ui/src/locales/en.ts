@@ -309,5 +309,6 @@ export default {
   "app.lost_news": "News of other incidents has stopped. Trying again.",
   "error.maybe_saved": "The server did not answer, so we do not know whether this was saved. Look at the timeline before you try again.",
   "incidents.more": "and {{n}} more",
+  "score.locked": "Danger to life is reported, so the colour stays Red. If that is wrong, the call taker must correct the fact first.",
   "score.choose_again": "The risk changed after you chose. Look at it and choose again.",
 } as const;

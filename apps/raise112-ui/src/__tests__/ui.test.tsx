@@ -139,6 +139,17 @@ describe("risk score", () => {
     expect(of({})).not.toContain('id="colour"');
     expect(of({}, { override: true })).toContain('id="colour"');
   });
+  it("danger to life: no colour to choose, and why; only a colour in force can be taken back", () => {
+    const red = { band: "RED" as const, inUse: "RED" as const, floor: { id: "LIFE_DANGER", band: "RED" as const, facts: ["attack_in_progress"], raised: true } };
+    const none = of({ ...red, override: null }, { override: true });
+    expect(none).toContain(en["score.locked"]);
+    expect(none).not.toContain('id="colour"');
+    expect(of({ ...red, override: { ...score.override!, lapsed: true } }, { override: true })).not.toContain('id="colour"');
+    const own = of({ ...red, override: { ...score.override!, band: "RED" } }, { override: true });
+    expect([...own.matchAll(/<option value="(\w*)"/g)].map((m) => m[1])).toEqual(["", "CALCULATED"]);
+    expect(of({ ...red, override: null })).not.toContain(en["score.locked"]); // a role that may not set one is told nothing
+    expect(of({}, { override: true })).not.toContain(en["score.locked"]);
+  });
   it("a responder gets the colour without the number", () => {
     const out = html({ withheld: ["score"], data: { ...base.data, risk: { band: "GREEN", calculated: "RED", safetyRule: "LIFE_DANGER", confidenceBand: "LOW" } } });
     expect(out).toContain("The calculated colour is Red");

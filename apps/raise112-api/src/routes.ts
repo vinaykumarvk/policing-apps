@@ -227,6 +227,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       if (reason.length < 5 || CONTROL.test(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 characters" } });
       const r = await overrideColour(d.pool, w.c, w.i.via.find((x) => OVERRIDE_ROLES.includes(x))!, w.i.incidentId, request.body.band, reason, request.body.seen);
       if (r === "SCORE_CHANGED") return reply.code(409).send({ error: { code: r, message: "The risk changed meanwhile. Look at it again" } });
+      if (r === "LIFE_DANGER") return reply.code(409).send({ error: { code: r, message: "Danger to life is reported, so the colour stays Red. A wrong fact must be corrected first" } });
       if (r === "NO_SCORE") return reply.code(409).send({ error: { code: r, message: "This incident has no score yet" } });
       return { ok: true };
     },

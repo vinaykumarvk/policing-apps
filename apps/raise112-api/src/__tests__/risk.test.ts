@@ -9,7 +9,7 @@ import { offset } from "../../../raise112-simulator/src/data";
 import { buildRaiseApp } from "../app";
 import { takeCall } from "../intake/intake";
 import { DAY } from "../geo/repeats";
-import { changeRules, colourInUse, PARTS, scoreOf, type Rules, type ScoreInputs } from "../risk/score";
+import { BANDS, changeRules, colourInUse, mayNotLower, PARTS, scoreOf, type Rules, type ScoreInputs } from "../risk/score";
 import { askPending, rescoreOutdated } from "../risk/store";
 import { saveUnderstanding } from "../understanding/store";
 import { SAFETY_FACTS } from "../understanding/vocabulary";
@@ -108,6 +108,13 @@ describe("the rules", () => {
     expect(changeRules(rules, { weights: { ...rules.weights, threat: 21 }, bands })).toBe("WEIGHTS_NOT_100");
     expect(changeRules(rules, { weights: { ...rules.weights, threat: 26, mo: 4, severity: 25 }, bands })).toMatchObject({ weights: { threat: 26 } });
     for (const b of [{ ...bands, YELLOW: 0 }, { ...bands, ORANGE: 26 }, { ...bands, RED: 101 }]) expect(changeRules(rules, { weights: rules.weights, bands: b })).toBe("BANDS_OUT_OF_ORDER");
+  });
+
+  it("only danger to life holds the colour at Red, not a Red from points or a serious threat", () => {
+    const floor = (band: "RED" | "ORANGE") => ({ id: "x", band, facts: ["f"], raised: false });
+    expect(BANDS.map((b) => mayNotLower(floor("RED"), b))).toEqual([true, true, true, false]);
+    expect(mayNotLower(floor("RED"), null)).toBe(false);
+    for (const b of BANDS) expect(mayNotLower(floor("ORANGE"), b) || mayNotLower(null, b)).toBe(false);
   });
 
   it("an officer's lower colour ends when the danger grows; a higher one always stands", () => {
@@ -390,6 +397,26 @@ describe("who sees and changes what", () => {
     expect((await score(id)).override).toBeNull();
     const log = await pool.query("SELECT detail FROM raise112.audit_event WHERE entity_id = $1 AND action = 'COLOUR_SET' AND outcome = 'ALLOWED' ORDER BY position", [id]);
     expect(log.rows[0].detail).toEqual({ before: "ORANGE", after: "YELLOW", calculated: "ORANGE", score: 51 }); // the reason may name someone, so it stays out
+  });
+
+  it("while danger to life is reported nobody sets a colour below Red; once the fact is corrected they can", async () => {
+    const id = await call("He is hitting my brother with an iron rod right now.");
+    const now = async () => { const s = await score(id); return { band: s.band, inUse: s.inUse, safety: s.safety }; };
+    const set = async (role: string, band: string | null) => send(role, "POST", `/incidents/${id}/colour`, { band, reason: "Brother is safe now", seen: await now() });
+    expect(await score(id)).toMatchObject({ band: "RED", floor: { id: "LIFE_DANGER" } });
+    for (const role of ["dispatcher", "supervisor"]) for (const band of ["GREEN", "YELLOW", "ORANGE"]) {
+      const r = await set(role, band);
+      expect([r.status, r.body.error.code]).toEqual([409, "LIFE_DANGER"]);
+    }
+    expect(await score(id)).toMatchObject({ inUse: "RED", override: null });
+    // Red may be confirmed and taken back; neither opens a way down
+    expect((await set("supervisor", "RED")).status).toBe(200);
+    expect((await set("dispatcher", "ORANGE")).body.error.code).toBe("LIFE_DANGER");
+    expect((await set("supervisor", null)).status).toBe(200);
+    expect((await score(id)).inUse).toBe("RED");
+    for (const name of (await score(id)).floor!.facts) await send("call_taker", "POST", `/incidents/${id}/facts`, { name, action: "remove" });
+    expect((await score(id)).floor?.id).not.toBe("LIFE_DANGER");
+    expect((await set("dispatcher", (await score(id)).band === "GREEN" ? "YELLOW" : "GREEN")).status).toBe(200);
   });
 
   it("only dispatcher and supervisor may set a colour, and the list follows it", async () => {

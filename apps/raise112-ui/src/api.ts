@@ -206,6 +206,7 @@ export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
+  if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";
   if (e instanceof ApiError && e.status === 429) return "error.too_many";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";

@@ -7,7 +7,7 @@ import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
 import { addUpdate, readKnown } from "../understanding/store";
 import { askForScore, inputsFrom, questions, stillAbout, UNITS_VALID_MS, type Answers, type Asked, type Subject } from "./findings";
-import { changeRules, colourInUse, PARTS, rankOf, scoreOf, type Band, type OverrideFacts, type RuleChange, type Rules, type ScoreResult } from "./score";
+import { changeRules, colourInUse, mayNotLower, PARTS, rankOf, scoreOf, type Band, type OverrideFacts, type RuleChange, type Rules, type ScoreResult } from "./score";
 
 type Db = Pool | PoolClient;
 export type Cause = "CALL" | "AI" | "CATEGORY" | "FACT" | "SOURCES" | "RULES";
@@ -176,13 +176,14 @@ export async function readScores(db: Db, ids: string[]): Promise<Map<string, Sco
 }
 
 /** `seen` is what the officer's screen showed. band null: back to the calculated colour. Both colours and the reason are kept (AC-RISK-8). */
-export async function overrideColour(pool: Pool, who: Caller, role: string, incidentId: string, band: Band | null, reason: string, seen: { band: Band; inUse: Band; safety: string[] }): Promise<"OK" | "NO_SCORE" | "SCORE_CHANGED"> {
+export async function overrideColour(pool: Pool, who: Caller, role: string, incidentId: string, band: Band | null, reason: string, seen: { band: Band; inUse: Band; safety: string[] }): Promise<"OK" | "NO_SCORE" | "SCORE_CHANGED" | "LIFE_DANGER"> {
   return inTransaction(pool, async (c) => {
     await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
     const now = (await readScores(c, [incidentId])).get(incidentId);
     if (!now) return "NO_SCORE";
     // the officer decided about the danger on their screen, not about one that came in, or a colour a colleague set, while they were typing
     if (now.band !== seen.band || now.inUse !== seen.inUse || now.safety.some((f) => !seen.safety.includes(f))) return "SCORE_CHANGED";
+    if (mayNotLower(now.floor, band)) return "LIFE_DANGER";
     await c.query("INSERT INTO raise112.score_override (incident_id, band, reason, user_id, role_key, calculated_band, calculated_score, safety_facts) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [incidentId, band, reason, who.userId, role, now.band, now.score, now.safety]);
     const after = band ?? now.band;
     await addUpdate(c, incidentId, "OVERRIDE", { before: now.inUse, after, calculated: now.band, reason }, { userId: who.userId, role });
