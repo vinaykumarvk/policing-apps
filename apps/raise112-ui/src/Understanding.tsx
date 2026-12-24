@@ -1,12 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { Band, IncidentView } from "./api";
+import type { Band, IncidentView, Seen } from "./api";
 import { when } from "./i18n";
 
 export type Change =
   | { kind: "category"; category: string }
   | { kind: "fact"; name: string; action: "confirm" | "remove"; value?: string }
-  | { kind: "colour"; band: Band | null; reason: string; seen: { band: Band; safety: string[] } }
+  | { kind: "colour"; band: Band | null; reason: string; seen: Seen }
   | { kind: "note"; text: string };
 interface Props {
   incident: IncidentView;
@@ -24,7 +24,7 @@ const FACTS = [...YES_FACTS, ...VALUE_FACTS];
 /** After a save its button is disabled and drops the focus. It goes back to the list, unless the officer is already typing elsewhere. */
 export function refocus(list: HTMLSelectElement | null): void {
   const at = document.activeElement;
-  if (!at || at === document.body || at.tagName === "BUTTON") list?.focus();
+  if (!at || at === document.body || (at.tagName === "BUTTON" && list?.form?.contains(at))) list?.focus();
 }
 
 /** Pick one of a list and save it. `needsValue` lists the choices that also need a word or two. */

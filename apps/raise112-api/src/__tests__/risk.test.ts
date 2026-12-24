@@ -284,7 +284,9 @@ describe("the score of a call", () => {
 
   it("a colour the officer raised survives a danger that was a mistake", async () => {
     const id = await call("There is a parked car I do not know.");
-    expect((await send("supervisor", "POST", `/incidents/${id}/colour`, { band: "ORANGE", reason: "Known trouble spot", seen: { band: "GREEN", safety: [] } })).status).toBe(200);
+    expect((await send("supervisor", "POST", `/incidents/${id}/colour`, { band: "ORANGE", reason: "Known trouble spot", seen: { band: "GREEN", inUse: "GREEN", safety: [] } })).status).toBe(200);
+    // a colleague who still sees Green cannot undo it unseen
+    expect((await send("dispatcher", "POST", `/incidents/${id}/colour`, { band: "YELLOW", reason: "Looks harmless", seen: { band: "GREEN", inUse: "GREEN", safety: [] } })).body.error.code).toBe("SCORE_CHANGED");
     for (const [action, band] of [["confirm", "RED"], ["remove", "ORANGE"]]) {
       await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "attack_in_progress", action });
       expect(await score(id)).toMatchObject({ inUse: band, override: { band: "ORANGE", lapsed: false } });
@@ -365,13 +367,13 @@ describe("who sees and changes what", () => {
 
   it("an officer sets another colour with a reason; both are kept; a new danger ends it (AC-RISK-8)", async () => {
     const id = await call(SNATCH);
-    const orange = { band: "ORANGE", safety: ["weapon_seen"] };
+    const orange = { band: "ORANGE", inUse: "ORANGE", safety: ["weapon_seen"] };
     const set = (role: string, body: object, seen: object = orange) => send(role, "POST", `/incidents/${id}/colour`, { ...body, seen });
     expect((await set("call_taker", { band: "GREEN", reason: "It was a toy knife" })).status).toBe(403);
     expect((await set("dispatcher", { band: "GREEN", reason: "  no " })).status).toBe(400);
     expect((await set("dispatcher", { band: "PURPLE", reason: "long enough" })).status).toBe(400);
     // decided on an older picture: another colour, or a danger that was not on the screen
-    for (const seen of [{ band: "YELLOW", safety: ["weapon_seen"] }, { band: "ORANGE", safety: [] }]) expect((await set("dispatcher", { band: "YELLOW", reason: "It was a toy knife" }, seen)).body.error.code).toBe("SCORE_CHANGED");
+    for (const seen of [{ ...orange, band: "YELLOW" }, { ...orange, safety: [] }, { ...orange, inUse: "RED" }]) expect((await set("dispatcher", { band: "YELLOW", reason: "It was a toy knife" }, seen)).body.error.code).toBe("SCORE_CHANGED");
     expect((await score(id)).override).toBeNull();
     expect((await set("dispatcher", { band: "YELLOW", reason: "It was a toy knife" })).status).toBe(200);
     expect((await send("dispatcher", "GET", "/incidents")).body.incidents[0].data.risk).toMatchObject({ band: "YELLOW", calculated: "ORANGE" });
@@ -393,7 +395,7 @@ describe("who sees and changes what", () => {
   it("only dispatcher and supervisor may set a colour, and the list follows it", async () => {
     const calm = await call("There is a parked car I do not know.");
     const id = await call(SNATCH, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
-    const body = { band: "GREEN", reason: "It was a toy knife", seen: { band: "ORANGE", safety: ["weapon_seen"] } };
+    const body = { band: "GREEN", reason: "It was a toy knife", seen: { band: "ORANGE", inUse: "ORANGE", safety: ["weapon_seen"] } };
     await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'user-investigating_officer', 'investigating_officer', 'x')", [id]);
     for (const role of ["command_centre", "investigating_officer", "call_taker"]) expect((await send(role, "POST", `/incidents/${id}/colour`, body)).status).toBe(403);
     const order = async () => (await send("dispatcher", "GET", "/incidents")).body.incidents.map((i: { incidentId: string }) => i.incidentId);
@@ -402,7 +404,7 @@ describe("who sees and changes what", () => {
     expect(await order()).toEqual([calm, id]);
     await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "vehicle_colour", action: "confirm", value: "red" });
     expect(await order()).toEqual([calm, id]); // a new score keeps the officer's colour
-    await send("dispatcher", "POST", `/incidents/${id}/colour`, { ...body, band: "RED" });
+    await send("dispatcher", "POST", `/incidents/${id}/colour`, { ...body, band: "RED", seen: { ...body.seen, inUse: "GREEN" } });
     expect(await order()).toEqual([id, calm]);
     await pool.query("UPDATE raise112.incident SET received_at = now() - interval '25 hours' WHERE incident_id = $1", [id]);
     expect(await order()).toEqual([calm, id]); // after a day only the date counts

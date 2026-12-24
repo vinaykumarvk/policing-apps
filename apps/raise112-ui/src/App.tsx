@@ -54,7 +54,7 @@ function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): bool
         .finally(() => {
           running = false;
           next = Date.now() + pause + (document.hidden ? Math.max(HIDDEN_MS, everyMs) : everyMs);
-          setLost(failed >= 2 || pause > 0);
+          setLost((was) => failed >= 2 || pause > 0 || (was && failed > 0)); // once said, it stands until an answer comes
         });
     };
     const shown = () => {
@@ -147,18 +147,19 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
 }
 
 const STILL_MS = 600;
-function IncidentList({ online, list, news }: { online: boolean; list: Incidents; news: string }) {
+function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const { rows, at, error, busy, lost, fresh, load, refresh } = list;
   // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
-  const order = rows ? [lost, error, news, ...rows.map((i) => i.incidentId)].join() : "";
   const moved = useRef(0);
-  const last = useRef(order);
+  const box = useRef<HTMLUListElement>(null);
+  const places = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    if (last.current && last.current !== order) moved.current = Date.now();
-    last.current = order;
-  }, [order]);
+    const now = new Map(Array.from(box.current?.children ?? [] as Element[]).map((li) => [(li as HTMLElement).dataset.id!, (li as HTMLElement).offsetTop]));
+    if ([...now].some(([id, top]) => places.current.has(id) && places.current.get(id) !== top)) moved.current = Date.now();
+    places.current = now;
+  });
   return (
     <>
       <div className="r-bar">
@@ -170,9 +171,9 @@ function IncidentList({ online, list, news }: { online: boolean; list: Incidents
       {error && <Problem k={error} onRetry={() => void load()} />}
       {!rows && !error && <p role="status">{t("app.loading")}</p>}
       {rows?.length === 0 && <p className="r-card">{t("incidents.empty")}</p>}
-      <ul className="r-list">
+      <ul ref={box} className="r-list">
         {rows?.map((i) => (
-          <li key={i.incidentId}>
+          <li key={i.incidentId} data-id={i.incidentId}>
             <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) e.preventDefault(); }}>
               {fresh.has(i.incidentId) && <span className="r-new">{t("incidents.new")}</span>}
               <strong>{category(i.data.category)}</strong>
@@ -199,6 +200,13 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
   const opened = useRef<string | null>(null);
   const purpose = useRef<string | undefined>(undefined); // kept, so that a refresh does not hide what was opened with a reason
   const turn = useRef(0);
+  const here = useRef(true); // an answer that comes after the officer has left must not count as seen
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const colour = useRef<string | undefined>(undefined);
   const openedAt = useRef(0);
   const open = useCallback(async (why?: string, quiet = false) => {
@@ -208,7 +216,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     if (!quiet) setBusy(true);
     try {
       const v = await openIncident(id, why);
-      if (mine !== turn.current) return; // a later opening has newer facts
+      if (mine !== turn.current || !here.current) return; // a later opening has newer facts
       setView(v);
       onSeen(v);
       setError(null);
@@ -244,7 +252,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     try {
       await (c.kind === "category" ? setCategory(id, c.category) : c.kind === "fact" ? setFact(id, c.name, c.action, c.value) : c.kind === "colour" ? setColour(id, c.band, c.reason, c.seen) : addNote(id, c.text));
     } catch (e) {
-      const unsure = e instanceof ApiError && e.status === 0; // sent, but no answer: it may have been saved
+      const unsure = e instanceof ApiError && [0, 502, 504].includes(e.status); // sent, but no readable answer: it may have been saved
       setNotSaved(unsure ? "error.maybe_saved" : errorKey(e)); // what was typed stays on screen
       saved = false;
       if (!unsure && !(e instanceof ApiError && e.code === "SCORE_CHANGED")) {
@@ -314,13 +322,13 @@ export default function App() {
   const urgentText = (some: Incident[]) => t("incidents.urgent", { what: some.slice(0, 2).map(brief).join("; ") }) + (some.length > 2 ? ` ${t("incidents.more", { n: some.length - 2 })}` : "");
   const news = urgent.filter((i) => i.incidentId !== incident);
   const newsText = news.length ? urgentText(news) : "";
-  const newsIds = news.map((i) => i.incidentId).join();
-  const announced = useRef<string[]>([]);
+  const newsKey = news.map((i) => `${i.incidentId}:${rankOf(i)}`).join();
+  const announced = useRef(new Map<string, number>());
   useEffect(() => {
-    const added = news.filter((i) => !announced.current.includes(i.incidentId));
-    announced.current = news.map((i) => i.incidentId);
+    const added = news.filter((i) => rankOf(i) > (announced.current.get(i.incidentId) ?? 0));
+    announced.current = new Map(news.map((i) => [i.incidentId, rankOf(i)]));
     if (added.length) say(urgentText(added));
-  }, [newsIds]);
+  }, [newsKey]);
   useEffect(() => {
     if (incident) seen(incident);
   }, [incident, fresh, seen]);
@@ -353,7 +361,7 @@ export default function App() {
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
           : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} onSeen={list.known} />
-          : <IncidentList online={online} list={list} news={newsText} />}
+          : <IncidentList online={online} list={list} />}
       </main>
     </>
   );

@@ -217,9 +217,9 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string; seen: { band: Band; safety: string[] } } }>(
+  app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string; seen: { band: Band; inUse: Band; safety: string[] } } }>(
     "/api/v1/incidents/:id/colour",
-    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason", "seen"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 }, seen: { type: "object", additionalProperties: false, required: ["band", "safety"], properties: { band: { enum: [...BANDS] }, safety: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } } } } } } } },
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason", "seen"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 }, seen: { type: "object", additionalProperties: false, required: ["band", "inUse", "safety"], properties: { band: { enum: [...BANDS] }, inUse: { enum: [...BANDS] }, safety: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } } } } } } } },
     async (request, reply) => {
       const w = await toChange(request, reply, "COLOUR_SET", OVERRIDE_ROLES);
       if (!w) return reply;

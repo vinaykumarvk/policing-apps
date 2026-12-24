@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { BANDS, type Band, type IncidentView, type Risk, type Score } from "./api";
+import { BANDS, type Band, type IncidentView, type Risk, type Score, type Seen } from "./api";
 import { when } from "./i18n";
 import { refocus, type Change } from "./Understanding";
 
@@ -52,12 +52,12 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
   const { t } = useTranslation();
   const list = useRef<HTMLSelectElement>(null);
   const [choice, setPick] = useState("");
-  const [seen, setSeen] = useState<{ band: Band; safety: string[] } | null>(null); // the risk on screen when the colour was chosen
+  const [seen, setSeen] = useState<Seen | null>(null); // the risk on screen when the colour was chosen
   const [reason, setReason] = useState("");
   const { score, risk } = incident.data;
   if (!score) return risk ? <RiskLine risk={risk} /> : <p className="r-muted">{t("score.none")}</p>;
   // a choice made before the risk changed does not count: the officer has to look and choose again
-  const outdated = !!choice && !!seen && (seen.band !== score.band || score.safety.some((f) => !seen.safety.includes(f)));
+  const outdated = !!choice && !!seen && (seen.band !== score.band || seen.inUse !== score.inUse || score.safety.some((f) => !seen.safety.includes(f)));
   const pick = outdated || choice === score.inUse || (choice === "CALCULATED" && !score.override) ? "" : choice;
   const known = score.parts.filter((p) => p.level !== null).sort((a, b) => b.points - a.points);
   const unknown = score.parts.filter((p) => p.level === null);
@@ -102,7 +102,7 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
       {incident.can?.override && (
         <form className="r-form" onSubmit={(e) => void submit(e)}>
           <label htmlFor="colour">{t("score.set")}</label>
-          <select ref={list} id="colour" value={pick} onChange={(e) => { setPick(e.target.value); setSeen({ band: score.band, safety: score.safety }); }}>
+          <select ref={list} id="colour" value={pick} onChange={(e) => { setPick(e.target.value); setSeen({ band: score.band, inUse: score.inUse, safety: score.safety }); }}>
             <option value="">{t("understanding.choose")}</option>
             {BANDS.filter((b) => b !== score.inUse).map((b) => <option key={b} value={b}>{t(`band.${b}`)}</option>)}
             {score.override && <option value="CALCULATED">{t("score.use_calculated", { band: t(`band.${score.band}`) })}</option>}

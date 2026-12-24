@@ -47,6 +47,9 @@ main:focus { outline: none; }
 .r-row:hover, .r-row:active { border-color: var(--color-brand); background: var(--color-brand-soft); }
 .r-new { justify-self: start; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-text); color: #fff; font-weight: 700; }
 .r-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* two lines at most: the list has the rest, and a control that gets the focus must not end up behind it */
+html:has(.r-news) { scroll-padding-top: 9rem; }
+.r-news > span { flex: 1 1 12rem; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .r-news { position: sticky; top: 0; z-index: 1; align-items: center; padding-top: max(var(--space-2), env(safe-area-inset-top)); border-bottom: 1px solid var(--color-border-strong); }
 .r-tag { justify-self: start; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-danger-soft); color: var(--color-danger); }
 .r-detail .r-warning { border-radius: var(--radius-sm); }

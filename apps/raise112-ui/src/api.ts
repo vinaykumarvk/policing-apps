@@ -147,8 +147,13 @@ export const setFact = (id: string, name: string, action: "confirm" | "remove", 
 export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
 export const fetchState = (id: string) => request<{ aiState: string; changedAt: string }>(`/v1/incidents/${encodeURIComponent(id)}/state`);
 export const fetchChanges = async () => (await request<{ mark: string }>("/v1/changes")).mark;
+export interface Seen {
+  band: Band;
+  inUse: Band;
+  safety: string[];
+}
 /** `seen`: what the officer was looking at. The server refuses when the danger has changed since. */
-export const setColour = (id: string, band: Band | null, reason: string, seen: { band: Band; safety: string[] }) => request(`/v1/incidents/${encodeURIComponent(id)}/colour`, { band, reason, seen });
+export const setColour = (id: string, band: Band | null, reason: string, seen: Seen) => request(`/v1/incidents/${encodeURIComponent(id)}/colour`, { band, reason, seen });
 export interface RuleVersion {
   version: number;
   weights: Record<string, number>;
