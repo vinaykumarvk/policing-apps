@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ApiError, errorKey, type IncidentView, type Nearby } from "../api";
 import i18n from "../i18n";
 import { IncidentDetail } from "../IncidentDetail";
-import { NearbyView } from "../Nearby";
+import { askOf, lastOnly, NearbyView, nearbyKey } from "../Nearby";
 import en from "../locales/en";
 import te from "../locales/te";
 
@@ -69,12 +69,12 @@ it("every text has a Telugu version with the same placeholders", () => {
 
 describe("nearby crime", () => {
   const found: Nearby = {
-    place: { use: "EXACT", accuracyM: 40 }, filter: { radiusM: 2000, from: "2026-09-25T10:00:00Z", to: "2026-12-24T10:00:00Z", category: "robbery", mo: null },
+    place: { use: "EXACT", accuracyM: 40 }, filter: { radiusM: 2000, from: "2026-09-25T10:00:00Z", to: "2026-12-24T10:00:00Z", category: "robbery", mo: null }, askedM: 3000,
     sources: [{ source: "calls112", status: "ok", rejected: 0, retrievedAt: "" }, { source: "cctns", status: "timeout", rejected: 0, retrievedAt: "" }],
     rings: [{ radiusM: 1000, calls: 0, firs: null, hotspots: 1, cameras: 4, units: 2 }], periods: [{ days: 1, calls: 3, firs: null }],
-    stationOnly: { total: 5, stations: [] }, unitsOutOfDate: 1, mos: [],
-    items: [{ kind: "call", id: "C", category: "robbery", at: "2026-12-01T10:00:00Z", distanceM: 412, mo: ["helmet kept on"] }],
-    repeats: { calls: [{ kind: "hour", value: "22", count: 6, of: 9, expected: 1.1 }, { kind: "festival", value: "ganesh", count: 4, of: 9, expected: 0.5 }], firs: null, festivalsListed: false },
+    stationOnly: { total: 5, stations: [{ stationPath: "ts.x.ps_01", count: 5 }] }, unitsOutOfDate: 1, mos: [],
+    items: [{ kind: "call", id: "C", category: "robbery", at: "2026-12-01T10:00:00Z", timeOf: "record", distanceM: 412, mo: ["helmet kept on"] }], itemsTotal: null,
+    repeats: { calls: { checked: ["place", "hour", "festival"], found: [{ kind: "hour", value: "22", count: 6, of: 9, expected: 1.1 }, { kind: "festival", value: "ganesh", count: 4, of: 9, expected: 0.5 }] }, firs: null, festivalsListed: false },
   };
   const page = (f: Partial<Nearby> = {}) => renderToStaticMarkup(<NearbyView found={{ ...found, ...f }} />);
   it("a source that did not answer is named and shown as not known, never as 0", () => {
@@ -82,12 +82,34 @@ describe("nearby crime", () => {
     expect(out).toContain("Not known: CCTNS. This does not mean the area is safe.");
     expect(out).toMatch(/data-label="FIRs"><span role="img" aria-label="Not known">\?/);
     expect(out).toMatch(/data-label="112 calls">0</);
-    for (const x of ["22:00 to 1:00", "Ganesh festival", "412 m", "5 more FIRs are known only by police station", en["nearby.festivals_missing"]]) expect(out).toContain(x);
+    for (const x of ["22:00 to 1:00", "Ganesh festival", "412 m", "5 more FIRs from the area up to 3 km", "ps_01 (5)", "Showing: Robbery, 25/9/2026 to 24/12/2026, within 2 km", "registered 1/12/2026", "too few records: weekday, season", en["nearby.festivals_missing"]]) expect(out).toContain(x);
   });
   it("without a place it asks for a landmark and shows no counts", () => {
     const out = page({ place: { use: "NONE", accuracyM: null } });
     expect(out).toContain("landmark");
     expect(out).not.toContain("<table");
+  });
+  it("a place of unknown accuracy is said to be so", () => expect(page({ place: { use: "ROUGH", accuracyM: null } })).toContain(en["nearby.rough_unknown"]));
+  it("the form asks for what was chosen, with whole days in India", () => {
+    const c = { period: "30", from: "", to: "", radius: "500", category: null, mo: "" };
+    expect(askOf(c)).toEqual({ radiusM: 500, days: 30 });
+    expect(askOf({ ...c, category: "", mo: "x" })).toEqual({ radiusM: 500, days: 30, category: null, mo: "x" });
+    expect(askOf({ ...c, category: "robbery" })).toMatchObject({ category: "robbery" });
+    expect(askOf({ ...c, period: "custom", from: "2026-01-02", to: "2026-01-02" })).toEqual({ radiusM: 500, from: "2026-01-02T00:00:00+05:30", to: "2026-01-02T23:59:59+05:30" });
+    expect(askOf({ ...c, period: "custom", from: "2026-01-02" })).toBeNull();
+  });
+  it("a slow earlier answer does not replace a later one", async () => {
+    const last = lastOnly();
+    let slow: (v: string) => void = () => undefined;
+    const first = last(new Promise<string>((r) => (slow = r)));
+    expect(await last(Promise.resolve("new"))).toEqual({ last: true, value: "new" });
+    slow("old");
+    expect((await first).last).toBe(false);
+  });
+  it("is asked anew after a corrected category or place, and only for roles that may see it", () => {
+    const v = (d: object) => nearbyKey({ ...base, can: { correct: false, note: false, nearby: true }, data: { ...base.data, ...d } });
+    expect(new Set([v({}), v({ category: "stalking" }), v({ place: { text: "Demo Lake" } })]).size).toBe(3);
+    expect(nearbyKey({ ...base, can: { correct: true, note: true, nearby: false } })).toBeNull();
   });
   it("reads fully in Telugu", async () => {
     await i18n.changeLanguage("te");

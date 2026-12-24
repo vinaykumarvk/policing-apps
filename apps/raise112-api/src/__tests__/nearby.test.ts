@@ -9,7 +9,7 @@ import { offset } from "../../../raise112-simulator/src/data";
 import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
 import { loadConfig } from "../config";
-import { atLeast, DAY, findRepeats, metresBetween } from "../geo/repeats";
+import { atLeast, DAY, festivalsListed, findRepeats, metresBetween } from "../geo/repeats";
 import { saveIncident } from "../incidents";
 
 const AREA = "ts.com_demo";
@@ -51,9 +51,9 @@ const cfgs: SourceConfigs = Object.fromEntries(SOURCE_IDS.map((id) => [id, {
 }]));
 const mint = (role: string, nodes = [AREA]) => mintTestAccessToken({ audience: "raise112", sub: `user-${role}`, username: role, roles: [role], tenant: "telangana-police", nodes });
 let made = 0;
-const incident = async (place: object | undefined = { text: "Demo Market", ...SCENE, accuracyM: 40 }, category: string | undefined = "chain_snatching") =>
-  (await saveIncident(pool, { source: "112", sourceRef: made++ === 0 ? "OWN" : `R-${made}`, sourceVersion: 1, areaPath: AREA, receivedAt: new Date(NOW).toISOString(), data: { place: place as never } }, async (c, id) => {
-    if (category) await c.query("INSERT INTO raise112.incident_category (incident_id, source_version, category, origin) VALUES ($1, 1, $2, 'RULES')", [id, category]);
+const incident = async (place: object | undefined = { text: "Demo Market", ...SCENE, accuracyM: 40 }, category = "chain_snatching", daysAgo = 0) =>
+  (await saveIncident(pool, { source: "112", sourceRef: made++ === 0 ? "OWN" : `R-${made}`, sourceVersion: 1, areaPath: AREA, receivedAt: new Date(NOW - daysAgo * DAY).toISOString(), data: { place: place as never } }, async (c, id) => {
+    await c.query("INSERT INTO raise112.incident_category (incident_id, source_version, category, origin) VALUES ($1, 1, $2, 'RULES')", [id, category]);
   })).incidentId;
 const ask = async (id: string, body: object = {}, role = "dispatcher", nodes = [AREA], to = app) => {
   const r = await to.inject({ method: "POST", url: `/api/v1/incidents/${id}/nearby`, headers: { authorization: `Bearer ${await mint(role, nodes)}` }, payload: body });
@@ -136,8 +136,53 @@ describe("nearby crime (FR-05)", () => {
     asked = [];
     const none = (await ask(await incident({ text: "somewhere" }))).body;
     expect(none.place.use).toBe("NONE");
+    for (const p of [{ latitude: 0, longitude: 0 }, { latitude: 78.45, longitude: 17.44 }]) expect((await ask(await incident({ text: "x", accuracyM: 10, ...p }))).body.place.use).toBe("NONE");
     expect(none.rings.every((r: { calls: null }) => r.calls === null)).toBe(true);
     expect(asked).toEqual([]);
+  });
+
+  it("a place of unknown accuracy gives no counts; an error as wide as the circle gives none for that circle", async () => {
+    const unknown = (await ask(await incident({ text: "near the lake", ...SCENE }))).body;
+    expect(unknown.place).toEqual({ use: "ROUGH", accuracyM: null });
+    expect([unknown.rings[2].calls, unknown.items, unknown.repeats.calls]).toEqual([null, [], null]);
+    const edge = (await ask(await incident({ text: "x", ...SCENE, accuracyM: 1000 }))).body;
+    expect([edge.rings[0].calls, edge.rings[1].calls]).toEqual([null, 4]); // the call OWN belongs to the first incident, so here it counts
+  });
+
+  it("the period ends with the call, never in the future, and a record on the edge of a circle is inside", async () => {
+    const old = (await ask(await incident(undefined, "chain_snatching", 4))).body;
+    expect(old.rings[2]).toMatchObject({ calls: 3, firs: 2, hotspots: 0 }); // c1 and the pattern came after this call
+    const id = await incident();
+    const ahead = (await ask(id, { from: new Date(NOW - 10 * DAY).toISOString(), to: new Date(NOW + 30 * DAY).toISOString() })).body;
+    expect(Date.parse(ahead.filter.to)).toBeLessThanOrEqual(Date.now());
+    expect(ahead.periods[1].calls).toBe(3); // c1, c2 and OWN, counted back from now and not from next month
+  });
+
+  it("other means every category; wording differs between sources; an unknown category is reported as unread", async () => {
+    expect((await ask(await incident(undefined, "other"))).body).toMatchObject({ filter: { category: null }, rings: [{ calls: 2 }, {}, {}] });
+    answers = { calls112: () => new Response(JSON.stringify({ source: "calls112", records: [row("a", 100, 1, { category: "Chain Snatching" }), row("b", 100, 2, { category: "chain-snatching" }), row("c", 100, 2, { category: "IPC 379" })] })) };
+    const { body } = await ask(await incident());
+    expect(body.rings[0].calls).toBe(2);
+    expect(body.sources[0]).toMatchObject({ source: "calls112", rejected: 1 });
+    expect((await ask(await incident(), { category: "robbery" })).body.stationOnly).toEqual({ total: 0, stations: [] });
+    expect((await ask(await incident(), { days: 1 })).body.rings[1].hotspots).toBe(0);
+  });
+
+  it("an FIR counts on the day of the crime; its hour is judged only when known; one id counts once", async () => {
+    const at = (iso: string) => new Date(iso).toISOString();
+    const reg = (i: number) => new Date(NOW - i * 11 * DAY - (NOW % DAY) + 5 * 3_600_000).toISOString(); // always written down at 10:30 in India
+    const firs = Array.from({ length: 6 }, (_, i) => ({ ...fir(`g${i}`, 300 + 250 * i, 0), recordTime: reg(i + 1) }));
+    answers = { cctns: () => new Response(JSON.stringify({ source: "cctns", records: [...firs, firs[0]] })) };
+    let { body } = await ask(await incident());
+    expect(body.rings[1].firs).toBe(6);
+    expect(body.repeats.firs.found.filter((r: { kind: string }) => r.kind === "hour")).toEqual([]);
+    expect(body.repeats.firs.checked).not.toContain("hour");
+    expect(body.items.find((x: { id: string }) => x.id === "g0").timeOf).toBe("record");
+    const crimes = firs.map((f) => ({ ...f, data: { ...f.data, occurredAt: at(new Date(Date.parse(f.recordTime) - 12 * 3_600_000).toISOString()) } })); // 22:30
+    answers = { cctns: () => new Response(JSON.stringify({ source: "cctns", records: crimes })) };
+    ({ body } = await ask(await incident()));
+    expect(body.repeats.firs.found.find((r: { kind: string }) => r.kind === "hour")).toMatchObject({ count: 6, of: 6 });
+    expect(body.items.find((x: { id: string }) => x.id === "g0")).toMatchObject({ timeOf: "event", at: crimes[0].data.occurredAt });
   });
 
   it("the call taker and first responder may not ask; another area looks like no incident; every look is audited", async () => {
@@ -176,7 +221,7 @@ describe("repeats (FR-06)", () => {
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const anywhere = () => offset(SCENE, Math.sqrt(rnd()) * 2000, rnd() * 360);
   const at = (iso: string, p = anywhere()) => ({ at: Date.parse(iso), ...p });
-  const kinds = (list: ReturnType<typeof at>[], f = from, t = to) => Object.fromEntries(findRepeats(list, f, t, SCENE, 2000).map((r) => [r.kind, r]));
+  const kinds = (list: ReturnType<typeof at>[], f = from, t = to) => Object.fromEntries(findRepeats(list, f, t, SCENE, 2000).found.map((r) => [r.kind, r]));
 
   it("distance and chance match known values", () => {
     expect(metresBetween({ latitude: 0, longitude: 0 }, { latitude: 1, longitude: 0 })).toBeCloseTo(111_194.9, 0);
@@ -205,14 +250,25 @@ describe("repeats (FR-06)", () => {
   it("two alike are not a repeat, and a short period does not claim a season", () => {
     expect(kinds([at("2026-09-14T02:00:00Z"), at("2026-09-14T02:10:00Z")])).toEqual({});
     const winter = Array.from({ length: 8 }, (_, i) => at(new Date(to - (i * 9 + 1.3 * i) * DAY).toISOString()));
-    expect(kinds(winter, to - 90 * DAY, to).season).toBeUndefined();
+    const short = findRepeats(winter, to - 90 * DAY, to, SCENE, 2000);
+    expect(short.found.some((r) => r.kind === "season")).toBe(false);
+    expect(short.checked).toEqual(["place", "hour", "weekday", "festival"]); // what was not judged is not called clear
+    expect(findRepeats(winter, from, to, SCENE, 2000).checked).toContain("season");
+    expect(findRepeats(winter.slice(0, 2), from, to, SCENE, 2000).checked).toEqual([]);
+    expect([festivalsListed(from, to), festivalsListed(from, to + 40 * DAY)]).toEqual([true, false]);
+  });
+
+  it("five callers about one crime are one event, not a repeat", () => {
+    const calls = Array.from({ length: 5 }, (_, i) => ({ at: from + 100 * DAY + i * 20_000, ...offset(SCENE, 30 * i, 0) }));
+    expect(findRepeats(calls, from, to, SCENE, 2000).found).toEqual([]);
   });
 
   it("ten thousand records do not hold up the server", () => {
     const many = Array.from({ length: 10_000 }, () => ({ at: from + rnd() * (to - from), ...anywhere() }));
     const started = performance.now();
     findRepeats(many, from, to, SCENE, 2000);
-    expect(performance.now() - started).toBeLessThan(1000);
+    findRepeats(many.map((x) => ({ ...x, ...SCENE })), from, to, SCENE, 2000); // all at one spot
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 
   it("evenly spread records are rarely flagged", () => {
@@ -220,7 +276,7 @@ describe("repeats (FR-06)", () => {
     const RUNS = 600;
     for (let i = 0; i < RUNS; i++) {
       const list = Array.from({ length: 4 + Math.floor(rnd() * 40) }, () => ({ at: from + rnd() * (to - from), ...anywhere() }));
-      for (const r of findRepeats(list, from, to, SCENE, 2000)) wrong[r.kind] = (wrong[r.kind] ?? 0) + 1;
+      for (const r of findRepeats(list, from, to, SCENE, 2000).found) wrong[r.kind] = (wrong[r.kind] ?? 0) + 1;
     }
     for (const [kind, n] of Object.entries(wrong)) expect(n / RUNS, kind).toBeLessThan(0.025);
   });

@@ -15,6 +15,8 @@ export interface Rec {
   id: string;
   ageMs: number;
   confidence: number;
+  /** an FIR is registered this long after the crime */
+  afterMs?: number;
   data: Record<string, unknown> & { latitude?: number; longitude?: number };
 }
 
@@ -55,11 +57,12 @@ export function buildCity(seed = 112): Record<string, Rec[]> {
       ...many(300, (i) => ({ id: `CALL-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)] } })),
     ],
     cctns: [
-      { id: "FIR-S1", ageMs: 12 * DAY, confidence: 1, data: { ...offset(SCENE, 900, 200), firNo: "DEMO/S1/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle"] } },
-      { id: "FIR-S2", ageMs: 33 * DAY, confidence: 1, data: { ...offset(SCENE, 1600, 320), firNo: "DEMO/S2/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle", "helmet kept on"] } },
+      { id: "FIR-S1", ageMs: 12 * DAY, afterMs: 90 * MIN, confidence: 1, data: { ...offset(SCENE, 900, 200), firNo: "DEMO/S1/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle"] } },
+      { id: "FIR-S2", ageMs: 33 * DAY, afterMs: 150 * MIN, confidence: 1, data: { ...offset(SCENE, 1600, 320), firNo: "DEMO/S2/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle", "helmet kept on"] } },
       ...many(400, (i) => {
         const exact = rnd() < 0.7;
-        return { id: `FIR-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: 1, data: { ...near(9000), firNo: `DEMO/${no(i)}/2026`, category: pick(CATEGORIES), precision: exact ? "exact" : "station", stationPath: `ts.com_demo.${pick(STATIONS)}`, mo: [pick(MOS)] } };
+        // every tenth has no time of the crime
+        return { id: `FIR-${no(i)}`, ageMs: rnd() * 365 * DAY, ...(i % 10 ? { afterMs: (30 + (i % 36) * 20) * MIN } : {}), confidence: 1, data: { ...near(9000), firNo: `DEMO/${no(i)}/2026`, category: pick(CATEGORIES), precision: exact ? "exact" : "station", stationPath: `ts.com_demo.${pick(STATIONS)}`, mo: [pick(MOS)] } };
       }),
     ],
     techdatum: many(25, (i) => ({ id: `PAT-${no(i)}`, ageMs: rnd() * 60 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)], cases: 2 + Math.floor(rnd() * 6) } })),

@@ -8,6 +8,6 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 60_000,
     fileParallelism: false,
-    env: { NODE_ENV: "test", DATABASE_SSL: "false" },
+    env: { NODE_ENV: "test", DATABASE_SSL: "false", RATE_LIMIT_MAX: "10000", RATE_LIMIT_MUTATION_MAX: "10000" },
   },
 });

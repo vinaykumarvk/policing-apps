@@ -189,7 +189,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const w = await toChange(request, reply, "NEARBY_VIEW", NEARBY_ROLES);
       if (!w) return reply;
       const b = request.body ?? {};
-      const to = b.to ? Date.parse(b.to) : Date.parse(w.i.receivedAt);
+      const to = Math.min(Date.now(), Date.parse(b.to ?? w.i.receivedAt)); // days that have not happened yet are not quiet days
       const from = b.from ? Date.parse(b.from) : to - (b.days ?? 90) * DAY;
       if (!b.from !== !b.to || !(from < to) || to - from > MAX_DAYS * DAY || (b.from && b.days)) {
         return reply.code(400).send({ error: { code: "PERIOD_INVALID", message: `Give a start and a later end, at most ${MAX_DAYS} days apart` } });

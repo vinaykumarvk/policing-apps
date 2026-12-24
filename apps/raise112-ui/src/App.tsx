@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { addNote, errorKey, fetchAiState, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage } from "./i18n";
-import { Nearby } from "./Nearby";
+import { Nearby, nearbyKey } from "./Nearby";
 import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
 
@@ -140,7 +140,7 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onPurpose={(p) => void open(p)} onChange={change} />}
-      {view?.can?.nearby && <Nearby key={view.data.category} id={id} online={online} />}
+      {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>
   );
 }

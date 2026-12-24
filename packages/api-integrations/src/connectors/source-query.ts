@@ -20,8 +20,8 @@ type Point = { latitude: number; longitude: number };
 /** What each source returns in `data`. Anything else a source sends is dropped before it reaches the application. */
 export interface SourceData {
   calls112: Point & { category: string; mo?: string[] };
-  /** precision "station": the place is only the station's, not where it happened */
-  cctns: Partial<Point> & { firNo: string; category: string; precision: "exact" | "station"; stationPath: string; mo?: string[] };
+  /** occurredAt: when it happened; the record time is when the FIR was registered. precision "station": the place is only the station's, not where it happened */
+  cctns: Partial<Point> & { firNo: string; category: string; precision: "exact" | "station"; stationPath: string; mo?: string[]; occurredAt?: string };
   /** Assumption: crime-pattern records. The department has not yet described this system. */
   techdatum: Point & { category: string; mo: string[]; cases: number };
   offenders: Partial<Point> & {
@@ -47,7 +47,7 @@ const time = { type: "string", format: "date-time" };
 const DATA_SCHEMAS: Record<SourceId, object> = {
   calls112: obj([...PLACE, "category"], { ...point, category: text, mo: texts }),
   cctns: {
-    ...obj(["firNo", "category", "precision", "stationPath"], { ...point, firNo: text, category: text, precision: { enum: ["exact", "station"] }, stationPath: text, mo: texts }),
+    ...obj(["firNo", "category", "precision", "stationPath"], { ...point, firNo: text, category: text, precision: { enum: ["exact", "station"] }, stationPath: text, mo: texts, occurredAt: time }),
     if: { properties: { precision: { const: "exact" } } },
     then: { required: PLACE },
   },

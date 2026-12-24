@@ -4,6 +4,8 @@ import { FESTIVALS, FESTIVALS_FROM, FESTIVALS_TO } from "./festivals";
 
 export interface Happening {
   at: number;
+  /** false: only the day it was written down is known, so its hour and weekday say nothing about the crime */
+  timed?: boolean;
   latitude: number;
   longitude: number;
 }
@@ -16,6 +18,11 @@ export interface Repeat {
   of: number;
   /** how many an even spread would give */
   expected: number;
+}
+export interface Repeats {
+  found: Repeat[];
+  /** kinds that could be judged; the others had too short a period or too few records */
+  checked: RepeatKind[];
 }
 type Point = { latitude: number; longitude: number };
 
@@ -51,7 +58,7 @@ const dateOf = (ms: number) => india(ms).toISOString().slice(0, 10);
 const festivalsOn = (date: string) => FESTIVALS.filter((f) => date >= f.from && date <= f.to).map((f) => f.key);
 
 /** False when part of the period has no festival dates listed yet. */
-export const festivalsListed = (from: number, to: number): boolean => dateOf(from) >= FESTIVALS_FROM && dateOf(to) <= FESTIVALS_TO;
+export const festivalsListed = (from: number, to: number): boolean => dateOf(from) >= FESTIVALS_FROM && dateOf(to - 1) <= FESTIVALS_TO;
 
 /** Which groups a moment belongs to, for each kind that is judged by the calendar. */
 const GROUPS: Record<"weekday" | "season" | "festival", { minDays: number; of: (ms: number) => string[] }> = {
@@ -70,12 +77,30 @@ function shares(from: number, to: number, groupsOf: (ms: number) => string[]): M
   return out;
 }
 
-export function findRepeats(all: Happening[], from: number, to: number, scene: Point, radiusM: number): Repeat[] {
+const SAME_EVENT_MS = 15 * 60_000;
+/** Several people ring about one crime: records close in time and place count once. */
+function events<T extends Happening>(all: T[]): T[] {
+  const out: T[] = [];
+  let open = 0;
+  for (const x of [...all].sort((a, b) => a.at - b.at)) {
+    while (open < out.length && x.at - out[open].at > SAME_EVENT_MS) open++;
+    let again = false;
+    for (let i = open; i < out.length && !again; i++) again = metresBetween(out[i], x) <= PLACE_M;
+    if (!again) out.push(x);
+  }
+  return out;
+}
+
+export function findRepeats(records: Happening[], from: number, to: number, scene: Point, radiusM: number): Repeats {
+  const all = events(records);
   const n = all.length;
   const days = (to - from) / DAY;
   const out: Repeat[] = [];
-  if (n < MIN) return out;
-  const best = (kind: RepeatKind, tried: { value: string; count: number; share: number }[]) => {
+  const checked: RepeatKind[] = [];
+  if (n < MIN) return { found: out, checked };
+  const best = (kind: RepeatKind, n: number, tried: { value: string; count: number; share: number }[]) => {
+    if (n < MIN || tried.length === 0) return;
+    checked.push(kind);
     const found = tried
       .map((x) => ({ ...x, chance: atLeast(x.count, n, x.share) }))
       .filter((x) => x.count >= MIN && x.chance < ALPHA / tried.length)
@@ -84,6 +109,7 @@ export function findRepeats(all: Happening[], from: number, to: number, scene: P
   };
 
   if (radiusM >= 2 * PLACE_M) {
+    checked.push("place");
     const share = (PLACE_M / radiusM) ** 2;
     // the record in the middle is there by definition, so only its neighbours count as evidence
     // flat metres from the scene: exact enough at this size, and cheap, because every pair is compared
@@ -96,20 +122,26 @@ export function findRepeats(all: Happening[], from: number, to: number, scene: P
       for (let k = 0; k < n; k++) if ((xs[k] - xs[i]) ** 2 + (ys[k] - ys[i]) ** 2 <= PLACE_M ** 2) c++;
       return c;
     };
+    const rare = new Map<number, boolean>(); // by count: a crowded spot gives the same count thousands of times
+    const isRare = (count: number) => {
+      if (!rare.has(count)) rare.set(count, count >= MIN && atLeast(count - 1, n - 1, share) < ALPHA / n);
+      return rare.get(count)!;
+    };
     const found = all
       .map((c, i) => ({ c, count: around(i) }))
-      .filter((x) => x.count >= MIN && atLeast(x.count - 1, n - 1, share) < ALPHA / n)
+      .filter((x) => isRare(x.count))
       .sort((a, b) => b.count - a.count || metresBetween(scene, a.c) - metresBetween(scene, b.c))[0];
     if (found) out.push({ kind: "place", value: String(Math.round(metresBetween(scene, found.c))), count: found.count, of: n, expected: Math.round((1 + (n - 1) * share) * 10) / 10 });
   }
+  const timed = all.filter((x) => x.timed !== false);
   if (days >= 3) {
-    const hours = all.map((x) => india(x.at).getUTCHours());
-    best("hour", Array.from({ length: 24 }, (_, h) => ({ value: String(h), count: hours.filter((x) => (x - h + 24) % 24 < 3).length, share: 3 / 24 })));
+    const hours = timed.map((x) => india(x.at).getUTCHours());
+    best("hour", timed.length, Array.from({ length: 24 }, (_, h) => ({ value: String(h), count: hours.filter((x) => (x - h + 24) % 24 < 3).length, share: 3 / 24 })));
   }
   for (const [kind, g] of Object.entries(GROUPS) as [keyof typeof GROUPS, (typeof GROUPS)["weekday"]][]) {
     if (days < g.minDays) continue;
-    const groups = all.map((x) => g.of(x.at));
-    best(kind, [...shares(from, to, g.of)].map(([value, share]) => ({ value, share, count: groups.filter((x) => x.includes(value)).length })));
+    const groups = (kind === "weekday" ? timed : all).map((x) => g.of(x.at));
+    best(kind, groups.length, [...shares(from, to, g.of)].map(([value, share]) => ({ value, share, count: groups.filter((x) => x.includes(value)).length })));
   }
-  return out;
+  return { found: out, checked };
 }
