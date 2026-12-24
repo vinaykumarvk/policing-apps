@@ -15,4 +15,4 @@ spec:
         autoscaling.knative.dev/maxScale: "5"
         run.googleapis.com/startup-cpu-boost: "true"
     spec:
-      serviceAccountName: 809677427844-compute@developer.gserviceaccount.com
+      serviceAccountName: raise112-ui-run@policing-apps.iam.gserviceaccount.com

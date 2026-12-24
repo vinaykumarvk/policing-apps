@@ -53,17 +53,17 @@ export interface FieldView {
   withheld: string[];
 }
 
-/** `roles` are the roles that make THIS incident visible to the caller, not every role the caller holds. */
+/**
+ * `roles` are the roles that make THIS incident visible to the caller, not every role the caller holds. `withheld` lists
+ * every field closed to them, present or not, so it never tells that an incident HAS, say, suspect leads.
+ */
 export function viewFor(roles: readonly RaiseRole[], data: IncidentData, purpose: string | null): FieldView {
   const out: Record<string, unknown> = {};
-  const withheld: string[] = [];
+  const open = (field: keyof IncidentData) => FIELD_ROLES[field].some((r) => roles.includes(r)) && (!PURPOSE_FIELDS.includes(field) || !!purpose);
+  const withheld = (Object.keys(FIELD_ROLES) as (keyof IncidentData)[]).filter((f) => !open(f));
   for (const [key, value] of Object.entries(data)) {
     const field = key as keyof IncidentData;
-    const allowed = (FIELD_ROLES[field] ?? []).some((r) => roles.includes(r)); // an unlisted field is withheld
-    if (!allowed || (PURPOSE_FIELDS.includes(field) && !purpose)) {
-      withheld.push(key);
-      continue;
-    }
+    if (!Object.hasOwn(FIELD_ROLES, field) || !open(field)) continue; // a field nobody listed is left out
     out[key] = field === "callerPhone" && !FULL_PHONE_ROLES.some((r) => roles.includes(r)) ? maskPhone(String(value)) : value;
   }
   return { data: out as Partial<IncidentData>, withheld: withheld.sort() };

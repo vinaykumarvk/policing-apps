@@ -1,6 +1,8 @@
 // AP posting roles (LLD FR-008 §5.1) = auth-matrix RLR-POSTING. Shared by platform-api, kavach-api and the domain
 // apps (platform-api re-exports it from apps/platform-api/src/auth/ap-roles.ts). Telugu labels are drafts (O-2).
 
+import { isWithinScope } from "./scope";
+
 export type HierarchyLevel =
   | "STATE"
   | "RANGE"
@@ -73,7 +75,8 @@ export const AP_POSTING_ROLES: Readonly<Record<PostingRole, PostingRoleDef>> = {
     labelEn: "Deputy Inspector General of Police",
     labelTe: "పోలీస్ డిప్యూటీ ఇన్‌స్పెక్టర్ జనరల్",
   },
-  // ZONE exists only in the Telangana tree (platform-api migration 012); dcp is its commander, cp also heads a commissionerate.
+  // ZONE exists only in the Telangana tree (platform-api migration 012); dcp is its commander. cp heads a
+  // commissionerate outside Andhra Pradesh only (roleAllowedAtLevel).
   cp: { role: "cp", nodeLevels: ["DISTRICT", "COMMISSIONERATE"], rankLevel: 4, rankCode: "CP", labelEn: "Commissioner of Police", labelTe: "పోలీస్ కమిషనర్" },
   dcp: {
     role: "dcp",
@@ -129,9 +132,10 @@ export function isHierarchyLevel(value: unknown): value is HierarchyLevel {
   return typeof value === "string" && (HIERARCHY_LEVELS as readonly string[]).includes(value);
 }
 
-/** RLR-POSTING: may `role` be posted at a node of `level`? The analyst role fits every level. */
-export function roleAllowedAtLevel(role: PostingRole, level: HierarchyLevel): boolean {
+/** RLR-POSTING: may `role` be posted at the node `path` of `level`? The analyst role fits every level. */
+export function roleAllowedAtLevel(role: PostingRole, level: HierarchyLevel, path: string): boolean {
   const def = AP_POSTING_ROLES[role];
   if (!def) return false;
+  if (role === "cp" && level === "COMMISSIONERATE" && isWithinScope(path, ["ap"])) return false;
   return def.nodeLevels === "any" || def.nodeLevels.includes(level);
 }

@@ -47,6 +47,9 @@ export const PLATFORM_AUDIENCE_ROLES: Readonly<Record<string, readonly string[]>
   raise112: ["call_taker", "dispatcher", "first_responder", "investigating_officer", "supervisor", "command_centre", "administrator"],
 };
 
+/** Audiences that serve one police force: a user of another tenant gets no token, whatever roles were granted. */
+export const AUDIENCE_TENANT: Partial<Record<AccessTokenAudience, string>> = { raise112: "telangana-police" };
+
 function assertInput(audience: string, roleKey: string): void {
   if (!isAccessTokenAudience(audience)) throw new AppRoleInputError("AUDIENCE_UNKNOWN");
   if (!ROLE_KEY_PATTERN.test(roleKey)) throw new AppRoleInputError("ROLE_KEY_INVALID");

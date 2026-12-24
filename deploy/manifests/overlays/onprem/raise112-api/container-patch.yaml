@@ -24,6 +24,15 @@
   value:
     name: ALLOWED_ORIGINS
     value: https://policing.local
+# table owner, used only by the migrate step of the image's CMD
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_MIGRATOR_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: raise112-migrator-database-url
+        key: value
 - op: add
   path: /spec/template/spec/containers/0/env/-
   value:

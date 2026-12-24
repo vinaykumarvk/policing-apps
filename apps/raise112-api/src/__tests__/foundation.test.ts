@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
 import { FIELD_ROLES, RAISE_ROLES, viewFor, type IncidentData, type RaiseRole } from "../access";
 import { buildRaiseApp } from "../app";
+import { canRewriteAudit } from "../audit";
 import { saveIncident } from "../incidents";
 
 const N = "ts.com_demo.zon_1";
@@ -29,8 +30,8 @@ let pool: pg.Pool;
 let app: FastifyInstance;
 let incidentId: string;
 const user = (role: string) => `user-${role}`;
-const token = (roles: string[], nodes = [N], u = user(roles[0]), audience = "raise112") =>
-  mintTestAccessToken({ audience, sub: u, username: u, roles, tenant: "telangana-police", nodes });
+const token = (roles: string[], nodes = [N], u = user(roles[0]), audience = "raise112", tenant = "telangana-police") =>
+  mintTestAccessToken({ audience, sub: u, username: u, roles, tenant, nodes });
 const call = async (method: "GET" | "POST", url: string, bearer?: string, payload?: object) =>
   app.inject({ method, url, headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, ...(payload ? { payload } : {}) });
 const view = async (bearer: string, body: object = {}, id = incidentId) => call("POST", `/api/v1/incidents/${id}/view`, bearer, body);
@@ -84,8 +85,18 @@ describe("role by field", () => {
     }
   });
 
-  it("a field nobody listed is withheld", () => {
-    expect(viewFor([...RAISE_ROLES], { religion: "x" } as unknown as IncidentData, "purpose").withheld).toEqual(["religion"]);
+  it("a field nobody listed is left out", () => {
+    expect(viewFor([...RAISE_ROLES], { religion: "x" } as unknown as IncidentData, "purpose").data).toEqual({});
+  });
+
+  it("the answer does not tell whether hidden fields exist", () => {
+    expect(viewFor(["first_responder"], {}, null).withheld).toEqual(viewFor(["first_responder"], DATA, null).withheld);
+  });
+
+  it("a padded, short or unprintable reason, and an odd id, are refused with 400", async () => {
+    const t = await token(["supervisor"]);
+    for (const purpose of ["a    ", "    ", "", "reason\u0000x"]) expect((await view(t, { purpose })).statusCode, JSON.stringify(purpose)).toBe(400);
+    expect((await view(t, {}, `urn:uuid:${incidentId}`)).statusCode).toBe(400);
   });
 
   it("the list carries only short fields", async () => {
@@ -129,6 +140,18 @@ describe("sign-in", () => {
     expect([r.statusCode, r.json().error.code]).toEqual([401, "TOKEN_AUDIENCE"]);
   });
 
+  it("another police force is refused everywhere, on the record, even with a role and a posting", async () => {
+    for (const [role, method, url] of [["dispatcher", "GET", "/api/v1/incidents"], ["dispatcher", "POST", `/api/v1/incidents/${incidentId}/view`], ["administrator", "GET", "/api/v1/audit/check"], ["dispatcher", "GET", "/api/v1/auth/me"]] as const) {
+      const r = await call(method, url, await token([role], ["ts"], "ap-user", "raise112", "andhra-police"), method === "POST" ? {} : undefined);
+      expect(r.statusCode, url).toBe(403);
+      expect(await lastAudit()).toMatchObject({ actor_id: "ap-user", action: "TENANT_CHECK", outcome: "DENIED" });
+    }
+  });
+
+  it("answers are never kept by the browser", async () => {
+    expect((await call("GET", "/api/v1/incidents", await token(["dispatcher"]))).headers["cache-control"]).toBe("no-store");
+  });
+
   it("health is public", async () => {
     expect((await call("GET", "/health")).statusCode).toBe(200);
     expect((await call("GET", "/ready")).statusCode).toBe(200);
@@ -169,6 +192,20 @@ describe("audit", () => {
       expect(r.body).not.toContain("Demo Market");
     } finally {
       await pool.query("ALTER TABLE raise112.audit_event DROP CONSTRAINT tmp_block");
+    }
+  });
+
+  it("the serving login is told apart from one that could rewrite the trail", async () => {
+    expect(await canRewriteAudit(pool)).toBe(true); // the test login owns the tables
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("CREATE ROLE r112_plain NOLOGIN");
+      await c.query("GRANT USAGE ON SCHEMA raise112 TO r112_plain; GRANT SELECT, INSERT ON raise112.audit_event TO r112_plain; SET LOCAL ROLE r112_plain");
+      expect(await canRewriteAudit(c as unknown as pg.Pool)).toBe(false);
+    } finally {
+      await c.query("ROLLBACK");
+      c.release();
     }
   });
 

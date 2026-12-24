@@ -46,11 +46,11 @@ export function IncidentDetail({ incident, busy, onPurpose }: { incident: Incide
           </div>
         ))}
       </dl>
-      {data.suspectLeads && (
+      {!withheld.includes("suspectLeads") && (
         <section>
           <h3>{t("field.suspectLeads")}</h3>
           <p className="r-warning">{t("leads.disclaimer")}</p>
-          <p>{t("leads.count", { n: data.suspectLeads.length })}</p>
+          <p>{t("leads.count", { n: data.suspectLeads?.length ?? 0 })}</p>
         </section>
       )}
       {incident.purposeNeededFor.includes("suspectLeads") && (

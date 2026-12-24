@@ -69,4 +69,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||8080)+'/ready').then(r=>{if(!r.ok)throw r.status}).catch(()=>process.exit(1))"
 
-CMD ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/raise112-api/dist/migration-manifest.js && node --import ./packages/api-core/dist/telemetry/register.js apps/raise112-api/dist/index.js"]
+# The server refuses to start with a login that could rewrite the audit trail, and never sees the migrator login.
+CMD ["sh", "-c", "node packages/api-core/dist/migrations/cli.js apps/raise112-api/dist/migration-manifest.js && unset RAISE112_MIGRATOR_DATABASE_URL && exec node --import ./packages/api-core/dist/telemetry/register.js apps/raise112-api/dist/index.js"]

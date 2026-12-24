@@ -316,6 +316,17 @@ describe("D-P2-3 cookie attributes (host-only, Path=/api/<aud>/)", () => {
     expect(social).toContain("; Path=/api/social-media/;");
   });
 
+  it("raise112 is for Telangana only: a role granted to another tenant's user gives no token", async () => {
+    const g = await build({}, { appRoleStore: memoryRoles({ [ANALYST]: { raise112: ["administrator"] } }) });
+    const response = await requestToken(await signIn("forensic_analyst", g), "raise112", {}, g);
+    expect(response?.status).toBe(403);
+    expect(setCookies(response)).toEqual([]);
+    const user = (await personaStore().getUserById(ANALYST))!;
+    const store = { ...personaStore(), getUserById: async () => ({ ...user, tenantId: "telangana-police" }), getUserByUsername: async () => ({ ...user, tenantId: "telangana-police" }) };
+    const ts = await build({}, { store: store as never, appRoleStore: memoryRoles({ [ANALYST]: { raise112: ["administrator"] } }) });
+    expect((await requestToken(await signIn("forensic_analyst", ts), "raise112", {}, ts))?.status).toBe(200);
+  });
+
   it("the cookie name keeps the hyphen: pp_at_social-media", async () => {
     const response = await requestToken(await signIn(), "social-media");
     expect(response?.status).toBe(200);

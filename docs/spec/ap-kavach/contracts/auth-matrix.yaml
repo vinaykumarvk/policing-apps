@@ -276,6 +276,7 @@ role_level_rules:
       - RANGE
       - COMMISSIONERATE
       rank_level: 5
+    # cp at COMMISSIONERATE: outside the Andhra Pradesh tree only (RAISE-112 P02)
     cp:
       node_levels:
       - DISTRICT

@@ -21,6 +21,15 @@ export async function writeAudit(db: Pool | PoolClient, e: AuditEntry): Promise<
   );
 }
 
+/** True when this login could rewrite the audit trail: it owns the table (or is a superuser), or may change its rows. */
+export async function canRewriteAudit(db: Pool): Promise<boolean> {
+  const r = await db.query<{ bad: boolean }>(
+    `SELECT pg_has_role(c.relowner, 'USAGE') OR has_table_privilege(c.oid, 'UPDATE, DELETE, TRUNCATE, TRIGGER') AS bad
+       FROM pg_class c WHERE c.oid = 'raise112.audit_event'::regclass`,
+  );
+  return r.rows[0].bad;
+}
+
 export interface AuditCheck {
   events: number;
   headHash: string | null;

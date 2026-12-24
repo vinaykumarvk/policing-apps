@@ -157,11 +157,13 @@ describe("TC-005 posting claim rank table (D-6 = RLR-POSTING)", () => {
 
 describe("TC-006 roleAllowedAtLevel", () => {
   it("matches RLR-POSTING", () => {
-    expect(roleAllowedAtLevel("sho", "DISTRICT")).toBe(false);
-    expect(roleAllowedAtLevel("ci", "CIRCLE")).toBe(true);
-    expect(roleAllowedAtLevel("analyst", "POLICE_STATION")).toBe(true);
-    expect(roleAllowedAtLevel("sp", "STATEWIDE_UNIT")).toBe(true);
-    expect(roleAllowedAtLevel("cp", "STATEWIDE_UNIT")).toBe(false);
+    expect(roleAllowedAtLevel("sho", "DISTRICT", "ap.x")).toBe(false);
+    expect(roleAllowedAtLevel("ci", "CIRCLE", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("analyst", "POLICE_STATION", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("sp", "STATEWIDE_UNIT", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("cp", "STATEWIDE_UNIT", "ap.x")).toBe(false);
+    expect(roleAllowedAtLevel("cp", "COMMISSIONERATE", "ap.cpt_vjwd")).toBe(false);
+    expect(roleAllowedAtLevel("cp", "COMMISSIONERATE", "ts.com_demo")).toBe(true);
   });
 });
 

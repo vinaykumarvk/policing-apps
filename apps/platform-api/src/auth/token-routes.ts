@@ -30,7 +30,7 @@ import {
   type PlatformSigningKey,
   type PostingClaim,
 } from "../../../../packages/authz/src";
-import type { AppRoleStore } from "./app-role-store";
+import { AUDIENCE_TENANT, type AppRoleStore } from "./app-role-store";
 import type { PlatformUser } from "./identity";
 import type { PlatformSessionRecord, SessionStore } from "./session-store";
 
@@ -242,7 +242,8 @@ export function createTokenRouter(options: TokenRouterOptions): TokenRouter {
     if (!isAccessTokenAudience(audience)) return respond(request, 400, { error: { code: "AUDIENCE_UNKNOWN" } });
 
     const roles = options.appRoleStore ? await options.appRoleStore.listRolesFor(session.user.userId, audience) : [];
-    if (roles.length === 0) return respond(request, 403, { error: { code: "AUDIENCE_NOT_ENTITLED" } });
+    const onlyTenant = AUDIENCE_TENANT[audience];
+    if (roles.length === 0 || (onlyTenant && session.user.tenantId !== onlyTenant)) return respond(request, 403, { error: { code: "AUDIENCE_NOT_ENTITLED" } });
     if (!options.signingKey) return respond(request, 503, { error: { code: "TOKEN_ISSUER_NOT_CONFIGURED" } });
 
     const current = options.now();
