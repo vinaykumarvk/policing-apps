@@ -10,12 +10,15 @@ export interface Now {
   about: string | undefined;
   changedAt: string | undefined;
 }
-/** Only a page loaded after the answer can tell that the call has changed since: until then the page may be the older of the two. */
-export const isOutdated = (answer: { about: string; changedAt: string | undefined }, now: Now): boolean => now.changedAt !== answer.changedAt && now.about !== answer.about;
+/** Only a page newer than the answer can tell that the call has changed since. */
+export const isOutdated = (answer: { about: string; asOf: string }, now: Now): boolean => (now.changedAt ?? "") > answer.asOf && now.about !== answer.about;
+
+/** The page takes over: with the right goes this panel, and with it any message in it. */
+type OnRefused = (status: 403 | 404) => void;
 
 /** Asks only when the officer says so, because every look is recorded. */
-function useAsk<T extends { about: string }>(now: Now, onRefused: () => void) {
-  const [found, setFound] = useState<{ value: T; changedAt: string | undefined } | null>(null);
+function useAsk<T extends { about: string; asOf: string }>(now: Now, onRefused: OnRefused) {
+  const [found, setFound] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const last = useRef(lastOnly());
@@ -25,13 +28,13 @@ function useAsk<T extends { about: string }>(now: Now, onRefused: () => void) {
     setFound(null); // names from an earlier search do not stand under a new one
     const r = await last.current(p);
     if (!r.last) return false;
-    setFound(r.value === undefined ? null : { value: r.value, changedAt: now.changedAt });
+    setFound(r.value ?? null);
     setError(r.error === undefined ? null : errorKey(r.error));
     setBusy(false);
-    if (r.error instanceof ApiError && [403, 404].includes(r.error.status)) onRefused(); // the page then shows what this officer may still do
+    if (r.error instanceof ApiError && (r.error.status === 403 || r.error.status === 404)) onRefused(r.error.status);
     return r.error === undefined;
   };
-  return { found: found?.value ?? null, changed: !!found && isOutdated({ about: found.value.about, changedAt: found.changedAt }, now), error, busy, ask };
+  return { found, changed: !!found && isOutdated(found, now), error, busy, ask };
 }
 
 function useTraits() {
@@ -100,8 +103,9 @@ function Panel({ title, busy, error, loading, changed, form, children, summary }
   const answer = useRef<HTMLDivElement>(null);
   const wasBusy = useRef(false);
   useEffect(() => {
-    // the button that was pressed is switched off while busy, so the browser drops the focus; it goes to the answer
-    if (wasBusy.current && !busy && (!document.activeElement || document.activeElement === document.body)) answer.current?.focus({ preventScroll: true });
+    // the button that was pressed is switched off while busy: browsers then drop the focus, or leave it there for nothing
+    const at = document.activeElement;
+    if (wasBusy.current && !busy && (!at || at.matches("body, main, button:disabled"))) answer.current?.focus({ preventScroll: true });
     wasBusy.current = busy;
   }, [busy]);
   return (
@@ -120,7 +124,7 @@ function Panel({ title, busy, error, loading, changed, form, children, summary }
 
 const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5;
 
-export function SuspectLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: () => void }) {
+export function SuspectLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: OnRefused }) {
   const { t } = useTranslation();
   const [purpose, setPurpose] = useState("");
   const { found, changed, error, busy, ask } = useAsk<Leads>(now, onRefused);
@@ -128,7 +132,7 @@ export function SuspectLeads({ id, online, now, onRefused }: { id: string; onlin
     e.preventDefault();
     if (!isReason(purpose)) return;
     // a reason counts for one look: the next one needs its own
-    void ask(fetchLeads(id, purpose.trim())).then((ok) => ok && setPurpose(""));
+    void ask(fetchLeads(id, purpose.trim())).then((ok) => ok && setPurpose((typed) => (typed === purpose ? "" : typed)));
   };
   const form = (
     <form onSubmit={submit} className="r-form">
@@ -152,6 +156,7 @@ export function CamerasView({ found }: { found: Cameras }) {
       <p><strong>{t("cameras.footage", { from: when(found.footage.from), to: when(found.footage.to) })}</strong></p>
       <p>{found.direction ? t("cameras.way", { direction: t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>
       {found.source.rejected > 0 && <p className="r-warning">{t("cameras.partial", { n: found.source.rejected })}</p>}
+      <p className="r-muted">{t("leads.as_of", { time: when(found.source.retrievedAt) })}</p>
       {(found.accuracyM ?? 0) > 100 && <p className="r-warning">{t("cameras.inexact", { m: found.accuracyM })}</p>}
       <ul>{found.rings.map((r) => <li key={r.radiusM}>{r.cameras === null ? t("cameras.ring_unknown", { m: r.radiusM, accuracy: found.accuracyM }) : t(found.source!.rejected ? "cameras.ring_least" : "cameras.ring", { m: r.radiusM, n: r.cameras, working: r.working })}</li>)}</ul>
       {found.total > found.cameras.length && <p className="r-muted">{t("cameras.nearest", { n: found.cameras.length, of: found.total })}</p>}
@@ -169,7 +174,7 @@ export function CamerasView({ found }: { found: Cameras }) {
   );
 }
 
-export function CameraLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: () => void }) {
+export function CameraLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: OnRefused }) {
   const { t } = useTranslation();
   const [direction, setDirection] = useState("SAID");
   const { found, changed, error, busy, ask } = useAsk<Cameras>(now, onRefused);

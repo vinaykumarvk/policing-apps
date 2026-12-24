@@ -160,14 +160,14 @@ describe("risk score", () => {
 describe("leads and cameras", () => {
   const source = { status: "ok", rejected: 0, retrievedAt: "2026-12-24T10:00:00Z" };
   const leads: Leads = {
-    state: "OK", about: "k", askedM: 10_000, source, total: 12, inCustody: 2, basis: { category: "chain_snatching", method: "two on a motorcycle", vehicle: "motorcycle", weapon: null },
+    state: "OK", about: "k", asOf: "1", askedM: 10_000, source, total: 12, inCustody: 2, basis: { category: "chain_snatching", method: "two on a motorcycle", vehicle: "motorcycle", weapon: null },
     leads: [{
       personRef: "P-1", name: "Demo Person", points: 62, reasons: [{ part: "category", points: 30, max: 30, value: "chain_snatching" }, { part: "method", points: 25, max: 25, value: "two on a motorcycle" }, { part: "vehicle", points: 15, max: 15, value: "motorcycle, car" }, { part: "distance", points: 7, max: 10, value: "2100" }],
       differs: [{ part: "vehicle", value: "car" }], context: { custody: "bail", releasedOn: "2026-12-03", daysSinceRelease: 21, warrants: 1 }, recordTime: "2026-12-24T10:00:00Z", confidence: 0.9,
     }],
   };
   const cams: Cameras = {
-    state: "OK", about: "k", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
+    state: "OK", about: "k", asOf: "1", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
     cameras: [
       { id: "1", name: "Cam 1", distanceM: 90, where: "SCENE", working: true, points: 70, owner: "private", checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 25, max: 25, value: "yes" }, { part: "way", points: 25, max: 25, value: "NE" }, { part: "kind", points: 10, max: 10, value: "anpr" }, { part: "checked", points: 0, max: 10, value: "old" }] },
       { id: "2", name: "Cam 2", distanceM: 200, where: "250", working: false, points: 90, owner: null, checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 0, max: 25, value: "no" }] },
@@ -185,6 +185,7 @@ describe("leads and cameras", () => {
     const all = [l(empty), l({ ...empty, state: "TOO_LITTLE", source: null }), l({ ...empty, state: "NO_PLACE", source: null }), l({ ...empty, source: { ...source, status: "timeout" } })];
     expect(l({ ...empty, inCustody: 3 })).toContain("was in custody then or is now");
     expect(l({ ...empty, source: { ...source, rejected: 7 } })).toContain(en["leads.none_read"]);
+    expect(l({ source: { ...source, rejected: 7 } })).toContain("could not be read: 7");
     [en["leads.none"].replace("{{km}}", "10"), en["leads.too_little"], en["leads.no_place"], en["leads.source_down"]].forEach((x, i) => all.forEach((out, k) => expect(out.includes(x), `${i} ${k}`).toBe(i === k)));
   });
   it("cameras show reasons, the recordings to ask for, and a faulty one without points", () => {
@@ -194,7 +195,7 @@ describe("leads and cameras", () => {
     expect(c({ source: { ...source, status: "timeout" }, cameras: [] })).toContain(en["cameras.source_down"]);
     const unread = c({ source: { ...source, rejected: 9 }, cameras: [] });
     expect(unread).toContain(en["cameras.none_read"]);
-    expect(unread).toContain("at least 2 cameras");
+    expect(unread).toContain("cameras 2 or more");
     expect(c({ state: "ROUGH", source: null, cameras: [] })).toContain(en["cameras.rough"]);
   });
   it("reads fully in Telugu", async () => {

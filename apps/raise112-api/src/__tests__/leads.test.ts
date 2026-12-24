@@ -210,7 +210,7 @@ describe("cameras (FR-08, FR-09)", () => {
   it("ranks by distance, view, direction, kind and state, with reasons; faulty ones last (AC-08-1, AC-09-1, AC-09-2)", async () => {
     data.cameras = [
       camera("scene", 30, 0, { facingDeg: 180, viewM: 60 }), // 30 + 10 (too close to tell the side) + 10
-      camera("sees", 90, 90, { facingDeg: 270, viewM: 100, kind: "junction" }), // 25 + 25 + 25 (east) + 10 + 10
+      camera("sees", 90, 90, { facingDeg: 270, viewM: 130, kind: "junction" }), // 25 + 25 + 25 (east) + 10 + 10
       camera("away", 91, 180, { facingDeg: 180, viewM: 60 }), // 25 + 0 + 10
       camera("way", 300, 100, { facingDeg: 280, viewM: 60, kind: "anpr" }), // 8 + 0 (too far to see) + 25 + 10 + 10
       camera("old", 240, 180, {}, 2 * 3_600_000), // 15 + 10 + 0
@@ -261,7 +261,7 @@ describe("cameras (FR-08, FR-09)", () => {
   });
 
   it("reads a direction only from words of the compass", () => {
-    const said = { "towards north": "N", "North-East": "NE", southwest: "SW", "going west side": "W", eastward: "E", eastbound: "E", "south to east": "E", "to the west": "W", flyover: null, "East Marredpally": null, "north gate": null };
+    const said = { "towards north": "N", "North-East": "NE", southwest: "SW", "going west side": "W", eastward: "E", eastbound: "E", "south to east": "E", "to the west": "W", "from south to north east": "NE", "not towards north": null, "close to south": null, "next to the east side": null, flyover: null, "East Marredpally": null, "north gate": null };
     for (const [words, d] of Object.entries(said)) expect(directionOf(words), words).toBe(d);
     expect(directionOf(undefined)).toBeNull();
     for (const deg of [0, 90, 200, 359]) expect(Math.abs(((bearing(SCENE, offset(SCENE, 1000, deg)) - deg + 540) % 360) - 180)).toBeLessThan(0.5);
@@ -298,14 +298,16 @@ describe("what a record or a camera really says", () => {
   });
   it("without a helmet is not with one", async () => {
     const helmet = person("h", 900, { categories: ["robbery"], mo: ["Helmet kept on"], weapons: [] });
-    for (const [words, found] of [["wearing a helmet", ["h"]], ["black helmet", ["h"]], ["man without a helmet, face visible", []], ["no helmet", []], ["he wasn't wearing a helmet", []], ["helmet in his hand", []]] as const)
+    for (const [words, found] of [["wearing a helmet", ["h"]], ["black helmet", ["h"]], ["man without a helmet, face visible", []], ["no helmet", []], ["he wasn't wearing a helmet", []], ["helmet in his hand", []], ["he doesn\u2019t have a helmet", []], ["helmet on the handlebar", []], ["wearing helmet so face not visible", ["h"]], ["could not see his face because of the helmet", ["h"]], ["helmet and sped off", ["h"]], ["helmet never removed", ["h"]], ["never took off his helmet", ["h"]], ["helmet on his head", ["h"]]] as const)
       expect(names(await find({ offender_description: words }, [helmet], { category: "robbery" })), words).toEqual(found);
   });
   it("reads the spellings sources use, and counts kinds of crime it does not know as unread", async () => {
     const odd = person("odd", 900, { mo: ["2 on motorcycle"], vehicleTypes: ["Two Wheeler"], weapons: ["stick, Knife"] });
     expect((await find({ offender_count: "2", vehicle_type: "Motorcycle", weapon_type: "Knife" }, [odd])).leads[0].reasons.map((r) => r.part)).toEqual(["category", "method", "vehicle", "weapon", "distance"]);
-    expect(names(await find({ weapon_type: "iron rod" }, [person("rod", 900, { weapons: ["Rod"] }), person("pipe", 900, { weapons: ["iron pipe"], mo: [] })]))).toEqual(["rod"]);
-    expect((await find(KNIFE, [person("s", 900, { categories: ["snatching"] })])).source!.rejected).toBe(1);
+    expect(names(await find({ weapon_type: "iron rod" }, [person("rod", 900, { weapons: ["Rod"] }), person("pipe", 900, { weapons: ["iron pipe"], mo: [] }), person("rail", 900, { weapons: ["iron knife"] })]))).toEqual(["pipe", "rod"]);
+    expect(names(await find({ weapon_type: "country made pistol" }, [person("knife", 900, { weapons: ["country made knife"] }), person("gun", 900, { weapons: ["revolver"] })]))).toEqual(["gun"]);
+    for (const [mo, found] of [["Two on a Motor Cycle, helmet kept on", 1], ["two persons on scooty", 1], ["Two men steal parked motorcycle", 0], ["2 thefts of bike", 0]] as const) expect((await find({ offender_count: "2", vehicle_type: "bike" }, [person("m", 900, { mo: [mo] })])).leads[0].reasons.filter((r) => r.part === "method").length, mo).toBe(found);
+    expect((await find(KNIFE, [person("s", 900, { categories: ["snatching"] }), person("t", 900, { categories: ["theft", "burglary"] })])).source!.rejected).toBe(1);
   });
   it("a kind of crime known only from the cases counts and is not called different", async () => {
     const [l] = (await find(KNIFE, [person("c", 900, { categories: ["robbery"], cases: [{ category: "chain_snatching", count: 5 }] })])).leads;
@@ -319,6 +321,13 @@ describe("what a record or a camera really says", () => {
     const l = await find(KNIFE, [person("far", 200_000), odd]);
     expect(l.leads.map((x) => x.personRef)).toEqual(["Podd"]);
   });
+  it("many records of one person, or of many, do not hold up the server", async () => {
+    const rows = Array.from({ length: 8000 }, (_, i) => person(`r${i}`, 900, i % 2 ? { personRef: "NA" } : {}));
+    data.offenders = rows.map((r) => ({ ...r, data: { personRef: r.data.personRef, name: "x", categories: r.data.categories, weapons: r.data.weapons, custody: "free" } })) as Row[];
+    const from = performance.now();
+    expect((await findSuspects(cfgs, subject(KNIFE), LATER)).total).toBe(4001);
+    expect(performance.now() - from).toBeLessThan(3000);
+  });
   it("distance points only when they hold for the whole error of the place", async () => {
     const near = async (accuracyM: number) => (await find(KNIFE, [person("a", 900)], { accuracyM })).leads[0].reasons.find((r) => r.part === "distance")?.points;
     expect([await near(100), await near(101), await near(1000)]).toEqual([10, 7, undefined]);
@@ -330,7 +339,9 @@ describe("what a record or a camera really says", () => {
   };
   const view = async (metres: number, x: object, accuracyM = 40) => (await cams([camera("c", metres, 90, x)], accuracyM)).cameras[0].reasons.find((r) => r.part === "view")!.value;
   it("says that a camera sees the scene, or does not, only when that is sure", async () => {
-    expect(await view(90, { facingDeg: 270, viewM: 100 })).toBe("yes");
+    expect(await view(90, { facingDeg: 270, viewM: 130 })).toBe("yes");
+    expect(await view(90, { facingDeg: 270, viewM: 129 })).toBe("unknown");
+    expect(await view(90, { facingDeg: 270 - 20, viewM: 200 })).toBe("unknown");
     expect(await view(95, { facingDeg: 270, viewM: 60 })).toBe("unknown"); // the scene may be 40 m nearer
     expect(await view(450, { facingDeg: 270, viewM: 60 }, 400)).toBe("unknown");
     expect(await view(150, { facingDeg: 270, viewM: 60 })).toBe("no");
@@ -358,6 +369,7 @@ it("a failed audit record does not put the reason or the names of records into t
   try {
     const e = await writeAudit(pool, { actorId: "u", roles: [], action: "LEADS_VIEW", entityType: "incident", outcome: "ALLOWED", purpose: "About Demo Person", detail: { people: ["P-a"] } }).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(Error);
+    expect(e).toMatchObject({ code: "23514" });
     expect(JSON.stringify(e, Object.getOwnPropertyNames(e))).not.toMatch(/Demo Person|P-a/);
   } finally {
     await pool.query("ALTER TABLE raise112.audit_event DROP CONSTRAINT tmp_err");

@@ -180,7 +180,7 @@ export async function askSource<K extends SourceId>(cfg: SourceConfig, source: K
   if (status !== "ok") return answer(status);
   if (body.source !== source || !Array.isArray(body.records)) return answer("malformed");
   const latest = now().getTime() + FUTURE_MS;
-  const read = body.records.map((r) => withoutNulls(clean(r)));
+  const read = body.records.map(tidy);
   const good = read.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
   const rejected = body.records.length - good.length;
   return answer(good.length === 0 && rejected > 0 ? "malformed" : "ok", good, rejected);
@@ -259,9 +259,18 @@ const clean = (v: unknown): unknown =>
 const withoutNulls = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(withoutNulls) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) : v;
 
+/** null, which breaks every contract, when a record is nested too deep to read. */
+function tidy(r: unknown): unknown {
+  try {
+    return withoutNulls(clean(r));
+  } catch {
+    return null;
+  }
+}
+
 /** An emergency call is not lost over a bad detail: long text is cut, and an unreadable optional field is left out. */
 function readCall(raw: unknown): CallItem | null {
-  const c = clean(raw) as Record<string, unknown> | null;
+  const c = tidy(raw) as Record<string, unknown> | null;
   if (!c || typeof c !== "object" || Array.isArray(c)) return null;
   for (const [k, max] of [["text", 4000], ["notes", 2000]] as const) if (typeof c[k] === "string") c[k] = [...(c[k] as string)].slice(0, max).join("");
   for (let i = 0; i < 12; i++) {

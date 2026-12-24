@@ -17,8 +17,6 @@ const VIEW_DEG = 45;
 const SCENE_M = 50;
 const LISTED = 40;
 const FAULTY_LISTED = 20;
-/** A place less exact than this cannot be said to be in a camera's view. */
-const EXACT_M = 50;
 const CHECKED_MS = 60 * 60_000;
 const [BEFORE_MS, AFTER_MS] = [30 * 60_000, 15 * 60_000];
 export const CAMERA_POINTS = { distance: 30, view: 25, way: 25, kind: 10, checked: 10 } as const;
@@ -52,11 +50,13 @@ export interface Cameras {
   total: number;
 }
 
-const WORDS: Record<string, Direction> = { north: "N", "north east": "NE", east: "E", "south east": "SE", south: "S", "south west": "SW", west: "W", "north west": "NW" };
-/** Only when the caller named a point of the compass and nothing else: "East Marredpally" is a place. */
+const POINT = "(north|south)?[ -]?(east|west)|north|south";
+const SAID = new RegExp(`^(?:(?:going|went|gone|fled|ran|rode|drove|moving|heading|escaped|off|away|from) )*(?:(?:${POINT}) (?:to|towards?) )?(?:(?:to|towards?) )?(?:the )?(?<to>${POINT})(?:wards?|bound)?(?: (?:side|direction))?$`);
+/** Only when the caller named a point of the compass and nothing else: "East Marredpally" is a place, "not towards north" is no direction. */
 export function directionOf(value: string | undefined): Direction | null {
-  const v = (value ?? "").toLowerCase().replace(/[-.]/g, " ").split(/\b(?:towards?|to)\b/).at(-1)!.replace(/\b(the|going|side|direction)\b/g, " ").replace(/(north|south|east|west)(wards?|bound)\b/g, "$1").replace(/(north|south)(east|west)/g, "$1 $2").replace(/\s+/g, " ").trim();
-  return Object.hasOwn(WORDS, v) ? WORDS[v] : null;
+  const to = SAID.exec((value ?? "").toLowerCase().replace(/[.]/g, "").replace(/\s+/g, " ").trim())?.groups?.to.replace(/[ -]/g, "");
+  if (!to) return null;
+  return (to.replace("north", "N").replace("south", "S").replace("east", "E").replace("west", "W")) as Direction;
 }
 
 /** A mark of what the ranking rests on: when it changes, an earlier answer is about another call. */
@@ -95,7 +95,7 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
     const off = d.facingDeg === undefined || !sided ? null : apart(d.facingDeg, bearing(d, scene));
     const error = sided ? (Math.asin(accuracy / m) * 180) / Math.PI : 180;
     const no = (d.viewM !== undefined && m > d.viewM + accuracy) || (off !== null && off > VIEW_DEG + error);
-    const view = no ? "no" : d.viewM !== undefined && m <= d.viewM && off !== null && off <= VIEW_DEG && accuracy <= EXACT_M ? "yes" : "unknown";
+    const view = no ? "no" : d.viewM !== undefined && m + accuracy <= d.viewM && off !== null && off + error <= VIEW_DEG ? "yes" : "unknown";
     const checked = now - Date.parse(recordTime) <= CHECKED_MS;
     const reasons: CameraLead["reasons"] = [
       { part: "distance", points: where === "SCENE" ? 30 : where === "100" ? 25 : where === "250" ? 15 : where === "500" ? 8 : 0, max: CAMERA_POINTS.distance, value: String(m) },

@@ -158,6 +158,8 @@ export interface Lead {
 }
 export interface Leads {
   about: string;
+  /** changedAt of the incident it was made from */
+  asOf: string;
   state: "OK" | "NO_PLACE" | "ROUGH" | "TOO_LITTLE";
   basis: Record<"category" | "method" | "vehicle" | "weapon", string | null>;
   askedM: number;
@@ -180,6 +182,8 @@ export interface Camera {
 }
 export interface Cameras {
   about: string;
+  /** changedAt of the incident it was made from */
+  asOf: string;
   state: "OK" | "NO_PLACE" | "ROUGH";
   accuracyM: number | null;
   direction: string | null;

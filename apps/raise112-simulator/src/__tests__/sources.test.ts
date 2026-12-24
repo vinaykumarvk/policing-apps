@@ -107,6 +107,11 @@ describe("what a source may send", () => {
   const person = { personRef: "P", name: "Demo", categories: ["robbery"], custody: "free" };
   const rec = (data: object, recordTime = new Date().toISOString()) => JSON.stringify({ source: "offenders", records: [{ id: "1", recordTime, confidence: 1, data }] });
 
+  it("a record nested too deep to read is dropped, the others stand", async () => {
+    const deep = `${'{"a":'.repeat(200_000)}1${"}".repeat(200_000)}`;
+    const text = rec(person).replace('"records":[', `"records":[{"id":"0","extra":${deep}},`);
+    expect(await reply(text)).toMatchObject({ status: "ok", rejected: 1, records: [{ id: "1" }] });
+  });
   it("religion, caste, gender and community never get through (AC-07-3)", async () => {
     const a = await reply(rec({ ...person, religion: "x", caste: "x", gender: "x", community: "x" }));
     expect(a.records[0].data).toEqual(person);

@@ -72,6 +72,9 @@ describe("method, offenders and vehicle", () => {
     expect((await levels({ offenders: [offender("o1", { releasedOn: day(28) })] })).offender).toBe("relevant_recent_release");
     expect((await levels({ offenders: [offender("o1", { releasedOn: day(32) })] })).offender).toBe("relevant_nearby");
   });
+  it("reads other words for a motorcycle, in the call and in the record", async () => {
+    expect((await levels({ offenders: [offender("o1", { mo: [], vehicleTypes: ["Two Wheeler"] })] }, subject([fact("vehicle_type", "Bike")]))).offender).toBe("relevant_nearby");
+  });
   it("a shared vehicle type is enough, no trait at all is not known", async () => {
     const o = { offenders: [offender("o1", { mo: ["other"], vehicleTypes: ["car"] })] };
     expect((await levels(o, subject([fact("vehicle_type", "car")]))).offender).toBe("relevant_nearby");

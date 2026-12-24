@@ -244,6 +244,18 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     // every opening is recorded and counts against the request limit
     if (Date.now() - openedAt.current >= 6000) await open(true);
   });
+  // the message is shown here, because the panel it belongs to goes when the page no longer allows it
+  const [refused, setRefused] = useState(false);
+  const refusedBy = (status: 403 | 404) => {
+    if (status === 403) {
+      setRefused(true);
+      return void open();
+    }
+    turn.current++; // an opening under way must not bring it back
+    setBusy(false);
+    setView(null);
+    setError("error.not_found");
+  };
   const change = async (c: Change) => {
     setBusy(true);
     setNotSaved(null);
@@ -276,12 +288,13 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       <h1 className="r-sr">{t("incidents.one")}</h1>
       <p className="r-muted">{t("incidents.view_logged")}</p>
       {notSaved && <p className="r-warning" role="alert">{notSaved !== "error.score_changed" && notSaved !== "error.maybe_saved" && `${t("error.not_saved")} `}{t(notSaved)}</p>}
+      {refused && <p className="r-warning" role="alert">{t("error.forbidden")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
-      {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={() => void open()} />}
-      {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={() => void open()} />}
+      {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={refusedBy} />}
+      {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={refusedBy} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>
   );

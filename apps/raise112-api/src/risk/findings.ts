@@ -5,6 +5,8 @@ import type { IncidentData } from "../access";
 import { inState, isKnownCategory, named, recordsOf, similarTo, UNIT_FRESH_MS } from "../geo/nearby";
 import { DAY, events, findRepeats, fits, metresBetween, PLACE_M, SAME_EVENT_MS } from "../geo/repeats";
 import type { Known } from "../understanding/store";
+import { VEHICLES } from "../understanding/lexicon";
+import { says } from "../understanding/rules";
 import { SAFETY_FACTS, type FactName } from "../understanding/vocabulary";
 import type { Part, ScoreInputs } from "./score";
 
@@ -57,17 +59,23 @@ export type Answers = Partial<Record<Asked, Answer>>;
 /** Facts that still stand, by name. */
 export const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value.trim().toLowerCase()]));
 
-const NO_HELMET = /\b(no|not|without|never|removed|took off)\b[^,.;]*helmet|n't\b[^,.;]*helmet|helmetless|helmet[^,.;]*\b(off|removed|not|in (his|her|their|the) hands?)\b/;
-const wearsHelmet = (text: string) => /helmet/.test(text) && !NO_HELMET.test(text);
-/** Sources write "Motor Cycle", "two-wheeler" and "bike" for the same thing. */
+const NO_HELMET = new RegExp(
+  "\\b(without|no|not wearing|not have|never wore|(?<!never |not )(removed|removing|took off))\\s+((a|any|the|his|her|their|wearing)\\s+)*helmets?\\b|n't\\s+(have|wear|wearing|use)\\s+((a|any|the|his|her|their)\\s+)*helmet"
+  + "|helmetless|helmets?\\s+((was|is|were)\\s+)?(off\\b|removed|hanging|(in|on)\\s+(the|his|her|their|a)\\s+(?!head|face))",
+);
+const plain = (s: string) => s.trim().toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ");
+const wearsHelmet = (text: string) => /helmet/.test(plain(text)) && !NO_HELMET.test(plain(text));
+/** Sources write "Motor Cycle", "two-wheeler" and "scooty" for the same thing. The words are those the call is read with. */
 export function vehicleKind(v: string): string {
-  const x = v.trim().toLowerCase().replace(/[\s-]+/g, "");
-  return /^(motorcycle|motorbike|bike|twowheeler|2wheeler)$/.test(x) ? "motorcycle" : /^(auto|autorickshaw)$/.test(x) ? "auto" : x;
+  return VEHICLE_TYPES.find((k) => says(v, `${VEHICLES[k]}|${MORE_VEHICLES[k]}`)) ?? plain(v);
 }
-/** A record's method in the wording used here; one we do not know stays as it is. */
-export function methodKind(m: string): string {
-  const x = m.trim().toLowerCase();
-  return /^(two|2)\b.*\b(motor[\s-]?(cycle|bike)|bike|two[\s-]?wheeler)$/.test(x) ? METHODS[0] : wearsHelmet(x) ? METHODS[1] : x;
+const MORE_VEHICLES = { motorcycle: "motor cycle|motor cycles|motorcycles|motorbikes|motor bike|two wheelers|2 wheeler|2 wheelers|scooters", car: "cars|motor car|four wheeler|4 wheeler", auto: "auto rickshaw|auto rickshaws|autorickshaw|autos" };
+/** The methods a record's words show, in the wording used here; words we do not know stay as they are. */
+export function methodKinds(m: string): string[] {
+  const x = plain(m);
+  const on = /(?:^| )(?:two|2)(?: (?:men|persons|people|boys|youths|riders|accused|offenders))?(?: riding)? on ([^,;.]*)/.exec(x)?.[1];
+  const known = [...(on && vehicleKind(on) === "motorcycle" ? [METHODS[0]] : []), ...(wearsHelmet(x) ? [METHODS[1]] : [])];
+  return known.length ? known : [x];
 }
 
 /** The methods this call shows, in the wording the sources use. Only what the facts say; otherwise not known. */
@@ -111,7 +119,7 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
   });
   const since = s.receivedAt - SIMILAR_DAYS * DAY;
   const near = (d: { latitude?: number; longitude?: number }) => !!at && d.latitude !== undefined && d.longitude !== undefined && metresBetween(at, { latitude: d.latitude, longitude: d.longitude }) <= NEAR_M;
-  const uses = (mo: string[] | undefined, method: string) => !!mo?.some((m) => methodKind(m) === method);
+  const uses = (mo: string[] | undefined, method: string) => !!mo?.some((m) => methodKinds(m).includes(method));
   const each = (keys: readonly string[], count: (key: string) => number): ByMethod => Object.fromEntries(keys.map((k) => [k, count(k)]));
   const partial = (a: SourceAnswer) => a.rejected > 0 || a.records.some((r) => "category" in r.data && !isKnownCategory(r.data.category));
 
@@ -137,7 +145,7 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
     offenders: (a) => {
       const here = recordsOf([a], "offenders")!.filter(({ data: d }) => d.custody !== "custody" && near(d) && d.categories.some((c) => named(c) === category));
       const recent = here.filter((r) => r.data.releasedOn && Date.parse(r.data.releasedOn) >= s.receivedAt - RECENT_RELEASE_DAYS * DAY);
-      const count = (rows: typeof here) => each([...METHODS, ...VEHICLE_TYPES], (k) => rows.filter((r) => uses(r.data.mo, k) || !!r.data.vehicleTypes?.includes(k as never)).length);
+      const count = (rows: typeof here) => each([...METHODS, ...VEHICLE_TYPES], (k) => rows.filter((r) => uses(r.data.mo, k) || !!r.data.vehicleTypes?.some((v) => vehicleKind(v) === k)).length);
       return { relevant: count(here), released: count(recent), partial: a.rejected > 0 };
     },
     vehicles: (a) => ({ linked: a.records.length <= MAX_VEHICLES && recordsOf([a], "vehicles")!.some((r) => r.data.linkedToCrime) }),
@@ -175,7 +183,7 @@ export function inputsFrom(s: Subject, answers: Answers, now: number): ScoreInpu
   const [patterns, offenders] = within(NEAR_M) ? [got("techdatum"), got("offenders")] : [null, null];
   const units = within(NEAR_M) && now - (answers.units?.answeredAt ?? 0) <= UNITS_VALID_MS ? got("units") : null;
   const how = methods(f);
-  const traits = [...how, ...VEHICLE_TYPES.filter((v) => f.get("vehicle_type") === v)];
+  const traits = [...how, ...VEHICLE_TYPES.filter((v) => vehicleKind(f.get("vehicle_type") ?? "") === v)];
   const top = (b: ByMethod | undefined, keys: readonly string[]) => Math.max(0, ...keys.map((k) => b?.[k] ?? 0));
   /** Calls and FIRs may be about the same crimes, so the larger count is used and never the sum. */
   const similar = Math.max(calls?.similar ?? 0, firs?.similar ?? 0);

@@ -5,7 +5,9 @@ import { createHash } from "node:crypto";
 import { askSources, type SourceConfigs, type SourceData, type SourceRecord, type SourceStatus } from "@puda/api-integrations";
 import { isKnownCategory, named, recordsOf } from "../geo/nearby";
 import { dateOf, DAY, metresBetween } from "../geo/repeats";
-import { categoryOf, methodKind, methods, pointOf, standing, VEHICLE_TYPES, vehicleKind, type Subject } from "../risk/findings";
+import { categoryOf, methodKinds, methods, pointOf, standing, VEHICLE_TYPES, vehicleKind, type Subject } from "../risk/findings";
+import { WEAPONS } from "../understanding/lexicon";
+import { says } from "../understanding/rules";
 
 export const LEAD_NOTICE = "Investigative lead only. Human verification required.";
 const ASKED_M = 10_000;
@@ -47,7 +49,7 @@ export interface Leads {
   about: string;
   basis: Record<Trait, string | null>;
   askedM: number;
-  /** rejected: records that could not be read or carry a kind of crime we do not know */
+  /** rejected: records that could not be read or carry a kind of crime we do not know that may be this one */
   source: { status: SourceStatus; rejected: number; retrievedAt: string } | null;
   leads: Lead[];
   /** all that match, listed or not */
@@ -57,8 +59,13 @@ export interface Leads {
 }
 
 const clean = (s: string) => s.trim().toLowerCase();
-/** "iron rod" in the call and "rod" in the record are the same weapon. */
-const sameWeapon = (a: string, b: string) => { const [x, y] = [a, b].map((w) => w.split(/[\s,/]+/).filter((p) => p && p !== "iron")); return x.some((p) => y.includes(p)); };
+/** The kinds of weapon some words name: "country made pistol" is a gun, "iron rod" and "rod" are one kind. Words we do not know stand for themselves. */
+function weaponKinds(words: string): string[] {
+  const kinds = Object.keys(WEAPONS).filter((k) => k === clean(words) || says(words, WEAPONS[k]));
+  return kinds.length ? kinds : [clean(words)];
+}
+/** A kind of crime we do not know that shares a word with this one ("snatching") may be this one: then "none" is not sure. */
+const maybeSame = (category: string, own: string | null) => !!own && !isKnownCategory(category) && named(category).split("_").some((w) => w.length > 4 && own.split("_").some((o) => o.slice(0, 5) === w.slice(0, 5)));
 
 type Basis = Leads["basis"] & { methods: string[] };
 function basisOf(s: Subject): Basis {
@@ -79,14 +86,14 @@ function custodyOf(records: Rec[]): Rec["data"] {
 }
 
 /** One record against the call. Null when too little matches. */
-function leadFrom(r: Rec, of: Rec[], b: Basis, s: Subject, now: number): Lead | null {
+function leadFrom(r: Rec, latest: Rec["data"], b: Basis, s: Subject, now: number): Lead | null {
   const d = r.data;
-  const has: Record<Trait, string[]> = { category: [...new Set([...d.categories, ...(d.cases ?? []).filter((c) => c.count > 0).map((c) => c.category)].map(named))], method: (d.mo ?? []).map(methodKind), vehicle: (d.vehicleTypes ?? []).map(vehicleKind), weapon: (d.weapons ?? []).map(clean) };
+  const has: Record<Trait, string[]> = { category: [...new Set([...d.categories, ...(d.cases ?? []).filter((c) => c.count > 0).map((c) => c.category)].map(named))], method: (d.mo ?? []).flatMap(methodKinds), vehicle: (d.vehicleTypes ?? []).map(vehicleKind), weapon: (d.weapons ?? []).map(clean) };
   const match: Record<Trait, string | undefined> = {
     category: has.category.find((x) => x === b.category),
     method: b.methods.filter((m) => has.method.includes(m)).join(", ") || undefined,
     vehicle: has.vehicle.find((x) => x === b.vehicle),
-    weapon: b.weapon ? has.weapon.find((x) => sameWeapon(x, b.weapon!)) : undefined,
+    weapon: b.weapon ? has.weapon.find((x) => weaponKinds(x).some((k) => weaponKinds(b.weapon!).includes(k))) : undefined,
   };
   const matched = TRAITS.filter((t) => match[t] !== undefined);
   if (!enough(matched, b.methods.filter((m) => has.method.includes(m)))) return null;
@@ -102,7 +109,6 @@ function leadFrom(r: Rec, of: Rec[], b: Basis, s: Subject, now: number): Lead | 
   const cases = (d.cases ?? []).filter((c) => named(c.category) === b.category).reduce((n, c) => n + c.count, 0);
   if (cases > 0) reasons.push({ part: "history", points: cases >= 3 ? 10 : 5, max: LEAD_POINTS.history, value: String(cases) });
 
-  const latest = custodyOf(of);
   const releasedOn = latest.releasedOn ?? null;
   return {
     notice: LEAD_NOTICE, personRef: d.personRef, name: d.name, points: reasons.reduce((n, x) => n + x.points, 0), reasons,
@@ -124,14 +130,18 @@ export async function findSuspects(cfgs: SourceConfigs, s: Subject, now = Date.n
   // a source that takes no notice of the distance asked must not bring in people from elsewhere
   const every = recordsOf([a], "offenders") ?? [];
   const rows = every.filter(({ data: d }) => d.latitude === undefined || d.longitude === undefined || metresBetween(at, { latitude: d.latitude, longitude: d.longitude }) <= ASKED_M);
-  const unread = rows.filter((r) => r.data.categories.some((c) => !isKnownCategory(c))).length;
+  const unread = rows.filter((r) => r.data.categories.some((c) => maybeSame(c, basis.category))).length;
   const source = { status: a.status, rejected: a.rejected + unread, retrievedAt: a.retrievedAt };
-  const all = rows.flatMap((r) => leadFrom(r, every.filter((x) => x.data.personRef === r.data.personRef), { ...basis, methods: how }, s, now) ?? []);
+  const of = new Map<string, Rec[]>();
+  for (const r of every) of.get(r.data.personRef)?.push(r) ?? of.set(r.data.personRef, [r]);
+  const latest = new Map([...of].map(([ref, records]) => [ref, custodyOf(records)]));
+  const all = rows.flatMap((r) => leadFrom(r, latest.get(r.data.personRef)!, { ...basis, methods: how }, s, now) ?? []);
   // the reference and not the name breaks a tie: a name can tell someone's religion or caste
   all.sort((x, y) => y.points - x.points || (x.distanceM ?? Infinity) - (y.distanceM ?? Infinity) || (x.personRef < y.personRef ? -1 : 1));
-  const people = all.filter((l, i) => all.findIndex((x) => x.personRef === l.personRef) === i); // several records of one person: the best one
+  const seen = new Set<string>();
+  const people = all.filter((l) => !seen.has(l.personRef) && seen.add(l.personRef)); // several records of one person: the best one
   const called = dateOf(s.receivedAt);
-  const inside = (l: Lead) => l.context.custody === "custody" || every.some((r) => r.data.personRef === l.personRef && (r.data.releasedOn ?? "") > called);
+  const inside = (l: Lead) => l.context.custody === "custody" || of.get(l.personRef)!.some((r) => (r.data.releasedOn ?? "") > called);
   const free = people.filter((l) => !inside(l));
   return { ...none, state: "OK", source, leads: free.slice(0, LISTED), total: free.length, inCustody: people.length - free.length };
 }

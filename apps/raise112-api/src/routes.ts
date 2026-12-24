@@ -234,7 +234,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         actorId: w.c.userId, roles: w.c.roles, action: "LEADS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED", purpose,
         detail: { state: found.state, source: found.source?.status ?? null, people: found.leads.map((l) => l.personRef) }, // whose record was seen
       });
-      return found;
+      return { ...found, asOf: w.i.changedAt };
     },
   );
 
@@ -250,7 +250,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         actorId: w.c.userId, roles: w.c.roles, action: "CAMERAS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
         detail: { state: found.state, direction: found.direction, cameras: found.total },
       });
-      return found;
+      return { ...found, asOf: w.i.changedAt };
     },
   );
 
