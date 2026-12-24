@@ -21,6 +21,12 @@ const YES_FACTS = ["attack_in_progress", "weapon_used", "serious_injury", "perso
 const VALUE_FACTS = ["weapon_type", "offender_count", "offender_description", "vehicle_type", "vehicle_colour", "vehicle_number", "direction", "landmark"];
 const FACTS = [...YES_FACTS, ...VALUE_FACTS];
 
+/** After a save its button is disabled and drops the focus. It goes back to the list, unless the officer is already typing elsewhere. */
+export function refocus(list: HTMLSelectElement | null): void {
+  const at = document.activeElement;
+  if (!at || at === document.body || at.tagName === "BUTTON") list?.focus();
+}
+
 /** Pick one of a list and save it. `needsValue` lists the choices that also need a word or two. */
 function PickAndSave({ id, label, options, needsValue = [], busy, onSave }: { id: string; label: string; options: [string, string][]; needsValue?: string[]; busy: boolean; onSave: (picked: string, value?: string) => Promise<boolean> }) {
   const { t } = useTranslation();
@@ -35,7 +41,7 @@ function PickAndSave({ id, label, options, needsValue = [], busy, onSave }: { id
     if (!picked || !(await onSave(picked, asks ? value.trim() : undefined))) return;
     setPicked("");
     setValue("");
-    list.current?.focus(); // the button is disabled now and would drop the focus
+    refocus(list.current);
   };
   return (
     <form className="r-form" onSubmit={(e) => void submit(e)}>

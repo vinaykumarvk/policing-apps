@@ -69,16 +69,16 @@ const categoryOf = (s: Subject) => (s.known.category && s.known.category.categor
 
 const last4Of = (f: Map<FactName, string>) => /(\d{4})$/.exec(f.get("vehicle_number") ?? "")?.[1];
 
-/** The question for each source that can be asked now. A new answer is needed when its question changes. */
+/** The question for each source that can be asked now. A new answer is needed when its question changes. How exact the place is does not matter to the source: inputsFrom weighs that. */
 export function questions(s: Subject): Partial<Record<Asked, string>> {
   const f = standing(s.known);
   const at = pointOf(s);
   const category = categoryOf(s);
   const last4 = last4Of(f);
-  const here = JSON.stringify([at, s.place?.accuracyM ?? null, category]);
+  const here = JSON.stringify([at, category]);
   return {
     ...(at && category ? { calls112: here, cctns: here, techdatum: here, offenders: here } : {}),
-    ...(at ? { units: JSON.stringify([at, s.place?.accuracyM ?? null]) } : {}),
+    ...(at ? { units: JSON.stringify([at]) } : {}),
     ...(last4 ? { vehicles: JSON.stringify([last4, f.get("vehicle_colour") ?? null, f.get("vehicle_type") ?? null]) } : {}),
   };
 }

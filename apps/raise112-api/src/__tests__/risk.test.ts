@@ -97,6 +97,12 @@ describe("the rules", () => {
     }
   });
 
+  it("confidence is not high while the threat is unknown", () => {
+    const all = { call_facts_confirmed: 1, location_precision: 1, sources_answered: 1, data_freshness: 1 };
+    expect(scoreOf(rules, { ...inputs({ severity: "robbery" }), confidence: all })).toMatchObject({ confidence: 69, confidenceBand: "MEDIUM" });
+    expect(scoreOf(rules, { ...inputs({ threat: "none" }), confidence: all })).toMatchObject({ confidence: 100, confidenceBand: "HIGH" });
+  });
+
   it("weights must total 100 and colours stay in order (AC-RISK-6)", () => {
     const bands = { YELLOW: 26, ORANGE: 51, RED: 76 };
     expect(changeRules(rules, { weights: { ...rules.weights, threat: 21 }, bands })).toBe("WEIGHTS_NOT_100");
@@ -109,6 +115,10 @@ describe("the rules", () => {
     expect(colourInUse("ORANGE", ["weapon_seen"], low)).toEqual({ band: "YELLOW", lapsed: false });
     expect(colourInUse("RED", ["weapon_seen"], low)).toEqual({ band: "RED", lapsed: true });
     expect(colourInUse("ORANGE", ["weapon_seen", "being_followed_now"], low)).toEqual({ band: "ORANGE", lapsed: true });
+    // raised: a minimum that never ends by itself
+    const up = { band: "ORANGE" as const, calculatedBand: "GREEN" as const, safetyFacts: [] };
+    expect(colourInUse("RED", ["attack_in_progress"], up)).toEqual({ band: "RED", lapsed: false });
+    expect(colourInUse("GREEN", [], up)).toEqual({ band: "ORANGE", lapsed: false });
     expect(colourInUse("GREEN", [], { band: "RED", calculatedBand: "GREEN", safetyFacts: [] })).toEqual({ band: "RED", lapsed: false });
   });
 });
@@ -262,6 +272,23 @@ describe("the score of a call", () => {
     await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "offender_description", action: "confirm", value: "helmet" });
     await askPending(pool, cfgs);
     expect((await score(id)).sum).toBe(before);
+  });
+
+  it("a new call goes before slow repeats of old ones, whatever their colour", async () => {
+    await call(ATTACK);
+    await pool.query("UPDATE raise112.incident SET ask_attempts = 9, ask_at = now() - interval '1 minute'");
+    const fresh = await call("There is a parked car I do not know.");
+    await askPending(pool, cfgs, 1);
+    expect((await pool.query("SELECT ask_attempts FROM raise112.incident WHERE incident_id = $1", [fresh])).rows[0].ask_attempts).toBe(1);
+  });
+
+  it("a colour the officer raised survives a danger that was a mistake", async () => {
+    const id = await call("There is a parked car I do not know.");
+    expect((await send("supervisor", "POST", `/incidents/${id}/colour`, { band: "ORANGE", reason: "Known trouble spot", seen: { band: "GREEN", safety: [] } })).status).toBe(200);
+    for (const [action, band] of [["confirm", "RED"], ["remove", "ORANGE"]]) {
+      await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "attack_in_progress", action });
+      expect(await score(id)).toMatchObject({ inUse: band, override: { band: "ORANGE", lapsed: false } });
+    }
   });
 
   it("two workers share the work, and Red goes first", async () => {

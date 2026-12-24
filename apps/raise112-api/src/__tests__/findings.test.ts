@@ -88,6 +88,8 @@ describe("method, offenders and vehicle", () => {
     const answers = await ask(before, { calls112: calls(6), vehicles: [vehicle("v1")] });
     const after = subject([...BIKE, fact("vehicle_number", "4587"), fact("vehicle_colour", "black"), fact("offender_description", "helmet")]);
     expect(inputsFrom(after, answers, NOW).levels).toMatchObject({ location: "six_or_more_2km", vehicle: "linked_to_crime" });
+    const exact = subject(after.known.facts, { accuracyM: 30 });
+    expect(inputsFrom(exact, answers, NOW).levels.location).toBe("six_or_more_2km"); // a better place loses nothing
     expect(questions(after).calls112).toBe(questions(before).calls112);
     expect(inputsFrom(subject([...BIKE, fact("vehicle_number", "1111")]), answers, NOW).levels.vehicle).toBe("described");
   });

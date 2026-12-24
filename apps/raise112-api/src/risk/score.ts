@@ -55,7 +55,9 @@ export function scoreOf(rules: Rules, i: ScoreInputs): ScoreResult {
     .sort((a, b) => rankOf(b.band) - rankOf(a.band));
   const score = Math.max(sum, floors[0] ? rules.bands[floors[0].band] : 0);
   const c = rules.confidence;
-  const confidence = whole((Object.keys(c.parts) as ConfidencePart[]).reduce((n, p) => n + c.parts[p] * Math.min(1, Math.max(0, i.confidence[p])), 0));
+  // while nobody knows whether there is a threat, confidence is never high, however many sources answered
+  const limit = i.levels.threat === null ? c.bands.HIGH - 1 : 100;
+  const confidence = Math.min(limit, whole((Object.keys(c.parts) as ConfidencePart[]).reduce((n, p) => n + c.parts[p] * Math.min(1, Math.max(0, i.confidence[p])), 0)));
   return {
     score, band: highest(rules.bands, score), sum, parts,
     floor: floors[0] ? { ...floors[0], raised: score > sum } : null,
@@ -83,12 +85,15 @@ export interface OverrideFacts {
   ended?: boolean;
 }
 /**
- * The colour officers work with. An officer's higher colour always stands. A lower one ends when the calculated colour
+ * The colour officers work with. A colour the officer raised is a minimum and stands. A lower one ends when the calculated colour
  * rises above what the officer saw, or when a danger they did not know of is reported.
  */
 export function colourInUse(calculated: Band, safety: readonly string[], o: OverrideFacts | null): { band: Band; lapsed: boolean } {
-  if (o?.band && o.ended) return { band: calculated, lapsed: true };
-  if (!o?.band || rankOf(o.band) >= rankOf(calculated)) return { band: o?.band ?? calculated, lapsed: false };
+  if (!o?.band) return { band: calculated, lapsed: false };
+  const higher = rankOf(o.band) > rankOf(calculated) ? o.band : calculated;
+  if (rankOf(o.band) >= rankOf(o.calculatedBand)) return { band: higher, lapsed: false }; // raised or confirmed: a minimum
+  if (o.ended) return { band: calculated, lapsed: true };
+  if (higher === o.band) return { band: o.band, lapsed: false };
   const lapsed = rankOf(calculated) > rankOf(o.calculatedBand) || safety.some((f) => (SAFETY_FACTS as readonly string[]).includes(f) && !o.safetyFacts.includes(f));
   return { band: lapsed ? calculated : o.band, lapsed };
 }

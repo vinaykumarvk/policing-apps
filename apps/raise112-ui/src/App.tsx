@@ -36,7 +36,7 @@ function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): bool
   latest.current = look;
   useEffect(() => {
     if (!on) return;
-    let [failed, started, next, running] = [0, 0, Date.now() + everyMs, false];
+    let [failed, started, next, running] = [0, 0, 0, false];
     const step = () => {
       const now = Date.now();
       if (running) {
@@ -54,7 +54,7 @@ function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): bool
         .finally(() => {
           running = false;
           next = Date.now() + pause + (document.hidden ? Math.max(HIDDEN_MS, everyMs) : everyMs);
-          setLost(failed >= 2);
+          setLost(failed >= 2 || pause > 0);
         });
     };
     const shown = () => {
@@ -72,6 +72,7 @@ function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): bool
 }
 
 const colourOf = (i: Incident) => i.data.risk?.band ?? i.data.score?.inUse;
+const rankOf = (i: Incident) => { const b = colourOf(i); return b ? BANDS.length - BANDS.indexOf(b) : 0; };
 interface Incidents {
   rows: Incident[] | null;
   /** when the list was last known to be right */
@@ -87,6 +88,8 @@ interface Incidents {
   /** the Refresh button: the officer has looked at the list, so its "new" marks go */
   refresh: () => void;
   seen: (id: string) => void;
+  /** the officer has this incident open with this colour, so it is no news */
+  known: (i: Incident) => void;
 }
 /** The list lives above the pages, so that a new Red also reaches an officer who has another incident open. */
 function useIncidents(on: boolean, everyMs: number): Incidents {
@@ -100,10 +103,9 @@ function useIncidents(on: boolean, everyMs: number): Incidents {
   const read = useCallback(async (known?: string) => {
     const m = known ?? (await fetchChanges()); // first the mark, then the list: a change in between is found next time
     const list = await fetchIncidents();
-    const rank = (i: Incident) => { const b = colourOf(i); return b ? BANDS.length - BANDS.indexOf(b) : 0; };
     const old = before.current;
-    const rose = old ? list.filter((i) => rank(i) >= 3 && rank(i) > (old.get(i.incidentId) ?? 0)).map((i) => i.incidentId) : [];
-    before.current = new Map(list.map((i) => [i.incidentId, rank(i)]));
+    const rose = old ? list.filter((i) => rankOf(i) >= 3 && rankOf(i) > (old.get(i.incidentId) ?? 0)).map((i) => i.incidentId) : [];
+    before.current = new Map(list.map((i) => [i.incidentId, rankOf(i)]));
     mark.current = m;
     setRows(list);
     if (rose.length) setFresh((f) => new Set([...f, ...rose]));
@@ -130,7 +132,8 @@ function useIncidents(on: boolean, everyMs: number): Incidents {
     setError(null);
   });
   const seen = useCallback((id: string) => setFresh((f) => (f.has(id) ? new Set([...f].filter((x) => x !== id)) : f)), []);
-  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: () => { setFresh(new Set()); void load(); }, seen };
+  const known = useCallback((i: Incident) => void before.current?.set(i.incidentId, rankOf(i)), []);
+  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: () => { setFresh(new Set()); void load(); }, seen, known };
 }
 
 function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
@@ -144,12 +147,12 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
 }
 
 const STILL_MS = 600;
-function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
+function IncidentList({ online, list, news }: { online: boolean; list: Incidents; news: string }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const { rows, at, error, busy, lost, fresh, load, refresh } = list;
-  // a tap just after the rows moved was meant for the row that was there before
-  const order = rows?.map((i) => i.incidentId).join() ?? "";
+  // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
+  const order = rows ? [lost, error, news, ...rows.map((i) => i.incidentId)].join() : "";
   const moved = useRef(0);
   const last = useRef(order);
   useLayoutEffect(() => {
@@ -187,7 +190,7 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
 
 const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
-function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (text: string) => void }) {
+function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean; say: (text: string) => void; onSeen: (i: Incident) => void }) {
   const { t } = useTranslation();
   const [view, setView] = useState<IncidentView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -207,6 +210,7 @@ function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (
       const v = await openIncident(id, why);
       if (mine !== turn.current) return; // a later opening has newer facts
       setView(v);
+      onSeen(v);
       setError(null);
       const band = colourOf(v);
       if (band && colour.current && band !== colour.current) say(t("incidents.risk_now", { band: t(`band.${band}`) }));
@@ -219,7 +223,7 @@ function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (
     } finally {
       if (!quiet) setBusy(false);
     }
-  }, [id, say, t]);
+  }, [id, say, onSeen, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
   const lost = useWatch(online && !!view && !busy, EVERY_MS, async () => {
     try {
@@ -240,9 +244,10 @@ function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (
     try {
       await (c.kind === "category" ? setCategory(id, c.category) : c.kind === "fact" ? setFact(id, c.name, c.action, c.value) : c.kind === "colour" ? setColour(id, c.band, c.reason, c.seen) : addNote(id, c.text));
     } catch (e) {
-      setNotSaved(errorKey(e)); // what was typed stays on screen
+      const unsure = e instanceof ApiError && e.status === 0; // sent, but no answer: it may have been saved
+      setNotSaved(unsure ? "error.maybe_saved" : errorKey(e)); // what was typed stays on screen
       saved = false;
-      if (!(e instanceof ApiError && e.code === "SCORE_CHANGED")) {
+      if (!unsure && !(e instanceof ApiError && e.code === "SCORE_CHANGED")) {
         setBusy(false);
         return false;
       }
@@ -263,7 +268,7 @@ function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (
       </div>
       <h1 className="r-sr">{t("incidents.one")}</h1>
       <p className="r-muted">{t("incidents.view_logged")}</p>
-      {notSaved && <p className="r-warning" role="alert">{notSaved !== "error.score_changed" && `${t("error.not_saved")} `}{t(notSaved)}</p>}
+      {notSaved && <p className="r-warning" role="alert">{notSaved !== "error.score_changed" && notSaved !== "error.maybe_saved" && `${t("error.not_saved")} `}{t(notSaved)}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
@@ -297,15 +302,25 @@ export default function App() {
   }, []);
   const onlyAdmin = session?.roles.length === 1 && session.roles[0] === "administrator";
   const list = useIncidents(online && !!session?.roles.length && !onlyAdmin, incident || rulesPage ? 10_000 : EVERY_MS);
-  const [said, say] = useState("");
+  const [said, setSaid] = useState("");
+  // emptied first: the same words twice are otherwise no change, and a screen reader stays silent
+  const say = useCallback((text: string) => {
+    setSaid("");
+    setTimeout(() => setSaid(text), 150);
+  }, []);
   const category = useCategoryLabel();
   const { fresh, urgent, seen } = list;
-  const brief = (i: Incident) => `${t(`band.${colourOf(i)}`)}, ${category(i.data.category)}`;
+  const brief = (i: Incident) => [t(`band.${colourOf(i)}`), category(i.data.category), i.data.place?.text].filter(Boolean).join(", ");
+  const urgentText = (some: Incident[]) => t("incidents.urgent", { what: some.slice(0, 2).map(brief).join("; ") }) + (some.length > 2 ? ` ${t("incidents.more", { n: some.length - 2 })}` : "");
   const news = urgent.filter((i) => i.incidentId !== incident);
-  const newsText = news.length ? t("incidents.urgent", { what: news.map(brief).join("; ") }) : "";
+  const newsText = news.length ? urgentText(news) : "";
+  const newsIds = news.map((i) => i.incidentId).join();
+  const announced = useRef<string[]>([]);
   useEffect(() => {
-    if (newsText) say(newsText);
-  }, [newsText]);
+    const added = news.filter((i) => !announced.current.includes(i.incidentId));
+    announced.current = news.map((i) => i.incidentId);
+    if (added.length) say(urgentText(added));
+  }, [newsIds]);
   useEffect(() => {
     if (incident) seen(incident);
   }, [incident, fresh, seen]);
@@ -330,14 +345,15 @@ export default function App() {
       <p className="r-demo">{t("app.demo_banner")}</p>
       {!online && <p className="r-warning" role="status">{t("app.offline")}</p>}
       <p className="r-sr" role="status">{said}</p>
-      {newsText && (incident || rulesPage) && <p className="r-warning r-actions"><span>{newsText}</span> <a className="r-btn" href="#/">{t("incidents.show_urgent")}</a></p>}
+      {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => window.scrollTo(0, 0)}>{t("incidents.show_urgent")}</a></p>}
+      {list.lost && (incident || rulesPage) && <p className="r-warning" role="alert">{t("app.lost_news")}</p>}
       <main ref={main} tabIndex={-1}>
         {error ? <Problem k={error} onRetry={load} />
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
-          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} />
-          : <IncidentList online={online} list={list} />}
+          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} onSeen={list.known} />
+          : <IncidentList online={online} list={list} news={newsText} />}
       </main>
     </>
   );

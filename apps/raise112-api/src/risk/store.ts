@@ -85,16 +85,16 @@ export async function rescore(c: PoolClient, incidentId: string, cause: Cause): 
 
 const QUICK_ASKS = 4;
 /**
- * Asks the sources for incidents that wait for it, Red first. Failed sources are asked again after 20, 40 and 60 seconds
+ * Asks the sources for incidents that wait for it: new ones before slow repeats, then Red first. Failed sources are asked again after 20, 40 and 60 seconds
  * and then every five minutes for a day. Several workers may run: `ask_at` is a lease, and only answers to a question that
  * still stands are kept.
  */
 export async function askPending(pool: Pool, cfgs: SourceConfigs, batch = 4): Promise<number> {
   const due = await pool.query(
     `UPDATE raise112.incident SET ask_at = clock_timestamp() + interval '30 seconds', ask_attempts = LEAST(ask_attempts + 1, 1000)
-      WHERE incident_id IN (SELECT incident_id FROM raise112.incident WHERE ask_at <= clock_timestamp() ORDER BY risk_rank DESC, received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
+      WHERE incident_id IN (SELECT incident_id FROM raise112.incident WHERE ask_at <= clock_timestamp() ORDER BY ask_attempts >= $2, risk_rank DESC, received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
       RETURNING incident_id, ask_attempts, ask_at::text AS lease`,
-    [batch],
+    [batch, QUICK_ASKS],
   );
   await Promise.all(
     due.rows.map(async (x) => {

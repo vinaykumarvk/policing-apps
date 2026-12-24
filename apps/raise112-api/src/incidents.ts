@@ -69,18 +69,20 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
   const area = c.roles.filter((r) => AREA_ROLES.includes(r));
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
+  // each posting is the node itself or anything below it, written as a range so that the area index serves ('/' follows '.')
+  const inArea = c.scope.map((_, n) => `i.area_path = $${n + 5} OR (i.area_path ~>=~ ($${n + 5}::text || '.') AND i.area_path ~<~ ($${n + 5}::text || '/'))`).join(" OR ");
   // the most urgent of the last day, then older ones by date: two reads by index instead of sorting every incident ever taken
   const read = async (when: string, order: string, limit: number) => (await pool.query(
     `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.changed_at, i.is_demo, ${o.withoutData ? "'{}'::jsonb AS data" : "i.data"}, i.ai_state, a.roles
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
-      WHERE EXISTS (SELECT 1 FROM unnest($3::text[]) s WHERE i.area_path = s OR starts_with(i.area_path, s || '.'))
-        AND ($4 OR cardinality(a.roles) > 0)
-        AND ($5::uuid IS NULL OR i.incident_id = $5::uuid)
+      WHERE (${inArea})
+        ${area.length ? "" : "AND i.incident_id IN (SELECT incident_id FROM raise112.incident_assignment WHERE user_id = $1 AND role_key = ANY($2::text[]))"}
+        AND ($3::uuid IS NULL OR i.incident_id = $3::uuid)
         ${when}
-      ORDER BY ${order} i.received_at DESC, i.incident_id LIMIT $6`,
-    [c.userId, assigned, c.scope, area.length > 0, o.incidentId ?? null, limit],
+      ORDER BY ${order} i.received_at DESC, i.incident_id LIMIT $4`,
+    [c.userId, assigned, o.incidentId ?? null, limit, ...c.scope],
   )).rows;
   const limit = o.limit ?? 50;
   let rows;
