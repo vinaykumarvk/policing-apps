@@ -11,20 +11,21 @@ import { saveIncident } from "../incidents";
 const N = "ts.com_demo.zon_1";
 const STATION = `${N}.sdv_11.ps_01`;
 // The approved requirements, section 1, written out by hand: full | masked | purpose | - (not shown).
-const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "suspectLeads", "classification", "facts", "timeline"] as const;
+const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "suspectLeads", "classification", "facts", "timeline", "risk", "score"] as const;
 const TABLE: Record<RaiseRole, string> = {
-  call_taker: "full full full full full full full full full - full full full",
-  dispatcher: "full full full full full full full full full - full full full",
-  first_responder: "full - - - full full full full full - - - -",
-  investigating_officer: "full full full full full full full full full purpose full full full",
-  supervisor: "full masked full full full full full full full purpose full full full",
-  command_centre: "full masked full full full full full full full - full full full",
+  call_taker: "full full full full full full full full full - full full full full full",
+  dispatcher: "full full full full full full full full full - full full full full full",
+  first_responder: "full - - - full full full full full - - - - full -",
+  investigating_officer: "full full full full full full full full full purpose full full full full full",
+  supervisor: "full masked full full full full full full full purpose full full full full full",
+  command_centre: "full masked full full full full full full full - full full full full full",
   administrator: "",
 };
 const DATA: Required<IncidentData> = {
   category: "chain_snatching", callerPhone: "+91 90000 12345", transcript: "made-up call text", callTakerNotes: "note", place: { text: "Demo Market" },
   description: "two people on a motorcycle", vehicle: "black motorcycle", weapon: "knife", safetyWarning: ["weapon_seen"], suspectLeads: [{ name: "Demo Person" }],
   classification: { category: "chain_snatching", origin: "RULES", confidence: 80, second: null, suggested: null }, facts: [], timeline: [],
+  risk: { band: "ORANGE", calculated: null, safetyRule: null, confidenceBand: "LOW" }, score: { score: 60 } as IncidentData["score"] & object,
 };
 
 let pool: pg.Pool;
@@ -102,7 +103,7 @@ describe("role by field", () => {
 
   it("the list carries only short fields", async () => {
     const r = await call("GET", "/api/v1/incidents", await token(["investigating_officer"]));
-    expect(Object.keys(r.json().incidents[0].data).sort()).toEqual(["category", "place", "safetyWarning", "weapon"]);
+    expect(Object.keys(r.json().incidents[0].data).sort()).toEqual(["category", "place", "risk", "safetyWarning", "score", "weapon"]);
   });
 });
 

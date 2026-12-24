@@ -39,4 +39,12 @@ const applyLang = (l: string) => {
 applyLang(i18n.language);
 i18n.on("languageChanged", applyLang);
 
+const DAY = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+/** The time, with the date when it is not today: yesterday's call must not look like today's. */
+export function when(iso: string | Date, now = new Date()): string {
+  const d = new Date(iso);
+  const locale = i18n.language === "te" ? "te-IN" : "en-IN";
+  return DAY(d) === DAY(now) ? d.toLocaleTimeString(locale, { timeZone: "Asia/Kolkata" }) : d.toLocaleString(locale, { timeZone: "Asia/Kolkata" });
+}
+
 export default i18n;

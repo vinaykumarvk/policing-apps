@@ -21,6 +21,11 @@ export interface NearbyFilter {
   category: string | null;
   mo: string | null;
 }
+interface Place {
+  incidentId: string;
+  sourceRef?: string;
+  place?: IncidentData["place"];
+}
 type Counted = "calls" | "firs" | "hotspots" | "cameras" | "units";
 export interface Nearby {
   place: { use: "EXACT" | "ROUGH" | "NONE"; accuracyM: number | null };
@@ -42,45 +47,59 @@ export interface Nearby {
   repeats: { calls: Repeats | null; firs: Repeats | null; festivalsListed: boolean };
 }
 
-type Similar = { id: string; at: number; timed: boolean; category: string; mo: string[]; distanceM: number; latitude: number; longitude: number; firNo?: string };
+export type Similar = { id: string; at: number; timed: boolean; category: string; mo: string[]; distanceM: number; latitude: number; longitude: number; firNo?: string };
 /** Telangana with a margin. A point outside, such as 0,0, is an error in the call and not a place. */
-const inState = (p: { latitude: number; longitude: number }) => p.latitude > 15.5 && p.latitude < 20.2 && p.longitude > 76.9 && p.longitude < 81.7;
+export const inState = (p: { latitude: number; longitude: number }) => p.latitude > 15.5 && p.latitude < 20.2 && p.longitude > 76.9 && p.longitude < 81.7;
 /** Sources write "Chain Snatching" and "chain-snatching" for the same thing. */
-const named = (category: string) => category.trim().toLowerCase().replace(/[\s-]+/g, "_");
-const isKnownCategory = (category: string) => (CATEGORIES as readonly string[]).includes(named(category));
+export const named = (category: string) => category.trim().toLowerCase().replace(/[\s-]+/g, "_");
+export const isKnownCategory = (category: string) => (CATEGORIES as readonly string[]).includes(named(category));
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export async function findNearby(cfgs: SourceConfigs, incident: { incidentId: string; sourceRef?: string; place?: IncidentData["place"] }, f: NearbyFilter, now = Date.now()): Promise<Nearby> {
-  const { place } = incident;
-  const scene = place?.latitude !== undefined && place.longitude !== undefined && inState({ latitude: place.latitude, longitude: place.longitude }) ? { latitude: place.latitude, longitude: place.longitude } : null;
-  const accuracyM = place?.accuracyM ?? null;
-  const askedM = Math.max(f.radiusM, RINGS_M[2]);
+const sceneOf = ({ place }: Place) => (place?.latitude !== undefined && place.longitude !== undefined && inState({ latitude: place.latitude, longitude: place.longitude }) ? { latitude: place.latitude, longitude: place.longitude } : null);
+
+export async function findNearby(cfgs: SourceConfigs, incident: Place, f: NearbyFilter, now = Date.now()): Promise<Nearby> {
+  const scene = sceneOf(incident);
   const answers = scene
     ? await askSources(cfgs, ASKED, {
         incidentId: incident.incidentId, at: new Date(f.to).toISOString(), category: f.category,
-        location: { ...scene, radiusM: askedM },
+        location: { ...scene, radiusM: Math.max(f.radiusM, RINGS_M[2]) },
       })
     : [];
-  const records = <K extends SourceId>(source: K): SourceRecord<K>[] | null => {
-    const a = answers.find((x) => x.source === source) as SourceAnswer<K> | undefined;
-    if (a?.status !== "ok") return null;
-    return [...new Map([...a.records].sort((x, y) => Date.parse(x.recordTime) - Date.parse(y.recordTime)).map((r) => [r.id, r])).values()]; // one id once, the newest
-  };
+  return summarise(answers, incident, f, now);
+}
+
+export function recordsOf<K extends SourceId>(answers: SourceAnswer[], source: K): SourceRecord<K>[] | null {
+  const a = answers.find((x) => x.source === source) as SourceAnswer<K> | undefined;
+  if (a?.status !== "ok") return null;
+  return [...new Map([...a.records].sort((x, y) => Date.parse(x.recordTime) - Date.parse(y.recordTime)).map((r) => [r.id, r])).values()]; // one id once, the newest
+}
+
+/** Calls or FIRs of a category with an exact place, measured from the incident, which must have a place. The incident itself is left out. */
+export function similarTo(rows: SourceRecord<"calls112" | "cctns">[], incident: Place, category: string | null): Similar[] {
+  const scene = sceneOf(incident)!;
+  return rows.flatMap(({ id, recordTime, data }) => {
+    if (data.latitude === undefined || data.longitude === undefined || ("precision" in data && data.precision !== "exact")) return [];
+    if (id === incident.sourceRef || (category && named(data.category) !== category)) return [];
+    const p = { latitude: data.latitude, longitude: data.longitude };
+    const registered = Date.parse(recordTime);
+    const happened = "occurredAt" in data && data.occurredAt ? Date.parse(data.occurredAt) : NaN;
+    const timed = !("firNo" in data) || happened <= registered; // an FIR's record time is when it was registered
+    return [{ id, at: happened <= registered ? happened : registered, timed, category: named(data.category), mo: data.mo ?? [], distanceM: Math.round(metresBetween(scene, p)), ...p, ...("firNo" in data ? { firNo: data.firNo } : {}) }];
+  });
+}
+
+/** Everything below comes from the answers alone. */
+export function summarise(answers: SourceAnswer[], incident: Place, f: NearbyFilter, now: number): Nearby {
+  const scene = sceneOf(incident);
+  const accuracyM = incident.place?.accuracyM ?? null;
+  const askedM = Math.max(f.radiusM, RINGS_M[2]);
+  const records = <K extends SourceId>(source: K) => recordsOf(answers, source);
   // a circle no wider than the place's own error says nothing, and neither does one around a place of unknown error
   const known = (radiusM: number) => !!scene && accuracyM !== null && accuracyM < radiusM;
   const wanted = (d: { category: string; mo?: string[] }) => (!f.category || named(d.category) === f.category) && (!f.mo || !!d.mo?.some((m) => same(m, f.mo!)));
   const far = (p: { latitude: number; longitude: number }) => metresBetween(scene!, p);
 
-  const similar = (rows: SourceRecord<"calls112" | "cctns">[] | null, byMo = true): Similar[] | null =>
-    rows?.flatMap(({ id, recordTime, data }) => {
-      if (data.latitude === undefined || data.longitude === undefined || ("precision" in data && data.precision !== "exact")) return [];
-      if (id === incident.sourceRef || (byMo ? !wanted(data) : f.category && named(data.category) !== f.category)) return [];
-      const p = { latitude: data.latitude, longitude: data.longitude };
-      const registered = Date.parse(recordTime);
-      const happened = "occurredAt" in data && data.occurredAt ? Date.parse(data.occurredAt) : NaN;
-      const timed = !("firNo" in data) || happened <= registered; // an FIR's record time is when it was registered
-      return [{ id, at: happened <= registered ? happened : registered, timed, category: named(data.category), mo: data.mo ?? [], distanceM: Math.round(far(p)), ...p, ...("firNo" in data ? { firNo: data.firNo } : {}) }];
-    }) ?? null;
+  const similar = (rows: SourceRecord<"calls112" | "cctns">[] | null, byMo = true) => rows && similarTo(rows, incident, f.category).filter((x) => !byMo || !f.mo || x.mo.some((m) => same(m, f.mo!)));
   const calls = similar(records("calls112"));
   const firs = similar(records("cctns"));
   const during = (x: { at: number }, from = f.from, to = f.to) => x.at >= from && x.at <= to;

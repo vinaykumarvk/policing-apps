@@ -2,6 +2,7 @@
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
+import { rescore } from "../risk/store";
 import type { Caller } from "../incidents";
 import { isYesFact, type Category, type FactName, type Understanding } from "./vocabulary";
 
@@ -26,8 +27,9 @@ export async function saveUnderstanding(db: Db, incidentId: string, version: num
   }
 }
 
-export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT", body: object, by?: { userId: string; role: string }): Promise<void> {
+export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT" | "SCORE" | "OVERRIDE", body: object, by?: { userId: string; role: string }): Promise<void> {
   await db.query("INSERT INTO raise112.incident_update (incident_id, kind, user_id, role_key, body) VALUES ($1, $2, $3, $4, $5)", [incidentId, kind, by?.userId ?? null, by?.role ?? null, JSON.stringify(body)]);
+  await db.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId]); // open screens look for this
 }
 
 export interface CategoryView {
@@ -100,6 +102,7 @@ export async function correctCategory(pool: Pool, who: Caller, incidentId: strin
     );
     await addUpdate(c, incidentId, "CATEGORY", { before, after: category }, { userId: who.userId, role: "call_taker" });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "CATEGORY_SET", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { before, after: category } });
+    await rescore(c, incidentId, "CATEGORY");
   });
 }
 
@@ -122,12 +125,14 @@ export async function decideFact(pool: Pool, who: Caller, incidentId: string, na
     );
     await addUpdate(c, incidentId, "FACT", { name, before: old ? { value: old.value, status: old.status } : null, after: { value: next, status } }, { userId: who.userId, role: "call_taker" });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "FACT_SET", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { fact: name, before: old?.status ?? null, after: status } });
+    await rescore(c, incidentId, "FACT");
     return "OK";
   });
 }
 
 export async function addNote(pool: Pool, who: Caller, role: string, incidentId: string, text: string): Promise<void> {
   await inTransaction(pool, async (c) => {
+    await lock(c, incidentId);
     await addUpdate(c, incidentId, "NOTE", { text }, { userId: who.userId, role });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "NOTE_ADD", entityType: "incident", entityId: incidentId, outcome: "ALLOWED" });
   });

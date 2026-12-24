@@ -52,6 +52,8 @@ export interface VisibleIncident {
   areaPath: string;
   receivedAt: string;
   updatedAt: string;
+  /** any change at all, also of the score or a note */
+  changedAt: string;
   isDemo: boolean;
   aiState: string;
   data: IncidentData;
@@ -63,28 +65,40 @@ export interface VisibleIncident {
  * Incidents the caller may open: inside their area, and either through an area role or through an assignment in a role
  * they still hold. `incidentId` narrows it to one.
  */
-export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; limit?: number } = {}): Promise<VisibleIncident[]> {
+export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; limit?: number; urgentFirst?: boolean; withoutData?: boolean } = {}): Promise<VisibleIncident[]> {
   const area = c.roles.filter((r) => AREA_ROLES.includes(r));
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
-  const r = await pool.query(
-    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, i.ai_state, a.roles
+  // each posting is the node itself or anything below it, written as a range so that the area index serves ('/' follows '.')
+  const inArea = c.scope.map((_, n) => `i.area_path = $${n + 5} OR (i.area_path ~>=~ ($${n + 5}::text || '.') AND i.area_path ~<~ ($${n + 5}::text || '/'))`).join(" OR ");
+  // the most urgent of the last day, then older ones by date: two reads by index instead of sorting every incident ever taken
+  const read = async (when: string, order: string, limit: number) => (await pool.query(
+    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.changed_at, i.is_demo, ${o.withoutData ? "'{}'::jsonb AS data" : "i.data"}, i.ai_state, a.roles
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
-      WHERE EXISTS (SELECT 1 FROM unnest($3::text[]) s WHERE i.area_path = s OR starts_with(i.area_path, s || '.'))
-        AND ($4 OR cardinality(a.roles) > 0)
-        AND ($5::uuid IS NULL OR i.incident_id = $5::uuid)
-      ORDER BY i.received_at DESC, i.incident_id LIMIT $6`,
-    [c.userId, assigned, c.scope, area.length > 0, o.incidentId ?? null, o.limit ?? 50],
-  );
+      WHERE (${inArea})
+        ${area.length ? "" : "AND i.incident_id IN (SELECT incident_id FROM raise112.incident_assignment WHERE user_id = $1 AND role_key = ANY($2::text[]))"}
+        AND ($3::uuid IS NULL OR i.incident_id = $3::uuid)
+        ${when}
+      ORDER BY ${order} i.received_at DESC, i.incident_id LIMIT $4`,
+    [c.userId, assigned, o.incidentId ?? null, limit, ...c.scope],
+  )).rows;
+  const limit = o.limit ?? 50;
+  let rows;
+  if (o.urgentFirst) {
+    const line = new Date(Date.now() - 86_400_000).toISOString();
+    rows = await read(`AND i.received_at > '${line}'`, "i.risk_rank DESC,", limit);
+    if (rows.length < limit) rows.push(...(await read(`AND i.received_at <= '${line}'`, "", limit - rows.length)));
+  } else rows = await read("", "", limit);
   // the platform's own scope check on every row as well: a fault in the SQL above must not show another area's incident
-  return r.rows.filter((x) => isWithinScope(x.area_path, c.scope)).map((x) => ({
+  return rows.filter((x) => isWithinScope(x.area_path, c.scope)).map((x) => ({
     incidentId: x.incident_id,
     sourceRef: x.source_ref,
     areaPath: x.area_path,
     receivedAt: x.received_at.toISOString(),
     updatedAt: x.updated_at.toISOString(),
+    changedAt: x.changed_at.toISOString(),
     isDemo: x.is_demo,
     aiState: x.ai_state,
     data: x.data,

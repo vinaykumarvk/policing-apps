@@ -77,9 +77,9 @@ function shares(from: number, to: number, groupsOf: (ms: number) => string[]): M
   return out;
 }
 
-const SAME_EVENT_MS = 15 * 60_000;
+export const SAME_EVENT_MS = 15 * 60_000;
 /** Several people ring about one crime: records close in time and place count once. */
-function events<T extends Happening>(all: T[]): T[] {
+export function events<T extends Happening>(all: T[]): T[] {
   const out: T[] = [];
   let open = 0;
   for (const x of [...all].sort((a, b) => a.at - b.at)) {
@@ -144,4 +144,11 @@ export function findRepeats(records: Happening[], from: number, to: number, scen
     best(kind, groups.length, [...shares(from, to, g.of)].map(([value, share]) => ({ value, share, count: groups.filter((x) => x.includes(value)).length })));
   }
   return { found: out, checked };
+}
+
+/** Whether a moment falls in a repeat found earlier: a call at 20:00 fits "19:00 to 22:00". A spot says nothing about time. */
+export function fits(r: Repeat, ms: number): boolean {
+  if (r.kind === "place") return false;
+  if (r.kind === "hour") return (india(ms).getUTCHours() - Number(r.value) + 24) % 24 < 3;
+  return GROUPS[r.kind].of(ms).includes(r.value);
 }

@@ -1,3 +1,5 @@
+import type { Band, ConfidenceBand } from "./risk/score";
+import type { ScoreView } from "./risk/store";
 import type { CategoryView, FactView, TimelineEntry } from "./understanding/store";
 
 // Who sees what. One table decides it for every route: a field no role grants is left out and named in `withheld`.
@@ -21,6 +23,10 @@ export interface IncidentData {
   /** each with the caller's own words */
   facts?: FactView[];
   timeline?: TimelineEntry[];
+  /** the colour in use, the calculated one when an officer set another, and the safety rule: all a first responder gets of the score */
+  risk?: { band: Band; calculated: Band | null; safetyRule: string | null; confidenceBand: ConfidenceBand };
+  /** the number with its colour, reasons, confidence, sources and any override. It is never sent without them (AC-RISK-2) */
+  score?: ScoreView;
   suspectLeads?: unknown[];
 }
 
@@ -41,6 +47,8 @@ export const FIELD_ROLES: Readonly<Record<keyof IncidentData, readonly RaiseRole
   classification: DESK,
   facts: DESK,
   timeline: DESK,
+  risk: EVERYONE,
+  score: DESK,
   suspectLeads: ["investigating_officer", "supervisor"],
 };
 export const FULL_PHONE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "investigating_officer"];
@@ -52,6 +60,8 @@ export const CORRECT_ROLES: readonly RaiseRole[] = ["call_taker"];
 export const NOTE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "first_responder", "investigating_officer", "supervisor"];
 /** Who may ask what else happened nearby. The call taker sees the score and its reasons; the first responder never sees history. */
 export const NEARBY_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
+/** Who may set another colour than the calculated one (AC-RISK-8). */
+export const OVERRIDE_ROLES: readonly RaiseRole[] = ["dispatcher", "supervisor"];
 /** Fields that need a recorded purpose. */
 export const PURPOSE_FIELDS: readonly (keyof IncidentData)[] = ["suspectLeads"];
 

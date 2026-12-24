@@ -20,6 +20,34 @@ export interface Fact {
   status: "STATED" | "CONFIRMED" | "REMOVED";
 }
 
+export const BANDS = ["RED", "ORANGE", "YELLOW", "GREEN"] as const;
+export type Band = (typeof BANDS)[number];
+export interface Risk {
+  band: Band;
+  safetyRule: string | null;
+  /** set when an officer chose the colour: what the rules say */
+  calculated: Band | null;
+  confidenceBand: string;
+}
+export interface Score {
+  score: number;
+  /** calculated; inUse is the colour officers work with */
+  band: Band;
+  inUse: Band;
+  sum: number;
+  parts: { part: string; level: string | null; points: number; max: number }[];
+  /** the dangers behind this score */
+  safety: string[];
+  floor: { id: string; band: Band; facts: string[]; raised: boolean } | null;
+  confidence: number;
+  confidenceBand: string;
+  ruleVersion: number;
+  at: string;
+  asking: boolean;
+  sources: { source: string; status: string; answeredAt: string | null }[];
+  override: { band: Band; reason: string; role: string; at: string; lapsed: boolean } | null;
+}
+
 export interface IncidentData {
   category?: string;
   callerPhone?: string;
@@ -39,6 +67,8 @@ export interface IncidentData {
   };
   facts?: Fact[];
   timeline?: { at: string; kind: string; role: string | null; body: Record<string, unknown> }[];
+  risk?: Risk;
+  score?: Score;
   suspectLeads?: unknown[];
 }
 
@@ -47,6 +77,7 @@ export interface Incident {
   areaPath: string;
   receivedAt: string;
   updatedAt: string;
+  changedAt?: string;
   isDemo: boolean;
   aiState?: string;
   data: IncidentData;
@@ -55,7 +86,7 @@ export interface Incident {
 export interface IncidentView extends Incident {
   withheld: string[];
   purposeNeededFor: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean };
 }
 
 /** status 0: no answer from the network */
@@ -71,18 +102,36 @@ export function installApiFetch(): void {
 
 export const signOut = () => platformLogout(session);
 
+/** A request that never answers must count as failed: live updates wait for it. Also covers a stuck token refresh. */
+const LIMIT_MS = { read: 8000, write: 20_000 };
+function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error("no answer in time"));
+      stop.abort();
+    }, ms);
+  });
+  return Promise.race([run(stop.signal), late]).finally(() => clearTimeout(timer));
+}
+
 async function request<T>(path: string, body?: object): Promise<T> {
   let res: Response;
+  let json: (T & { error?: { code?: string } }) | null;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
-      credentials: "same-origin",
-      headers: { accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
-      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    [res, json] = await within(body ? LIMIT_MS.write : LIMIT_MS.read, async (signal) => {
+      const r = await fetch(`${API_BASE}${path}`, {
+        credentials: "same-origin",
+        signal,
+        headers: { accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      });
+      return [r, (await r.json().catch((e: unknown) => { if (signal.aborted) throw e; return null; })) as typeof json];
     });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR");
   }
-  const json = (await res.json().catch(() => null)) as (T & { error?: { code?: string } }) | null;
   if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? "INTERNAL_ERROR");
   if (json === null) throw new ApiError(502, "INTERNAL_ERROR"); // a page instead of data is a server fault
   return json;
@@ -96,7 +145,25 @@ export const setCategory = (id: string, category: string) => request(`/v1/incide
 export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
   request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
 export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
-export const fetchAiState = async (id: string) => (await request<{ aiState: string }>(`/v1/incidents/${encodeURIComponent(id)}/ai-state`)).aiState;
+export const fetchState = (id: string) => request<{ aiState: string; changedAt: string }>(`/v1/incidents/${encodeURIComponent(id)}/state`);
+export const fetchChanges = async () => (await request<{ mark: string }>("/v1/changes")).mark;
+export interface Seen {
+  band: Band;
+  inUse: Band;
+  safety: string[];
+}
+/** `seen`: what the officer was looking at. The server refuses when the danger has changed since. */
+export const setColour = (id: string, band: Band | null, reason: string, seen: Seen) => request(`/v1/incidents/${encodeURIComponent(id)}/colour`, { band, reason, seen });
+export interface RuleVersion {
+  version: number;
+  weights: Record<string, number>;
+  bands: Record<string, number>;
+  reason: string;
+  by: string;
+  at: string;
+}
+export const fetchRules = async () => (await request<{ versions: RuleVersion[] }>("/v1/score-rules")).versions;
+export const saveRules = (body: { basedOn: number; weights: Record<string, number>; bands: Record<string, number>; reason: string }) => request("/v1/score-rules", body);
 
 export type RepeatKind = "place" | "hour" | "weekday" | "season" | "festival";
 export interface Repeats {
@@ -137,6 +204,10 @@ export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/
 
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
+  if (e instanceof ApiError && e.code === "STALE") return "error.stale";
+  if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
+  if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";
+  if (e instanceof ApiError && e.status === 429) return "error.too_many";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";
 }

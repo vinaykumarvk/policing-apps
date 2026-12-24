@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { IncidentData, IncidentView } from "./api";
+import { when } from "./i18n";
+import { ScoreCard } from "./Score";
 import { Notes, Understanding, type Change } from "./Understanding";
 
 const ORDER: readonly (keyof IncidentData)[] = ["place", "description", "vehicle", "weapon", "callerPhone", "callTakerNotes", "transcript"];
@@ -32,6 +34,7 @@ export function IncidentDetail({ incident, busy, onPurpose, onChange }: { incide
   return (
     <article className="r-card r-detail">
       <h2>{category(data.category)}</h2>
+      <ScoreCard incident={incident} busy={busy} onChange={onChange} />
       {!!data.safetyWarning?.length && (
         <p className="r-warning" role="note">
           <strong>{t("field.safetyWarning")}:</strong> {data.safetyWarning.map((f) => t(`fact.${f}`)).join(", ")}
@@ -40,7 +43,7 @@ export function IncidentDetail({ incident, busy, onPurpose, onChange }: { incide
       <dl className="r-facts">
         <div>
           <dt>{t("incidents.received")}</dt>
-          <dd>{new Date(incident.receivedAt).toLocaleString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata" })}</dd>
+          <dd>{when(incident.receivedAt)}</dd>
         </div>
         {ORDER.filter((f) => !withheld.includes(f)).map((f) => (
           <div key={f}>

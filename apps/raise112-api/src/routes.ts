@@ -1,19 +1,22 @@
+import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
-import { CORRECT_ROLES, knownRoles, NEARBY_ROLES, NOTE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
+import { CORRECT_ROLES, knownRoles, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
+import { BANDS, PARTS, type Band, type RuleChange } from "./risk/score";
+import { overrideColour, readScores, rulesHistory, saveRules, type ScoreView } from "./risk/store";
 import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
 import { CATEGORIES, FACTS, SAFETY_FACTS, type Category, type FactName } from "./understanding/vocabulary";
 
 /** RAISE-112 serves one police force. platform-api refuses other tenants a token; this is the second barrier. */
 export const RAISE_TENANT = "telangana-police";
 const UUID = "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$";
-const LIST_FIELDS = ["category", "place", "weapon", "safetyWarning"] as const;
+const LIST_FIELDS = ["category", "place", "weapon", "safetyWarning", "risk", "score"] as const;
 
 function caller(request: FastifyRequest): Caller {
   const u = request.authUser;
@@ -22,12 +25,12 @@ function caller(request: FastifyRequest): Caller {
 
 const may = (i: VisibleIncident, roles: readonly RaiseRole[]) => i.via.some((r) => roles.includes(r));
 const deny = (reply: FastifyReply) => reply.code(403).send({ error: { code: "FORBIDDEN", message: "Your role cannot do this" } });
-const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, isDemo: i.isDemo, aiState: i.aiState });
+const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, changedAt: i.changedAt, isDemo: i.isDemo, aiState: i.aiState });
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
 
 /** The incident as 112 sent it, plus what was understood from it. A removed fact is no longer shown as true. */
-function withKnown(i: VisibleIncident, k: Known): IncidentData {
+function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): IncidentData {
   const now = new Map(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name as string, f.value]));
   const join = (...names: FactName[]) => names.map((n) => now.get(n)).filter(Boolean).join(" ") || undefined;
   const warnings = SAFETY_FACTS.filter((n) => now.has(n));
@@ -39,6 +42,8 @@ function withKnown(i: VisibleIncident, k: Known): IncidentData {
     safetyWarning: warnings.length ? [...warnings] : undefined,
     classification: k.category ?? undefined,
     facts: k.facts.length ? k.facts : undefined,
+    risk: score && { band: score.inUse, calculated: score.inUse === score.band ? null : score.band, safetyRule: score.floor?.id ?? null, confidenceBand: score.confidenceBand },
+    score,
   };
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
@@ -63,22 +68,28 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     { schema: { querystring: { type: "object", additionalProperties: false, properties: { limit: { type: "integer", minimum: 1, maximum: 100 } } } } },
     async (request) => {
       const c = caller(request);
-      const rows = await visibleIncidents(d.pool, c, { limit: request.query.limit });
+      const rows = await visibleIncidents(d.pool, c, { limit: request.query.limit, urgentFirst: true });
       await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_LIST", entityType: "incident", outcome: "ALLOWED", detail: { count: rows.length } });
-      const known = await readKnown(d.pool, rows.map((i) => i.incidentId));
+      const ids = rows.map((i) => i.incidentId);
+      const [known, scores] = await Promise.all([readKnown(d.pool, ids), readScores(d.pool, ids)]);
       return {
         incidents: rows.map((i) => {
-          const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!), null).data;
+          const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), null).data;
           return { ...head(i), data: Object.fromEntries(LIST_FIELDS.filter((f) => f in v).map((f) => [f, v[f]])) };
         }),
       };
     },
   );
 
-  // For a screen waiting for the AI. It says nothing about the call, so it is not recorded as a view.
-  app.get<{ Params: { id: string } }>("/api/v1/incidents/:id/ai-state", { schema: { params: ID_PARAMS } }, async (request, reply) => {
+  // For open screens: has anything changed? Neither answer says anything about a call, so they are not recorded as views.
+  app.get("/api/v1/changes", async (request) => {
+    const rows = await visibleIncidents(d.pool, caller(request), { limit: 100, urgentFirst: true, withoutData: true });
+    // every row counts, not the newest time: of two changes made together the later one saved can carry the earlier time
+    return { mark: createHash("sha256").update(rows.map((i) => `${i.incidentId} ${i.changedAt}`).join("\n")).digest("hex") };
+  });
+  app.get<{ Params: { id: string } }>("/api/v1/incidents/:id/state", { schema: { params: ID_PARAMS } }, async (request, reply) => {
     const [i] = await visibleIncidents(d.pool, caller(request), { incidentId: request.params.id, limit: 1 });
-    return i ? { aiState: i.aiState } : reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
+    return i ? { aiState: i.aiState, changedAt: i.changedAt } : reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
   });
 
   // POST, so the purpose stays out of the address. The view is recorded first: if the record fails, nothing is shown.
@@ -102,15 +113,15 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         // the same answer for "missing" and "not yours"
         return reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
       }
-      const [known, timeline] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId)]);
-      const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!), timeline };
+      const [known, timeline, scores] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId), readScores(d.pool, [i.incidentId])]);
+      const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), timeline };
       const view = viewFor(i.via, data, purpose);
       await writeAudit(d.pool, {
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED", purpose,
         detail: { via: i.via, fields: Object.keys(view.data).sort() },
       });
       const purposeNeeded = !purpose && viewFor(i.via, data, "check").withheld.length < view.withheld.length;
-      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES) } };
+      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES) } };
     },
   );
 
@@ -203,6 +214,56 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         detail: { radius_m: found.filter.radiusM, from: found.filter.from, to: found.filter.to, category, items: found.items.length },
       });
       return found;
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string; seen: { band: Band; inUse: Band; safety: string[] } } }>(
+    "/api/v1/incidents/:id/colour",
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason", "seen"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 }, seen: { type: "object", additionalProperties: false, required: ["band", "inUse", "safety"], properties: { band: { enum: [...BANDS] }, inUse: { enum: [...BANDS] }, safety: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } } } } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "COLOUR_SET", OVERRIDE_ROLES);
+      if (!w) return reply;
+      const reason = request.body.reason.trim();
+      if (reason.length < 5 || CONTROL.test(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 characters" } });
+      const r = await overrideColour(d.pool, w.c, w.i.via.find((x) => OVERRIDE_ROLES.includes(x))!, w.i.incidentId, request.body.band, reason, request.body.seen);
+      if (r === "SCORE_CHANGED") return reply.code(409).send({ error: { code: r, message: "The risk changed meanwhile. Look at it again" } });
+      if (r === "LIFE_DANGER") return reply.code(409).send({ error: { code: r, message: "Danger to life is reported, so the colour stays Red. A wrong fact must be corrected first" } });
+      if (r === "NO_SCORE") return reply.code(409).send({ error: { code: r, message: "This incident has no score yet" } });
+      return { ok: true };
+    },
+  );
+
+  const adminOnly = async (request: FastifyRequest, reply: FastifyReply, action: string): Promise<Caller | null> => {
+    const c = caller(request);
+    if (c.roles.includes("administrator")) return c;
+    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action, entityType: "score_rules", outcome: "DENIED" });
+    deny(reply);
+    return null;
+  };
+  app.get("/api/v1/score-rules", async (request, reply) => ((await adminOnly(request, reply, "SCORE_RULES_VIEW")) ? { versions: await rulesHistory(d.pool) } : reply));
+
+  const whole = { type: "integer", minimum: 0, maximum: 100 };
+  const wholes = (names: readonly string[]) => ({ type: "object", additionalProperties: false, required: [...names], properties: Object.fromEntries(names.map((n) => [n, whole])) });
+  app.post<{ Body: RuleChange & { basedOn: number; reason: string } }>(
+    "/api/v1/score-rules",
+    {
+      schema: {
+        body: {
+          type: "object", additionalProperties: false, required: ["basedOn", "weights", "bands", "reason"],
+          properties: { basedOn: { type: "integer", minimum: 1 }, weights: wholes(PARTS), bands: wholes(["YELLOW", "ORANGE", "RED"]), reason: { type: "string", maxLength: 300 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const c = await adminOnly(request, reply, "SCORE_RULES_SET");
+      if (!c) return reply;
+      const { basedOn, weights, bands } = request.body;
+      const reason = request.body.reason.trim();
+      if (reason.length < 5 || CONTROL.test(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 characters" } });
+      const r = await saveRules(d.pool, c, basedOn, { weights, bands }, reason);
+      if (r === "STALE") return reply.code(409).send({ error: { code: r, message: "Someone changed the rules meanwhile. Look at them again" } });
+      if (typeof r === "string") return reply.code(400).send({ error: { code: r, message: r === "WEIGHTS_NOT_100" ? "The weights must add up to 100" : "The colours must start in order: Yellow, Orange, Red" } });
+      return reply.code(201).send(r);
     },
   );
 
