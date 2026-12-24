@@ -1,0 +1,10 @@
+# On-prem env of raise112-simulator: in-cluster URLs, the collector in namespace observability, Kubernetes Secrets
+# by reference (name = Secret, key = "value"). No secret value appears here.
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_SIM_KEY
+    valueFrom:
+      secretKeyRef:
+        name: raise112-sim-key
+        key: value

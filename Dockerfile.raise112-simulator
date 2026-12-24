@@ -1,0 +1,25 @@
+# RAISE-112 simulator: made-up 112 calls and source systems. Needs RAISE112_SIM_KEY (32+ characters). State is in memory,
+# so run exactly one instance.
+
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/raise112-simulator/package.json apps/raise112-simulator/package.json
+RUN npm ci --workspace=apps/raise112-simulator --include-workspace-root
+COPY tsconfig.base.json ./
+COPY apps/raise112-simulator/tsconfig.json apps/raise112-simulator/
+COPY apps/raise112-simulator/src/ apps/raise112-simulator/src/
+RUN npm --workspace apps/raise112-simulator run build
+
+FROM node:22-alpine AS production
+WORKDIR /app
+RUN addgroup -g 1001 -S appgroup && adduser -S appuser -u 1001 -G appgroup
+COPY package.json package-lock.json ./
+COPY apps/raise112-simulator/package.json apps/raise112-simulator/package.json
+RUN npm ci --workspace=apps/raise112-simulator --omit=dev
+COPY --from=build /app/apps/raise112-simulator/dist/ apps/raise112-simulator/dist/
+USER appuser
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD wget -qO- http://127.0.0.1:${PORT:-8080}/health || exit 1
+CMD ["node", "apps/raise112-simulator/dist/index.js"]
