@@ -59,7 +59,7 @@ const te: Record<keyof typeof en, string> = {
   "understanding.set_category": "వర్గాన్ని సరిచేయండి",
   "understanding.save": "సేవ్ చేయండి",
   "understanding.facts": "ముఖ్య విషయాలు",
-  "understanding.add_fact": "విషయం చేర్చండి",
+  "understanding.add_fact": "విషయం చేర్చండి లేదా సరిచేయండి",
   "understanding.fact_value": "అది ఏమిటి",
   "understanding.choose": "ఎంచుకోండి…",
   "origin.RULES": "పదాల నియమాలతో గుర్తించినది. దయచేసి సరిచూడండి.",

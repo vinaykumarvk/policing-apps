@@ -72,6 +72,12 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): vo
     },
   );
 
+  // For a screen waiting for the AI. It says nothing about the call, so it is not recorded as a view.
+  app.get<{ Params: { id: string } }>("/api/v1/incidents/:id/ai-state", { schema: { params: ID_PARAMS } }, async (request, reply) => {
+    const [i] = await visibleIncidents(d.pool, caller(request), { incidentId: request.params.id, limit: 1 });
+    return i ? { aiState: i.aiState } : reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
+  });
+
   // POST, so the purpose stays out of the address. The view is recorded first: if the record fails, nothing is shown.
   app.post<{ Params: { id: string }; Body: { purpose?: string } | null }>(
     "/api/v1/incidents/:id/view",

@@ -170,11 +170,20 @@ describe("simulator", () => {
 
   it("the feed reader drops a broken call, moves past it and reports a dead feed", async () => {
     const start = await readCallFeed(cfg, 0, 100);
-    expect(start).toMatchObject({ status: "ok", rejected: 0 });
+    expect(start).toMatchObject({ status: "ok", rejected: [] });
     const page = { epoch: "e", nextAfter: 2, items: [{ seq: 1, ref: "A", version: 1, text: "no time" }, { seq: 2, ref: "B", version: 1, receivedAt: "2026-12-24T10:00:00Z", text: "ok", caste: "x" }] };
     const r = await readCallFeed({ ...cfg, fetchImpl: async () => new Response(JSON.stringify(page)) }, 0);
-    expect(r).toMatchObject({ rejected: 1, nextAfter: 2, items: [{ ref: "B", channel: "voice", language: "en" }] });
+    expect(r).toMatchObject({ rejected: [{ seq: 1, ref: "A" }], nextAfter: 2, items: [{ ref: "B", channel: "voice", language: "en" }] });
     expect(r.items[0]).not.toHaveProperty("caste");
+    const at = "2026-12-24T10:00:00Z";
+    const odd = { epoch: "e", nextAfter: 5, items: [
+      { seq: 1, ref: "A", version: 1, receivedAt: at, text: "He has\u0000 a gun \ud800", callerPhone: "", notes: "n".repeat(2001), place: { text: "" } },
+      { seq: 2, ref: "B", version: 1, receivedAt: at, text: "x".repeat(4001) },
+      { seq: 3, ref: "C", version: 1e20, receivedAt: at, text: "x" }, { seq: 4, ref: "D", version: 1, receivedAt: "0000-01-01T00:00:00Z", text: "x" }, null] };
+    const o = await readCallFeed({ ...cfg, fetchImpl: async () => new Response(JSON.stringify(odd)) }, 0);
+    expect(o.items.map((i) => [i.ref, i.text.length])).toEqual([["A", 14], ["B", 4000]]);
+    expect(Object.keys(o.items[0]).sort()).toEqual(["channel", "language", "notes", "receivedAt", "ref", "seq", "text", "version"]);
+    expect(o.rejected).toEqual([{ seq: 3, ref: "C" }, { seq: 4, ref: "D" }, { seq: null, ref: null }]);
     expect(await readCallFeed({ ...cfg, baseUrl: "http://127.0.0.1:9" }, 7)).toMatchObject({ status: "unavailable", nextAfter: 7, items: [] });
   });
 });

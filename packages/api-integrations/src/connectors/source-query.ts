@@ -230,10 +230,11 @@ export interface CallPage {
   epoch: string;
   items: CallItem[];
   nextAfter: number;
-  rejected: number;
+  /** calls that could not be read at all */
+  rejected: { seq: number | null; ref: string | null }[];
 }
 
-const count = { type: "integer", minimum: 1 };
+const count = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 const validCall = ajv.compile(
   obj(["seq", "ref", "version", "receivedAt", "text"], {
     seq: count, ref: text, version: count, receivedAt: time, channel: { ...text, default: "voice" }, language: { ...text, default: "en" }, text: { type: "string", minLength: 1, maxLength: 4000 },
@@ -243,12 +244,34 @@ const validCall = ajv.compile(
   }),
 );
 
+/** Characters a database cannot store: NUL and halves of a pair. */
+const clean = (v: unknown): unknown =>
+  typeof v === "string" ? v.replace(/\u0000/g, "").replace(/[\ud800-\udfff]/gu, "\ufffd")
+    : Array.isArray(v) ? v.map(clean)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]))
+    : v;
+
+/** An emergency call is not lost over a bad detail: long text is cut, and an unreadable optional field is left out. */
+function readCall(raw: unknown): CallItem | null {
+  const c = clean(raw) as Record<string, unknown> | null;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  for (const [k, max] of [["text", 4000], ["notes", 2000]] as const) if (typeof c[k] === "string") c[k] = [...(c[k] as string)].slice(0, max).join("");
+  for (let i = 0; i < 12; i++) {
+    if (validCall(c)) return Date.parse(c.receivedAt as string) >= Date.UTC(2000, 0, 1) ? (c as unknown as CallItem) : null;
+    const field = validCall.errors?.[0]?.instancePath.split("/")[1];
+    if (!field || ["seq", "ref", "version", "receivedAt", "text"].includes(field)) return null;
+    delete c[field];
+  }
+  return null;
+}
+
 export async function readCallFeed(cfg: SourceConfig, after: number, limit = 50): Promise<CallPage> {
   const { status, body } = await exchange(cfg, `/feeds/112?after=${after}&limit=${limit}`);
-  const none = { epoch: "", items: [], nextAfter: after, rejected: 0 };
+  const none = { epoch: "", items: [], nextAfter: after, rejected: [] };
   if (status !== "ok") return { status, ...none };
   const { epoch, items, nextAfter } = body;
   if (typeof epoch !== "string" || !epoch || !Array.isArray(items) || !Number.isSafeInteger(nextAfter) || (nextAfter as number) < 0) return { status: "malformed", ...none };
-  const good = items.filter((i) => validCall(i)) as unknown as CallItem[];
-  return { status, epoch, items: good, nextAfter: nextAfter as number, rejected: items.length - good.length };
+  const read = items.map(readCall);
+  const id = (i: { seq?: unknown; ref?: unknown } | null) => ({ seq: Number.isSafeInteger(i?.seq) ? (i!.seq as number) : null, ref: typeof i?.ref === "string" ? (clean(i.ref) as string).slice(0, 200) : null });
+  return { status, epoch, items: read.filter((i) => i !== null), nextAfter: nextAfter as number, rejected: items.filter((_, n) => read[n] === null).map(id) };
 }

@@ -9,7 +9,7 @@ import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
 import { loadConfig } from "../config";
 import { pollFeed, repeat, takeCall, type IntakeOptions } from "../intake/intake";
-import { askAi, createRaiseLlm, readReply, understandPending } from "../understanding/ai";
+import { askAi, createRaiseLlm, forAi, readReply, understandPending } from "../understanding/ai";
 import { latinHindi } from "../understanding/hindi-latin";
 import { understand } from "../understanding/rules";
 import { FACTS, SAFETY_FACTS } from "../understanding/vocabulary";
@@ -62,7 +62,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await sim?.close();
   await startSim();
-  await pool.query("DELETE FROM raise112.incident; DELETE FROM raise112.intake_cursor");
+  await pool.query("DELETE FROM raise112.incident; DELETE FROM raise112.intake_cursor; DELETE FROM raise112.intake_rejected");
 });
 
 describe("reading the 112 feed", () => {
@@ -124,6 +124,29 @@ describe("reading the 112 feed", () => {
     expect(await count("SELECT count(*) FROM raise112.incident_update")).toBe(1);
   });
 
+  it("a call the database refuses is recorded by reference and holds up nothing (review 1)", async () => {
+    for (const ref of ["P-1", "POISON", "P-3"]) await simPost("/feeds/112", { ref, version: 1, text: "Demo call" });
+    await pool.query("ALTER TABLE raise112.incident ADD CONSTRAINT tmp CHECK (source_ref <> 'POISON')");
+    try {
+      expect(await pollFeed(pool, o)).toEqual({ status: "ok", taken: 3 });
+    } finally {
+      await pool.query("ALTER TABLE raise112.incident DROP CONSTRAINT tmp");
+    }
+    expect((await pool.query("SELECT source_ref FROM raise112.incident ORDER BY 1")).rows.map((r) => r.source_ref)).toEqual(["P-1", "P-3"]);
+    expect((await pool.query("SELECT seq::int, source_ref, reason FROM raise112.intake_rejected")).rows).toEqual([{ seq: 2, source_ref: "POISON", reason: "DATABASE 23514" }]);
+  });
+
+  it("a database connection lost in the middle of a read does not end the server, and reading goes on (review 2)", async () => {
+    await simPost("/feeds/112", { ref: "L", version: 1, text: "Demo call" });
+    const cut: SourceConfig = { ...feed, fetchImpl: async (u, i) => {
+      await pool.query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = 112001 AND granted");
+      await new Promise((r) => setTimeout(r, 50));
+      return fetch(u, i);
+    } };
+    await expect(pollFeed(pool, { ...o, feed: cut })).rejects.toThrow();
+    expect(await pollFeed(pool, o)).toEqual({ status: "ok", taken: 1 });
+  });
+
   it("a dead feed is reported, the loop keeps going, and its messages carry no call text", async () => {
     expect(await pollFeed(pool, { ...o, feed: { ...feed, baseUrl: "http://127.0.0.1:9" } })).toEqual({ status: "unavailable", taken: 0 });
     let n = 0;
@@ -170,8 +193,9 @@ describe("the AI step", () => {
     expect(v.data.classification).toMatchObject({ category: "robbery", origin: "AI", confidence: 70, second: { category: "chain_snatching" } });
     expect(v.data.facts.find((f: { name: string }) => f.name === "direction").quote).toBe("Two men on a black motorcycle took my chain.");
     expect((await pool.query("SELECT origin FROM raise112.incident_category ORDER BY category_id")).rows.map((r) => r.origin)).toEqual(["RULES", "AI"]);
-    const log = (await pool.query("SELECT prompt_version, prediction::text AS p FROM raise112.model_prediction_log ORDER BY prediction_id DESC LIMIT 1")).rows[0];
+    const log = (await pool.query("SELECT prompt_version, to_jsonb(l)::text AS p FROM raise112.model_prediction_log l ORDER BY prediction_id DESC LIMIT 1")).rows[0];
     expect(log.prompt_version).toBe("CLASSIFICATION@1");
+    expect(log.p).not.toMatch(/Ramesh|Kumar|black motorcycle/);
   });
 
   it("a dead AI leaves the word rules' reading and manual entry working (AC-03-3)", async () => {
@@ -210,15 +234,53 @@ describe("the AI step", () => {
     const llm = gateway(REPLY);
     const slow = { ...llm, llmRoute: async (r: never) => (await takeCall(pool, call("Second text.", { version: 2 }), o), llm.llmRoute(r)) } as typeof llm;
     expect(await understandPending(pool, slow)).toBe(1);
+    expect((await pool.query("SELECT count(*)::int AS n FROM raise112.incident_category WHERE origin = 'AI'")).rows[0].n).toBe(0); // the late answer is dropped (review 4)
     expect((await pool.query("SELECT ai_state FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].ai_state).toBe("PENDING");
   });
 
+  it("an answer that cannot be saved fails once; a row that keeps stopping servers is given up after three tries (review 5)", async () => {
+    const id = await takeCall(pool, call(TEXT), o);
+    const state = async () => (await pool.query("SELECT ai_state, ai_attempts::int AS n FROM raise112.incident WHERE incident_id = $1", [id])).rows[0];
+    await pool.query("ALTER TABLE raise112.incident_fact ADD CONSTRAINT tmp CHECK (name <> 'direction')");
+    try {
+      await understandPending(pool, gateway(REPLY));
+    } finally {
+      await pool.query("ALTER TABLE raise112.incident_fact DROP CONSTRAINT tmp");
+    }
+    expect(await state()).toEqual({ ai_state: "FAILED", n: 1 });
+    await pool.query("UPDATE raise112.incident SET ai_state = 'RUNNING', ai_attempts = 3, ai_started_at = now() - interval '2 minutes'");
+    expect(await understandPending(pool, gateway(REPLY))).toBe(0);
+    expect((await state()).ai_state).toBe("FAILED");
+  });
+
   it("ordinary Hindi is spelled out for the AI; names and unknown words stay hidden", async () => {
+    for (const [said, name] of [["मेरा नाम तो सोना है", "sonaa"], ["मैं हंसा बोल रही हूँ", "hansaa"], ["मोहन लाल बोल रहा हूँ", "laal"], ["सोनी घर पर है", "sonee"], ["रोशनी को मार रहा है", "roshanee"], ["काली को बुलाओ", "kaalee"]]) expect(latinHindi(said), said).not.toContain(name);
+    expect(latinHindi("वो लाल बाइक पर था")).toBe("vo laal baaik par thaa");
     expect(latinHindi("मेरा नाम ज्योति है, रमेश के पास चाकू था")).toBe("meraa naam ज्योति hai, रमेश ke paas chaakoo thaa");
     const sent: string[] = [];
     await askAi(gateway({ first: { category: "robbery", confidence: 60 }, safety: NO_SAFETY, facts: [] }, sent), "x", "रमेश के पास चाकू था।");
     expect(sent[0]).toContain("chaakoo");
     expect(sent[0]).not.toMatch(/रमेश|ramesh/i);
+  });
+});
+
+describe("numbers and the AI", () => {
+  it("a phone number is hidden however it is said; a vehicle's four digits are not (review 3)", () => {
+    const sees = (t: string) => forAi(t).join(" ");
+    for (const t of ["नौ आठ चार आठ शून्य एक दो तीन चार पाँच", "nine eight four eight zero one two three four five", "తొమ్మిది ఎనిమిది నాలుగు ఎనిమిది సున్నా ఒకటి రెండు మూడు నాలుగు ఐదు", "nau aath chaar aath, double zero ek do teen chaar", "98480. 12345", "९८४८० १२३४५"]) {
+      expect(sees(`Call me on ${t} please`), t).toMatch(/^Call me on [#\s.,]+ please$/);
+    }
+    for (const t of ["number three three zero six, 3306", "Number 4587", "TS09 4587"]) expect(sees(t)).toBe(t);
+  });
+
+  it("a plate or head count that the sentence does not say is dropped (review 6)", () => {
+    const read = (quote: string, name: string, value: string) => readReply({ first: { category: "robbery", confidence: 80 }, safety: NO_SAFETY, facts: [{ name, value, sentence: 1 }] }, [quote]);
+    expect(read("A man is here.", "vehicle_number", "TS09AB1234").facts).toEqual([]);
+    expect(read("A man is here.", "offender_count", "7")).toMatchObject({ first: { category: "robbery" }, facts: [] });
+    expect(read("Number is zero nine two one.", "vehicle_number", "0921").facts[0].value).toBe("0921");
+    expect(read("నంబర్ 4587", "vehicle_number", "????4587").facts[0].value).toBe("????4587");
+    expect(read("నంబర్ 4587", "vehicle_number", "TS4587").facts[0].value).toBe("4587");
+    for (const [q, n] of [["ఎనిమిది మంది వచ్చారు", "8"], ["छह थे", "6"], ["Two men", "2"], ["ముగ్గురు వచ్చారు", "3"]]) expect(read(q, "offender_count", n).facts[0]?.value, q).toBe(n);
   });
 });
 
@@ -248,6 +310,18 @@ describe("the call taker's word is final", () => {
     expect(v.data.facts.find((f: { name: string }) => f.name === "weapon_seen").status).toBe("REMOVED");
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "person_held", action: "remove" })).statusCode).toBe(409);
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "landmark", action: "confirm" })).statusCode).toBe(400);
+  });
+
+  it("a corrected value no longer quotes the caller (review 9)", async () => {
+    const id = await takeCall(pool, call("He has a knife."), o);
+    const weapon = async () => (await view(id)).data.facts.find((f: { name: string }) => f.name === "weapon_type");
+    await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm" });
+    expect(await weapon()).toMatchObject({ value: "knife", quote: "He has a knife.", origin: "RULES" });
+    await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm", value: "sword" });
+    expect(await weapon()).toMatchObject({ value: "sword", quote: null, origin: "CALL_TAKER", status: "CONFIRMED" });
+    const state = (nodes: string[]) => mint("dispatcher", nodes).then((t) => app.inject({ method: "GET", url: `/api/v1/incidents/${id}/ai-state`, headers: { authorization: `Bearer ${t}` } }));
+    expect((await state([AREA])).json()).toEqual({ aiState: "PENDING" });
+    expect((await state(["ts.com_demo.zon_2"])).statusCode).toBe(404);
   });
 
   it("only a call taker corrects; dispatcher and field add notes to one timeline (AC-01-3)", async () => {

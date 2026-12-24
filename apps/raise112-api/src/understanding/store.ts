@@ -1,6 +1,7 @@
 // What is known about a call and who said so. Suggestions never overwrite each other or an officer's decision.
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "../audit";
+import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
 import { isYesFact, type Category, type FactName, type Understanding } from "./vocabulary";
 
@@ -85,21 +86,6 @@ export async function readTimeline(db: Db, incidentId: string): Promise<Timeline
   return r.rows.map((x) => ({ at: x.at.toISOString(), kind: x.kind, role: x.role_key, body: x.body }));
 }
 
-async function inTransaction<T>(pool: Pool, f: (c: PoolClient) => Promise<T>): Promise<T> {
-  const c = await pool.connect();
-  try {
-    await c.query("BEGIN");
-    const out = await f(c);
-    await c.query("COMMIT");
-    return out;
-  } catch (e) {
-    await c.query("ROLLBACK").catch(() => undefined);
-    throw e;
-  } finally {
-    c.release();
-  }
-}
-
 /** Serialises decisions on one incident, so "before" is what really was there. */
 const lock = (c: PoolClient, id: string) => c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [id]);
 
@@ -128,7 +114,10 @@ export async function decideFact(pool: Pool, who: Caller, incidentId: string, na
     const status = action === "confirm" ? "CONFIRMED" : "REMOVED";
     await c.query(
       `INSERT INTO raise112.incident_fact AS t (incident_id, name, value, origin, status, decided_by) VALUES ($1, $2, $3, 'CALL_TAKER', $4, $5)
-       ON CONFLICT (incident_id, name) DO UPDATE SET value = EXCLUDED.value, status = EXCLUDED.status, decided_by = EXCLUDED.decided_by, updated_at = clock_timestamp()`,
+       ON CONFLICT (incident_id, name) DO UPDATE SET value = EXCLUDED.value,
+         -- a new value is the officer's own: the caller's words no longer support it
+         quote = CASE WHEN t.value = EXCLUDED.value THEN t.quote END, origin = CASE WHEN t.value = EXCLUDED.value THEN t.origin ELSE 'CALL_TAKER' END,
+         status = EXCLUDED.status, decided_by = EXCLUDED.decided_by, updated_at = clock_timestamp()`,
       [incidentId, name, next, status, who.userId],
     );
     await addUpdate(c, incidentId, "FACT", { name, before: old ? { value: old.value, status: old.status } : null, after: { value: next, status } }, { userId: who.userId, role: "call_taker" });

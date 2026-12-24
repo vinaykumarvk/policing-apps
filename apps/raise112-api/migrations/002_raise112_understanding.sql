@@ -8,10 +8,22 @@ CREATE TABLE raise112.intake_cursor (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- Calls that could not be saved, by reference only, for an operator to look up in the 112 system.
+CREATE TABLE raise112.intake_rejected (
+  rejected_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  source text NOT NULL,
+  epoch text NOT NULL,
+  seq bigint NULL,
+  source_ref text NULL,
+  reason text NOT NULL,
+  at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 -- AI work still to do, kept here so that a restart loses nothing.
 ALTER TABLE raise112.incident
   ADD COLUMN ai_state text NOT NULL DEFAULT 'NONE' CHECK (ai_state IN ('NONE', 'PENDING', 'RUNNING', 'DONE', 'FAILED')),
-  ADD COLUMN ai_started_at timestamptz NULL;
+  ADD COLUMN ai_started_at timestamptz NULL,
+  ADD COLUMN ai_attempts smallint NOT NULL DEFAULT 0;
 CREATE INDEX incident_ai_idx ON raise112.incident (received_at DESC) WHERE ai_state IN ('PENDING', 'RUNNING');
 
 -- Every category ever given, by whom. Nothing is overwritten (AC-03-2).

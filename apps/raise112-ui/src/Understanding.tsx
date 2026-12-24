@@ -105,7 +105,7 @@ export function Understanding({ incident, busy, onChange }: Props) {
       {can && (
         <PickAndSave id="fact" label={t("understanding.add_fact")} busy={busy} needsValue={VALUE_FACTS}
           onSave={(name, value) => onChange({ kind: "fact", name, action: "confirm", ...(value ? { value } : {}) })}
-          options={FACTS.filter((n) => !facts.some((f) => f.name === n)).map((n) => [n, t(`fact.${n}`)])} />
+          options={FACTS.filter((n) => VALUE_FACTS.includes(n) || !facts.some((f) => f.name === n)).map((n) => [n, t(`fact.${n}`)])} />
       )}
     </section>
   );

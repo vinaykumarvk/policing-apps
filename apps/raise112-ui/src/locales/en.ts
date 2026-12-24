@@ -56,7 +56,7 @@ export default {
   "understanding.set_category": "Correct the category",
   "understanding.save": "Save",
   "understanding.facts": "Key facts",
-  "understanding.add_fact": "Add a fact",
+  "understanding.add_fact": "Add or correct a fact",
   "understanding.fact_value": "What it is",
   "understanding.choose": "Choose…",
   "origin.RULES": "Found by word rules. Please check.",

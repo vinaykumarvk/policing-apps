@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isWithinScope } from "@policing-platform/authz";
 import type { Pool, PoolClient } from "pg";
+import { inTransaction } from "./db";
 import { AREA_ROLES, ASSIGNED_ROLES, type IncidentData, type RaiseRole } from "./access";
 
 export interface IncidentInput {
@@ -17,9 +18,7 @@ export type SaveOutcome = "CREATED" | "UPDATED" | "IGNORED";
 
 /** The same or an older version changes nothing (AC-01-2). `also` runs in the same transaction, for a new version only. */
 export async function saveIncident(pool: Pool, i: IncidentInput, also?: (c: PoolClient, incidentId: string) => Promise<void>): Promise<{ incidentId: string; outcome: SaveOutcome }> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
+  return inTransaction(pool, async (client) => {
     const id = randomUUID();
     const r = await client.query<{ incident_id: string }>(
       `INSERT INTO raise112.incident AS t (incident_id, source, source_ref, source_version, area_path, received_at, is_demo, data)
@@ -31,21 +30,14 @@ export async function saveIncident(pool: Pool, i: IncidentInput, also?: (c: Pool
       [id, i.source, i.sourceRef, i.sourceVersion, i.areaPath, i.receivedAt, i.isDemo ?? true, JSON.stringify(i.data)],
     );
     const saved = r.rows[0]?.incident_id;
-    if (saved) {
-      await client.query("INSERT INTO raise112.incident_version (incident_id, source_version, data) VALUES ($1, $2, $3)", [saved, i.sourceVersion, JSON.stringify(i.data)]);
-      await also?.(client, saved);
-      await client.query("COMMIT");
-      return { incidentId: saved, outcome: saved === id ? "CREATED" : "UPDATED" };
+    if (!saved) {
+      const existing = await client.query<{ incident_id: string }>("SELECT incident_id FROM raise112.incident WHERE source = $1 AND source_ref = $2", [i.source, i.sourceRef]);
+      return { incidentId: existing.rows[0].incident_id, outcome: "IGNORED" };
     }
-    const existing = await client.query<{ incident_id: string }>("SELECT incident_id FROM raise112.incident WHERE source = $1 AND source_ref = $2", [i.source, i.sourceRef]);
-    await client.query("COMMIT");
-    return { incidentId: existing.rows[0].incident_id, outcome: "IGNORED" };
-  } catch (e) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw e;
-  } finally {
-    client.release();
-  }
+    await client.query("INSERT INTO raise112.incident_version (incident_id, source_version, data) VALUES ($1, $2, $3)", [saved, i.sourceVersion, JSON.stringify(i.data)]);
+    await also?.(client, saved);
+    return { incidentId: saved, outcome: saved === id ? "CREATED" : "UPDATED" };
+  });
 }
 
 export interface Caller {

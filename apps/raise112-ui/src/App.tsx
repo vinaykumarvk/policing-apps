@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addNote, ApiError, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
+import { addNote, ApiError, fetchAiState, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage } from "./i18n";
 import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
@@ -89,10 +89,12 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const opened = useRef<string | null>(null);
-  const open = useCallback(async (purpose?: string) => {
+  const purpose = useRef<string | undefined>(undefined); // kept, so that a refresh does not hide what was opened with a reason
+  const open = useCallback(async (why?: string) => {
+    purpose.current = why;
     setBusy(true);
     try {
-      setView(await openIncident(id, purpose));
+      setView(await openIncident(id, why));
       setError(null);
     } catch (e) {
       setError(errorKey(e));
@@ -100,6 +102,21 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
       setBusy(false);
     }
   }, [id]);
+  // while the AI reads the call, ask only for its state; open the incident again once it has finished
+  const waiting = online && (view?.aiState === "PENDING" || view?.aiState === "RUNNING");
+  useEffect(() => {
+    if (!waiting) return;
+    let left = 30;
+    const timer = setInterval(() => {
+      if (--left < 0) return clearInterval(timer);
+      fetchAiState(id).then((s) => {
+        if (s === "PENDING" || s === "RUNNING") return;
+        clearInterval(timer);
+        void open(purpose.current);
+      }, () => undefined);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [waiting, id, open]);
   const change = async (c: Change) => {
     setBusy(true);
     try {
@@ -109,7 +126,7 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
       setBusy(false);
       return false;
     }
-    await open();
+    await open(purpose.current);
     return true;
   };
   useEffect(() => {
@@ -119,7 +136,10 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
   }, [id, open]);
   return (
     <>
-      <a className="r-btn" href="#/">{t("incidents.back")}</a>
+      <div className="r-bar">
+        <a className="r-btn" href="#/">{t("incidents.back")}</a>
+        <button type="button" className="r-btn" onClick={() => void open(purpose.current)} disabled={busy || !online}>{t("incidents.refresh")}</button>
+      </div>
       <p className="r-muted">{t("incidents.view_logged")}</p>
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}

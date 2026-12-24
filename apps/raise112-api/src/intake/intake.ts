@@ -1,9 +1,10 @@
 // Reads the 112 feed. It only reads: a fault here can delay RAISE-112 but never 112 (NFR-1).
 import type { Pool } from "pg";
 import { isWithinScope } from "@policing-platform/authz";
-import { logInfo, logWarn } from "@puda/api-core";
+import { logError, logInfo, logWarn } from "@puda/api-core";
 import { readCallFeed, type CallItem, type SourceConfig, type SourceStatus } from "@puda/api-integrations";
 import type { IncidentData } from "../access";
+import { withClient } from "../db";
 import { saveIncident } from "../incidents";
 import { addUpdate, saveUnderstanding } from "../understanding/store";
 import { RULES_VERSION, understand } from "../understanding/rules";
@@ -38,19 +39,24 @@ export async function takeCall(pool: Pool, call: CallItem, o: Pick<IntakeOptions
       }
       await saveUnderstanding(c, incidentId, call.version, "RULES", understand(call.text), RULES_VERSION);
       await addUpdate(c, incidentId, "CALL", { version: call.version, channel: call.channel });
-      if (o.ai) await c.query("UPDATE raise112.incident SET ai_state = 'PENDING', ai_started_at = NULL WHERE incident_id = $1", [incidentId]);
+      if (o.ai) await c.query("UPDATE raise112.incident SET ai_state = 'PENDING', ai_started_at = NULL, ai_attempts = 0 WHERE incident_id = $1", [incidentId]);
     },
   );
   return saved.incidentId;
 }
 
-/** Reads one page. Only one instance reads at a time; the position moves after each saved call, so a crash repeats, never skips. */
+/** The database refused the data itself (class 22 and 23), as against being away or busy. */
+const badData = (e: unknown) => /^2[23]/.test((e as { code?: string }).code ?? "");
+
+/**
+ * Reads one page. Only one instance reads at a time. The position moves after each saved call, so a crash repeats and never
+ * skips; a call that can never be saved is recorded by reference and passed, so it cannot hold up the calls behind it.
+ */
 export async function pollFeed(pool: Pool, o: IntakeOptions): Promise<{ status: SourceStatus | "BUSY"; taken: number }> {
-  const c = await pool.connect();
-  try {
+  return withClient(pool, async (c) => {
     if (!(await c.query("SELECT pg_try_advisory_lock($1) AS ok", [LOCK])).rows[0].ok) return { status: "BUSY", taken: 0 };
     try {
-      const at = (await c.query("SELECT epoch, position::int AS position FROM raise112.intake_cursor WHERE source = $1", [FEED_SOURCE])).rows[0] ?? { epoch: "", position: 0 };
+      const at = (await c.query("SELECT epoch, position::float8 AS position FROM raise112.intake_cursor WHERE source = $1", [FEED_SOURCE])).rows[0] ?? { epoch: "", position: 0 };
       let page = await readCallFeed(o.feed, at.position);
       if (page.status !== "ok") return { status: page.status, taken: 0 };
       if (page.epoch !== at.epoch && at.position > 0) {
@@ -63,19 +69,26 @@ export async function pollFeed(pool: Pool, o: IntakeOptions): Promise<{ status: 
            ON CONFLICT (source) DO UPDATE SET epoch = EXCLUDED.epoch, position = EXCLUDED.position, updated_at = clock_timestamp()`,
           [FEED_SOURCE, page.epoch, position],
         );
-      if (page.rejected > 0) logWarn("112 feed: calls that broke the contract were skipped", { count: page.rejected, up_to: page.nextAfter });
+      const reject = async (seq: number | null, ref: string | null, reason: string) => {
+        await c.query("INSERT INTO raise112.intake_rejected (source, epoch, seq, source_ref, reason) VALUES ($1, $2, $3, $4, $5)", [FEED_SOURCE, page.epoch, seq, ref, reason]);
+        logError("112 feed: a call could not be taken; see raise112.intake_rejected", { seq, reason });
+      };
+      for (const r of page.rejected) await reject(r.seq, r.ref, "CONTRACT");
       for (const call of page.items) {
-        await takeCall(pool, call, o);
+        try {
+          await takeCall(pool, call, o);
+        } catch (e) {
+          if (!badData(e)) throw e;
+          await reject(call.seq, call.ref, `DATABASE ${(e as { code: string }).code}`);
+        }
         await move(call.seq);
       }
       if (page.nextAfter !== at.position || page.epoch !== at.epoch) await move(page.nextAfter);
-      return { status: "ok", taken: page.items.length };
+      return { status: "ok", taken: page.items.length + page.rejected.length };
     } finally {
-      await c.query("SELECT pg_advisory_unlock($1)", [LOCK]);
+      await c.query("SELECT pg_advisory_unlock($1)", [LOCK]).catch(() => undefined); // a lost connection has given the lock back
     }
-  } finally {
-    c.release();
-  }
+  });
 }
 
 /** Runs `step` again and again, `idleMs` after each end and `failMs` after a fault. Returns a stop function. */

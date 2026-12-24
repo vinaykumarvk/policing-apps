@@ -26,6 +26,7 @@ function pattern(list: string): RegExp {
 }
 
 const has = (text: string, list: string) => pattern(list).test(text);
+export const says = (text: string, list: string): boolean => has(norm(text), list);
 const NEGATED_AFTER = new RegExp(`^[\\p{L}\\p{M}]*(?:[\\s]+[\\p{L}\\p{M}]+){0,2}?[\\s]+${pattern(L.NOT_AFTER).source}`, "u");
 const NEGATED_BEFORE = new RegExp(`${pattern(L.NOT_BEFORE).source}(?:\\s+[\\p{L}\\p{M}']+){0,2}\\s+$`, "u");
 

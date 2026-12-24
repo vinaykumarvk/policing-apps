@@ -96,3 +96,4 @@ export const setCategory = (id: string, category: string) => request(`/v1/incide
 export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
   request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
 export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
+export const fetchAiState = async (id: string) => (await request<{ aiState: string }>(`/v1/incidents/${encodeURIComponent(id)}/ai-state`)).aiState;
