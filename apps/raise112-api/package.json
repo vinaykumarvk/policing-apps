@@ -1,0 +1,29 @@
+{
+  "name": "@puda/raise112-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RAISE-112: risk assessment and insights beside the 112 emergency line. It listens to 112 and never blocks it.",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:db": "bash scripts/testdb.sh",
+    "migrate": "npx tsx ../../packages/api-core/src/migrations/cli.ts src/migration-manifest.ts --dev"
+  },
+  "dependencies": {
+    "@policing-platform/authz": "^0.1.0",
+    "@puda/api-core": "^0.1.0",
+    "fastify": "^5.7.4",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.10.9",
+    "tsx": "^4.7.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.0"
+  }
+}
