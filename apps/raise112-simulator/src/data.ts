@@ -6,6 +6,8 @@ const MIN = 60_000;
 const CATEGORIES = ["chain_snatching", "robbery", "stalking", "eve_teasing", "suspicious_person", "suspicious_vehicle", "bodily_offence"];
 const MOS = ["two on a motorcycle", "asks for directions", "helmet kept on", "follows from a bus stop", "poses as an official"];
 const COLOURS = ["black", "red", "white", "blue", "silver"];
+const WEAPONS = ["knife", "rod", "stick"];
+const OWNERS = ["government", "community", "private"];
 const STATIONS = ["zon_1.sdv_11.ps_01", "zon_1.sdv_11.ps_02", "zon_1.sdv_12.ps_03", "zon_1.sdv_12.ps_04", "zon_2.sdv_21.ps_05", "zon_2.sdv_21.ps_06", "zon_2.sdv_22.ps_07", "zon_2.sdv_22.ps_08"];
 
 /** Where the scripted chain snatching happens. */
@@ -67,13 +69,16 @@ export function buildCity(seed = 112): Record<string, Rec[]> {
     ],
     techdatum: many(25, (i) => ({ id: `PAT-${no(i)}`, ageMs: rnd() * 60 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)], cases: 2 + Math.floor(rnd() * 6) } })),
     offenders: [
-      { id: "OFF-S1", ageMs: 2 * DAY, confidence: 0.9, data: { ...offset(SCENE, 2100, 140), personRef: "DEMO-P-S1", name: "Demo Person S1", categories: ["chain_snatching"], mo: ["two on a motorcycle"], vehicleTypes: ["motorcycle"], custody: "free", releasedOn: "@21", warrants: 0 } },
-      ...many(80, (i) => ({
-        id: `OFF-${no(i)}`, ageMs: rnd() * 30 * DAY, confidence: conf(),
-        data: { ...near(9000), personRef: `DEMO-P-${no(i)}`, name: `Demo Person ${no(i)}`, categories: [pick(CATEGORIES)], mo: [pick(MOS)], vehicleTypes: [pick(["motorcycle", "car"])], custody: pick(["free", "bail", "custody"]), warrants: rnd() < 0.1 ? 1 : 0 },
-      })),
+      { id: "OFF-S1", ageMs: 2 * DAY, confidence: 0.9, data: { ...offset(SCENE, 2100, 140), personRef: "DEMO-P-S1", name: "Demo Person S1", categories: ["chain_snatching"], mo: ["two on a motorcycle"], vehicleTypes: ["motorcycle"], weapons: ["knife"], custody: "free", releasedOn: "@21", warrants: 0, cases: [{ category: "chain_snatching", count: 4 }] } },
+      ...many(80, (i) => {
+        const [ageMs, confidence, place, category] = [rnd() * 30 * DAY, conf(), near(9000), pick(CATEGORIES)];
+        return {
+          id: `OFF-${no(i)}`, ageMs, confidence,
+          data: { ...place, personRef: `DEMO-P-${no(i)}`, name: `Demo Person ${no(i)}`, categories: [category], mo: [pick(MOS)], vehicleTypes: [pick(["motorcycle", "car"])], ...(i % 3 ? { weapons: [WEAPONS[i % WEAPONS.length]] } : {}), custody: pick(["free", "bail", "custody"]), warrants: rnd() < 0.1 ? 1 : 0, cases: [{ category, count: 1 + (i % 4) }] },
+        };
+      }),
     ],
-    cameras: many(220, (i) => ({ id: `CAM-${no(i)}`, ageMs: rnd() * 10 * MIN, confidence: 1, data: { ...(i <= 12 ? offset(SCENE, 40 * i, i * 77) : near(9000)), name: `Demo camera ${no(i)}`, working: i % 9 !== 0, facingDeg: Math.floor(rnd() * 360), viewM: 40 + Math.floor(rnd() * 80) } })),
+    cameras: many(220, (i) => ({ id: `CAM-${no(i)}`, ageMs: rnd() * 10 * MIN, confidence: 1, data: { ...(i <= 12 ? offset(SCENE, 40 * i, i * 77) : near(9000)), name: `Demo camera ${no(i)}`, working: i % 9 !== 0, facingDeg: Math.floor(rnd() * 360), viewM: 40 + Math.floor(rnd() * 80), kind: i % 10 === 0 ? "anpr" : i % 4 === 0 ? "junction" : "ordinary", owner: OWNERS[i % 3] } })),
     vehicles: [
       { id: "VEH-S1", ageMs: 3 * MIN, confidence: 0.92, data: { ...offset(SCENE, 1200, 45), registration: "TS09XX4587", type: "motorcycle", colour: "black", linkedToCrime: true } },
       ...many(150, (i) => ({ id: `VEH-${no(i)}`, ageMs: rnd() * DAY, confidence: conf(), data: { ...near(9000), registration: `TS${String(1 + Math.floor(rnd() * 38)).padStart(2, "0")}XX${String(Math.floor(rnd() * 10000)).padStart(4, "0")}`, type: pick(["motorcycle", "car", "auto"]), colour: pick(COLOURS), linkedToCrime: rnd() < 0.05 } })),

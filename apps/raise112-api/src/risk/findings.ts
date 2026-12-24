@@ -24,7 +24,7 @@ export interface Subject {
 }
 /** The methods and vehicles that calls and records can share, in the sources' own wording. */
 const METHODS = ["two on a motorcycle", "helmet kept on"] as const;
-const VEHICLE_TYPES = ["motorcycle", "car", "auto"] as const;
+export const VEHICLE_TYPES = ["motorcycle", "car", "auto"] as const;
 /** Counted for every method, not only for this call's: a fact added later then needs no new answer, and cannot lose one. */
 type ByMethod = Partial<Record<string, number>>;
 interface Similar {
@@ -55,17 +55,17 @@ export interface Answer {
 export type Answers = Partial<Record<Asked, Answer>>;
 
 /** Facts that still stand, by name. */
-const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value]));
+export const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value]));
 
 /** The methods this call shows, in the wording the sources use. Only what the facts say; otherwise not known. */
-function methods(f: Map<FactName, string>): string[] {
+export function methods(f: Map<FactName, string>): string[] {
   return [
     ...(f.get("offender_count") === "2" && f.get("vehicle_type") === "motorcycle" ? ["two on a motorcycle"] : []),
     ...(/helmet/.test(f.get("offender_description") ?? "") ? ["helmet kept on"] : []),
   ];
 }
-const pointOf = (s: Subject) => (s.place?.latitude !== undefined && s.place.longitude !== undefined && inState({ latitude: s.place.latitude, longitude: s.place.longitude }) ? { latitude: s.place.latitude, longitude: s.place.longitude } : null);
-const categoryOf = (s: Subject) => (s.known.category && s.known.category.category !== "other" ? s.known.category.category : null);
+export const pointOf = (s: Subject) => (s.place?.latitude !== undefined && s.place.longitude !== undefined && inState({ latitude: s.place.latitude, longitude: s.place.longitude }) ? { latitude: s.place.latitude, longitude: s.place.longitude } : null);
+export const categoryOf = (s: Subject) => (s.known.category && s.known.category.category !== "other" ? s.known.category.category : null);
 
 const last4Of = (f: Map<FactName, string>) => /(\d{4})$/.exec(f.get("vehicle_number") ?? "")?.[1];
 

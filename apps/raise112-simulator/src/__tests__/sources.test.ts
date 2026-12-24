@@ -142,7 +142,7 @@ describe("simulator", () => {
     expect(await ids("cctns")).toEqual(expect.arrayContaining(["FIR-S1", "FIR-S2"]));
     expect(await ids("calls112")).toContain("CALL-S1");
     const off = (await askSource(cfg, "offenders", near)).records.find((r) => r.id === "OFF-S1")!;
-    expect(off.data.releasedOn).toBe(new Date(Date.now() - 21 * 86_400_000).toISOString().slice(0, 10));
+    expect(off.data.releasedOn).toBe(new Date(Date.now() + 5.5 * 3_600_000 - 21 * 86_400_000).toISOString().slice(0, 10));
   });
 
   it("finds a vehicle by partial number, and by last four digits with colour and type (AC-10-1)", async () => {

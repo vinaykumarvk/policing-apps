@@ -27,8 +27,10 @@ export interface SourceData {
   offenders: Partial<Point> & {
     personRef: string; name: string; categories: string[]; mo?: string[]; vehicleTypes?: string[]; weapons?: string[];
     custody: "free" | "bail" | "custody" | "unknown"; releasedOn?: string; warrants?: number;
+    /** earlier cases by kind of crime */
+    cases?: { category: string; count: number }[];
   };
-  cameras: Point & { name: string; working: boolean; facingDeg?: number; viewM?: number };
+  cameras: Point & { name: string; working: boolean; facingDeg?: number; viewM?: number; kind?: "ordinary" | "junction" | "anpr"; owner?: "government" | "community" | "private" };
   vehicles: Partial<Point> & { registration: string; type?: string; colour?: string; seenAt?: string; linkedToCrime?: boolean };
   units: Point & { callSign: string; type: string; status: "free" | "busy"; capabilities?: string[] };
 }
@@ -55,8 +57,9 @@ const DATA_SCHEMAS: Record<SourceId, object> = {
   offenders: obj(["personRef", "name", "categories", "custody"], {
     ...point, personRef: text, name: text, categories: texts, mo: texts, vehicleTypes: texts, weapons: texts,
     custody: { enum: ["free", "bail", "custody", "unknown"] }, releasedOn: { type: "string", format: "date" }, warrants: { type: "integer", minimum: 0 },
+    cases: { type: "array", maxItems: 30, items: obj(["category", "count"], { category: text, count: { type: "integer", minimum: 0 } }) },
   }),
-  cameras: obj([...PLACE, "name", "working"], { ...point, name: text, working: { type: "boolean" }, facingDeg: { type: "number", minimum: 0, maximum: 360 }, viewM: { type: "number", minimum: 0 } }),
+  cameras: obj([...PLACE, "name", "working"], { ...point, name: text, working: { type: "boolean" }, facingDeg: { type: "number", minimum: 0, maximum: 360 }, viewM: { type: "number", minimum: 0 }, kind: { enum: ["ordinary", "junction", "anpr"] }, owner: { enum: ["government", "community", "private"] } }),
   vehicles: obj(["registration"], { ...point, registration: text, type: text, colour: text, seenAt: time, linkedToCrime: { type: "boolean" } }),
   units: obj([...PLACE, "callSign", "type", "status"], { ...point, callSign: text, type: text, status: { enum: ["free", "busy"] }, capabilities: texts }),
 };

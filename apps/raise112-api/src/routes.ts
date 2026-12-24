@@ -3,11 +3,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
-import { CORRECT_ROLES, knownRoles, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
+import { CAMERA_ROLES, CORRECT_ROLES, knownRoles, LEAD_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, viewFor, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
+import { DIRECTIONS, findCameras, type Direction } from "./leads/cameras";
+import { findSuspects } from "./leads/suspects";
+import type { Subject } from "./risk/findings";
 import { BANDS, PARTS, type Band, type RuleChange } from "./risk/score";
 import { overrideColour, readScores, rulesHistory, saveRules, type ScoreView } from "./risk/store";
 import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
@@ -74,7 +77,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const [known, scores] = await Promise.all([readKnown(d.pool, ids), readScores(d.pool, ids)]);
       return {
         incidents: rows.map((i) => {
-          const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), null).data;
+          const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId))).data;
           return { ...head(i), data: Object.fromEntries(LIST_FIELDS.filter((f) => f in v).map((f) => [f, v[f]])) };
         }),
       };
@@ -92,36 +95,31 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     return i ? { aiState: i.aiState, changedAt: i.changedAt } : reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
   });
 
-  // POST, so the purpose stays out of the address. The view is recorded first: if the record fails, nothing is shown.
-  app.post<{ Params: { id: string }; Body: { purpose?: string } | null }>(
+  // POST, because looking is recorded. The view is recorded first: if the record fails, nothing is shown.
+  app.post<{ Params: { id: string }; Body: object | null }>(
     "/api/v1/incidents/:id/view",
     {
       schema: {
         params: ID_PARAMS,
-        body: { type: ["object", "null"], additionalProperties: false, properties: { purpose: { type: "string", maxLength: 300 } } },
+        body: { type: ["object", "null"], additionalProperties: false, properties: {} },
       },
     },
     async (request, reply) => {
       const c = caller(request);
-      const purpose = request.body?.purpose?.trim() ?? null;
-      if (purpose !== null && (purpose.length < 5 || CONTROL.test(purpose))) {
-        return reply.code(400).send({ error: { code: "PURPOSE_INVALID", message: "Give a reason of at least 5 characters" } });
-      }
       const [i] = await visibleIncidents(d.pool, c, { incidentId: request.params.id, limit: 1 });
       if (!i) {
-        await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: request.params.id, outcome: "DENIED", purpose });
+        await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: request.params.id, outcome: "DENIED" });
         // the same answer for "missing" and "not yours"
         return reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
       }
       const [known, timeline, scores] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId), readScores(d.pool, [i.incidentId])]);
       const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), timeline };
-      const view = viewFor(i.via, data, purpose);
+      const view = viewFor(i.via, data);
       await writeAudit(d.pool, {
-        actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED", purpose,
+        actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
         detail: { via: i.via, fields: Object.keys(view.data).sort() },
       });
-      const purposeNeeded = !purpose && viewFor(i.via, data, "check").withheld.length < view.withheld.length;
-      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES) } };
+      return { ...head(i), ...view, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES) } };
     },
   );
 
@@ -212,6 +210,44 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       await writeAudit(d.pool, {
         actorId: w.c.userId, roles: w.c.roles, action: "NEARBY_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
         detail: { radius_m: found.filter.radiusM, from: found.filter.from, to: found.filter.to, category, items: found.items.length },
+      });
+      return found;
+    },
+  );
+
+  const subjectOf = async (i: VisibleIncident): Promise<Subject> => ({
+    incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known: (await readKnown(d.pool, [i.incidentId])).get(i.incidentId)!,
+  });
+
+  // Names of people: only with a reason, every time, and nothing is shown before the look is on record (AC-07-5).
+  app.post<{ Params: { id: string }; Body: { purpose: string } }>(
+    "/api/v1/incidents/:id/leads",
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["purpose"], properties: { purpose: { type: "string", maxLength: 300 } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "LEADS_VIEW", LEAD_ROLES);
+      if (!w) return reply;
+      const purpose = request.body.purpose.trim();
+      if (purpose.length < 5 || CONTROL.test(purpose)) return reply.code(400).send({ error: { code: "PURPOSE_INVALID", message: "Give a reason of at least 5 characters" } });
+      const found = await findSuspects(d.sources, await subjectOf(w.i));
+      await writeAudit(d.pool, {
+        actorId: w.c.userId, roles: w.c.roles, action: "LEADS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED", purpose,
+        detail: { state: found.state, source: found.source?.status ?? null, people: found.leads.map((l) => l.personRef) }, // whose record was seen
+      });
+      return found;
+    },
+  );
+
+  // `direction` left out: what the caller said. null: not known.
+  app.post<{ Params: { id: string }; Body: { direction?: Direction | null } | null }>(
+    "/api/v1/incidents/:id/cameras",
+    { schema: { params: ID_PARAMS, body: { type: ["object", "null"], additionalProperties: false, properties: { direction: { enum: [...DIRECTIONS, null] } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "CAMERAS_VIEW", CAMERA_ROLES);
+      if (!w) return reply;
+      const found = await findCameras(d.sources, await subjectOf(w.i), request.body?.direction);
+      await writeAudit(d.pool, {
+        actorId: w.c.userId, roles: w.c.roles, action: "CAMERAS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
+        detail: { state: found.state, direction: found.direction, cameras: found.total },
       });
       return found;
     },

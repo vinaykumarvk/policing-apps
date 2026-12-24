@@ -54,7 +54,7 @@ export function atLeast(k: number, n: number, p: number): number {
 }
 
 const india = (ms: number) => new Date(ms + IST);
-const dateOf = (ms: number) => india(ms).toISOString().slice(0, 10);
+export const dateOf = (ms: number) => india(ms).toISOString().slice(0, 10);
 const festivalsOn = (date: string) => FESTIVALS.filter((f) => date >= f.from && date <= f.to).map((f) => f.key);
 
 /** False when part of the period has no festival dates listed yet. */

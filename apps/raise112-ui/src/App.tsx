@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
+import { CameraLeads, leadsKey, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
 import { ScoreRules } from "./ScoreRules";
@@ -198,7 +199,6 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
   const [notSaved, setNotSaved] = useState<string | null>(null); // stays until the next attempt, whatever else happens
   const [busy, setBusy] = useState(false);
   const opened = useRef<string | null>(null);
-  const purpose = useRef<string | undefined>(undefined); // kept, so that a refresh does not hide what was opened with a reason
   const turn = useRef(0);
   const here = useRef(true); // an answer that comes after the officer has left must not count as seen
   useEffect(() => {
@@ -209,13 +209,12 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
   }, []);
   const colour = useRef<string | undefined>(undefined);
   const openedAt = useRef(0);
-  const open = useCallback(async (why?: string, quiet = false) => {
-    purpose.current = why;
+  const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
     const mine = ++turn.current;
     if (!quiet) setBusy(true);
     try {
-      const v = await openIncident(id, why);
+      const v = await openIncident(id);
       if (mine !== turn.current || !here.current) return; // a later opening has newer facts
       setView(v);
       onSeen(v);
@@ -243,7 +242,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       return setError("error.not_found");
     }
     // every opening is recorded and counts against the request limit
-    if (Date.now() - openedAt.current >= 6000) await open(purpose.current, true);
+    if (Date.now() - openedAt.current >= 6000) await open(true);
   });
   const change = async (c: Change) => {
     setBusy(true);
@@ -260,7 +259,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
         return false;
       }
     }
-    await open(purpose.current);
+    await open();
     return saved;
   };
   useEffect(() => {
@@ -272,7 +271,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     <>
       <div className="r-bar">
         <a className="r-btn" href="#/">{t("incidents.back")}</a>
-        <button type="button" className="r-btn" onClick={() => void open(purpose.current)} disabled={busy || !online}>{t("incidents.refresh")}</button>
+        <button type="button" className="r-btn" onClick={() => void open()} disabled={busy || !online}>{t("incidents.refresh")}</button>
       </div>
       <h1 className="r-sr">{t("incidents.one")}</h1>
       <p className="r-muted">{t("incidents.view_logged")}</p>
@@ -280,7 +279,9 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
-      {view && <IncidentDetail incident={view} busy={busy || !online} onPurpose={(p) => void open(p)} onChange={change} />}
+      {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
+      {view?.can?.leads && <SuspectLeads id={id} online={online} now={leadsKey(view)} />}
+      {view?.can?.cameras && <CameraLeads id={id} online={online} now={leadsKey(view)} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>
   );

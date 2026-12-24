@@ -27,7 +27,6 @@ export interface IncidentData {
   risk?: { band: Band; calculated: Band | null; safetyRule: string | null; confidenceBand: ConfidenceBand };
   /** the number with its colour, reasons, confidence, sources and any override. It is never sent without them (AC-RISK-2) */
   score?: ScoreView;
-  suspectLeads?: unknown[];
 }
 
 const CONTROL_ROOM: readonly RaiseRole[] = ["call_taker", "dispatcher"];
@@ -49,7 +48,6 @@ export const FIELD_ROLES: Readonly<Record<keyof IncidentData, readonly RaiseRole
   timeline: DESK,
   risk: EVERYONE,
   score: DESK,
-  suspectLeads: ["investigating_officer", "supervisor"],
 };
 export const FULL_PHONE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "investigating_officer"];
 /** Roles that see every incident in their area. The others need an assignment as well. */
@@ -62,8 +60,10 @@ export const NOTE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "first_respond
 export const NEARBY_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 /** Who may set another colour than the calculated one (AC-RISK-8). */
 export const OVERRIDE_ROLES: readonly RaiseRole[] = ["dispatcher", "supervisor"];
-/** Fields that need a recorded purpose. */
-export const PURPOSE_FIELDS: readonly (keyof IncidentData)[] = ["suspectLeads"];
+/** Who may ask for suspect names, each time with a reason that is recorded (AC-07-5). */
+export const LEAD_ROLES: readonly RaiseRole[] = ["investigating_officer", "supervisor"];
+/** Who may ask which cameras to look at. */
+export const CAMERA_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 
 export function knownRoles(roles: readonly string[] | undefined): RaiseRole[] {
   return RAISE_ROLES.filter((r) => roles?.includes(r));
@@ -81,11 +81,11 @@ export interface FieldView {
 
 /**
  * `roles` are the roles that make THIS incident visible to the caller, not every role the caller holds. `withheld` lists
- * every field closed to them, present or not, so it never tells that an incident HAS, say, suspect leads.
+ * every field closed to them, present or not, so it never tells that an incident HAS, say, call-taker notes.
  */
-export function viewFor(roles: readonly RaiseRole[], data: IncidentData, purpose: string | null): FieldView {
+export function viewFor(roles: readonly RaiseRole[], data: IncidentData): FieldView {
   const out: Record<string, unknown> = {};
-  const open = (field: keyof IncidentData) => FIELD_ROLES[field].some((r) => roles.includes(r)) && (!PURPOSE_FIELDS.includes(field) || !!purpose);
+  const open = (field: keyof IncidentData) => FIELD_ROLES[field].some((r) => roles.includes(r));
   const withheld = (Object.keys(FIELD_ROLES) as (keyof IncidentData)[]).filter((f) => !open(f));
   for (const [key, value] of Object.entries(data)) {
     const field = key as keyof IncidentData;
