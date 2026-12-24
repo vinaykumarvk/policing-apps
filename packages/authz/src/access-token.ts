@@ -25,7 +25,7 @@ export const ACCESS_TOKEN_MAX_AGE_SECONDS = 300;
 export const ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS = 30;
 /**
  * Service ids (services.json): the six domain audiences of D-P1-1, plus entity-registry and read-models (ADR-006 D-P5-1;
- * read-models is the audience of apps/read-side-api, which also hosts search).
+ * read-models is the audience of apps/read-side-api, which also hosts search), and raise112 (RAISE-112 P02).
  */
 export const ACCESS_TOKEN_AUDIENCES = [
   "dopams",
@@ -36,6 +36,7 @@ export const ACCESS_TOKEN_AUDIENCES = [
   "knowledge",
   "entity-registry",
   "read-models",
+  "raise112",
 ] as const;
 export type AccessTokenAudience = (typeof ACCESS_TOKEN_AUDIENCES)[number];
 export const ACCESS_TOKEN_COOKIE_PREFIX = "pp_at_";

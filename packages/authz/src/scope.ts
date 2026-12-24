@@ -75,6 +75,7 @@ export function scopeForLevel(level: HierarchyLevel): ScopeLevel {
     case "RANGE":
     case "COMMISSIONERATE":
       return "range";
+    case "ZONE":
     case "DISTRICT":
       return "district";
     case "SUB_DIVISION":

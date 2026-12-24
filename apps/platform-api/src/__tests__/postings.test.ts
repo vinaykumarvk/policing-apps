@@ -371,7 +371,7 @@ describe("Status, listing and claims", () => {
     expect(after.jurisdiction.paths).toEqual(["ap.rng_eluru.dst_2812"]);
   });
 
-  it("TC-050 role templates list the 11 posting roles = RLR-POSTING (AT-FR008-03)", async () => {
+  it("TC-050 role templates list the 12 posting roles = RLR-POSTING (AT-FR008-03)", async () => {
     const r = await h.get("/api/v1/platform/admin/users/role-templates", admin.userId);
     expect(r.status).toBe(200);
     const body = (await r.json()) as {
@@ -380,7 +380,7 @@ describe("Status, listing and claims", () => {
     };
     const contract = rlrPosting();
     expect(body.posting_roles.map((p) => p.id).sort()).toEqual(Object.keys(contract).sort());
-    expect(body.posting_roles).toHaveLength(11);
+    expect(body.posting_roles).toHaveLength(12);
     for (const role of body.posting_roles) {
       expect([role.node_levels, role.rank_level], role.id).toEqual([contract[role.id].nodeLevels, contract[role.id].rankLevel]);
     }

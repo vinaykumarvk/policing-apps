@@ -5,6 +5,7 @@ export type HierarchyLevel =
   | "STATE"
   | "RANGE"
   | "COMMISSIONERATE"
+  | "ZONE"
   | "DISTRICT"
   | "SUB_DIVISION"
   | "CIRCLE"
@@ -15,6 +16,7 @@ export const HIERARCHY_LEVELS: readonly HierarchyLevel[] = [
   "STATE",
   "RANGE",
   "COMMISSIONERATE",
+  "ZONE",
   "DISTRICT",
   "SUB_DIVISION",
   "CIRCLE",
@@ -28,6 +30,7 @@ export type PostingRole =
   | "range_ig"
   | "range_dig"
   | "cp"
+  | "dcp"
   | "sp"
   | "sdpo"
   | "acp"
@@ -70,7 +73,16 @@ export const AP_POSTING_ROLES: Readonly<Record<PostingRole, PostingRoleDef>> = {
     labelEn: "Deputy Inspector General of Police",
     labelTe: "పోలీస్ డిప్యూటీ ఇన్‌స్పెక్టర్ జనరల్",
   },
-  cp: { role: "cp", nodeLevels: ["DISTRICT"], rankLevel: 4, rankCode: "CP", labelEn: "Commissioner of Police", labelTe: "పోలీస్ కమిషనర్" },
+  // ZONE exists only in the Telangana tree (platform-api migration 012); dcp is its commander, cp also heads a commissionerate.
+  cp: { role: "cp", nodeLevels: ["DISTRICT", "COMMISSIONERATE"], rankLevel: 4, rankCode: "CP", labelEn: "Commissioner of Police", labelTe: "పోలీస్ కమిషనర్" },
+  dcp: {
+    role: "dcp",
+    nodeLevels: ["ZONE"],
+    rankLevel: 4,
+    rankCode: "DCP",
+    labelEn: "Deputy Commissioner of Police",
+    labelTe: "డిప్యూటీ పోలీస్ కమిషనర్",
+  },
   sp: {
     role: "sp",
     nodeLevels: ["DISTRICT", "STATEWIDE_UNIT"],

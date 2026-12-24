@@ -403,6 +403,7 @@ export type HierarchyLevel =
   | "STATE"
   | "RANGE"
   | "COMMISSIONERATE"
+  | "ZONE"
   | "DISTRICT"
   | "SUB_DIVISION"
   | "CIRCLE"
