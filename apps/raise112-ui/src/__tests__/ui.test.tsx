@@ -7,7 +7,7 @@ import en from "../locales/en";
 import te from "../locales/te";
 import { ScoreLine } from "../Score";
 import type { Cameras, Leads, Score } from "../api";
-import { CamerasView, leadsKey, LeadsView } from "../Leads";
+import { CamerasView, LeadsView } from "../Leads";
 
 const base: IncidentView = {
   incidentId: "x", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", isDemo: true,
@@ -160,14 +160,14 @@ describe("risk score", () => {
 describe("leads and cameras", () => {
   const source = { status: "ok", rejected: 0, retrievedAt: "2026-12-24T10:00:00Z" };
   const leads: Leads = {
-    state: "OK", askedM: 10_000, source, total: 12, inCustody: 2, basis: { category: "chain_snatching", method: "two on a motorcycle", vehicle: "motorcycle", weapon: null },
+    state: "OK", about: "k", askedM: 10_000, source, total: 12, inCustody: 2, basis: { category: "chain_snatching", method: "two on a motorcycle", vehicle: "motorcycle", weapon: null },
     leads: [{
-      personRef: "P-1", name: "Demo Person", points: 62, reasons: [{ part: "category", points: 30, max: 30, value: "chain_snatching" }, { part: "method", points: 25, max: 25, value: "two on a motorcycle" }, { part: "distance", points: 7, max: 10, value: "2100" }],
+      personRef: "P-1", name: "Demo Person", points: 62, reasons: [{ part: "category", points: 30, max: 30, value: "chain_snatching" }, { part: "method", points: 25, max: 25, value: "two on a motorcycle" }, { part: "vehicle", points: 15, max: 15, value: "motorcycle, car" }, { part: "distance", points: 7, max: 10, value: "2100" }],
       differs: [{ part: "vehicle", value: "car" }], context: { custody: "bail", releasedOn: "2026-12-03", daysSinceRelease: 21, warrants: 1 }, recordTime: "2026-12-24T10:00:00Z", confidence: 0.9,
     }],
   };
   const cams: Cameras = {
-    state: "OK", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
+    state: "OK", about: "k", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
     cameras: [
       { id: "1", name: "Cam 1", distanceM: 90, where: "SCENE", working: true, points: 70, owner: "private", checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 25, max: 25, value: "yes" }, { part: "way", points: 25, max: 25, value: "NE" }, { part: "kind", points: 10, max: 10, value: "anpr" }, { part: "checked", points: 0, max: 10, value: "old" }] },
       { id: "2", name: "Cam 2", distanceM: 200, where: "250", working: false, points: 90, owner: null, checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 0, max: 25, value: "no" }] },
@@ -177,26 +177,25 @@ describe("leads and cameras", () => {
   const c = (x: Partial<Cameras> = {}) => renderToStaticMarkup(<CamerasView found={{ ...cams, ...x }} />);
   it("every lead shows its reasons, what differs, background apart, and the notice (AC-07-1, AC-07-2)", () => {
     const out = l();
-    for (const x of ["Demo Person", "62 of 100 points match", "Same method: two on a motorcycle", "2.1 km away", "Different on record: car", "Background only, no points: on bail, released 21 days ago, open warrants: 1", "Investigative lead only. Human verification required.", "not the chance that this person did it", "Left out: 2"]) expect(out).toContain(x);
+    for (const x of ["Demo Person", "62 of 100 points match", "Same method: two on a motorcycle", "2.1 km away", "Also on record, not matching: car", "Background only, no points: on bail, days since release: 21, open warrants: 1", "Investigative lead only. Human verification required.", "not the chance that this person did it", "are now: 2."]) expect(out).toContain(x);
     expect(l({ leads: [...leads.leads, { ...leads.leads[0], personRef: "P-2" }] }).split(en["leads.disclaimer"])).toHaveLength(3);
   });
   it("no leads, too little known, no place and a silent source read differently", () => {
     const empty = { leads: [], total: 0, inCustody: 0 };
     const all = [l(empty), l({ ...empty, state: "TOO_LITTLE", source: null }), l({ ...empty, state: "NO_PLACE", source: null }), l({ ...empty, source: { ...source, status: "timeout" } })];
+    expect(l({ ...empty, inCustody: 3 })).toContain("was in custody then or is now");
+    expect(l({ ...empty, source: { ...source, rejected: 7 } })).toContain(en["leads.none_read"]);
     [en["leads.none"].replace("{{km}}", "10"), en["leads.too_little"], en["leads.no_place"], en["leads.source_down"]].forEach((x, i) => all.forEach((out, k) => expect(out.includes(x), `${i} ${k}`).toBe(i === k)));
   });
   it("cameras show reasons, the recordings to ask for, and a faulty one without points", () => {
     const out = c();
-    for (const x of ["points at the scene", "lies in the direction they went", "reads number plates", "working state is over an hour old", "Direction used: north-east", "Within 100 m: not known", "Within 250 m: 2 cameras, 1 working", "Not working", "Ask for recordings from"]) expect(out).toContain(x);
+    for (const x of ["points at the scene", "lies in the direction they went", "reads number plates", "state last recorded", "Direction used: north-east", "Within 100 m: not known", "Within 250 m: cameras 2, recorded as working 1", "only exact to 150 m", "Not working", "Ask for recordings from"]) expect(out).toContain(x);
     expect(out).not.toContain("90 of 100");
     expect(c({ source: { ...source, status: "timeout" }, cameras: [] })).toContain(en["cameras.source_down"]);
+    const unread = c({ source: { ...source, rejected: 9 }, cameras: [] });
+    expect(unread).toContain(en["cameras.none_read"]);
+    expect(unread).toContain("at least 2 cameras");
     expect(c({ state: "ROUGH", source: null, cameras: [] })).toContain(en["cameras.rough"]);
-  });
-  it("an answer is out of date once the category, the place or a fact changes, not when a note is added", () => {
-    const fact = { name: "weapon_type", value: "knife", quote: "", origin: "AI", status: "STATED" as const };
-    const v = (d: object) => leadsKey({ ...base, data: { ...base.data, facts: [fact], ...d } });
-    expect(new Set([v({}), v({ category: "stalking" }), v({ place: { text: "x" } }), v({ facts: [{ ...fact, status: "REMOVED" }] })]).size).toBe(4);
-    expect(v({ callTakerNotes: "x" })).toBe(v({}));
   });
   it("reads fully in Telugu", async () => {
     await i18n.changeLanguage("te");

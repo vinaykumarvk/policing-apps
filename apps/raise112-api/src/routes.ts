@@ -8,8 +8,8 @@ import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
-import { DIRECTIONS, findCameras, type Direction } from "./leads/cameras";
-import { findSuspects } from "./leads/suspects";
+import { camerasAbout, DIRECTIONS, findCameras, type Direction } from "./leads/cameras";
+import { findSuspects, leadsAbout } from "./leads/suspects";
 import type { Subject } from "./risk/findings";
 import { BANDS, PARTS, type Band, type RuleChange } from "./risk/score";
 import { overrideColour, readScores, rulesHistory, saveRules, type ScoreView } from "./risk/store";
@@ -29,6 +29,7 @@ function caller(request: FastifyRequest): Caller {
 const may = (i: VisibleIncident, roles: readonly RaiseRole[]) => i.via.some((r) => roles.includes(r));
 const deny = (reply: FastifyReply) => reply.code(403).send({ error: { code: "FORBIDDEN", message: "Your role cannot do this" } });
 const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, changedAt: i.changedAt, isDemo: i.isDemo, aiState: i.aiState });
+const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known });
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
 
@@ -115,11 +116,12 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const [known, timeline, scores] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId), readScores(d.pool, [i.incidentId])]);
       const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), timeline };
       const view = viewFor(i.via, data);
+      const subject = subjectOf(i, known.get(i.incidentId)!);
       await writeAudit(d.pool, {
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
         detail: { via: i.via, fields: Object.keys(view.data).sort() },
       });
-      return { ...head(i), ...view, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES) } };
+      return { ...head(i), ...view, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}) } };
     },
   );
 
@@ -215,9 +217,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     },
   );
 
-  const subjectOf = async (i: VisibleIncident): Promise<Subject> => ({
-    incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known: (await readKnown(d.pool, [i.incidentId])).get(i.incidentId)!,
-  });
+  const readSubject = async (i: VisibleIncident) => subjectOf(i, (await readKnown(d.pool, [i.incidentId])).get(i.incidentId)!);
 
   // Names of people: only with a reason, every time, and nothing is shown before the look is on record (AC-07-5).
   app.post<{ Params: { id: string }; Body: { purpose: string } }>(
@@ -227,8 +227,9 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const w = await toChange(request, reply, "LEADS_VIEW", LEAD_ROLES);
       if (!w) return reply;
       const purpose = request.body.purpose.trim();
-      if (purpose.length < 5 || CONTROL.test(purpose)) return reply.code(400).send({ error: { code: "PURPOSE_INVALID", message: "Give a reason of at least 5 characters" } });
-      const found = await findSuspects(d.sources, await subjectOf(w.i));
+      // letters and digits, so that a reason of invisible characters is none
+      if ((purpose.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) < 5 || CONTROL.test(purpose)) return reply.code(400).send({ error: { code: "PURPOSE_INVALID", message: "Give a reason of at least 5 letters or digits" } });
+      const found = await findSuspects(d.sources, await readSubject(w.i));
       await writeAudit(d.pool, {
         actorId: w.c.userId, roles: w.c.roles, action: "LEADS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED", purpose,
         detail: { state: found.state, source: found.source?.status ?? null, people: found.leads.map((l) => l.personRef) }, // whose record was seen
@@ -244,7 +245,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     async (request, reply) => {
       const w = await toChange(request, reply, "CAMERAS_VIEW", CAMERA_ROLES);
       if (!w) return reply;
-      const found = await findCameras(d.sources, await subjectOf(w.i), request.body?.direction);
+      const found = await findCameras(d.sources, await readSubject(w.i), request.body?.direction);
       await writeAudit(d.pool, {
         actorId: w.c.userId, roles: w.c.roles, action: "CAMERAS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
         detail: { state: found.state, direction: found.direction, cameras: found.total },

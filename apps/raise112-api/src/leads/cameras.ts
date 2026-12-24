@@ -1,5 +1,6 @@
 // Which cameras to look at first (FR-08, FR-09). Roads are not known yet: "on the way out" is the reported direction as the
 // crow flies, until the route engine gives real roads.
+import { createHash } from "node:crypto";
 import { askSources, type SourceConfigs, type SourceData, type SourceStatus } from "@puda/api-integrations";
 import { recordsOf } from "../geo/nearby";
 import { metresBetween } from "../geo/repeats";
@@ -15,6 +16,9 @@ const WAY_DEG = 30;
 const VIEW_DEG = 45;
 const SCENE_M = 50;
 const LISTED = 40;
+const FAULTY_LISTED = 20;
+/** A place less exact than this cannot be said to be in a camera's view. */
+const EXACT_M = 50;
 const CHECKED_MS = 60 * 60_000;
 const [BEFORE_MS, AFTER_MS] = [30 * 60_000, 15 * 60_000];
 export const CAMERA_POINTS = { distance: 30, view: 25, way: 25, kind: 10, checked: 10 } as const;
@@ -36,12 +40,13 @@ export interface CameraLead {
 }
 export interface Cameras {
   state: "OK" | "NO_PLACE" | "ROUGH";
+  about: string;
   accuracyM: number | null;
   direction: Direction | null;
   /** the recordings to ask for */
   footage: { from: string; to: string };
   source: { status: SourceStatus; rejected: number; retrievedAt: string } | null;
-  /** null: not known */
+  /** null: not known. working: as last recorded */
   rings: { radiusM: number; cameras: number | null; working: number | null }[];
   cameras: CameraLead[];
   total: number;
@@ -50,9 +55,12 @@ export interface Cameras {
 const WORDS: Record<string, Direction> = { north: "N", "north east": "NE", east: "E", "south east": "SE", south: "S", "south west": "SW", west: "W", "north west": "NW" };
 /** Only when the caller named a point of the compass and nothing else: "East Marredpally" is a place. */
 export function directionOf(value: string | undefined): Direction | null {
-  const v = (value ?? "").toLowerCase().replace(/[-.]/g, " ").replace(/\b(towards?|to|the|going|side|direction)\b/g, " ").replace(/(north|south|east|west)(wards?|bound)\b/g, "$1").replace(/(north|south)(east|west)/g, "$1 $2").replace(/\s+/g, " ").trim();
+  const v = (value ?? "").toLowerCase().replace(/[-.]/g, " ").split(/\b(?:towards?|to)\b/).at(-1)!.replace(/\b(the|going|side|direction)\b/g, " ").replace(/(north|south|east|west)(wards?|bound)\b/g, "$1").replace(/(north|south)(east|west)/g, "$1 $2").replace(/\s+/g, " ").trim();
   return Object.hasOwn(WORDS, v) ? WORDS[v] : null;
 }
+
+/** A mark of what the ranking rests on: when it changes, an earlier answer is about another call. */
+export const camerasAbout = (s: Subject): string => createHash("sha256").update(JSON.stringify([pointOf(s), s.place?.accuracyM ?? null, directionOf(standing(s.known).get("direction"))])).digest("hex").slice(0, 16);
 
 type Point = { latitude: number; longitude: number };
 /** Degrees from north. */
@@ -69,39 +77,42 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
   const scene = pointOf(s);
   const accuracy = s.place?.accuracyM;
   const direction = chosen !== undefined ? chosen : directionOf(standing(s.known).get("direction"));
-  const footage = { from: new Date(s.receivedAt - BEFORE_MS).toISOString(), to: new Date(Math.min(now, s.receivedAt + AFTER_MS)).toISOString() };
-  const none = { accuracyM: accuracy ?? null, direction, footage, source: null, rings: CAMERA_RINGS_M.map((radiusM) => ({ radiusM, cameras: null, working: null })), cameras: [], total: 0 };
+  const footage = { from: new Date(s.receivedAt - BEFORE_MS).toISOString(), to: new Date(s.receivedAt + AFTER_MS).toISOString() };
+  const none = { about: camerasAbout(s), accuracyM: accuracy ?? null, direction, footage, source: null, rings: CAMERA_RINGS_M.map((radiusM) => ({ radiusM, cameras: null, working: null })), cameras: [], total: 0 };
   if (!scene) return { state: "NO_PLACE", ...none };
   if (accuracy === undefined || accuracy >= NEAR_M) return { state: "ROUGH", ...none };
 
   const [a] = await askSources(cfgs, ["cameras"], { incidentId: s.incidentId, at: new Date(s.receivedAt).toISOString(), category: null, location: { ...scene, radiusM: direction ? WAY_M : NEAR_M } });
   const rows = recordsOf([a], "cameras");
   const found = (rows ?? []).flatMap(({ id, recordTime, data: d }): CameraLead[] => {
-    const m = metresBetween(scene, d);
+    const m = Math.round(metresBetween(scene, d));
     // closer than the place is exact, nobody can say on which side of the scene the camera stands
     const sided = m > accuracy;
     const onWay = !!direction && sided && apart(bearing(scene, d), DIRECTIONS.indexOf(direction) * 45) <= WAY_DEG;
     if (m > (onWay ? WAY_M : NEAR_M)) return [];
-    const where = m <= Math.max(SCENE_M, accuracy) ? "SCENE" : m <= 100 ? "100" : m <= 250 ? "250" : m <= NEAR_M ? "500" : "WAY";
-    const reach = d.viewM === undefined ? null : m <= d.viewM + accuracy;
-    const faces = d.facingDeg === undefined || !sided ? null : apart(d.facingDeg, bearing(d, scene)) <= VIEW_DEG;
-    const view = reach === false || faces === false ? "no" : reach && faces ? "yes" : "unknown";
+    const where = m <= SCENE_M || (m <= accuracy && accuracy <= 100) ? "SCENE" : m <= 100 ? "100" : m <= 250 ? "250" : m <= NEAR_M ? "500" : "WAY";
+    // "yes" and "no" only when they hold wherever inside its error the place really is; otherwise not known
+    const off = d.facingDeg === undefined || !sided ? null : apart(d.facingDeg, bearing(d, scene));
+    const error = sided ? (Math.asin(accuracy / m) * 180) / Math.PI : 180;
+    const no = (d.viewM !== undefined && m > d.viewM + accuracy) || (off !== null && off > VIEW_DEG + error);
+    const view = no ? "no" : d.viewM !== undefined && m <= d.viewM && off !== null && off <= VIEW_DEG && accuracy <= EXACT_M ? "yes" : "unknown";
     const checked = now - Date.parse(recordTime) <= CHECKED_MS;
     const reasons: CameraLead["reasons"] = [
-      { part: "distance", points: where === "SCENE" ? 30 : where === "100" ? 25 : where === "250" ? 15 : where === "500" ? 8 : 0, max: CAMERA_POINTS.distance, value: String(Math.round(m)) },
+      { part: "distance", points: where === "SCENE" ? 30 : where === "100" ? 25 : where === "250" ? 15 : where === "500" ? 8 : 0, max: CAMERA_POINTS.distance, value: String(m) },
       { part: "view", points: view === "yes" ? 25 : view === "unknown" ? 10 : 0, max: CAMERA_POINTS.view, value: view },
       ...(onWay ? [{ part: "way" as const, points: 25, max: CAMERA_POINTS.way, value: direction }] : []),
       ...(d.kind === "junction" || d.kind === "anpr" ? [{ part: "kind" as const, points: 10, max: CAMERA_POINTS.kind, value: d.kind }] : []),
       { part: "checked", points: checked ? 10 : 0, max: CAMERA_POINTS.checked, value: checked ? "recent" : "old" },
     ];
-    return [{ id, name: d.name, distanceM: Math.round(m), where, working: d.working, points: reasons.reduce((n, r) => n + r.points, 0), reasons, kind: d.kind ?? null, owner: d.owner ?? null, checkedAt: recordTime }];
+    return [{ id, name: d.name, distanceM: m, where, working: d.working, points: reasons.reduce((n, r) => n + r.points, 0), reasons, kind: d.kind ?? null, owner: d.owner ?? null, checkedAt: recordTime }];
   });
   // faulty ones last, whatever their points (AC-09-2)
   found.sort((x, y) => Number(y.working) - Number(x.working) || y.points - x.points || x.distanceM - y.distanceM || (x.id < y.id ? -1 : 1));
+  const faulty = found.filter((c) => !c.working); // listed after the others, never cut off by them
   const within = (r: number) => found.filter((c) => c.distanceM <= r);
   return {
-    state: "OK", accuracyM: accuracy, direction, footage, source: { status: a.status, rejected: a.rejected, retrievedAt: a.retrievedAt },
+    state: "OK", about: none.about, accuracyM: accuracy, direction, footage, source: { status: a.status, rejected: a.rejected, retrievedAt: a.retrievedAt },
     rings: CAMERA_RINGS_M.map((radiusM) => (rows && accuracy < radiusM ? { radiusM, cameras: within(radiusM).length, working: within(radiusM).filter((c) => c.working).length } : { radiusM, cameras: null, working: null })),
-    cameras: found.slice(0, LISTED), total: found.length,
+    cameras: [...found.filter((c) => c.working).slice(0, LISTED), ...faulty.slice(0, FAULTY_LISTED)], total: found.length,
   };
 }

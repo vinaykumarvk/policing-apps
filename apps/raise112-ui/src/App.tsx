@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
-import { CameraLeads, leadsKey, SuspectLeads } from "./Leads";
+import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
 import { ScoreRules } from "./ScoreRules";
@@ -280,8 +280,8 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
-      {view?.can?.leads && <SuspectLeads id={id} online={online} now={leadsKey(view)} />}
-      {view?.can?.cameras && <CameraLeads id={id} online={online} now={leadsKey(view)} />}
+      {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={() => void open()} />}
+      {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={() => void open()} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>
   );

@@ -57,7 +57,7 @@ const DATA_SCHEMAS: Record<SourceId, object> = {
   offenders: obj(["personRef", "name", "categories", "custody"], {
     ...point, personRef: text, name: text, categories: texts, mo: texts, vehicleTypes: texts, weapons: texts,
     custody: { enum: ["free", "bail", "custody", "unknown"] }, releasedOn: { type: "string", format: "date" }, warrants: { type: "integer", minimum: 0 },
-    cases: { type: "array", maxItems: 30, items: obj(["category", "count"], { category: text, count: { type: "integer", minimum: 0 } }) },
+    cases: { type: "array", maxItems: 200, items: obj(["category", "count"], { category: text, count: { type: "integer", minimum: 0 } }) },
   }),
   cameras: obj([...PLACE, "name", "working"], { ...point, name: text, working: { type: "boolean" }, facingDeg: { type: "number", minimum: 0, maximum: 360 }, viewM: { type: "number", minimum: 0 }, kind: { enum: ["ordinary", "junction", "anpr"] }, owner: { enum: ["government", "community", "private"] } }),
   vehicles: obj(["registration"], { ...point, registration: text, type: text, colour: text, seenAt: time, linkedToCrime: { type: "boolean" } }),
@@ -180,7 +180,8 @@ export async function askSource<K extends SourceId>(cfg: SourceConfig, source: K
   if (status !== "ok") return answer(status);
   if (body.source !== source || !Array.isArray(body.records)) return answer("malformed");
   const latest = now().getTime() + FUTURE_MS;
-  const good = body.records.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
+  const read = body.records.map((r) => withoutNulls(clean(r)));
+  const good = read.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
   const rejected = body.records.length - good.length;
   return answer(good.length === 0 && rejected > 0 ? "malformed" : "ok", good, rejected);
 }
@@ -253,6 +254,10 @@ const clean = (v: unknown): unknown =>
     : Array.isArray(v) ? v.map(clean)
     : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]))
     : v;
+
+/** Sources send null for "nothing here"; the contract knows only absent fields. */
+const withoutNulls = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withoutNulls) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) : v;
 
 /** An emergency call is not lost over a bad detail: long text is cut, and an unreadable optional field is left out. */
 function readCall(raw: unknown): CallItem | null {

@@ -85,6 +85,8 @@ export interface Incident {
 export interface IncidentView extends Incident {
   withheld: string[];
   can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean };
+  /** marks of what a search for leads and cameras rests on now */
+  about?: { leads: string; cameras: string };
 }
 
 /** status 0: no answer from the network */
@@ -155,7 +157,8 @@ export interface Lead {
   confidence: number;
 }
 export interface Leads {
-  state: "OK" | "NO_PLACE" | "TOO_LITTLE";
+  about: string;
+  state: "OK" | "NO_PLACE" | "ROUGH" | "TOO_LITTLE";
   basis: Record<"category" | "method" | "vehicle" | "weapon", string | null>;
   askedM: number;
   source: Asked | null;
@@ -176,6 +179,7 @@ export interface Camera {
   checkedAt: string;
 }
 export interface Cameras {
+  about: string;
   state: "OK" | "NO_PLACE" | "ROUGH";
   accuracyM: number | null;
   direction: string | null;
@@ -254,6 +258,8 @@ export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
   if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";
+  if (e instanceof ApiError && e.code === "PURPOSE_INVALID") return "error.purpose";
+  if (e instanceof ApiError && e.status === 403) return "error.forbidden";
   if (e instanceof ApiError && e.status === 429) return "error.too_many";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";

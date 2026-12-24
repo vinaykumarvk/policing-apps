@@ -55,13 +55,26 @@ export interface Answer {
 export type Answers = Partial<Record<Asked, Answer>>;
 
 /** Facts that still stand, by name. */
-export const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value]));
+export const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value.trim().toLowerCase()]));
+
+const NO_HELMET = /\b(no|not|without|never|removed|took off)\b[^,.;]*helmet|n't\b[^,.;]*helmet|helmetless|helmet[^,.;]*\b(off|removed|not|in (his|her|their|the) hands?)\b/;
+const wearsHelmet = (text: string) => /helmet/.test(text) && !NO_HELMET.test(text);
+/** Sources write "Motor Cycle", "two-wheeler" and "bike" for the same thing. */
+export function vehicleKind(v: string): string {
+  const x = v.trim().toLowerCase().replace(/[\s-]+/g, "");
+  return /^(motorcycle|motorbike|bike|twowheeler|2wheeler)$/.test(x) ? "motorcycle" : /^(auto|autorickshaw)$/.test(x) ? "auto" : x;
+}
+/** A record's method in the wording used here; one we do not know stays as it is. */
+export function methodKind(m: string): string {
+  const x = m.trim().toLowerCase();
+  return /^(two|2)\b.*\b(motor[\s-]?(cycle|bike)|bike|two[\s-]?wheeler)$/.test(x) ? METHODS[0] : wearsHelmet(x) ? METHODS[1] : x;
+}
 
 /** The methods this call shows, in the wording the sources use. Only what the facts say; otherwise not known. */
 export function methods(f: Map<FactName, string>): string[] {
   return [
-    ...(f.get("offender_count") === "2" && f.get("vehicle_type") === "motorcycle" ? ["two on a motorcycle"] : []),
-    ...(/helmet/.test(f.get("offender_description") ?? "") ? ["helmet kept on"] : []),
+    ...(f.get("offender_count") === "2" && vehicleKind(f.get("vehicle_type") ?? "") === "motorcycle" ? ["two on a motorcycle"] : []),
+    ...(wearsHelmet(f.get("offender_description") ?? "") ? ["helmet kept on"] : []),
   ];
 }
 export const pointOf = (s: Subject) => (s.place?.latitude !== undefined && s.place.longitude !== undefined && inState({ latitude: s.place.latitude, longitude: s.place.longitude }) ? { latitude: s.place.latitude, longitude: s.place.longitude } : null);
@@ -98,7 +111,7 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
   });
   const since = s.receivedAt - SIMILAR_DAYS * DAY;
   const near = (d: { latitude?: number; longitude?: number }) => !!at && d.latitude !== undefined && d.longitude !== undefined && metresBetween(at, { latitude: d.latitude, longitude: d.longitude }) <= NEAR_M;
-  const uses = (mo: string[] | undefined, method: string) => !!mo?.some((m) => m.trim().toLowerCase() === method);
+  const uses = (mo: string[] | undefined, method: string) => !!mo?.some((m) => methodKind(m) === method);
   const each = (keys: readonly string[], count: (key: string) => number): ByMethod => Object.fromEntries(keys.map((k) => [k, count(k)]));
   const partial = (a: SourceAnswer) => a.rejected > 0 || a.records.some((r) => "category" in r.data && !isKnownCategory(r.data.category));
 

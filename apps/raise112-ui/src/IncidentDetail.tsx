@@ -14,7 +14,7 @@ export function useCategoryLabel(): (c?: string) => string {
 /** Facts come as English words ("black motorcycle 4587"); known ones are shown in the officer's language. */
 export function useWords(): (v: string) => string {
   const { t, i18n } = useTranslation();
-  return (v) => v.split(" ").map((w) => (i18n.exists(`value.${w}`) ? t(`value.${w}`) : w)).join(" ");
+  return (v) => v.replace(/[^\s,]+/g, (w) => (i18n.exists(`value.${w}`) ? t(`value.${w}`) : w));
 }
 
 export function placeText(p: IncidentData["place"], accuracy: (m: number) => string): string | null {
