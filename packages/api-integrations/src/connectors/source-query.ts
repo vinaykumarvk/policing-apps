@@ -61,7 +61,7 @@ const DATA_SCHEMAS: Record<SourceId, object> = {
   units: obj([...PLACE, "callSign", "type", "status"], { ...point, callSign: text, type: text, status: { enum: ["free", "busy"] }, capabilities: texts }),
 };
 
-const ajv = addFormats(new Ajv2020({ strict: true, strictRequired: false, strictTypes: false, removeAdditional: true }) as never) as unknown as Ajv2020;
+const ajv = addFormats(new Ajv2020({ strict: true, strictRequired: false, strictTypes: false, removeAdditional: true, useDefaults: true }) as never) as unknown as Ajv2020;
 const validators = Object.fromEntries(
   SOURCE_IDS.map((id) => [id, ajv.compile(obj(["id", "recordTime", "confidence", "data"], { id: text, recordTime: time, confidence: { type: "number", minimum: 0, maximum: 1 }, data: DATA_SCHEMAS[id] }))]),
 ) as Record<SourceId, ReturnType<typeof ajv.compile>>;
@@ -92,16 +92,34 @@ export interface SourceConfig {
   baseUrl: string;
   key: string;
   mode: ConnectorMode;
-  /** per source; default 3000 */
-  timeoutMs?: Partial<Record<SourceId, number>>;
+  /** default 3000 */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => Date;
 }
+/** Each source has its own address and key, so one real system can stand beside simulated ones and never sees their key. */
+export type SourceConfigs = Partial<Record<SourceId, SourceConfig>>;
 
 export const SOURCE_TIMEOUT_MS = 3000;
 export const SOURCE_MAX_BYTES = 2 * 1024 * 1024;
 /** A record time this far ahead of our clock is an error, not clock drift. */
 const FUTURE_MS = 5 * 60 * 1000;
+
+/** Call at start-up. Plain http is only for this machine and for services inside the cluster. */
+export function checkSourceConfig(name: string, c: SourceConfig): SourceConfig {
+  let url: URL;
+  try {
+    url = new URL(c.baseUrl);
+  } catch {
+    throw new Error(`FATAL: ${name}: the address is not a URL`);
+  }
+  const inside = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.hostname.endsWith(".svc.cluster.local");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && inside)) throw new Error(`FATAL: ${name}: the address must use https`);
+  if (url.username || url.password || url.search || url.hash) throw new Error(`FATAL: ${name}: the address must not carry a login, query or fragment`);
+  if (!c.key) throw new Error(`FATAL: ${name}: the key is missing`);
+  if (c.timeoutMs !== undefined && !(Number.isInteger(c.timeoutMs) && c.timeoutMs > 0 && c.timeoutMs <= 60_000)) throw new Error(`FATAL: ${name}: the time limit must be 1 to 60000 ms`);
+  return { ...c, baseUrl: c.baseUrl.replace(/\/+$/, "") };
+}
 
 async function readCapped(res: Response): Promise<string | null> {
   const reader = res.body?.getReader();
@@ -119,56 +137,141 @@ async function readCapped(res: Response): Promise<string | null> {
   }
 }
 
+/** One request: a status and the parsed body. Never throws. */
+async function exchange(cfg: SourceConfig, path: string, body?: object): Promise<{ status: SourceStatus; body: Record<string, unknown> }> {
+  const failed = (status: SourceStatus) => ({ status, body: {} });
+  let signal: AbortSignal | undefined;
+  let raw: string | null;
+  try {
+    signal = AbortSignal.timeout(cfg.timeoutMs ?? SOURCE_TIMEOUT_MS);
+    const res = await (cfg.fetchImpl ?? fetch)(`${cfg.baseUrl}${path}`, {
+      headers: { accept: "application/json", authorization: `Bearer ${cfg.key}`, ...(body ? { "content-type": "application/json" } : {}) },
+      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      redirect: "error",
+      signal,
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return failed(res.status >= 500 || res.status === 429 ? "unavailable" : "refused");
+    }
+    raw = await readCapped(res);
+  } catch {
+    return failed(signal?.aborted ? "timeout" : "unavailable");
+  }
+  try {
+    const json: unknown = JSON.parse(raw ?? "");
+    return json && typeof json === "object" ? { status: "ok", body: json as Record<string, unknown> } : failed("malformed");
+  } catch {
+    return failed("malformed");
+  }
+}
+
 export async function askSource<K extends SourceId>(cfg: SourceConfig, source: K, query: SourceQuery): Promise<SourceAnswer<K>> {
   const now = cfg.now ?? (() => new Date());
   const started = performance.now();
   const answer = (status: SourceStatus, records: SourceRecord<K>[] = [], rejected = 0): SourceAnswer<K> => ({
     source, mode: cfg.mode, status, records, rejected, retrievedAt: now().toISOString(), tookMs: Math.round(performance.now() - started),
   });
-  const signal = AbortSignal.timeout(cfg.timeoutMs?.[source] ?? SOURCE_TIMEOUT_MS);
-  let raw: string | null;
-  try {
-    // POST: places and vehicle numbers stay out of addresses, which logs and traces record
-    const res = await (cfg.fetchImpl ?? fetch)(`${cfg.baseUrl}/sources/${source}/query`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${cfg.key}` },
-      body: JSON.stringify(query),
-      redirect: "error",
-      signal,
-    });
-    if (!res.ok) {
-      await res.body?.cancel().catch(() => undefined);
-      return answer(res.status >= 500 || res.status === 429 ? "unavailable" : "refused");
-    }
-    raw = await readCapped(res);
-  } catch {
-    return answer(signal.aborted ? "timeout" : "unavailable");
-  }
-  let body: { source?: unknown; records?: unknown };
-  try {
-    body = JSON.parse(raw ?? "");
-  } catch {
-    return answer("malformed");
-  }
-  if (!body || body.source !== source || !Array.isArray(body.records)) return answer("malformed");
+  // POST: places and vehicle numbers stay out of addresses, which logs and traces record
+  const { status, body } = await exchange(cfg, `/sources/${source}/query`, query);
+  if (status !== "ok") return answer(status);
+  if (body.source !== source || !Array.isArray(body.records)) return answer("malformed");
   const latest = now().getTime() + FUTURE_MS;
   const good = body.records.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
   const rejected = body.records.length - good.length;
   return answer(good.length === 0 && rejected > 0 ? "malformed" : "ok", good, rejected);
 }
 
-/** Asks all at once. `onAnswer` runs as each one lands, so a screen or score need not wait for the slowest. */
+/**
+ * Asks all at once. `onAnswer` runs as each one lands, so a screen or score need not wait for the slowest. A failing or
+ * hanging `onAnswer` goes to `onError` and changes nothing for the other sources or for the answers returned here.
+ */
 export async function askSources(
-  cfg: SourceConfig,
+  cfgs: SourceConfigs,
   sources: readonly SourceId[],
   query: SourceQuery,
   onAnswer?: (a: SourceAnswer) => void | Promise<void>,
+  onError?: (source: SourceId, e: unknown) => void,
 ): Promise<SourceAnswer[]> {
   return Promise.all(
     sources.map(async (s) => {
-      const a = await askSource(cfg, s, query);
-      await onAnswer?.(a);
+      const cfg = cfgs[s];
+      const a: SourceAnswer = cfg
+        ? await askSource(cfg, s, query)
+        : { source: s, mode: "simulator", status: "unavailable", records: [], rejected: 0, retrievedAt: new Date().toISOString(), tookMs: 0 };
+      void (async () => onAnswer?.(a))().catch((e: unknown) => onError?.(s, e));
       return a;
     }),
   );
+}
+
+// ── The 112 call feed ────────────────────────────────────────────────────────
+// RAISE-112 reads it and never writes to 112 (NFR-1). Every item is the whole call as 112 knows it at that version.
+
+export interface CallItem {
+  seq: number;
+  ref: string;
+  version: number;
+  receivedAt: string;
+  channel: string;
+  language: string;
+  text: string;
+  callerPhone?: string;
+  /** the category 112 itself gave, if any */
+  category?: string;
+  notes?: string;
+  /** the police station 112 sent the call to */
+  stationPath?: string;
+  place?: { text: string; latitude?: number; longitude?: number; accuracyM?: number };
+}
+export interface CallPage {
+  status: SourceStatus;
+  /** changes when the feed starts again from 1 */
+  epoch: string;
+  items: CallItem[];
+  nextAfter: number;
+  /** calls that could not be read at all */
+  rejected: { seq: number | null; ref: string | null }[];
+}
+
+const count = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+const validCall = ajv.compile(
+  obj(["seq", "ref", "version", "receivedAt", "text"], {
+    seq: count, ref: text, version: count, receivedAt: time, channel: { ...text, default: "voice" }, language: { ...text, default: "en" }, text: { type: "string", minLength: 1, maxLength: 4000 },
+    callerPhone: { type: "string", minLength: 3, maxLength: 20 }, category: text, notes: { type: "string", minLength: 1, maxLength: 2000 },
+    stationPath: { type: "string", maxLength: 200, pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)*$" },
+    place: obj(["text"], { text, ...point, accuracyM: { type: "number", minimum: 0 } }),
+  }),
+);
+
+/** Characters a database cannot store: NUL and halves of a pair. */
+const clean = (v: unknown): unknown =>
+  typeof v === "string" ? v.replace(/\u0000/g, "").replace(/[\ud800-\udfff]/gu, "\ufffd")
+    : Array.isArray(v) ? v.map(clean)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]))
+    : v;
+
+/** An emergency call is not lost over a bad detail: long text is cut, and an unreadable optional field is left out. */
+function readCall(raw: unknown): CallItem | null {
+  const c = clean(raw) as Record<string, unknown> | null;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  for (const [k, max] of [["text", 4000], ["notes", 2000]] as const) if (typeof c[k] === "string") c[k] = [...(c[k] as string)].slice(0, max).join("");
+  for (let i = 0; i < 12; i++) {
+    if (validCall(c)) return Date.parse(c.receivedAt as string) >= Date.UTC(2000, 0, 1) ? (c as unknown as CallItem) : null;
+    const field = validCall.errors?.[0]?.instancePath.split("/")[1];
+    if (!field || ["seq", "ref", "version", "receivedAt", "text"].includes(field)) return null;
+    delete c[field];
+  }
+  return null;
+}
+
+export async function readCallFeed(cfg: SourceConfig, after: number, limit = 50): Promise<CallPage> {
+  const { status, body } = await exchange(cfg, `/feeds/112?after=${after}&limit=${limit}`);
+  const none = { epoch: "", items: [], nextAfter: after, rejected: [] };
+  if (status !== "ok") return { status, ...none };
+  const { epoch, items, nextAfter } = body;
+  if (typeof epoch !== "string" || !epoch || !Array.isArray(items) || !Number.isSafeInteger(nextAfter) || (nextAfter as number) < 0) return { status: "malformed", ...none };
+  const read = items.map(readCall);
+  const id = (i: { seq?: unknown; ref?: unknown } | null) => ({ seq: Number.isSafeInteger(i?.seq) ? (i!.seq as number) : null, ref: typeof i?.ref === "string" ? (clean(i.ref) as string).slice(0, 200) : null });
+  return { status, epoch, items: read.filter((i) => i !== null), nextAfter: nextAfter as number, rejected: items.filter((_, n) => read[n] === null).map(id) };
 }

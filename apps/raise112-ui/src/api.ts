@@ -12,6 +12,14 @@ export interface Session {
   scope: string[];
 }
 
+export interface Fact {
+  name: string;
+  value: string;
+  quote: string | null;
+  origin: string;
+  status: "STATED" | "CONFIRMED" | "REMOVED";
+}
+
 export interface IncidentData {
   category?: string;
   callerPhone?: string;
@@ -21,7 +29,16 @@ export interface IncidentData {
   description?: string;
   vehicle?: string;
   weapon?: string;
-  safetyWarning?: string;
+  safetyWarning?: string[];
+  classification?: {
+    category: string;
+    origin: string;
+    confidence: number | null;
+    second: { category: string; confidence: number } | null;
+    suggested: { category: string; confidence: number | null } | null;
+  };
+  facts?: Fact[];
+  timeline?: { at: string; kind: string; role: string | null; body: Record<string, unknown> }[];
   suspectLeads?: unknown[];
 }
 
@@ -31,12 +48,14 @@ export interface Incident {
   receivedAt: string;
   updatedAt: string;
   isDemo: boolean;
+  aiState?: string;
   data: IncidentData;
 }
 
 export interface IncidentView extends Incident {
   withheld: string[];
   purposeNeededFor: string[];
+  can?: { correct: boolean; note: boolean };
 }
 
 /** status 0: no answer from the network */
@@ -73,3 +92,8 @@ export const fetchSession = () => request<Session>("/v1/auth/me");
 export const fetchIncidents = async () => (await request<{ incidents: Incident[] }>("/v1/incidents")).incidents;
 export const openIncident = (id: string, purpose?: string) =>
   request<IncidentView>(`/v1/incidents/${encodeURIComponent(id)}/view`, purpose ? { purpose } : {});
+export const setCategory = (id: string, category: string) => request(`/v1/incidents/${encodeURIComponent(id)}/category`, { category });
+export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
+  request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
+export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
+export const fetchAiState = async (id: string) => (await request<{ aiState: string }>(`/v1/incidents/${encodeURIComponent(id)}/ai-state`)).aiState;

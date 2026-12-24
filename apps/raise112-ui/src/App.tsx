@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, fetchIncidents, fetchSession, openIncident, signOut, type Incident, type IncidentView, type Session } from "./api";
+import { addNote, ApiError, fetchAiState, fetchIncidents, fetchSession, openIncident, setCategory, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage } from "./i18n";
+import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
 
 export function errorKey(e: unknown): string {
@@ -73,7 +74,7 @@ function IncidentList({ online }: { online: boolean }) {
               <strong>{category(i.data.category)}</strong>
               <span>{placeText(i.data.place, (metres) => t("field.accuracy", { metres })) ?? t("field.not_known")}</span>
               <span className="r-muted">{time(new Date(i.receivedAt))}</span>
-              {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i.data.weapon}</span>}
+              {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i18n.exists(`value.${i.data.weapon}`) ? t(`value.${i.data.weapon}`) : i.data.weapon}</span>}
             </a>
           </li>
         ))}
@@ -82,16 +83,18 @@ function IncidentList({ online }: { online: boolean }) {
   );
 }
 
-function IncidentPage({ id }: { id: string }) {
+function IncidentPage({ id, online }: { id: string; online: boolean }) {
   const { t } = useTranslation();
   const [view, setView] = useState<IncidentView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const opened = useRef<string | null>(null);
-  const open = useCallback(async (purpose?: string) => {
+  const purpose = useRef<string | undefined>(undefined); // kept, so that a refresh does not hide what was opened with a reason
+  const open = useCallback(async (why?: string) => {
+    purpose.current = why;
     setBusy(true);
     try {
-      setView(await openIncident(id, purpose));
+      setView(await openIncident(id, why));
       setError(null);
     } catch (e) {
       setError(errorKey(e));
@@ -99,6 +102,33 @@ function IncidentPage({ id }: { id: string }) {
       setBusy(false);
     }
   }, [id]);
+  // while the AI reads the call, ask only for its state; open the incident again once it has finished
+  const waiting = online && (view?.aiState === "PENDING" || view?.aiState === "RUNNING");
+  useEffect(() => {
+    if (!waiting) return;
+    let left = 30;
+    const timer = setInterval(() => {
+      if (--left < 0) return clearInterval(timer);
+      fetchAiState(id).then((s) => {
+        if (s === "PENDING" || s === "RUNNING") return;
+        clearInterval(timer);
+        void open(purpose.current);
+      }, () => undefined);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [waiting, id, open]);
+  const change = async (c: Change) => {
+    setBusy(true);
+    try {
+      await (c.kind === "category" ? setCategory(id, c.category) : c.kind === "fact" ? setFact(id, c.name, c.action, c.value) : addNote(id, c.text));
+    } catch (e) {
+      setError(errorKey(e)); // what was typed stays on screen
+      setBusy(false);
+      return false;
+    }
+    await open(purpose.current);
+    return true;
+  };
   useEffect(() => {
     if (opened.current === id) return; // every opening is recorded, so never ask twice for one
     opened.current = id;
@@ -106,11 +136,14 @@ function IncidentPage({ id }: { id: string }) {
   }, [id, open]);
   return (
     <>
-      <a className="r-btn" href="#/">{t("incidents.back")}</a>
+      <div className="r-bar">
+        <a className="r-btn" href="#/">{t("incidents.back")}</a>
+        <button type="button" className="r-btn" onClick={() => void open(purpose.current)} disabled={busy || !online}>{t("incidents.refresh")}</button>
+      </div>
       <p className="r-muted">{t("incidents.view_logged")}</p>
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
-      {view && <IncidentDetail incident={view} busy={busy} onPurpose={(p) => void open(p)} />}
+      {view && <IncidentDetail incident={view} busy={busy || !online} onPurpose={(p) => void open(p)} onChange={change} />}
     </>
   );
 }
@@ -157,7 +190,7 @@ export default function App() {
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin ? <p className="r-card">{t("incidents.admin_only")}</p>
-          : incident ? <IncidentPage key={incident} id={incident} />
+          : incident ? <IncidentPage key={incident} id={incident} online={online} />
           : <IncidentList online={online} />}
       </main>
     </>

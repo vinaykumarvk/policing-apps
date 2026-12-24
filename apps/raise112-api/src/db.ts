@@ -28,11 +28,42 @@ export function plaintextInProduction(url: string, env: NodeJS.ProcessEnv = proc
   return env.NODE_ENV === "production" && env.DATABASE_SSL === "false" && !url.includes("/cloudsql/");
 }
 
-/** PG_POOL_MAX (default 10), DB_STATEMENT_TIMEOUT_MS (default 30 s). */
+/**
+ * A connection held for several steps. The pool listens for faults only on resting connections, so without a listener here
+ * a database restart would end the whole server. A broken connection is thrown away.
+ */
+export async function withClient<T>(pool: pg.Pool, f: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect();
+  let broken: Error | undefined;
+  const onError = (e: Error) => void (broken = e);
+  c.on("error", onError);
+  try {
+    return await f(c);
+  } finally {
+    c.release(broken);
+    c.off("error", onError);
+  }
+}
+
+export async function inTransaction<T>(pool: pg.Pool, f: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  return withClient(pool, async (c) => {
+    try {
+      await c.query("BEGIN");
+      const out = await f(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => undefined);
+      throw e;
+    }
+  });
+}
+
+/** PG_POOL_MAX (default 10, at least 3: the feed reader holds one while it saves with another), DB_STATEMENT_TIMEOUT_MS (default 30 s). */
 export function createRaisePool(url: string, env: NodeJS.ProcessEnv = process.env): pg.Pool {
   return new pg.Pool({
     connectionString: url,
-    max: Number.parseInt(env.PG_POOL_MAX || "10", 10) || 10,
+    max: Math.max(3, Number.parseInt(env.PG_POOL_MAX || "10", 10) || 10),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
     statement_timeout: Number(env.DB_STATEMENT_TIMEOUT_MS) || 30000,

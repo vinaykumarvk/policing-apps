@@ -1,0 +1,154 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { IncidentView } from "./api";
+
+export type Change =
+  | { kind: "category"; category: string }
+  | { kind: "fact"; name: string; action: "confirm" | "remove"; value?: string }
+  | { kind: "note"; text: string };
+interface Props {
+  incident: IncidentView;
+  busy: boolean;
+  /** false when it was not saved */
+  onChange: (c: Change) => Promise<boolean>;
+}
+
+const CATEGORIES = ["suspicious_person", "suspicious_vehicle", "eve_teasing", "stalking", "sexual_harassment", "chain_snatching", "bodily_offence", "robbery", "dacoity", "murder", "other"];
+/** The safety facts come first: they decide the colour. */
+const YES_FACTS = ["attack_in_progress", "weapon_used", "serious_injury", "person_held", "child_in_danger", "weapon_seen", "being_followed_now", "offender_threatening", "offender_fled_recently", "offender_nearby", "victim_alone", "victim_vulnerable"];
+const VALUE_FACTS = ["weapon_type", "offender_count", "offender_description", "vehicle_type", "vehicle_colour", "vehicle_number", "direction", "landmark"];
+const FACTS = [...YES_FACTS, ...VALUE_FACTS];
+
+/** Pick one of a list and save it. `needsValue` lists the choices that also need a word or two. */
+function PickAndSave({ id, label, options, needsValue = [], busy, onSave }: { id: string; label: string; options: [string, string][]; needsValue?: string[]; busy: boolean; onSave: (picked: string, value?: string) => Promise<boolean> }) {
+  const { t } = useTranslation();
+  const [picked, setPicked] = useState("");
+  const [value, setValue] = useState("");
+  const asks = needsValue.includes(picked);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!picked || !(await onSave(picked, asks ? value.trim() : undefined))) return;
+    setPicked("");
+    setValue("");
+  };
+  return (
+    <form className="r-form" onSubmit={(e) => void submit(e)}>
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={picked} onChange={(e) => setPicked(e.target.value)}>
+        <option value="">{t("understanding.choose")}</option>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+      {asks && (
+        <>
+          <label htmlFor={`${id}-value`}>{t("understanding.fact_value")}</label>
+          <input id={`${id}-value`} maxLength={100} value={value} onChange={(e) => setValue(e.target.value)} />
+        </>
+      )}
+      <button type="submit" className="r-btn r-btn--primary" disabled={busy || !picked || (asks && !value.trim())}>{t("understanding.save")}</button>
+    </form>
+  );
+}
+
+/** What the system understood, where each part comes from, and the call taker's corrections. */
+export function Understanding({ incident, busy, onChange }: Props) {
+  const { t, i18n } = useTranslation();
+  const { data, withheld, aiState } = incident;
+  if (withheld.includes("classification")) return null;
+  const can = !!incident.can?.correct;
+  const c = data.classification;
+  const sure = (n: number | null) => (n === null ? "" : ` (${t("field.confidence", { n })})`);
+  const factValue = (v: string) => (i18n.exists(`value.${v}`) ? t(`value.${v}`) : v);
+  const facts = [...(data.facts ?? [])].sort((a, b) => FACTS.indexOf(a.name) - FACTS.indexOf(b.name));
+  return (
+    <section className="r-form">
+      <h3>{t("understanding.title")}</h3>
+      {(aiState === "PENDING" || aiState === "RUNNING") && <p className="r-muted" role="status">{t("ai.waiting")}</p>}
+      {aiState === "FAILED" && <p className="r-warning" role="status">{t("ai.failed")}</p>}
+      {c && (
+        <>
+          <p><strong>{t(`category.${c.category}`)}</strong>{sure(c.confidence)}</p>
+          <p className="r-muted">{t(`origin.${c.origin}`)}</p>
+          {c.second && <p>{t("understanding.second")}: {t(`category.${c.second.category}`)}{sure(c.second.confidence)}</p>}
+          {c.suggested && <p className="r-muted">{t("understanding.suggested")}: {t(`category.${c.suggested.category}`)}{sure(c.suggested.confidence)}</p>}
+        </>
+      )}
+      {can && (
+        <PickAndSave id="category" label={t("understanding.set_category")} busy={busy} onSave={(category) => onChange({ kind: "category", category })}
+          options={CATEGORIES.filter((x) => x !== c?.category || c.origin !== "CALL_TAKER").map((x) => [x, t(`category.${x}`)])} />
+      )}
+      <h3>{t("understanding.facts")}</h3>
+      {facts.length === 0 && <p className="r-muted">{t("field.not_known")}</p>}
+      <ul className="r-lines">
+        {facts.map((f) => {
+          const name = t(`fact.${f.name}`);
+          return (
+            <li key={f.name}>
+              <span className={f.status === "REMOVED" ? "r-removed" : undefined}>
+                <strong>{name}</strong>{f.value !== "yes" && `: ${factValue(f.value)}`}
+              </span>
+              {f.quote && f.status !== "REMOVED" && <blockquote className="r-quote">{f.quote}</blockquote>}
+              {f.status !== "STATED" && <span className="r-muted">{t(f.status === "CONFIRMED" ? "fact.confirmed" : "fact.removed")}</span>}
+              {can && (
+                <span className="r-actions">
+                  {f.status !== "CONFIRMED" && (
+                    <button type="button" className="r-btn" disabled={busy} aria-label={`${t("fact.confirm")}: ${name}`} onClick={() => void onChange({ kind: "fact", name: f.name, action: "confirm" })}>{t("fact.confirm")}</button>
+                  )}
+                  {f.status !== "REMOVED" && (
+                    <button type="button" className="r-btn" disabled={busy} aria-label={`${t("fact.remove")}: ${name}`} onClick={() => void onChange({ kind: "fact", name: f.name, action: "remove" })}>{t("fact.remove")}</button>
+                  )}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {can && (
+        <PickAndSave id="fact" label={t("understanding.add_fact")} busy={busy} needsValue={VALUE_FACTS}
+          onSave={(name, value) => onChange({ kind: "fact", name, action: "confirm", ...(value ? { value } : {}) })}
+          options={FACTS.filter((n) => VALUE_FACTS.includes(n) || !facts.some((f) => f.name === n)).map((n) => [n, t(`fact.${n}`)])} />
+      )}
+    </section>
+  );
+}
+
+export function Notes({ incident, busy, onChange }: Props) {
+  const { t, i18n } = useTranslation();
+  const [text, setText] = useState("");
+  const { timeline } = incident.data;
+  const known = (prefix: string, v: unknown) => (v ? t(`${prefix}.${String(v)}`) : t("field.not_known"));
+  const line = (kind: string, b: Record<string, unknown>) =>
+    kind === "NOTE" ? String(b.text)
+      : kind === "CALL" ? t("timeline.CALL", { version: b.version })
+      : kind === "CATEGORY" ? t("timeline.CATEGORY", { before: known("category", b.before), after: known("category", b.after) })
+      : t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (text.trim() && (await onChange({ kind: "note", text: text.trim() }))) setText("");
+  };
+  return (
+    <>
+      {timeline && (
+        <section className="r-form">
+          <h3>{t("timeline.title")}</h3>
+          <ul className="r-lines">
+            {timeline.map((x, i) => (
+              <li key={`${x.at}-${i}`}>
+                <span className="r-muted">
+                  {new Date(x.at).toLocaleTimeString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata", hour12: false })}{x.role && ` · ${t(`role.${x.role}`)}`}
+                </span>
+                <span>{line(x.kind, x.body)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {incident.can?.note && (
+        <form className="r-form" onSubmit={(e) => void submit(e)}>
+          <label htmlFor="note">{t("note.label")}</label>
+          <textarea id="note" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="r-btn r-btn--primary" disabled={busy || !text.trim()}>{t("note.add")}</button>
+        </form>
+      )}
+    </>
+  );
+}

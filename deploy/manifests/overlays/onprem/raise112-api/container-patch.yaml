@@ -51,3 +51,34 @@
   value:
     name: OTEL_SERVICE_NAME
     value: raise112-api
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_FEED_BASE_URL
+    value: http://raise112-simulator.policing.svc.cluster.local
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_INTAKE_AREA
+    value: ts.com_demo
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_MODEL
+    value: gemini-3.5-flash-lite
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_FEED_KEY
+    valueFrom:
+      secretKeyRef:
+        name: raise112-sim-key
+        key: value
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gemini-api-key
+        key: value

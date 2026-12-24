@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { IncidentData, IncidentView } from "./api";
+import { Notes, Understanding, type Change } from "./Understanding";
 
 const ORDER: readonly (keyof IncidentData)[] = ["place", "description", "vehicle", "weapon", "callerPhone", "callTakerNotes", "transcript"];
 
@@ -15,13 +16,15 @@ export function placeText(p: IncidentData["place"], accuracy: (m: number) => str
 }
 
 /** Shows only what the server sent. A field withheld from this role is not mentioned; a missing one says "not known". */
-export function IncidentDetail({ incident, busy, onPurpose }: { incident: IncidentView; busy: boolean; onPurpose: (purpose: string) => void }) {
+export function IncidentDetail({ incident, busy, onPurpose, onChange }: { incident: IncidentView; busy: boolean; onPurpose: (purpose: string) => void; onChange: (c: Change) => Promise<boolean> }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const [purpose, setPurpose] = useState("");
   const { data, withheld } = incident;
+  // facts come as English words ("black motorcycle 4587"); known ones are shown in the officer's language
+  const words = (v?: string) => v?.split(" ").map((w) => (i18n.exists(`value.${w}`) ? t(`value.${w}`) : w)).join(" ") ?? null;
   const text = (f: keyof IncidentData) =>
-    f === "place" ? placeText(data.place, (metres) => t("field.accuracy", { metres })) : ((data[f] as string | undefined) ?? null);
+    f === "place" ? placeText(data.place, (metres) => t("field.accuracy", { metres })) : (f === "vehicle" || f === "weapon" ? words(data[f]) : ((data[f] as string | undefined) ?? null));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (purpose.trim().length >= 5) onPurpose(purpose.trim());
@@ -29,9 +32,9 @@ export function IncidentDetail({ incident, busy, onPurpose }: { incident: Incide
   return (
     <article className="r-card r-detail">
       <h2>{category(data.category)}</h2>
-      {data.safetyWarning && (
+      {!!data.safetyWarning?.length && (
         <p className="r-warning" role="note">
-          <strong>{t("field.safetyWarning")}:</strong> {data.safetyWarning}
+          <strong>{t("field.safetyWarning")}:</strong> {data.safetyWarning.map((f) => t(`fact.${f}`)).join(", ")}
         </p>
       )}
       <dl className="r-facts">
@@ -46,6 +49,8 @@ export function IncidentDetail({ incident, busy, onPurpose }: { incident: Incide
           </div>
         ))}
       </dl>
+      <Understanding incident={incident} busy={busy} onChange={onChange} />
+      <Notes incident={incident} busy={busy} onChange={onChange} />
       {!withheld.includes("suspectLeads") && (
         <section>
           <h3>{t("field.suspectLeads")}</h3>

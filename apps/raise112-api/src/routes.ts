@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
-import { knownRoles, PURPOSE_FIELDS, viewFor } from "./access";
+import { CORRECT_ROLES, knownRoles, NOTE_ROLES, PURPOSE_FIELDS, viewFor, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
+import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
+import { CATEGORIES, FACTS, SAFETY_FACTS, type Category, type FactName } from "./understanding/vocabulary";
 
 /** RAISE-112 serves one police force. platform-api refuses other tenants a token; this is the second barrier. */
 export const RAISE_TENANT = "telangana-police";
@@ -15,8 +17,28 @@ function caller(request: FastifyRequest): Caller {
   return { userId: u?.userId ?? "", roles: knownRoles(u?.roles), scope: u?.scopePaths ?? [] };
 }
 
+const may = (i: VisibleIncident, roles: readonly RaiseRole[]) => i.via.some((r) => roles.includes(r));
 const deny = (reply: FastifyReply) => reply.code(403).send({ error: { code: "FORBIDDEN", message: "Your role cannot do this" } });
-const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, isDemo: i.isDemo });
+const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, isDemo: i.isDemo, aiState: i.aiState });
+const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
+const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
+
+/** The incident as 112 sent it, plus what was understood from it. A removed fact is no longer shown as true. */
+function withKnown(i: VisibleIncident, k: Known): IncidentData {
+  const now = new Map(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name as string, f.value]));
+  const join = (...names: FactName[]) => names.map((n) => now.get(n)).filter(Boolean).join(" ") || undefined;
+  const warnings = SAFETY_FACTS.filter((n) => now.has(n));
+  const extra: IncidentData = {
+    category: k.category?.category,
+    weapon: join("weapon_type"),
+    vehicle: join("vehicle_colour", "vehicle_type", "vehicle_number"),
+    description: join("offender_count", "offender_description"),
+    safetyWarning: warnings.length ? [...warnings] : undefined,
+    classification: k.category ?? undefined,
+    facts: k.facts.length ? k.facts : undefined,
+  };
+  return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
+}
 
 export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): void {
   app.addHook("preHandler", async (request, reply) => {
@@ -40,28 +62,35 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): vo
       const c = caller(request);
       const rows = await visibleIncidents(d.pool, c, { limit: request.query.limit });
       await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_LIST", entityType: "incident", outcome: "ALLOWED", detail: { count: rows.length } });
+      const known = await readKnown(d.pool, rows.map((i) => i.incidentId));
       return {
         incidents: rows.map((i) => {
-          const v = viewFor(i.via, i.data, null).data;
+          const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!), null).data;
           return { ...head(i), data: Object.fromEntries(LIST_FIELDS.filter((f) => f in v).map((f) => [f, v[f]])) };
         }),
       };
     },
   );
 
+  // For a screen waiting for the AI. It says nothing about the call, so it is not recorded as a view.
+  app.get<{ Params: { id: string } }>("/api/v1/incidents/:id/ai-state", { schema: { params: ID_PARAMS } }, async (request, reply) => {
+    const [i] = await visibleIncidents(d.pool, caller(request), { incidentId: request.params.id, limit: 1 });
+    return i ? { aiState: i.aiState } : reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
+  });
+
   // POST, so the purpose stays out of the address. The view is recorded first: if the record fails, nothing is shown.
   app.post<{ Params: { id: string }; Body: { purpose?: string } | null }>(
     "/api/v1/incidents/:id/view",
     {
       schema: {
-        params: { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } },
+        params: ID_PARAMS,
         body: { type: ["object", "null"], additionalProperties: false, properties: { purpose: { type: "string", maxLength: 300 } } },
       },
     },
     async (request, reply) => {
       const c = caller(request);
       const purpose = request.body?.purpose?.trim() ?? null;
-      if (purpose !== null && (purpose.length < 5 || /[\u0000-\u0008\u000e-\u001f\u007f]/.test(purpose))) {
+      if (purpose !== null && (purpose.length < 5 || CONTROL.test(purpose))) {
         return reply.code(400).send({ error: { code: "PURPOSE_INVALID", message: "Give a reason of at least 5 characters" } });
       }
       const [i] = await visibleIncidents(d.pool, c, { incidentId: request.params.id, limit: 1 });
@@ -70,13 +99,70 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool }): vo
         // the same answer for "missing" and "not yours"
         return reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
       }
-      const view = viewFor(i.via, i.data, purpose);
+      const [known, timeline] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId)]);
+      const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!), timeline };
+      const view = viewFor(i.via, data, purpose);
       await writeAudit(d.pool, {
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED", purpose,
         detail: { via: i.via, fields: Object.keys(view.data).sort() },
       });
-      const purposeNeeded = !purpose && viewFor(i.via, i.data, "check").withheld.length < view.withheld.length;
-      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [] };
+      const purposeNeeded = !purpose && viewFor(i.via, data, "check").withheld.length < view.withheld.length;
+      return { ...head(i), ...view, purposeNeededFor: purposeNeeded ? PURPOSE_FIELDS.filter((f) => view.withheld.includes(f)) : [], can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES) } };
+    },
+  );
+
+  /** The incident, when it is in the caller's work and their role there allows the change. Otherwise the refusal is sent. */
+  async function toChange(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply, action: string, roles: readonly RaiseRole[]): Promise<{ c: Caller; i: VisibleIncident } | null> {
+    const c = caller(request);
+    const [i] = await visibleIncidents(d.pool, c, { incidentId: request.params.id, limit: 1 });
+    if (i && may(i, roles)) return { c, i };
+    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action, entityType: "incident", entityId: request.params.id, outcome: "DENIED" });
+    if (i) deny(reply);
+    else reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
+    return null;
+  }
+
+  app.post<{ Params: { id: string }; Body: { category: Category } }>(
+    "/api/v1/incidents/:id/category",
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["category"], properties: { category: { enum: [...CATEGORIES] } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "CATEGORY_SET", CORRECT_ROLES);
+      if (!w) return reply;
+      await correctCategory(d.pool, w.c, w.i.incidentId, request.body.category);
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { name: FactName; action: "confirm" | "remove"; value?: string } }>(
+    "/api/v1/incidents/:id/facts",
+    {
+      schema: {
+        params: ID_PARAMS,
+        body: { type: "object", additionalProperties: false, required: ["name", "action"], properties: { name: { enum: [...FACTS] }, action: { enum: ["confirm", "remove"] }, value: { type: "string", maxLength: 100 } } },
+      },
+    },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "FACT_SET", CORRECT_ROLES);
+      if (!w) return reply;
+      const value = request.body.value?.trim() || undefined;
+      if (value && CONTROL.test(value)) return reply.code(400).send({ error: { code: "VALUE_INVALID", message: "Use ordinary text" } });
+      const r = await decideFact(d.pool, w.c, w.i.incidentId, request.body.name, request.body.action, value);
+      if (r === "NOT_STATED") return reply.code(409).send({ error: { code: r, message: "This fact is not on the incident" } });
+      if (r === "VALUE_NEEDED") return reply.code(400).send({ error: { code: r, message: "Say what the fact is" } });
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { text: string } }>(
+    "/api/v1/incidents/:id/notes",
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string", maxLength: 1000 } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "NOTE_ADD", NOTE_ROLES);
+      if (!w) return reply;
+      const text = request.body.text.trim();
+      if (!text || CONTROL.test(text)) return reply.code(400).send({ error: { code: "NOTE_INVALID", message: "Write the note as ordinary text" } });
+      await addNote(d.pool, w.c, w.i.via.find((r) => NOTE_ROLES.includes(r))!, w.i.incidentId, text);
+      return reply.code(201).send({ ok: true });
     },
   );
 

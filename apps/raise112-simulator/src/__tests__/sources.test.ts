@@ -3,13 +3,14 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { askSource, askSources, SOURCE_IDS, type SourceConfig, type SourceId, type SourceQuery } from "@puda/api-integrations";
+import { askSource, askSources, checkSourceConfig, readCallFeed, SOURCE_IDS, type SourceAnswer, type SourceConfig, type SourceConfigs, type SourceId, type SourceQuery } from "@puda/api-integrations";
 import { buildCity, metresBetween, SCENE } from "../data";
 import { buildSimulator, plateMatches } from "../server";
 
 const KEY = "k".repeat(40);
 let app: FastifyInstance;
 let cfg: SourceConfig;
+let all: SourceConfigs;
 const query = (o: Partial<SourceQuery> = {}): SourceQuery => ({ incidentId: "I-1", at: new Date().toISOString(), category: "chain_snatching", location: { ...SCENE, radiusM: 3000 }, ...o });
 const send = (method: "GET" | "POST" | "PUT", url: string, payload?: object, key = KEY) => app.inject({ method, url, headers: { authorization: `Bearer ${key}` }, ...(payload ? { payload } : {}) });
 const fault = (s: SourceId, f: string, delayMs = 5000) => send("PUT", `/faults/${s}`, { fault: f, delayMs });
@@ -17,7 +18,8 @@ const fault = (s: SourceId, f: string, delayMs = 5000) => send("PUT", `/faults/$
 beforeAll(async () => {
   app = buildSimulator({ key: KEY });
   await app.listen({ port: 0, host: "127.0.0.1" });
-  cfg = { baseUrl: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, key: KEY, mode: "simulator", timeoutMs: Object.fromEntries(SOURCE_IDS.map((s) => [s, 400])) };
+  cfg = { baseUrl: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, key: KEY, mode: "simulator", timeoutMs: 400 };
+  all = Object.fromEntries(SOURCE_IDS.map((s) => [s, cfg]));
 });
 afterAll(() => app.close());
 beforeEach(async () => {
@@ -56,10 +58,35 @@ describe("all sources together", () => {
     await fault("offenders", "down");
     await fault("cameras", "malformed");
     const landed: string[] = [];
-    const answers = await askSources(cfg, SOURCE_IDS, query(), (a) => void landed.push(a.source));
+    const answers = await askSources(all, SOURCE_IDS, query(), (a) => void landed.push(a.source));
     expect(Object.fromEntries(answers.map((a) => [a.source, a.status]))).toEqual({ calls112: "ok", cctns: "timeout", techdatum: "ok", offenders: "unavailable", cameras: "malformed", vehicles: "ok", units: "ok" });
     expect(landed.at(-1)).toBe("cctns");
     for (const a of answers.filter((x) => x.status === "ok")) expect(a.tookMs, a.source).toBeLessThan(300);
+  });
+
+  it("a failing or hanging onAnswer loses no answer and is reported (infra review 1)", async () => {
+    const failed: unknown[] = [];
+    const onAnswer = (a: SourceAnswer) => {
+      if (a.source === "units") throw new Error("database down");
+      if (a.source === "cctns") return new Promise<void>(() => undefined);
+    };
+    const answers = await askSources(all, SOURCE_IDS, query(), onAnswer, (s, e) => failed.push([s, (e as Error).message]));
+    expect(answers.map((a) => a.status)).toEqual(SOURCE_IDS.map(() => "ok"));
+    expect(failed).toEqual([["units", "database down"]]);
+  });
+
+  it("each source uses its own address and key; one without settings is 'unavailable'", async () => {
+    const seen: string[] = [];
+    const spy = (key: string): SourceConfig => ({ ...cfg, key, fetchImpl: async (u, i) => (seen.push(`${String(u).split("/").at(-2)} ${new Headers(i?.headers).get("authorization")}`), new Response("{}")) });
+    const answers = await askSources({ cctns: spy("a"), units: spy("b") }, ["cctns", "units", "cameras"], query());
+    expect(seen.sort()).toEqual(["cctns Bearer a", "units Bearer b"]);
+    expect(answers[2].status).toBe("unavailable");
+  });
+
+  it("bad settings stop at start-up; a bad time limit never throws while asking", async () => {
+    for (const bad of [{ baseUrl: "http://example.org" }, { baseUrl: "nope" }, { baseUrl: "https://u:p@example.org" }, { key: "" }, { timeoutMs: 0 }, { timeoutMs: NaN }]) expect(() => checkSourceConfig("cctns", { ...cfg, ...bad }), JSON.stringify(bad)).toThrow(/FATAL: cctns/);
+    expect(checkSourceConfig("x", { ...cfg, baseUrl: "https://example.org/a/" }).baseUrl).toBe("https://example.org/a");
+    expect((await askSource({ ...cfg, timeoutMs: NaN }, "cctns", query())).status).toBe("unavailable");
   });
 
   it("nobody listening is 'unavailable', not an exception", async () => {
@@ -133,5 +160,30 @@ describe("simulator", () => {
     const page = (await send("GET", `/feeds/112?after=${start.nextAfter}`)).json();
     expect(page.items.map((i: { ref: string; version: number }) => [i.ref, i.version])).toEqual([[c.ref, 1], [c.ref, 2]]);
     expect((await send("GET", `/feeds/112?after=${page.nextAfter}`)).json()).toMatchObject({ epoch: start.epoch, items: [] });
+  });
+
+  it("sending the same call version twice adds it once (infra review 4)", async () => {
+    const call = { ref: "TWICE-1", version: 1, text: "Demo call" };
+    const [a, b] = [(await send("POST", "/feeds/112", call)).json(), (await send("POST", "/feeds/112", call)).json()];
+    expect(b.seq).toBe(a.seq);
+  });
+
+  it("the feed reader drops a broken call, moves past it and reports a dead feed", async () => {
+    const start = await readCallFeed(cfg, 0, 100);
+    expect(start).toMatchObject({ status: "ok", rejected: [] });
+    const page = { epoch: "e", nextAfter: 2, items: [{ seq: 1, ref: "A", version: 1, text: "no time" }, { seq: 2, ref: "B", version: 1, receivedAt: "2026-12-24T10:00:00Z", text: "ok", caste: "x" }] };
+    const r = await readCallFeed({ ...cfg, fetchImpl: async () => new Response(JSON.stringify(page)) }, 0);
+    expect(r).toMatchObject({ rejected: [{ seq: 1, ref: "A" }], nextAfter: 2, items: [{ ref: "B", channel: "voice", language: "en" }] });
+    expect(r.items[0]).not.toHaveProperty("caste");
+    const at = "2026-12-24T10:00:00Z";
+    const odd = { epoch: "e", nextAfter: 5, items: [
+      { seq: 1, ref: "A", version: 1, receivedAt: at, text: "He has\u0000 a gun \ud800", callerPhone: "", notes: "n".repeat(2001), place: { text: "" } },
+      { seq: 2, ref: "B", version: 1, receivedAt: at, text: "x".repeat(4001) },
+      { seq: 3, ref: "C", version: 1e20, receivedAt: at, text: "x" }, { seq: 4, ref: "D", version: 1, receivedAt: "0000-01-01T00:00:00Z", text: "x" }, null] };
+    const o = await readCallFeed({ ...cfg, fetchImpl: async () => new Response(JSON.stringify(odd)) }, 0);
+    expect(o.items.map((i) => [i.ref, i.text.length])).toEqual([["A", 14], ["B", 4000]]);
+    expect(Object.keys(o.items[0]).sort()).toEqual(["channel", "language", "notes", "receivedAt", "ref", "seq", "text", "version"]);
+    expect(o.rejected).toEqual([{ seq: 3, ref: "C" }, { seq: 4, ref: "D" }, { seq: null, ref: null }]);
+    expect(await readCallFeed({ ...cfg, baseUrl: "http://127.0.0.1:9" }, 7)).toMatchObject({ status: "unavailable", nextAfter: 7, items: [] });
   });
 });
