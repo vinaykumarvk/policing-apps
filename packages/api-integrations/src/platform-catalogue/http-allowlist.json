@@ -87,6 +87,14 @@
       "reason": "Delegation-token exchange at the platform token issuer (POST /api/v1/platform/delegation-tokens)."
     },
     {
+      "env": "RAISE112_FEED_BASE_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/raise112-api/src/config.ts"
+      ],
+      "reason": "The Dial 112 call feed (simulator of the external 112 system in the demo). RAISE-112 only reads it."
+    },
+    {
       "env": "SOCIAL_MEDIA_API_URL",
       "kind": "delegated-command",
       "used_by": [

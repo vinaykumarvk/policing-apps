@@ -12,7 +12,13 @@ spec:
   template:
     metadata:
       annotations:
+        # the 112 feed reader runs in-process: one instance always up, with its CPU on between requests
+        autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/cpu-throttling: "false"
+        # reaches the simulator, whose ingress is internal
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
         run.googleapis.com/cloudsql-instances: policing-apps:asia-southeast1:policing-db-v2
         run.googleapis.com/startup-cpu-boost: "true"
     spec:

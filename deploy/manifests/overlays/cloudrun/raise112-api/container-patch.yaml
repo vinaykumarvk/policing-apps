@@ -55,3 +55,34 @@
     - --import
     - ./packages/api-core/dist/telemetry/register.js
     - apps/raise112-api/dist/index.js
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_FEED_BASE_URL
+    value: https://raise112-simulator-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_INTAKE_AREA
+    value: ts.com_demo
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_MODEL
+    value: gemini-3.5-flash-lite
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_FEED_KEY
+    valueFrom:
+      secretKeyRef:
+        name: raise112-sim-key
+        key: latest
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: GEMINI_API_KEY
+    valueFrom:
+      secretKeyRef:
+        name: gemini-api-key
+        key: latest

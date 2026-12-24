@@ -2,6 +2,8 @@ import { logError, logInfo, logWarn } from "@puda/api-core";
 import { buildRaiseApp } from "./app";
 import { canRewriteAudit } from "./audit";
 import { loadConfig } from "./config";
+import { pollFeed, repeat } from "./intake/intake";
+import { createRaiseLlm, understandPending } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
 
 async function main(): Promise<void> {
@@ -15,11 +17,24 @@ async function main(): Promise<void> {
   const app = await buildRaiseApp({ pool });
   await app.listen({ port: config.port, host: "0.0.0.0" });
   logInfo("raise112-api started", { port: config.port });
+  const stops: (() => Promise<void>)[] = [];
+  if (config.intake) {
+    const llm = createRaiseLlm(pool);
+    const ai = await llm.isLlmAvailable();
+    const intake = { ...config.intake, ai };
+    logInfo("112 feed reader started", { mode: intake.feed.mode, area: intake.area, ai });
+    stops.push(repeat("112 feed", async () => {
+      const r = await pollFeed(pool, intake);
+      return { status: r.status, more: r.taken > 0 };
+    }, 1000, 5000));
+    if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 500, 5000));
+  } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   let closing = false;
   const stop = async () => {
     if (closing) return;
     closing = true;
     await app.close().catch(() => undefined);
+    await Promise.all(stops.map((s) => s())).catch(() => undefined);
     await pool.end().catch(() => undefined);
     process.exit(0);
   };

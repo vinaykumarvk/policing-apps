@@ -1,3 +1,6 @@
+# Before the first deploy: secret raise112-sim-key (32+ characters) and service account raise112-simulator-run. Callers are checked
+# by that key, not by Google sign-in, so deploy it --allow-unauthenticated; its ingress stays internal. A restart empties the
+# call feed: do not deploy during a demo.
 # The call feed is in memory, so exactly one instance runs. Cloud Run settings of raise112-simulator: ingress, service-level and revision scaling, Cloud SQL, egress, service account.
 apiVersion: serving.knative.dev/v1
 kind: Service

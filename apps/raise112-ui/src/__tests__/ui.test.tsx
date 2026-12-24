@@ -10,7 +10,7 @@ const base: IncidentView = {
   incidentId: "x", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", isDemo: true,
   data: { category: "robbery", place: { text: "Demo Market", accuracyM: 50 }, weapon: "knife" }, withheld: [], purposeNeededFor: [],
 };
-const html = (v: Partial<IncidentView>) => renderToStaticMarkup(<IncidentDetail incident={{ ...base, ...v }} busy={false} onPurpose={() => undefined} />);
+const html = (v: Partial<IncidentView>) => renderToStaticMarkup(<IncidentDetail incident={{ ...base, ...v }} busy={false} onPurpose={() => undefined} onChange={async () => true} />);
 
 afterEach(() => void i18n.changeLanguage("en"));
 
@@ -26,10 +26,31 @@ describe("incident detail", () => {
     expect(html({ withheld: ["suspectLeads"], purposeNeededFor: ["suspectLeads"] })).toContain("<form");
     expect(html({ data: { ...base.data, suspectLeads: [{}] } })).toContain(en["leads.disclaimer"]);
   });
+  const read: Partial<IncidentView> = {
+    aiState: "DONE",
+    data: {
+      ...base.data, safetyWarning: ["weapon_seen"],
+      classification: { category: "robbery", origin: "AI", confidence: 72, second: { category: "chain_snatching", confidence: 20 }, suggested: null },
+      facts: [{ name: "weapon_seen", value: "yes", quote: "He had a knife.", origin: "RULES", status: "STATED" }, { name: "victim_alone", value: "yes", quote: "I am alone.", origin: "AI", status: "REMOVED" }],
+      timeline: [{ at: "2026-12-24T10:00:00Z", kind: "CATEGORY", role: "call_taker", body: { before: "other", after: "robbery" } }],
+    },
+  };
+  it("shows both categories with confidence, and each fact with the caller's words (AC-03-1, AC-04-1)", () => {
+    const out = html(read);
+    for (const x of ["72%", "20%", "He had a knife.", en["fact.weapon_seen"], en["fact.removed"]]) expect(out).toContain(x);
+    expect(out).not.toMatch(/<select|Confirm/);
+  });
+  it("only a role that may correct gets the controls; a failed AI asks for the category", () => {
+    const out = html({ ...read, can: { correct: true, note: true } });
+    expect(out).toContain("<select");
+    expect(out).toMatch(/aria-label="Remove: Weapon seen"/);
+    expect(html({ aiState: "FAILED", can: { correct: true, note: false } })).toContain(en["ai.failed"]);
+  });
   it("switches fully to Telugu", async () => {
     await i18n.changeLanguage("te");
     expect(html({})).toContain(te["category.robbery"]);
     expect(html({})).not.toMatch(/Not known|Vehicle|Weapon/);
+    expect(html({ ...read, can: { correct: true, note: true } }).replace(/He had a knife\.|I am alone\.|Demo Market/g, "").replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]{3,}/);
   });
 });
 

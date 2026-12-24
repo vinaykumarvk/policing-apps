@@ -20,6 +20,9 @@ interface Call {
   language: string;
   text: string;
   callerPhone?: string;
+  category?: string;
+  notes?: string;
+  stationPath?: string;
   place?: { text: string; latitude?: number; longitude?: number; accuracyM?: number };
 }
 
@@ -29,6 +32,7 @@ const CALL_SCHEMA = {
   type: "object", additionalProperties: false, required: ["ref", "version", "text"],
   properties: {
     ref: str(60), version: { type: "integer", minimum: 1 }, channel: { ...str(20), default: "voice" }, language: { ...str(10), default: "en" }, text: str(4000), callerPhone: str(20),
+    category: str(60), notes: str(2000), stationPath: { ...str(200), pattern: "^[a-z0-9_]+(\\.[a-z0-9_]+)*$" },
     place: { type: "object", additionalProperties: false, required: ["text"], properties: { text: str(200), latitude: { type: "number" }, longitude: { type: "number" }, accuracyM: { type: "number", minimum: 0 } } },
   },
 };
@@ -56,6 +60,8 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
   const epoch = randomUUID();
   const feed: (Call & { seq: number })[] = [];
   const addCall = (c: Omit<Call, "receivedAt">) => {
+    const same = feed.find((i) => i.ref === c.ref && i.version === c.version);
+    if (same) return same; // a repeated send is not a new call
     const item = { seq: feed.length + 1, receivedAt: now().toISOString(), ...c };
     feed.push(item);
     return item;
@@ -114,7 +120,7 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
       addCall({
         ref: `DEMO-${randomUUID().slice(0, 8)}`, version: 1, channel: "voice", language: "en", callerPhone: "+91 00000 00112",
         text: "Two men on a black motorcycle pulled my gold chain and went towards the flyover. The number ended with 4587. One of them had a knife.",
-        place: { text: "Demo Market, gate 2", ...SCENE, accuracyM: 40 },
+        place: { text: "Demo Market, gate 2", ...SCENE, accuracyM: 40 }, stationPath: "ts.com_demo.zon_1.sdv_11.ps_01",
       }),
     ),
   );

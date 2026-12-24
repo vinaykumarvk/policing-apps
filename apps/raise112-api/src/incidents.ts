@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isWithinScope } from "@policing-platform/authz";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { AREA_ROLES, ASSIGNED_ROLES, type IncidentData, type RaiseRole } from "./access";
 
 export interface IncidentInput {
@@ -15,8 +15,8 @@ export interface IncidentInput {
 
 export type SaveOutcome = "CREATED" | "UPDATED" | "IGNORED";
 
-/** The same or an older version changes nothing (AC-01-2). */
-export async function saveIncident(pool: Pool, i: IncidentInput): Promise<{ incidentId: string; outcome: SaveOutcome }> {
+/** The same or an older version changes nothing (AC-01-2). `also` runs in the same transaction, for a new version only. */
+export async function saveIncident(pool: Pool, i: IncidentInput, also?: (c: PoolClient, incidentId: string) => Promise<void>): Promise<{ incidentId: string; outcome: SaveOutcome }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -33,6 +33,7 @@ export async function saveIncident(pool: Pool, i: IncidentInput): Promise<{ inci
     const saved = r.rows[0]?.incident_id;
     if (saved) {
       await client.query("INSERT INTO raise112.incident_version (incident_id, source_version, data) VALUES ($1, $2, $3)", [saved, i.sourceVersion, JSON.stringify(i.data)]);
+      await also?.(client, saved);
       await client.query("COMMIT");
       return { incidentId: saved, outcome: saved === id ? "CREATED" : "UPDATED" };
     }
@@ -59,6 +60,7 @@ export interface VisibleIncident {
   receivedAt: string;
   updatedAt: string;
   isDemo: boolean;
+  aiState: string;
   data: IncidentData;
   /** the caller's roles that make this incident visible */
   via: RaiseRole[];
@@ -73,7 +75,7 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
   const r = await pool.query(
-    `SELECT i.incident_id, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, a.roles
+    `SELECT i.incident_id, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, i.ai_state, a.roles
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
@@ -90,6 +92,7 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
     receivedAt: x.received_at.toISOString(),
     updatedAt: x.updated_at.toISOString(),
     isDemo: x.is_demo,
+    aiState: x.ai_state,
     data: x.data,
     via: [...area, ...(x.roles as RaiseRole[])],
   }));
