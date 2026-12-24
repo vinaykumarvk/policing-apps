@@ -5,6 +5,8 @@ import { IncidentDetail } from "../IncidentDetail";
 import { askOf, lastOnly, NearbyView, nearbyKey } from "../Nearby";
 import en from "../locales/en";
 import te from "../locales/te";
+import { ScoreLine } from "../Score";
+import type { Score } from "../api";
 
 const base: IncidentView = {
   incidentId: "x", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", isDemo: true,
@@ -114,5 +116,36 @@ describe("nearby crime", () => {
   it("reads fully in Telugu", async () => {
     await i18n.changeLanguage("te");
     expect(page().replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]{3,}/);
+  });
+});
+
+describe("risk score", () => {
+  const score: Score = {
+    score: 51, band: "ORANGE", inUse: "YELLOW", sum: 37, confidence: 20, confidenceBand: "LOW", ruleVersion: 1, at: "2026-12-24T10:00:00Z", asking: false,
+    parts: [{ part: "severity", level: "robbery", points: 20, max: 25 }, { part: "threat", level: "weapon_seen", points: 16, max: 20 }, { part: "location", level: null, points: 0, max: 10 }],
+    floor: { id: "SERIOUS_THREAT", band: "ORANGE", facts: ["weapon_seen"], raised: true }, sources: [{ source: "cctns", status: "timeout", answeredAt: null }],
+    override: { band: "YELLOW", reason: "Toy knife", role: "dispatcher", at: "2026-12-24T10:05:00Z", lapsed: false },
+  };
+  const of = (s: Partial<Score>, can = {}) => html({ data: { ...base.data, score: { ...score, ...s } }, can: { correct: false, note: false, ...can } });
+  it("shows number, colour, reasons and confidence together, both colours, the rule, and what is not known", () => {
+    const out = of({});
+    for (const x of ["51 of 100", "Low (20%)", en["rule.SERIOUS_THREAT"], "Weapon seen", "20 of 25 points", "Not known, so no points were given: Area", "Dispatcher set Yellow", "The calculated colour is Orange", "Toy knife", "The points add up to 37", "CCTNS"]) expect(out).toContain(x);
+    expect(out).toMatch(/r-chip--yellow">Yellow</);
+    const line = renderToStaticMarkup(<ScoreLine score={score} />);
+    for (const x of ["Yellow", "51 of 100", "Low", en["rule.SERIOUS_THREAT"], "Colour set by an officer. The calculated colour is Orange."]) expect(line).toContain(x);
+  });
+  it("an override that ended says so, and only some roles may set a colour", () => {
+    expect(of({ inUse: "ORANGE", override: { ...score.override!, lapsed: true } })).toContain("ended because the danger has grown");
+    expect(of({})).not.toContain('id="colour"');
+    expect(of({}, { override: true })).toContain('id="colour"');
+  });
+  it("a responder gets the colour without the number", () => {
+    const out = html({ withheld: ["score"], data: { ...base.data, risk: { band: "RED", safetyRule: "LIFE_DANGER", confidenceBand: "LOW" } } });
+    expect(out).toContain("Red");
+    expect(out).not.toMatch(/of 100/);
+  });
+  it("reads fully in Telugu", async () => {
+    await i18n.changeLanguage("te");
+    expect(of({}).replace(/Toy knife|Demo Market/g, "").replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]{3,}/);
   });
 });

@@ -36,6 +36,12 @@ main:focus { outline: none; }
 .r-btn--primary:hover, .r-btn--primary:active { background: var(--color-brand-hover); }
 
 .r-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-xs); }
+.r-chip { display: inline-block; padding: 0 var(--space-3); border-radius: var(--radius-sm); font-weight: 700; }
+.r-chip--red { background: #b42318; color: #fff; }
+.r-chip--orange { background: #b54708; color: #fff; }
+.r-chip--yellow { background: #fde68a; color: #4a3800; }
+.r-chip--green { background: #067647; color: #fff; }
+.r-score { align-items: center; font-size: 1.125rem; }
 .r-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .r-row { gap: var(--space-1); color: inherit; text-decoration: none; }
 .r-row:hover, .r-row:active { border-color: var(--color-brand); background: var(--color-brand-soft); }

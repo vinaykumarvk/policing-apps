@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { IncidentView } from "./api";
+import type { Band, IncidentView } from "./api";
 
 export type Change =
   | { kind: "category"; category: string }
   | { kind: "fact"; name: string; action: "confirm" | "remove"; value?: string }
+  | { kind: "colour"; band: Band | null; reason: string }
   | { kind: "note"; text: string };
 interface Props {
   incident: IncidentView;
@@ -116,9 +117,12 @@ export function Notes({ incident, busy, onChange }: Props) {
   const [text, setText] = useState("");
   const { timeline } = incident.data;
   const known = (prefix: string, v: unknown) => (v ? t(`${prefix}.${String(v)}`) : t("field.not_known"));
+  const scored = (x: unknown) => { const v = x as { score: number; band: string } | null; return v ? `${t(`band.${v.band}`)} (${v.score})` : ""; };
   const line = (kind: string, b: Record<string, unknown>) =>
     kind === "NOTE" ? String(b.text)
       : kind === "CALL" ? t("timeline.CALL", { version: b.version })
+      : kind === "SCORE" ? t(b.before ? "timeline.SCORE" : "timeline.SCORE_FIRST", { before: scored(b.before), after: scored(b.after), cause: t(`cause.${String(b.cause)}`) })
+      : kind === "OVERRIDE" ? `${t("timeline.OVERRIDE", { before: known("band", b.before), after: known("band", b.after) })} ${String(b.reason)}`
       : kind === "CATEGORY" ? t("timeline.CATEGORY", { before: known("category", b.before), after: known("category", b.after) })
       : t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) });
   const submit = async (e: FormEvent) => {

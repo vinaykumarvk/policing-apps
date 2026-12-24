@@ -20,6 +20,30 @@ export interface Fact {
   status: "STATED" | "CONFIRMED" | "REMOVED";
 }
 
+export const BANDS = ["RED", "ORANGE", "YELLOW", "GREEN"] as const;
+export type Band = (typeof BANDS)[number];
+export interface Risk {
+  band: Band;
+  safetyRule: string | null;
+  confidenceBand: string;
+}
+export interface Score {
+  score: number;
+  /** calculated; inUse is the colour officers work with */
+  band: Band;
+  inUse: Band;
+  sum: number;
+  parts: { part: string; level: string | null; points: number; max: number }[];
+  floor: { id: string; band: Band; facts: string[]; raised: boolean } | null;
+  confidence: number;
+  confidenceBand: string;
+  ruleVersion: number;
+  at: string;
+  asking: boolean;
+  sources: { source: string; status: string; answeredAt: string | null }[];
+  override: { band: Band; reason: string; role: string; at: string; lapsed: boolean } | null;
+}
+
 export interface IncidentData {
   category?: string;
   callerPhone?: string;
@@ -39,6 +63,8 @@ export interface IncidentData {
   };
   facts?: Fact[];
   timeline?: { at: string; kind: string; role: string | null; body: Record<string, unknown> }[];
+  risk?: Risk;
+  score?: Score;
   suspectLeads?: unknown[];
 }
 
@@ -47,6 +73,7 @@ export interface Incident {
   areaPath: string;
   receivedAt: string;
   updatedAt: string;
+  changedAt?: string;
   isDemo: boolean;
   aiState?: string;
   data: IncidentData;
@@ -55,7 +82,7 @@ export interface Incident {
 export interface IncidentView extends Incident {
   withheld: string[];
   purposeNeededFor: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean };
 }
 
 /** status 0: no answer from the network */
@@ -96,7 +123,19 @@ export const setCategory = (id: string, category: string) => request(`/v1/incide
 export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
   request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
 export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
-export const fetchAiState = async (id: string) => (await request<{ aiState: string }>(`/v1/incidents/${encodeURIComponent(id)}/ai-state`)).aiState;
+export const fetchState = (id: string) => request<{ aiState: string; changedAt: string }>(`/v1/incidents/${encodeURIComponent(id)}/state`);
+export const fetchChanges = async () => (await request<{ mark: string }>("/v1/changes")).mark;
+export const setColour = (id: string, band: Band | null, reason: string) => request(`/v1/incidents/${encodeURIComponent(id)}/colour`, { band, reason });
+export interface RuleVersion {
+  version: number;
+  weights: Record<string, number>;
+  bands: Record<string, number>;
+  reason: string;
+  by: string;
+  at: string;
+}
+export const fetchRules = async () => (await request<{ versions: RuleVersion[] }>("/v1/score-rules")).versions;
+export const saveRules = (body: { basedOn: number; weights: Record<string, number>; bands: Record<string, number>; reason: string }) => request("/v1/score-rules", body);
 
 export type RepeatKind = "place" | "hour" | "weekday" | "season" | "festival";
 export interface Repeats {
@@ -137,6 +176,7 @@ export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/
 
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
+  if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";
 }

@@ -7,6 +7,7 @@ import { NUMBERS, TELUGU_CALL_WORDS } from "./lexicon";
 import { says } from "./rules";
 import { hideLongNumbers, saysCount, saysDigits } from "./spoken-digits";
 import { inTransaction } from "../db";
+import { rescore } from "../risk/store";
 import { saveUnderstanding } from "./store";
 import { CATEGORIES, FACTS, isYesFact, SAFETY_FACTS, sentences, type Category, type FactName, type StatedFact, type Suggestion, type Understanding } from "./vocabulary";
 
@@ -117,8 +118,11 @@ export async function understandPending(pool: Pool, llm: LlmProvider, batch = 4)
     inTransaction(pool, async (c) => {
       const now = await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 AND source_version = $2 AND ai_state = 'RUNNING' FOR UPDATE", [x.incident_id, x.source_version]);
       if (now.rowCount === 0) return;
-      await save?.(c);
-      await c.query("UPDATE raise112.incident SET ai_state = $2 WHERE incident_id = $1", [x.incident_id, state]);
+      if (save) {
+        await save(c);
+        await rescore(c, x.incident_id, "AI");
+      }
+      await c.query("UPDATE raise112.incident SET ai_state = $2, changed_at = clock_timestamp() WHERE incident_id = $1", [x.incident_id, state]);
     });
   await Promise.all(
     r.rows.map(async (x) => {

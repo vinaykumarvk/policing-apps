@@ -52,6 +52,8 @@ export interface VisibleIncident {
   areaPath: string;
   receivedAt: string;
   updatedAt: string;
+  /** any change at all, also of the score or a note */
+  changedAt: string;
   isDemo: boolean;
   aiState: string;
   data: IncidentData;
@@ -63,20 +65,20 @@ export interface VisibleIncident {
  * Incidents the caller may open: inside their area, and either through an area role or through an assignment in a role
  * they still hold. `incidentId` narrows it to one.
  */
-export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; limit?: number } = {}): Promise<VisibleIncident[]> {
+export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; limit?: number; urgentFirst?: boolean } = {}): Promise<VisibleIncident[]> {
   const area = c.roles.filter((r) => AREA_ROLES.includes(r));
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
   const r = await pool.query(
-    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, i.ai_state, a.roles
+    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.changed_at, i.is_demo, i.data, i.ai_state, a.roles
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
       WHERE EXISTS (SELECT 1 FROM unnest($3::text[]) s WHERE i.area_path = s OR starts_with(i.area_path, s || '.'))
         AND ($4 OR cardinality(a.roles) > 0)
         AND ($5::uuid IS NULL OR i.incident_id = $5::uuid)
-      ORDER BY i.received_at DESC, i.incident_id LIMIT $6`,
-    [c.userId, assigned, c.scope, area.length > 0, o.incidentId ?? null, o.limit ?? 50],
+      ORDER BY CASE WHEN $7 AND i.received_at > clock_timestamp() - interval '1 day' THEN i.risk_rank ELSE -1 END DESC, i.received_at DESC, i.incident_id LIMIT $6`,
+    [c.userId, assigned, c.scope, area.length > 0, o.incidentId ?? null, o.limit ?? 50, o.urgentFirst ?? false],
   );
   // the platform's own scope check on every row as well: a fault in the SQL above must not show another area's incident
   return r.rows.filter((x) => isWithinScope(x.area_path, c.scope)).map((x) => ({
@@ -85,6 +87,7 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
     areaPath: x.area_path,
     receivedAt: x.received_at.toISOString(),
     updatedAt: x.updated_at.toISOString(),
+    changedAt: x.changed_at.toISOString(),
     isDemo: x.is_demo,
     aiState: x.ai_state,
     data: x.data,

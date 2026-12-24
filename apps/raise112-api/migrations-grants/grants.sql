@@ -8,6 +8,8 @@ BEGIN
     GRANT SELECT, INSERT, DELETE ON raise112.incident_assignment TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.intake_cursor, raise112.incident_fact TO raise112_runtime;
     GRANT SELECT, INSERT ON raise112.intake_rejected, raise112.incident_category, raise112.incident_update TO raise112_runtime;
+    GRANT SELECT, INSERT, UPDATE ON raise112.incident_source TO raise112_runtime;
+    GRANT SELECT, INSERT ON raise112.score_rule_version, raise112.incident_score, raise112.score_override TO raise112_runtime;
     GRANT SELECT ON raise112.llm_system_prompt TO raise112_runtime;
     GRANT INSERT ON raise112.model_prediction_log TO raise112_runtime;
   END IF;

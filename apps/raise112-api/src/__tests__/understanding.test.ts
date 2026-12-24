@@ -79,7 +79,7 @@ describe("reading the 112 feed", () => {
     expect(v.data.classification.second.confidence).toBeGreaterThan(0);
     expect(v.data.safetyWarning).toContain("weapon_seen");
     expect(v.data.facts.find((f: { name: string }) => f.name === "weapon_seen").quote).toBe("One of them had a knife.");
-    expect(v.data.timeline.map((t: { kind: string }) => t.kind)).toEqual(["CALL"]);
+    expect(v.data.timeline.map((t: { kind: string }) => t.kind)).toEqual(["SCORE", "CALL"]);
   });
 
   it("each call once; a new version updates it; two readers at once take nothing twice (AC-01-2)", async () => {
@@ -121,7 +121,7 @@ describe("reading the 112 feed", () => {
     }
     expect((await pollFeed(pool, o)).taken).toBe(1);
     expect(await count("SELECT count(*) FROM raise112.incident")).toBe(1);
-    expect(await count("SELECT count(*) FROM raise112.incident_update")).toBe(1);
+    expect(await count("SELECT count(*) FROM raise112.incident_update WHERE kind = 'CALL'")).toBe(1);
   });
 
   it("a call the database refuses is recorded by reference and holds up nothing (review 1)", async () => {
@@ -319,8 +319,8 @@ describe("the call taker's word is final", () => {
     expect(await weapon()).toMatchObject({ value: "knife", quote: "He has a knife.", origin: "RULES" });
     await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm", value: "sword" });
     expect(await weapon()).toMatchObject({ value: "sword", quote: null, origin: "CALL_TAKER", status: "CONFIRMED" });
-    const state = (nodes: string[]) => mint("dispatcher", nodes).then((t) => app.inject({ method: "GET", url: `/api/v1/incidents/${id}/ai-state`, headers: { authorization: `Bearer ${t}` } }));
-    expect((await state([AREA])).json()).toEqual({ aiState: "PENDING" });
+    const state = (nodes: string[]) => mint("dispatcher", nodes).then((t) => app.inject({ method: "GET", url: `/api/v1/incidents/${id}/state`, headers: { authorization: `Bearer ${t}` } }));
+    expect((await state([AREA])).json()).toEqual({ aiState: "PENDING", changedAt: expect.any(String) });
     expect((await state(["ts.com_demo.zon_2"])).statusCode).toBe(404);
   });
 

@@ -1,0 +1,178 @@
+// Keeps the score in step with the incident. Whatever changes a fact also calls rescore() in the same transaction, so no
+// officer sees new facts beside an old colour. The sources are asked afterwards, by the worker.
+import type { Pool, PoolClient } from "pg";
+import type { SourceConfigs } from "@puda/api-integrations";
+import { writeAudit } from "../audit";
+import { inTransaction } from "../db";
+import type { Caller } from "../incidents";
+import { addUpdate, readKnown } from "../understanding/store";
+import { askForScore, inputsFrom, questions, type Answers, type Asked, type Subject } from "./findings";
+import { changeRules, colourInUse, PARTS, rankOf, scoreOf, type Band, type OverrideFacts, type RuleChange, type Rules, type ScoreResult } from "./score";
+
+type Db = Pool | PoolClient;
+export type Cause = "CALL" | "AI" | "CATEGORY" | "FACT" | "SOURCES" | "RULES";
+
+export async function currentRules(db: Db): Promise<{ version: number; rules: Rules }> {
+  return (await db.query("SELECT version, rules FROM raise112.score_rule_version ORDER BY version DESC LIMIT 1")).rows[0];
+}
+
+async function subjectOf(db: Db, id: string, lock: boolean): Promise<(Subject & { rank: number }) | null> {
+  const i = (await db.query(`SELECT source_ref, received_at, data->'place' AS place, risk_rank FROM raise112.incident WHERE incident_id = $1${lock ? " FOR UPDATE" : ""}`, [id])).rows[0];
+  if (!i) return null;
+  return { incidentId: id, sourceRef: i.source_ref, receivedAt: i.received_at.getTime(), place: i.place ?? undefined, rank: i.risk_rank, known: (await readKnown(db, [id])).get(id)! };
+}
+async function answersOf(db: Db, id: string): Promise<Answers> {
+  const r = await db.query("SELECT * FROM raise112.incident_source WHERE incident_id = $1", [id]);
+  return Object.fromEntries(r.rows.map((x) => [x.source, { question: x.question, status: x.status, askedAt: x.asked_at.getTime(), finding: x.finding, answeredAt: x.answered_at?.getTime() ?? null }]));
+}
+const unanswered = (s: Subject, a: Answers): Asked[] => {
+  const q = questions(s);
+  return (Object.keys(q) as Asked[]).filter((x) => a[x]?.question !== q[x] || a[x]?.finding === null);
+};
+const lastOverride = async (db: Db, id: string): Promise<OverrideFacts | null> => {
+  const o = (await db.query("SELECT band, calculated_band, safety_facts FROM raise112.score_override WHERE incident_id = $1 ORDER BY override_id DESC LIMIT 1", [id])).rows[0];
+  return o ? { band: o.band, calculatedBand: o.calculated_band, safetyFacts: o.safety_facts } : null;
+};
+
+/** Call inside the transaction that changed something. Adds a score only when the answer or what it rests on is different. */
+export async function rescore(c: PoolClient, incidentId: string, cause: Cause): Promise<void> {
+  const s = await subjectOf(c, incidentId, true);
+  if (!s) return;
+  const answers = await answersOf(c, incidentId);
+  const { version, rules } = await currentRules(c);
+  const inputs = inputsFrom(s, answers, Date.now());
+  const r = scoreOf(rules, inputs);
+  const old = (await c.query("SELECT score, band, confidence, rule_version, inputs = $2::jsonb AS same FROM raise112.incident_score WHERE incident_id = $1 ORDER BY score_id DESC LIMIT 1", [incidentId, JSON.stringify(inputs)])).rows[0];
+  if (!old?.same || old.rule_version !== version) {
+    await c.query("INSERT INTO raise112.incident_score (incident_id, cause, rule_version, score, band, confidence, inputs, result) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [incidentId, cause, version, r.score, r.band, r.confidence, JSON.stringify(inputs), JSON.stringify(r)]);
+  }
+  if (!old || old.score !== r.score || old.band !== r.band) {
+    const change = { before: old ? { score: old.score, band: old.band } : null, after: { score: r.score, band: r.band }, cause };
+    await addUpdate(c, incidentId, "SCORE", change);
+    await writeAudit(c, { actorId: "system", roles: [], action: "SCORE_CHANGED", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { ...change, rule_version: version } });
+  }
+  const colour = colourInUse(r.band, inputs.safety, await lastOverride(c, incidentId));
+  const ask = cause !== "SOURCES" && unanswered(s, answers).length > 0;
+  await c.query(
+    `UPDATE raise112.incident SET risk_rank = $2, risk_rule_version = $3, changed_at = clock_timestamp()${ask ? ", ask_at = clock_timestamp(), ask_attempts = 0" : ""} WHERE incident_id = $1`,
+    [incidentId, rankOf(colour.band), version],
+  );
+}
+
+const MAX_ASKS = 4;
+/** Asks the sources for incidents that wait for it, Red first. Failed sources are asked again after 20, 40 and 60 seconds. */
+export async function askPending(pool: Pool, cfgs: SourceConfigs, batch = 4): Promise<number> {
+  const due = await pool.query(
+    `UPDATE raise112.incident SET ask_at = clock_timestamp() + interval '30 seconds', ask_attempts = ask_attempts + 1
+      WHERE incident_id IN (SELECT incident_id FROM raise112.incident WHERE ask_at <= clock_timestamp() AND ask_attempts <= $2 ORDER BY risk_rank DESC, received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
+      RETURNING incident_id, ask_at::text AS lease`,
+    [batch, MAX_ASKS],
+  );
+  await Promise.all(
+    due.rows.map(async (x) => {
+      const s = await subjectOf(pool, x.incident_id, false);
+      if (!s) return;
+      const got = await askForScore(cfgs, s, unanswered(s, await answersOf(pool, x.incident_id)));
+      await inTransaction(pool, async (c) => {
+        await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [x.incident_id]);
+        for (const [source, a] of Object.entries(got)) {
+          // a failed second try never wipes an earlier answer to the same question
+          await c.query(
+            `INSERT INTO raise112.incident_source AS t (incident_id, source, question, status, asked_at, finding, answered_at) VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0), $6, to_timestamp($7 / 1000.0))
+             ON CONFLICT (incident_id, source) DO UPDATE SET question = EXCLUDED.question, status = EXCLUDED.status, asked_at = EXCLUDED.asked_at,
+               finding = CASE WHEN EXCLUDED.finding IS NULL AND t.question = EXCLUDED.question THEN t.finding ELSE EXCLUDED.finding END,
+               answered_at = CASE WHEN EXCLUDED.finding IS NULL AND t.question = EXCLUDED.question THEN t.answered_at ELSE EXCLUDED.answered_at END`,
+            [x.incident_id, source, a!.question, a!.status, a!.askedAt, a!.finding && JSON.stringify(a!.finding), a!.answeredAt],
+          );
+        }
+        await rescore(c, x.incident_id, "SOURCES");
+        // the question may have changed while the sources were answering: then ask_at was set anew and stays
+        const left = unanswered((await subjectOf(c, x.incident_id, false))!, await answersOf(c, x.incident_id)).length > 0;
+        await c.query(
+          "UPDATE raise112.incident SET ask_at = CASE WHEN $3 AND ask_attempts < $4 THEN clock_timestamp() + ask_attempts * interval '20 seconds' END WHERE incident_id = $1 AND ask_at = $2::timestamptz",
+          [x.incident_id, x.lease, left, MAX_ASKS],
+        );
+      });
+    }),
+  );
+  return due.rows.length;
+}
+
+/** After a change of rules: the last day's incidents get their score by the new version. */
+export async function rescoreOutdated(pool: Pool, batch = 20): Promise<number> {
+  const r = await pool.query(
+    `SELECT incident_id FROM raise112.incident WHERE received_at > clock_timestamp() - interval '1 day'
+        AND risk_rule_version IS DISTINCT FROM (SELECT max(version) FROM raise112.score_rule_version) ORDER BY risk_rank DESC, received_at DESC LIMIT $1`,
+    [batch],
+  );
+  for (const x of r.rows) await inTransaction(pool, (c) => rescore(c, x.incident_id, "RULES"));
+  return r.rows.length;
+}
+
+export interface ScoreView extends ScoreResult {
+  /** the colour officers work with; `band` is the calculated one */
+  inUse: Band;
+  ruleVersion: number;
+  at: string;
+  /** still asking the sources */
+  asking: boolean;
+  sources: { source: string; status: string; answeredAt: string | null }[];
+  override: { band: Band; reason: string; role: string; at: string; lapsed: boolean } | null;
+}
+
+export async function readScores(db: Db, ids: string[]): Promise<Map<string, ScoreView>> {
+  const [scores, overrides, sources] = await Promise.all([
+    db.query(`SELECT DISTINCT ON (s.incident_id) s.*, (i.ask_at IS NOT NULL AND i.ask_attempts <= $2) AS asking FROM raise112.incident_score s JOIN raise112.incident i USING (incident_id) WHERE s.incident_id = ANY($1::uuid[]) ORDER BY s.incident_id, s.score_id DESC`, [ids, MAX_ASKS]),
+    db.query("SELECT DISTINCT ON (incident_id) * FROM raise112.score_override WHERE incident_id = ANY($1::uuid[]) ORDER BY incident_id, override_id DESC", [ids]),
+    db.query("SELECT incident_id, source, status, answered_at FROM raise112.incident_source WHERE incident_id = ANY($1::uuid[]) ORDER BY source", [ids]),
+  ]);
+  return new Map(
+    scores.rows.map((x) => {
+      const o = overrides.rows.find((y) => y.incident_id === x.incident_id);
+      const colour = colourInUse(x.band, x.inputs.safety, o ? { band: o.band, calculatedBand: o.calculated_band, safetyFacts: o.safety_facts } : null);
+      return [x.incident_id, {
+        ...(x.result as ScoreResult), inUse: colour.band, ruleVersion: x.rule_version, at: x.at.toISOString(), asking: x.asking,
+        sources: sources.rows.filter((y) => y.incident_id === x.incident_id).map((y) => ({ source: y.source, status: y.status, answeredAt: y.answered_at?.toISOString() ?? null })),
+        override: o?.band ? { band: o.band, reason: o.reason, role: o.role_key, at: o.at.toISOString(), lapsed: colour.lapsed } : null,
+      }];
+    }),
+  );
+}
+
+/** band null: back to the calculated colour. Both colours and the reason are kept (AC-RISK-8). */
+export async function overrideColour(pool: Pool, who: Caller, role: string, incidentId: string, band: Band | null, reason: string): Promise<"OK" | "NO_SCORE"> {
+  return inTransaction(pool, async (c) => {
+    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
+    const now = (await readScores(c, [incidentId])).get(incidentId);
+    if (!now) return "NO_SCORE";
+    const safety = (await c.query("SELECT inputs->'safety' AS s FROM raise112.incident_score WHERE incident_id = $1 ORDER BY score_id DESC LIMIT 1", [incidentId])).rows[0].s as string[];
+    await c.query("INSERT INTO raise112.score_override (incident_id, band, reason, user_id, role_key, calculated_band, calculated_score, safety_facts) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)", [incidentId, band, reason, who.userId, role, now.band, now.score, safety]);
+    const after = band ?? now.band;
+    await addUpdate(c, incidentId, "OVERRIDE", { before: now.inUse, after, calculated: now.band, reason }, { userId: who.userId, role });
+    await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "COLOUR_SET", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { before: now.inUse, after, calculated: now.band, score: now.score } });
+    await c.query("UPDATE raise112.incident SET risk_rank = $2, changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId, rankOf(after)]);
+    return "OK";
+  });
+}
+
+const RULES_LOCK = 112_002;
+/** `basedOn` is the version the administrator was looking at, so two of them cannot undo each other unseen. */
+export async function saveRules(pool: Pool, who: Caller, basedOn: number, change: RuleChange, reason: string): Promise<{ version: number } | "STALE" | "WEIGHTS_NOT_100" | "BANDS_OUT_OF_ORDER"> {
+  return inTransaction(pool, async (c) => {
+    await c.query("SELECT pg_advisory_xact_lock($1)", [RULES_LOCK]);
+    const old = await currentRules(c);
+    if (old.version !== basedOn) return "STALE";
+    const next = changeRules(old.rules, change);
+    if (typeof next === "string") return next;
+    const version = old.version + 1;
+    await c.query("INSERT INTO raise112.score_rule_version (version, rules, reason, created_by) VALUES ($1, $2, $3, $4)", [version, JSON.stringify(next), reason, who.userId]);
+    const pickOf = (r: Rules) => ({ weights: r.weights, bands: r.bands });
+    await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "SCORE_RULES_SET", entityType: "score_rules", entityId: String(version), outcome: "ALLOWED", detail: { before: pickOf(old.rules), after: pickOf(next) } });
+    return { version };
+  });
+}
+
+export async function rulesHistory(db: Db): Promise<{ version: number; weights: Rules["weights"]; bands: Rules["bands"]; reason: string; by: string; at: string }[]> {
+  const r = await db.query("SELECT version, rules, reason, created_by, created_at FROM raise112.score_rule_version ORDER BY version DESC LIMIT 50");
+  return r.rows.map((x) => ({ version: x.version, weights: Object.fromEntries(PARTS.map((p) => [p, x.rules.weights[p]])) as Rules["weights"], bands: x.rules.bands, reason: x.reason, by: x.created_by, at: x.created_at.toISOString() }));
+}

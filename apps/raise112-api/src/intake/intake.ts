@@ -6,6 +6,7 @@ import { readCallFeed, type CallItem, type SourceConfig, type SourceStatus } fro
 import type { IncidentData } from "../access";
 import { withClient } from "../db";
 import { saveIncident } from "../incidents";
+import { rescore } from "../risk/store";
 import { addUpdate, saveUnderstanding } from "../understanding/store";
 import { RULES_VERSION, understand } from "../understanding/rules";
 import { CATEGORIES } from "../understanding/vocabulary";
@@ -39,6 +40,7 @@ export async function takeCall(pool: Pool, call: CallItem, o: Pick<IntakeOptions
       }
       await saveUnderstanding(c, incidentId, call.version, "RULES", understand(call.text), RULES_VERSION);
       await addUpdate(c, incidentId, "CALL", { version: call.version, channel: call.channel });
+      await rescore(c, incidentId, "CALL"); // the first score is there with the call, before any source or AI (AC-RISK-1)
       if (o.ai) await c.query("UPDATE raise112.incident SET ai_state = 'PENDING', ai_started_at = NULL, ai_attempts = 0 WHERE incident_id = $1", [incidentId]);
     },
   );

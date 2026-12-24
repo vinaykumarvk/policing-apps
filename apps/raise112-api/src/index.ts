@@ -3,6 +3,7 @@ import { buildRaiseApp } from "./app";
 import { canRewriteAudit } from "./audit";
 import { loadConfig } from "./config";
 import { pollFeed, repeat } from "./intake/intake";
+import { askPending, rescoreOutdated } from "./risk/store";
 import { createRaiseLlm, understandPending } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
 
@@ -30,6 +31,8 @@ async function main(): Promise<void> {
     }, 500, 5000)); // with the AI's 1 s or so, a reading is on screen within 3 s (AC-03-1)
     if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
+  stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
+  stops.push(repeat("new score rules", async () => ({ status: "ok", more: (await rescoreOutdated(pool)) > 0 }), 5000, 5000));
   let closing = false;
   const stop = async () => {
     if (closing) return;

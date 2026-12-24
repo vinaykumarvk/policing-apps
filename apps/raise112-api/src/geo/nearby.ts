@@ -21,6 +21,11 @@ export interface NearbyFilter {
   category: string | null;
   mo: string | null;
 }
+interface Place {
+  incidentId: string;
+  sourceRef?: string;
+  place?: IncidentData["place"];
+}
 type Counted = "calls" | "firs" | "hotspots" | "cameras" | "units";
 export interface Nearby {
   place: { use: "EXACT" | "ROUGH" | "NONE"; accuracyM: number | null };
@@ -44,23 +49,30 @@ export interface Nearby {
 
 type Similar = { id: string; at: number; timed: boolean; category: string; mo: string[]; distanceM: number; latitude: number; longitude: number; firNo?: string };
 /** Telangana with a margin. A point outside, such as 0,0, is an error in the call and not a place. */
-const inState = (p: { latitude: number; longitude: number }) => p.latitude > 15.5 && p.latitude < 20.2 && p.longitude > 76.9 && p.longitude < 81.7;
+export const inState = (p: { latitude: number; longitude: number }) => p.latitude > 15.5 && p.latitude < 20.2 && p.longitude > 76.9 && p.longitude < 81.7;
 /** Sources write "Chain Snatching" and "chain-snatching" for the same thing. */
-const named = (category: string) => category.trim().toLowerCase().replace(/[\s-]+/g, "_");
+export const named = (category: string) => category.trim().toLowerCase().replace(/[\s-]+/g, "_");
 const isKnownCategory = (category: string) => (CATEGORIES as readonly string[]).includes(named(category));
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export async function findNearby(cfgs: SourceConfigs, incident: { incidentId: string; sourceRef?: string; place?: IncidentData["place"] }, f: NearbyFilter, now = Date.now()): Promise<Nearby> {
-  const { place } = incident;
-  const scene = place?.latitude !== undefined && place.longitude !== undefined && inState({ latitude: place.latitude, longitude: place.longitude }) ? { latitude: place.latitude, longitude: place.longitude } : null;
-  const accuracyM = place?.accuracyM ?? null;
-  const askedM = Math.max(f.radiusM, RINGS_M[2]);
+const sceneOf = ({ place }: Place) => (place?.latitude !== undefined && place.longitude !== undefined && inState({ latitude: place.latitude, longitude: place.longitude }) ? { latitude: place.latitude, longitude: place.longitude } : null);
+
+export async function findNearby(cfgs: SourceConfigs, incident: Place, f: NearbyFilter, now = Date.now()): Promise<Nearby> {
+  const scene = sceneOf(incident);
   const answers = scene
     ? await askSources(cfgs, ASKED, {
         incidentId: incident.incidentId, at: new Date(f.to).toISOString(), category: f.category,
-        location: { ...scene, radiusM: askedM },
+        location: { ...scene, radiusM: Math.max(f.radiusM, RINGS_M[2]) },
       })
     : [];
+  return summarise(answers, incident, f, now);
+}
+
+/** Everything below comes from the answers alone. */
+export function summarise(answers: SourceAnswer[], incident: Place, f: NearbyFilter, now: number): Nearby {
+  const scene = sceneOf(incident);
+  const accuracyM = incident.place?.accuracyM ?? null;
+  const askedM = Math.max(f.radiusM, RINGS_M[2]);
   const records = <K extends SourceId>(source: K): SourceRecord<K>[] | null => {
     const a = answers.find((x) => x.source === source) as SourceAnswer<K> | undefined;
     if (a?.status !== "ok") return null;
