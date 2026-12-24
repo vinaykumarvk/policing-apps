@@ -261,7 +261,7 @@ describe("cameras (FR-08, FR-09)", () => {
   });
 
   it("reads a direction only from words of the compass", () => {
-    const said = { "towards north": "N", "North-East": "NE", southwest: "SW", "going west side": "W", eastward: "E", eastbound: "E", "south to east": "E", "to the west": "W", "from south to north east": "NE", "not towards north": null, "close to south": null, "next to the east side": null, flyover: null, "East Marredpally": null, "north gate": null };
+    const said = { "towards north": "N", "North-East": "NE", southwest: "SW", "going west side": "W", eastward: "E", eastbound: "E", "south to east": "E", "to the west": "W", "from south to north east": "NE", "not towards north": null, "from north": null, "away from south": null, "fled from the east": null, "went from west": null, "fled from the east to west": "W", "ran away north": "N", "close to south": null, "next to the east side": null, flyover: null, "East Marredpally": null, "north gate": null };
     for (const [words, d] of Object.entries(said)) expect(directionOf(words), words).toBe(d);
     expect(directionOf(undefined)).toBeNull();
     for (const deg of [0, 90, 200, 359]) expect(Math.abs(((bearing(SCENE, offset(SCENE, 1000, deg)) - deg + 540) % 360) - 180)).toBeLessThan(0.5);
@@ -298,7 +298,9 @@ describe("what a record or a camera really says", () => {
   });
   it("without a helmet is not with one", async () => {
     const helmet = person("h", 900, { categories: ["robbery"], mo: ["Helmet kept on"], weapons: [] });
-    for (const [words, found] of [["wearing a helmet", ["h"]], ["black helmet", ["h"]], ["man without a helmet, face visible", []], ["no helmet", []], ["he wasn't wearing a helmet", []], ["helmet in his hand", []], ["he doesn\u2019t have a helmet", []], ["helmet on the handlebar", []], ["wearing helmet so face not visible", ["h"]], ["could not see his face because of the helmet", ["h"]], ["helmet and sped off", ["h"]], ["helmet never removed", ["h"]], ["never took off his helmet", ["h"]], ["helmet on his head", ["h"]]] as const)
+    for (const [words, found] of [["wearing a helmet", ["h"]], ["black helmet", ["h"]], ["man without a helmet, face visible", []], ["no helmet", []], ["he wasn't wearing a helmet", []], ["helmet in his hand", []], ["he doesn\u2019t have a helmet", []], ["helmet on the handlebar", []], ["wearing helmet so face not visible", ["h"]], ["could not see his face because of the helmet", ["h"]], ["helmet and sped off", ["h"]], ["helmet never removed", ["h"]], ["never took off his helmet", ["h"]], ["helmet on his head", ["h"]],
+      ["did not wear a helmet", []], ["never wears a helmet", []], ["no mask or helmet", []], ["without mask or helmet", []], ["without mask and helmet", []], ["not wearing a mask or helmet", []], ["helmet was not worn", []],
+      ["no mask, helmet on", ["h"]], ["no mask and helmet kept on", ["h"]], ["did not remove his helmet", ["h"]]] as const)
       expect(names(await find({ offender_description: words }, [helmet], { category: "robbery" })), words).toEqual(found);
   });
   it("reads the spellings sources use, and counts kinds of crime it does not know as unread", async () => {
@@ -306,8 +308,12 @@ describe("what a record or a camera really says", () => {
     expect((await find({ offender_count: "2", vehicle_type: "Motorcycle", weapon_type: "Knife" }, [odd])).leads[0].reasons.map((r) => r.part)).toEqual(["category", "method", "vehicle", "weapon", "distance"]);
     expect(names(await find({ weapon_type: "iron rod" }, [person("rod", 900, { weapons: ["Rod"] }), person("pipe", 900, { weapons: ["iron pipe"], mo: [] }), person("rail", 900, { weapons: ["iron knife"] })]))).toEqual(["pipe", "rod"]);
     expect(names(await find({ weapon_type: "country made pistol" }, [person("knife", 900, { weapons: ["country made knife"] }), person("gun", 900, { weapons: ["revolver"] })]))).toEqual(["gun"]);
-    for (const [mo, found] of [["Two on a Motor Cycle, helmet kept on", 1], ["two persons on scooty", 1], ["Two men steal parked motorcycle", 0], ["2 thefts of bike", 0]] as const) expect((await find({ offender_count: "2", vehicle_type: "bike" }, [person("m", 900, { mo: [mo] })])).leads[0].reasons.filter((r) => r.part === "method").length, mo).toBe(found);
+    for (const [mo, found] of [["Two on a Motor Cycle, helmet kept on", 1], ["two persons on scooty", 1], ["Two men steal parked motorcycle", 0], ["2 thefts of bike", 0], ["two on foot snatch from motorcycle riders", 0], ["two masked men on a motorcycle", 1], ["two men on a black Honda motorcycle", 1]] as const) expect((await find({ offender_count: "2", vehicle_type: "bike" }, [person("m", 900, { mo: [mo] })])).leads[0].reasons.filter((r) => r.part === "method").length, mo).toBe(found);
     expect((await find(KNIFE, [person("s", 900, { categories: ["snatching"] }), person("t", 900, { categories: ["theft", "burglary"] })])).source!.rejected).toBe(1);
+  });
+  it("other names for the same crime count as unread, other crimes do not", async () => {
+    for (const [call, name, unread] of [["bodily_offence", "assault", 1], ["bodily_offence", "Grievous Hurt", 1], ["sexual_harassment", "molestation", 1], ["murder", "homicide", 1], ["robbery", "BNS 309", 1], ["murder", "theft", 0], ["bodily_offence", "gambling", 0]] as const)
+      expect((await find(KNIFE, [person("p", 900, { categories: [name] })], { category: call })).source!.rejected, name).toBe(unread);
   });
   it("a kind of crime known only from the cases counts and is not called different", async () => {
     const [l] = (await find(KNIFE, [person("c", 900, { categories: ["robbery"], cases: [{ category: "chain_snatching", count: 5 }] })])).leads;
@@ -374,6 +380,11 @@ it("a failed audit record does not put the reason or the names of records into t
   } finally {
     await pool.query("ALTER TABLE raise112.audit_event DROP CONSTRAINT tmp_err");
   }
+});
+
+it("a connection lost while writing the audit record counts as the database being away", async () => {
+  const lost = { query: () => Promise.reject(new Error("Connection terminated unexpectedly")) } as unknown as typeof pool;
+  await expect(writeAudit(lost, { actorId: "u", roles: [], action: "X", entityType: "incident", outcome: "ALLOWED" })).rejects.toMatchObject({ code: "08006" });
 });
 
 it("the page's mark changes with what a search rests on, and only then", async () => {

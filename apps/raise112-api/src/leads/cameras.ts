@@ -51,8 +51,8 @@ export interface Cameras {
 }
 
 const POINT = "(north|south)?[ -]?(east|west)|north|south";
-const SAID = new RegExp(`^(?:(?:going|went|gone|fled|ran|rode|drove|moving|heading|escaped|off|away|from) )*(?:(?:${POINT}) (?:to|towards?) )?(?:(?:to|towards?) )?(?:the )?(?<to>${POINT})(?:wards?|bound)?(?: (?:side|direction))?$`);
-/** Only when the caller named a point of the compass and nothing else: "East Marredpally" is a place, "not towards north" is no direction. */
+const SAID = new RegExp(`^(?:(?:going|went|gone|fled|ran|rode|drove|moving|heading|escaped|off|away) )*(?:(?:from )?(?:the )?(?:${POINT}) (?:to|towards?) )?(?:(?:to|towards?) )?(?:the )?(?<to>${POINT})(?:wards?|bound)?(?: (?:side|direction))?$`);
+/** Only when the caller named a point of the compass and nothing else: "East Marredpally" is a place, "not towards north" is no direction, and "from north" is where they came from. */
 export function directionOf(value: string | undefined): Direction | null {
   const to = SAID.exec((value ?? "").toLowerCase().replace(/[.]/g, "").replace(/\s+/g, " ").trim())?.groups?.to.replace(/[ -]/g, "");
   if (!to) return null;

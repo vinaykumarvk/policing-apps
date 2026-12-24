@@ -20,7 +20,7 @@ export async function writeAudit(db: Pool | PoolClient, e: AuditEntry): Promise<
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [e.actorId, [...e.roles], e.action, e.entityType, e.entityId ?? null, e.outcome, e.purpose ?? null, JSON.stringify(e.detail ?? {})],
   ).catch((x: { code?: string }) => {
-    throw Object.assign(new Error("audit record not written"), { code: x.code }); // the code tells whether to try again
+    throw Object.assign(new Error("audit record not written"), { code: x.code ?? "08006" }); // the code tells whether to try again; the driver gives none when the connection is lost
   });
 }
 

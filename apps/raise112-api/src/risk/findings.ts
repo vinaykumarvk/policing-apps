@@ -60,8 +60,11 @@ export type Answers = Partial<Record<Asked, Answer>>;
 export const standing = (k: Known) => new Map<FactName, string>(k.facts.filter((f) => f.status !== "REMOVED").map((f) => [f.name, f.value.trim().toLowerCase()]));
 
 const NO_HELMET = new RegExp(
-  "\\b(without|no|not wearing|not have|never wore|(?<!never |not )(removed|removing|took off))\\s+((a|any|the|his|her|their|wearing)\\s+)*helmets?\\b|n't\\s+(have|wear|wearing|use)\\s+((a|any|the|his|her|their)\\s+)*helmet"
-  + "|helmetless|helmets?\\s+((was|is|were)\\s+)?(off\\b|removed|hanging|(in|on)\\s+(the|his|her|their|a)\\s+(?!head|face))",
+  // "without helmet", "did not wear a helmet", "no mask or helmet"; "never removed his helmet" is no denial
+  "(?:\\b(?:without|no|not|never|nor|neither)|n't)(?:\\s+(?:wearing|wear|wears|wore|worn|have|has|having|had|use|using|put on))?"
+  + "(?:\\s+(?:a|any|the|his|her|their|with|masks?|caps?|gloves|face cover|or|nor|and(?=\\s+helmets?\\b(?!\\s+(?:on|kept|worn)))))*\\s+helmets?\\b"
+  + "|(?<!never |not |n't )\\b(?:removed|removing|took off)\\s+(?:(?:a|the|his|her|their)\\s+)*helmets?\\b"
+  + "|helmetless|helmets?\\s+(?:(?:was|is|were)\\s+)?(?:not (?:worn|on)\\b|off\\b|removed|hanging|(?:in|on)\\s+(?:the|his|her|their|a)\\s+(?!head|face))",
 );
 const plain = (s: string) => s.trim().toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ");
 const wearsHelmet = (text: string) => /helmet/.test(plain(text)) && !NO_HELMET.test(plain(text));
@@ -73,7 +76,7 @@ const MORE_VEHICLES = { motorcycle: "motor cycle|motor cycles|motorcycles|motorb
 /** The methods a record's words show, in the wording used here; words we do not know stay as they are. */
 export function methodKinds(m: string): string[] {
   const x = plain(m);
-  const on = /(?:^| )(?:two|2)(?: (?:men|persons|people|boys|youths|riders|accused|offenders))?(?: riding)? on ([^,;.]*)/.exec(x)?.[1];
+  const on = /(?:^| )(?:two|2)(?:(?: (?:masked|unknown|unidentified|young|armed))* (?:men|persons|people|boys|youths|riders|accused|offenders))?(?: (?:riding|came|coming))? on (?!foot\b)((?:[^ ,;.]+ ?){1,5})/.exec(x)?.[1];
   const known = [...(on && vehicleKind(on) === "motorcycle" ? [METHODS[0]] : []), ...(wearsHelmet(x) ? [METHODS[1]] : [])];
   return known.length ? known : [x];
 }

@@ -8,6 +8,7 @@ import { dateOf, DAY, metresBetween } from "../geo/repeats";
 import { categoryOf, methodKinds, methods, pointOf, standing, VEHICLE_TYPES, vehicleKind, type Subject } from "../risk/findings";
 import { WEAPONS } from "../understanding/lexicon";
 import { says } from "../understanding/rules";
+import type { Category } from "../understanding/vocabulary";
 
 export const LEAD_NOTICE = "Investigative lead only. Human verification required.";
 const ASKED_M = 10_000;
@@ -64,8 +65,22 @@ function weaponKinds(words: string): string[] {
   const kinds = Object.keys(WEAPONS).filter((k) => k === clean(words) || says(words, WEAPONS[k]));
   return kinds.length ? kinds : [clean(words)];
 }
-/** A kind of crime we do not know that shares a word with this one ("snatching") may be this one: then "none" is not sure. */
-const maybeSame = (category: string, own: string | null) => !!own && !isKnownCategory(category) && named(category).split("_").some((w) => w.length > 4 && own.split("_").some((o) => o.slice(0, 5) === w.slice(0, 5)));
+/** Parts of other names sources may use for each kind of crime. */
+const OTHER_NAMES: Record<Exclude<Category, "other">, RegExp> = {
+  suspicious_person: /suspicious|loiter|prowl|trespass/,
+  suspicious_vehicle: /suspicious|abandoned/,
+  eve_teasing: /teas|harass|molest|modesty|obscen/,
+  stalking: /stalk|harass|following/,
+  sexual_harassment: /sexual|harass|molest|modesty|rape|teas|obscen/,
+  chain_snatching: /snatch|chain/,
+  bodily_offence: /bodily|assault|hurt|attack|injur|stab|beating|affray|fight|riot|attempt.*murder/,
+  robbery: /rob|snatch|loot|hold_?up|mugging|extort|dacoit/,
+  dacoity: /dacoit|rob|loot/,
+  murder: /murder|homicide|kill/,
+};
+/** A kind of crime we do not know that may be this one, or is only a section of the law: then "no one matches" is not sure. */
+const maybeSame = (category: string, own: string | null) =>
+  !!own && !isKnownCategory(category) && (/\d|(^|_)(ipc|bns)(_|$)/.test(named(category)) || !!OTHER_NAMES[own as Exclude<Category, "other">]?.test(named(category)));
 
 type Basis = Leads["basis"] & { methods: string[] };
 function basisOf(s: Subject): Basis {
