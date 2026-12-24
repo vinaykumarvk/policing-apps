@@ -39,6 +39,7 @@ export const PLATFORM_SERVICE_IDS = [
   "kavach",
   "iqw",
   "knowledge",
+  "raise112",
   "read-models",
 ] as const;
 export type PlatformServiceId = (typeof PLATFORM_SERVICE_IDS)[number];

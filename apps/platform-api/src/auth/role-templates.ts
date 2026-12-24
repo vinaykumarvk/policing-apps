@@ -361,10 +361,27 @@ function apRoleTemplates(): RoleTemplate[] {
 
 export const AP_ROLE_TEMPLATES: readonly RoleTemplate[] = apRoleTemplates();
 
+/** RAISE-112 user, Telangana. As for the AP templates, there is no data scope until a posting exists. */
+const RAISE112_TEMPLATE: RoleTemplate = {
+  id: "telangana_raise112_officer",
+  label: "RAISE-112 officer — Telangana",
+  persona: "raise112_officer",
+  tenantId: "telangana-police",
+  orgId: "telangana-police",
+  unitIds: ["telangana-police"],
+  orgScope: "org",
+  jurisdiction: { country: "IN", state: "TG", districts: [], police_stations: [], scope: "state", paths: [] },
+  clearance: { level: "confidential", compartments: [] },
+  assignment: { case_ids: [], queue_ids: ["raise112-home"], evidence_ids: [], jurisdiction_wide: true, domain_wide: false },
+  purposeAllowed: ["emergency_response"],
+  entitlements: [{ module: "raise112", domain: "raise112", permissions: ["raise112:use"] }],
+};
+
 export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   ...BASE_ROLE_TEMPLATES,
   ...STATE_PROFILES.flatMap(stateTemplates),
   ...AP_ROLE_TEMPLATES,
+  RAISE112_TEMPLATE,
 ];
 
 export function findRoleTemplate(id: string): RoleTemplate | undefined {

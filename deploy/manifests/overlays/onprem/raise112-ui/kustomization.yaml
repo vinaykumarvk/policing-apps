@@ -1,0 +1,14 @@
+# raise112-ui on Kubernetes + Knative + Istio (namespace policing; mesh policies in ../mesh).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: policing
+resources:
+  - ../../../base/raise112-ui
+patches:
+  - path: service-patch.yaml
+  - path: container-patch.yaml
+    target:
+      group: serving.knative.dev
+      version: v1
+      kind: Service
+      name: raise112-ui

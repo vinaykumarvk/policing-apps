@@ -106,7 +106,7 @@
     {
       "topic": "alert.raised.v1",
       "description": "A domain service raised an alert.",
-      "producers": ["dopams", "forensic", "iqw", "kavach", "knowledge", "social-media"],
+      "producers": ["dopams", "forensic", "iqw", "kavach", "knowledge", "raise112", "social-media"],
       "consumers": ["notifications", "read-models"],
       "schema_ref": "schemas/topics/alert.raised.v1.json",
       "envelope": "platform",
@@ -130,6 +130,7 @@
         "kavach",
         "knowledge",
         "notifications",
+        "raise112",
         "read-models",
         "search",
         "social-media"

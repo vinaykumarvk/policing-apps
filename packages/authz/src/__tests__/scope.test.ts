@@ -114,6 +114,7 @@ describe("TC-005 posting claim rank table (D-6 = RLR-POSTING)", () => {
     range_ig: [5, "IGP"],
     range_dig: [5, "DIGP"],
     cp: [4, "CP"],
+    dcp: [4, "DCP"],
     sp: [4, "SP"],
     sdpo: [3, "SDPO"],
     acp: [3, "ACP"],
@@ -121,7 +122,7 @@ describe("TC-005 posting claim rank table (D-6 = RLR-POSTING)", () => {
     sho: [1, "SHO"],
     analyst: [null, null],
   };
-  it("covers 11 roles with the RLR-POSTING rank levels and codes", () => {
+  it("covers 12 roles with the RLR-POSTING rank levels and codes", () => {
     expect([...POSTING_ROLE_IDS].sort()).toEqual(Object.keys(expected).sort());
     for (const role of POSTING_ROLE_IDS) {
       const claim = postingClaim({ path: GNT, role_template: role, is_additional_charge: false, name_en: "Guntur" });
@@ -156,11 +157,13 @@ describe("TC-005 posting claim rank table (D-6 = RLR-POSTING)", () => {
 
 describe("TC-006 roleAllowedAtLevel", () => {
   it("matches RLR-POSTING", () => {
-    expect(roleAllowedAtLevel("sho", "DISTRICT")).toBe(false);
-    expect(roleAllowedAtLevel("ci", "CIRCLE")).toBe(true);
-    expect(roleAllowedAtLevel("analyst", "POLICE_STATION")).toBe(true);
-    expect(roleAllowedAtLevel("sp", "STATEWIDE_UNIT")).toBe(true);
-    expect(roleAllowedAtLevel("cp", "STATEWIDE_UNIT")).toBe(false);
+    expect(roleAllowedAtLevel("sho", "DISTRICT", "ap.x")).toBe(false);
+    expect(roleAllowedAtLevel("ci", "CIRCLE", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("analyst", "POLICE_STATION", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("sp", "STATEWIDE_UNIT", "ap.x")).toBe(true);
+    expect(roleAllowedAtLevel("cp", "STATEWIDE_UNIT", "ap.x")).toBe(false);
+    expect(roleAllowedAtLevel("cp", "COMMISSIONERATE", "ap.cpt_vjwd")).toBe(false);
+    expect(roleAllowedAtLevel("cp", "COMMISSIONERATE", "ts.com_demo")).toBe(true);
   });
 });
 

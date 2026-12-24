@@ -67,7 +67,7 @@ export class AppRegistryConfigurationError extends Error {
 }
 
 export const PLATFORM_REGISTRY_VERSION = "platform.app_registry.v1";
-const DOMAIN_PLATFORM_AUTH_GATE_EVIDENCE_PREFIXES = ["P8-", "P13-", "P14-", "P15-"] as const;
+const DOMAIN_PLATFORM_AUTH_GATE_EVIDENCE_PREFIXES = ["P8-", "P13-", "P14-", "P15-", "R112-"] as const;
 
 const DEFAULT_PLATFORM_APPS: readonly PlatformAppDefinition[] = [
   {
@@ -306,6 +306,37 @@ const DEFAULT_PLATFORM_APPS: readonly PlatformAppDefinition[] = [
       requiredClearance: "confidential",
       assignment: { queue_id: "kavach-home" },
       purpose: "crime_analytics",
+      requireMfa: true,
+    },
+  },
+  // Telangana only. Roles come from platform_app_role (audience raise112), the area from postings.
+  {
+    id: "raise112",
+    module: "raise112",
+    domain: "raise112",
+    label: "RAISE-112",
+    state: "pilot",
+    description: "Risk assessment and insights for Dial 112 incidents (demonstration on made-up data).",
+    launch_url: "/domains/raise112",
+    status_reason_code: "PILOT_DOMAIN_GATE_PASSED",
+    platform_claim_gate: {
+      domain: "raise112",
+      status: "passed",
+      server_side_enforced: true,
+      evidence_ref: "R112-P02-platform-token-auth",
+      checked_at: "2026-12-24T00:00:00Z",
+      reason_code: "SERVER_SIDE_PLATFORM_CLAIMS_ENFORCED",
+    },
+    entitlement_request: {
+      module: "raise112",
+      domain: "raise112",
+      permission: "raise112:use",
+      org_id: "telangana-police",
+      unit_id: "telangana-police",
+      jurisdiction: { country: "IN", state: "TG" },
+      requiredClearance: "confidential",
+      assignment: { queue_id: "raise112-home" },
+      purpose: "emergency_response",
       requireMfa: true,
     },
   },

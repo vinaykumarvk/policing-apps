@@ -6,7 +6,7 @@ import { postingStatus, postingView, todayIst, type PostingRecord, type PostingS
 
 export const MY_SCOPE_PATH = "/api/v1/platform/me/scope";
 
-const LEVEL_BREADTH = ["STATE", "STATEWIDE_UNIT", "RANGE", "COMMISSIONERATE", "DISTRICT", "SUB_DIVISION", "CIRCLE", "POLICE_STATION"];
+const LEVEL_BREADTH = ["STATE", "STATEWIDE_UNIT", "RANGE", "COMMISSIONERATE", "ZONE", "DISTRICT", "SUB_DIVISION", "CIRCLE", "POLICE_STATION"];
 
 export async function handleMyScope(user: PlatformUser, store: PostingStore, now: Date): Promise<Response> {
   const today = todayIst(now);

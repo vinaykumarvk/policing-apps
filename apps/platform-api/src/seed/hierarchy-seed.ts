@@ -24,6 +24,8 @@ export interface HierarchySeedNode {
 export interface SeedHierarchyOptions {
   hierarchyFile?: string;
   statewideFile?: string;
+  /** Made-up Telangana tree for the RAISE-112 demo; default: PLATFORM_SEED_TS_DEMO=true. Off → its nodes are deactivated. */
+  telanganaDemo?: boolean;
   log?: (m: string) => void;
 }
 
@@ -51,6 +53,10 @@ export function resolveStatewideFile(explicit?: string): string {
   return file;
 }
 
+export function resolveTelanganaDemoFile(): string {
+  return resolve(__dirname, "../../seed/ts-demo-hierarchy.json");
+}
+
 function readNodes(file: string): HierarchySeedNode[] {
   const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown; nodes?: unknown };
   if (parsed.version !== 1 || !Array.isArray(parsed.nodes)) {
@@ -72,6 +78,8 @@ export function loadSeedNodes(hierarchyFile: string, statewideFile: string): Hie
 export async function seedHierarchy(pool: Pool, options: SeedHierarchyOptions = {}): Promise<SeedHierarchyResult> {
   const log = options.log ?? ((m: string) => console.log(m));
   const nodes = loadSeedNodes(resolveHierarchyFile(options.hierarchyFile), resolveStatewideFile(options.statewideFile));
+  // the file lists parents before children
+  if (options.telanganaDemo ?? process.env.PLATFORM_SEED_TS_DEMO === "true") nodes.push(...readNodes(resolveTelanganaDemoFile()));
   const idByCode = new Map(nodes.map((n) => [n.code, n.node_id]));
 
   const client = await pool.connect();

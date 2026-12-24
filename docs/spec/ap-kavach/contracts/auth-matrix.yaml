@@ -276,9 +276,16 @@ role_level_rules:
       - RANGE
       - COMMISSIONERATE
       rank_level: 5
+    # cp at COMMISSIONERATE: outside the Andhra Pradesh tree only (RAISE-112 P02)
     cp:
       node_levels:
       - DISTRICT
+      - COMMISSIONERATE
+      rank_level: 4
+    # RAISE-112 P02: ZONE exists only in the Telangana tree
+    dcp:
+      node_levels:
+      - ZONE
       rank_level: 4
     sp:
       node_levels:

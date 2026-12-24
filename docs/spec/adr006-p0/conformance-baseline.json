@@ -43,7 +43,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/case-fir-api/src/app.ts:7",
-            "packages/api-core/src/app-builder.ts:227",
+            "packages/api-core/src/app-builder.ts:231",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -195,7 +195,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/entity-registry-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:227",
+            "packages/api-core/src/app-builder.ts:231",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -224,8 +224,8 @@
             "apps/entity-registry-api/src/app.ts:8",
             "packages/api-core/src/auth/platform-token-auth.ts:18",
             "packages/api-core/src/auth/platform-token-auth.ts:267",
-            "packages/authz/src/access-token.ts:270",
-            "packages/authz/src/access-token.ts:276"
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -378,8 +378,8 @@
             "apps/platform-api/src/auth/delegation-routes.ts:17",
             "apps/platform-api/src/auth/gateway-env.ts:9",
             "packages/api-integrations/src/platform-catalogue/conformance.json roles.token-issuer",
-            "packages/authz/src/access-token.ts:270",
-            "packages/authz/src/access-token.ts:276"
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
           ],
           "reason": "Issuer: mints with the authz EdDSA signer, publishes the JWKS and verifies platform tokens with the pinned authz verifier."
         },
@@ -387,7 +387,7 @@
           "evidence": [
             "apps/platform-api/src/auth/admin-routes.ts:62",
             "apps/platform-api/src/auth/delegation-routes.ts:171",
-            "apps/platform-api/src/auth/launch-routes.ts:225",
+            "apps/platform-api/src/auth/launch-routes.ts:226",
             "apps/platform-api/src/auth/pg-evidence-store.ts:18",
             "apps/platform-api/src/events/audit-events.ts:5"
           ],
@@ -476,7 +476,7 @@
             "apps/kavach-api/src/app.ts:6",
             "apps/kavach-api/src/worker/health-server.ts:32",
             "apps/kavach-api/src/worker/health-server.ts:33",
-            "packages/api-core/src/app-builder.ts:227",
+            "packages/api-core/src/app-builder.ts:231",
             "packages/api-core/src/routes/health-routes.ts:32"
           ],
           "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
@@ -513,8 +513,8 @@
             "apps/kavach-api/src/auth/session.ts:20",
             "packages/api-core/src/auth/platform-token-auth.ts:18",
             "packages/api-core/src/auth/platform-token-auth.ts:267",
-            "packages/authz/src/access-token.ts:270",
-            "packages/authz/src/access-token.ts:276"
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -522,9 +522,9 @@
           "evidence": [
             "apps/kavach-api/src/analytics/client.ts:13",
             "apps/kavach-api/src/app.ts:6",
+            "apps/kavach-api/src/auth/internal-fetch.ts:3",
             "apps/kavach-api/src/events/audit-events.ts:67",
-            "apps/kavach-api/src/signoff/delegation-client.ts:54",
-            "apps/kavach-api/src/signoff/federation.ts:71"
+            "apps/kavach-api/src/signoff/delegation-client.ts:55"
           ],
           "reason": "Handles traceparent / OpenTelemetry and a correlation id."
         }
@@ -595,6 +595,77 @@
     {
       "details": {
         "CF-AUDIT": {
+          "evidence": [],
+          "reason": "Listed as an audit.event.v1 producer in events.json but never references the topic."
+        },
+        "CF-EVENT-ENVELOPE": {
+          "evidence": [],
+          "reason": "Listed as a producer in events.json but never references platform.event-envelope.v1."
+        },
+        "CF-HEALTH": {
+          "evidence": [
+            "apps/raise112-api/src/app.ts:4",
+            "packages/api-core/src/app-builder.ts:231",
+            "packages/api-core/src/routes/health-routes.ts:32",
+            "packages/api-core/src/routes/health-routes.ts:34"
+          ],
+          "reason": "Liveness and readiness routes registered (directly, by path set, or via api-core createApp)."
+        },
+        "CF-NO-CROSS-DB": {
+          "evidence": [
+            "apps/raise112-api/src/config.ts:7 RAISE112_DATABASE_URL (owner raise112)",
+            "apps/raise112-api/src/config.ts:8 RAISE112_DATABASE_URL (owner raise112)",
+            "apps/raise112-api/src/migration-manifest.ts:1 RAISE112_DATABASE_URL (owner raise112)",
+            "apps/raise112-api/src/migration-manifest.ts:1 RAISE112_MIGRATOR_DATABASE_URL (owner raise112)"
+          ],
+          "reason": "Every owned database URL env var it references belongs to this service."
+        },
+        "CF-NO-LOCAL-LOGIN": {
+          "evidence": [
+            "apps/raise112-api/src/app.ts:4",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267"
+          ],
+          "reason": "No local credential route, session minting or session table; authenticates through the platform verifier."
+        },
+        "CF-SCOPE": {
+          "evidence": [
+            "apps/raise112-api/src/incidents.ts:2"
+          ],
+          "reason": "Imports an @policing-platform/authz scope-enforcement helper."
+        },
+        "CF-TOKEN": {
+          "evidence": [
+            "apps/raise112-api/src/app.ts:4",
+            "packages/api-core/src/auth/platform-token-auth.ts:18",
+            "packages/api-core/src/auth/platform-token-auth.ts:267",
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
+          ],
+          "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
+        },
+        "CF-TRACE": {
+          "evidence": [],
+          "reason": "Trace context handled but no correlation id propagated."
+        }
+      },
+      "kind": "in-repo",
+      "path": "apps/raise112-api",
+      "results": {
+        "CF-AUDIT": "fail",
+        "CF-EVENT-ENVELOPE": "fail",
+        "CF-HEALTH": "pass",
+        "CF-NO-CROSS-DB": "pass",
+        "CF-NO-LOCAL-LOGIN": "pass",
+        "CF-SCOPE": "pass",
+        "CF-TOKEN": "pass",
+        "CF-TRACE": "fail"
+      },
+      "service_id": "raise112"
+    },
+    {
+      "details": {
+        "CF-AUDIT": {
           "evidence": [
             "apps/read-side-api/src/events.ts:21"
           ],
@@ -609,7 +680,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/read-side-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:227",
+            "packages/api-core/src/app-builder.ts:231",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -638,8 +709,8 @@
             "apps/read-side-api/src/app.ts:8",
             "packages/api-core/src/auth/platform-token-auth.ts:18",
             "packages/api-core/src/auth/platform-token-auth.ts:267",
-            "packages/authz/src/access-token.ts:270",
-            "packages/authz/src/access-token.ts:276"
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -684,7 +755,7 @@
         "CF-HEALTH": {
           "evidence": [
             "apps/read-side-api/src/app.ts:8",
-            "packages/api-core/src/app-builder.ts:227",
+            "packages/api-core/src/app-builder.ts:231",
             "packages/api-core/src/routes/health-routes.ts:32",
             "packages/api-core/src/routes/health-routes.ts:34"
           ],
@@ -713,8 +784,8 @@
             "apps/read-side-api/src/app.ts:8",
             "packages/api-core/src/auth/platform-token-auth.ts:18",
             "packages/api-core/src/auth/platform-token-auth.ts:267",
-            "packages/authz/src/access-token.ts:270",
-            "packages/authz/src/access-token.ts:276"
+            "packages/authz/src/access-token.ts:271",
+            "packages/authz/src/access-token.ts:277"
           ],
           "reason": "Verifies platform tokens with the pinned @policing-platform/authz verifier and has no local token handling."
         },
@@ -827,14 +898,14 @@
   ],
   "summary": {
     "CF-AUDIT": {
-      "fail": 0,
+      "fail": 1,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 9,
       "unknown": 2
     },
     "CF-EVENT-ENVELOPE": {
-      "fail": 0,
+      "fail": 1,
       "hard_gate_phase": 4,
       "n/a": 0,
       "pass": 9,
@@ -844,39 +915,39 @@
       "fail": 0,
       "hard_gate_phase": 3,
       "n/a": 0,
-      "pass": 9,
+      "pass": 10,
       "unknown": 2
     },
     "CF-NO-CROSS-DB": {
       "fail": 0,
       "hard_gate_phase": 4,
       "n/a": 0,
-      "pass": 5,
+      "pass": 6,
       "unknown": 6
     },
     "CF-NO-LOCAL-LOGIN": {
       "fail": 0,
       "hard_gate_phase": 1,
       "n/a": 1,
-      "pass": 7,
+      "pass": 8,
       "unknown": 3
     },
     "CF-SCOPE": {
       "fail": 4,
       "hard_gate_phase": 1,
       "n/a": 0,
-      "pass": 5,
+      "pass": 6,
       "unknown": 2
     },
     "CF-TOKEN": {
       "fail": 1,
       "hard_gate_phase": 1,
       "n/a": 0,
-      "pass": 8,
+      "pass": 9,
       "unknown": 2
     },
     "CF-TRACE": {
-      "fail": 0,
+      "fail": 1,
       "hard_gate_phase": 7,
       "n/a": 0,
       "pass": 9,

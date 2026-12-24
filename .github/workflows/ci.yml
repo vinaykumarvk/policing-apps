@@ -259,6 +259,9 @@ jobs:
       - name: ADR-006 conformance enforce (read-models, search)
         run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-SCOPE,CF-HEALTH,CF-EVENT-ENVELOPE,CF-AUDIT,CF-NO-CROSS-DB --services read-models,search
 
+      - name: ADR-006 conformance enforce (raise112)
+        run: node scripts/check-platform-conformance.mjs --enforce CF-TOKEN,CF-NO-LOCAL-LOGIN,CF-SCOPE,CF-HEALTH,CF-NO-CROSS-DB --services raise112
+
       - name: ADR-006 platform catalogue checker tests (negative fixtures must fail)
         run: node --test scripts/__tests__/check-platform-catalogue.test.mjs
 

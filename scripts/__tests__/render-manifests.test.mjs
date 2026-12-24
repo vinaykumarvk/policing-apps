@@ -13,7 +13,7 @@ const SCRIPT = join(ROOT, "scripts", "render-manifests.mjs");
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const SECRETISH = /SECRET|PASSWORD|PASSWD|PRIVATE|API_KEY|_KEY$|TOKEN|DATABASE_URL|DB_URL|CREDENTIAL/i;
 const NODE_APIS = ["platform-api", "dopams-api", "forensic-api", "social-media-api", "kavach-api", "case-fir-api", "entity-registry-api", "read-side-api"];
-const DEPLOYABLES = [...NODE_APIS, "kavach-analytics", "platform-web", "dopams-ui", "forensic-ui", "social-media-ui", "kavach-ui", "cctns-simulator"];
+const DEPLOYABLES = [...NODE_APIS, "kavach-analytics", "platform-web", "dopams-ui", "forensic-ui", "social-media-ui", "kavach-ui", "cctns-simulator", "raise112-api", "raise112-ui"]; // raise112-api: no events or internal callers yet
 
 const ksvc = (text) => YAML.parseAllDocuments(text).map((d) => d.toJS()).find((d) => d?.kind === "Service" && d.apiVersion === "serving.knative.dev/v1");
 const ctr = (s) => s.spec.template.spec.containers[0];

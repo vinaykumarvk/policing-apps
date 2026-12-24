@@ -105,6 +105,7 @@ const LEVEL_BREADTH: readonly HierarchyLevel[] = [
   "STATEWIDE_UNIT",
   "RANGE",
   "COMMISSIONERATE",
+  "ZONE",
   "DISTRICT",
   "SUB_DIVISION",
   "CIRCLE",

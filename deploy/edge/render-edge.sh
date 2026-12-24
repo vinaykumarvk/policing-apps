@@ -4,7 +4,7 @@
 #   PLATFORM_API_HOST        platform-api host[:port], no scheme (required)
 #   EDGE_UPSTREAM_SCHEME     https (default) | http (local tests only)
 #   EDGE_CLIENT_IP_FROM      unset -> rate-limit key $binary_remote_addr; xff-last -> right-most X-Forwarded-For entry
-#   <D>_UI_HOST, <D>_API_HOST for D in DOPAMS FORENSIC SOCIAL_MEDIA KAVACH IQW KNOWLEDGE: a domain's routes are rendered only when
+#   <D>_UI_HOST, <D>_API_HOST for D in DOPAMS FORENSIC SOCIAL_MEDIA KAVACH IQW KNOWLEDGE RAISE112: a domain's routes are rendered only when
 #                            both are set; with none set the edge still serves platform-web and platform-api.
 #   ENTITY_REGISTRY_API_HOST, READ_MODELS_API_HOST: API-only routes /api/entity-registry/ and /api/read-models/
 #                            (D-P5-5), each rendered only when its variable is set.
@@ -73,6 +73,7 @@ render_domain KAVACH kavach kavach "${KAVACH_UI_HOST:-}" "${KAVACH_API_HOST:-}"
 # External domains joined in ADR-006 Phase 6 (D-P6-2): same template, mount = audience.
 render_domain IQW iqw iqw "${IQW_UI_HOST:-}" "${IQW_API_HOST:-}"
 render_domain KNOWLEDGE knowledge knowledge "${KNOWLEDGE_UI_HOST:-}" "${KNOWLEDGE_API_HOST:-}"
+render_domain RAISE112 raise112 raise112 "${RAISE112_UI_HOST:-}" "${RAISE112_API_HOST:-}"
 
 # render_api <env prefix> <audience> <API host>: API-only services (ADR-006 Phase 5, D-P5-5) — no UI mount; rendered
 # only when the host variable is set, with the same headers, request id, claim stripping and token rule as domain APIs.

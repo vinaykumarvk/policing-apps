@@ -1,0 +1,36 @@
+import type { FastifyInstance } from "fastify";
+import type { Pool } from "pg";
+import type { JwksResolver } from "@policing-platform/authz";
+import { createApp, createPlatformTokenAuth, logWarn, platformJwksFromEnv, type AuditLogger } from "@puda/api-core";
+import { registerRaiseRoutes } from "./routes";
+
+export const RAISE_AUDIENCE = "raise112";
+
+export async function buildRaiseApp(o: { pool: Pool; jwks?: JwksResolver | null; logger?: boolean }): Promise<FastifyInstance> {
+  const ping = () => o.pool.query("SELECT 1");
+  const auth = createPlatformTokenAuth({
+    audience: RAISE_AUDIENCE,
+    jwks: o.jwks !== undefined ? o.jwks : platformJwksFromEnv(),
+    queryFn: (text: string, params?: unknown[]) => o.pool.query(text, params as unknown[]),
+    publicRoutes: ["/health", "/ready"],
+    upsertActor: async () => ({}), // no local user table: the platform token is the identity
+  });
+  return createApp(
+    {
+      apiTitle: "RAISE-112 API",
+      apiDescription: "Risk assessment and insights beside the 112 emergency line",
+      authMiddleware: auth,
+      auditLogger: { register: () => undefined } as unknown as AuditLogger, // routes write raise112.audit_event themselves
+      dbQueryFn: ping,
+      logWarnFn: logWarn,
+      readiness: async () => {
+        const up = await ping().then(() => true, () => false);
+        return { httpStatus: up ? 200 : 503, body: { status: up ? "ok" : "down", checks: { db: up ? "up" : "down" } } };
+      },
+      compression: false,
+      swaggerUi: false,
+      domainRoutes: async (app) => registerRaiseRoutes(app, { pool: o.pool }),
+    },
+    o.logger ?? true,
+  );
+}

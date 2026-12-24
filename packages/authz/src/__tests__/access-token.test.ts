@@ -77,13 +77,13 @@ const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url")
 const verify = (token: unknown, audience = "dopams", now = NOW) => verifyAccessToken(token, { audience, jwks, now });
 
 describe("access token constants (D-P1-1, D-P1-2)", () => {
-  it("pins typ, lifetimes, tolerance and the audiences (six domains + entity-registry, read-models)", () => {
+  it("pins typ, lifetimes, tolerance and the audiences (six domains + entity-registry, read-models, raise112)", () => {
     expect(ACCESS_TOKEN_TYP).toBe("at+jwt");
     expect(ACCESS_TOKEN_TTL_SECONDS).toBe(300);
     expect(ACCESS_TOKEN_MAX_AGE_SECONDS).toBe(300);
     expect(ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS).toBe(30);
     expect([...ACCESS_TOKEN_AUDIENCES].sort()).toEqual(
-      ["dopams", "entity-registry", "forensic", "iqw", "kavach", "knowledge", "read-models", "social-media"],
+      ["dopams", "entity-registry", "forensic", "iqw", "kavach", "knowledge", "raise112", "read-models", "social-media"],
     );
     // D-P5-1: audiences are services.json ids; the read side is "read-models", never "read-side".
     expect(ACCESS_TOKEN_AUDIENCES as readonly string[]).not.toContain("read-side");

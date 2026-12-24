@@ -94,7 +94,7 @@ export async function handlePostingRoute(
     if (!(await context.store.getUserById(userId))) return err(404, "USER_NOT_FOUND");
     const node = await context.postingStore.getNode(nodeId);
     if (!node || !node.active) return err(404, "HIERARCHY_NODE_NOT_FOUND");
-    if (!roleAllowedAtLevel(roleTemplate, node.level)) return err(400, "POSTING_ROLE_LEVEL_MISMATCH");
+    if (!roleAllowedAtLevel(roleTemplate, node.level, node.path)) return err(400, "POSTING_ROLE_LEVEL_MISMATCH");
     // step 8
     const result = await context.postingStore.createPosting({
       postingId: `pst-${randomUUID()}`,

@@ -1,0 +1,43 @@
+# raise112-api: the one Knative Service description (ADR-006 D-P7-6; p7-contract.md section 6). Environment-neutral settings
+# only; overlays/cloudrun and overlays/onprem add the per-environment env, annotations and secret references.
+# The image is the placeholder "raise112-api", replaced by scripts/render-manifests.mjs --image (kustomize images).
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: raise112-api
+  labels:
+    app.kubernetes.io/name: raise112-api
+    app.kubernetes.io/part-of: policing-platform
+spec:
+  template:
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: raise112-api
+          command:
+            - node
+          args:
+            - apps/raise112-api/dist/index.js
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: DATABASE_SSL
+              value: "false"
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+            periodSeconds: 30
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+            periodSeconds: 10
+            failureThreshold: 3

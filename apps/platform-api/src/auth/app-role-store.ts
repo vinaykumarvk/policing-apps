@@ -38,13 +38,17 @@ export class AppRoleInputError extends Error {
 }
 
 /**
- * ADR-006 D-P5-1: the platform audiences have fixed role keys (migration 010 enforces the same in the table). The six
+ * ADR-006 D-P5-1: the platform audiences have fixed role keys (migrations 010 and 012 enforce the same in the table). The six
  * domain audiences keep the domain's own role keys (ROLE_KEY_PATTERN only).
  */
 export const PLATFORM_AUDIENCE_ROLES: Readonly<Record<string, readonly string[]>> = {
   "entity-registry": ["viewer", "reviewer"],
   "read-models": ["viewer"],
+  raise112: ["call_taker", "dispatcher", "first_responder", "investigating_officer", "supervisor", "command_centre", "administrator"],
 };
+
+/** Audiences that serve one police force: a user of another tenant gets no token, whatever roles were granted. */
+export const AUDIENCE_TENANT: Partial<Record<AccessTokenAudience, string>> = { raise112: "telangana-police" };
 
 function assertInput(audience: string, roleKey: string): void {
   if (!isAccessTokenAudience(audience)) throw new AppRoleInputError("AUDIENCE_UNKNOWN");
