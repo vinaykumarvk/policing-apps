@@ -38,3 +38,5 @@ export { createEvidencePackager } from "./evidence/evidence-packager";
 // Dashboard (Phase 5)
 export { buildFilterClauses } from "./dashboard/filters";
 export type { DashboardFilters, FilterResult } from "./dashboard/filters";
+export { askSource, askSources, SOURCE_IDS, SOURCE_TIMEOUT_MS } from "./connectors/source-query";
+export type { SourceAnswer, SourceConfig, SourceData, SourceId, SourceQuery, SourceRecord, SourceStatus } from "./connectors/source-query";

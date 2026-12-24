@@ -1,0 +1,20 @@
+{
+  "name": "@puda/raise112-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Made-up 112 calls and source systems for RAISE-112. No real person, number, vehicle or case.",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": { "fastify": "^5.7.4" },
+  "devDependencies": {
+    "@puda/api-integrations": "^0.1.0",
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

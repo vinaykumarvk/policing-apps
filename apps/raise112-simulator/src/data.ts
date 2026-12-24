@@ -1,0 +1,81 @@
+// The made-up city. Same seed, same city; ages are relative to now, so the demo never goes stale. Coordinates lie in
+// Hyderabad so that real roads can be used later; every name, number and vehicle is invented.
+const CENTRE = { latitude: 17.44, longitude: 78.45 };
+const DAY = 86_400_000;
+const MIN = 60_000;
+const CATEGORIES = ["chain_snatching", "robbery", "stalking", "eve_teasing", "suspicious_person", "suspicious_vehicle", "bodily_offence"];
+const MOS = ["two on a motorcycle", "asks for directions", "helmet kept on", "follows from a bus stop", "poses as an official"];
+const COLOURS = ["black", "red", "white", "blue", "silver"];
+const STATIONS = ["zon_1.sdv_11.ps_01", "zon_1.sdv_11.ps_02", "zon_1.sdv_12.ps_03", "zon_1.sdv_12.ps_04", "zon_2.sdv_21.ps_05", "zon_2.sdv_21.ps_06", "zon_2.sdv_22.ps_07", "zon_2.sdv_22.ps_08"];
+
+/** Where the scripted chain snatching happens. */
+export const SCENE = { latitude: 17.4412, longitude: 78.4478 };
+
+export interface Rec {
+  id: string;
+  ageMs: number;
+  confidence: number;
+  data: Record<string, unknown> & { latitude?: number; longitude?: number };
+}
+
+function mulberry32(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function metresBetween(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.latitude - a.latitude) * rad) / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(((b.longitude - a.longitude) * rad) / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.sqrt(h));
+}
+
+/** A point `m` metres from `p` in direction `deg` (0 = north). */
+export function offset(p: { latitude: number; longitude: number }, m: number, deg: number): { latitude: number; longitude: number } {
+  const r = (deg * Math.PI) / 180;
+  const round = (n: number) => Math.round(n * 1e6) / 1e6;
+  return { latitude: round(p.latitude + (m * Math.cos(r)) / 111_195), longitude: round(p.longitude + (m * Math.sin(r)) / (111_195 * Math.cos((p.latitude * Math.PI) / 180))) };
+}
+
+export function buildCity(seed = 112): Record<string, Rec[]> {
+  const rnd = mulberry32(seed);
+  const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
+  const near = (m: number) => offset(CENTRE, Math.sqrt(rnd()) * m, rnd() * 360);
+  const many = (n: number, f: (i: number) => Rec) => Array.from({ length: n }, (_, i) => f(i + 1));
+  const no = (i: number) => String(i).padStart(3, "0");
+  const conf = () => Math.round((0.6 + rnd() * 0.4) * 100) / 100;
+  return {
+    calls112: [
+      { id: "CALL-S1", ageMs: 40 * MIN, confidence: 0.9, data: { ...offset(SCENE, 700, 60), category: "chain_snatching", mo: ["two on a motorcycle"] } },
+      ...many(300, (i) => ({ id: `CALL-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)] } })),
+    ],
+    cctns: [
+      { id: "FIR-S1", ageMs: 12 * DAY, confidence: 1, data: { ...offset(SCENE, 900, 200), firNo: "DEMO/S1/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle"] } },
+      { id: "FIR-S2", ageMs: 33 * DAY, confidence: 1, data: { ...offset(SCENE, 1600, 320), firNo: "DEMO/S2/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle", "helmet kept on"] } },
+      ...many(400, (i) => {
+        const exact = rnd() < 0.7;
+        return { id: `FIR-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: 1, data: { ...near(9000), firNo: `DEMO/${no(i)}/2026`, category: pick(CATEGORIES), precision: exact ? "exact" : "station", stationPath: `ts.com_demo.${pick(STATIONS)}`, mo: [pick(MOS)] } };
+      }),
+    ],
+    techdatum: many(25, (i) => ({ id: `PAT-${no(i)}`, ageMs: rnd() * 60 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)], cases: 2 + Math.floor(rnd() * 6) } })),
+    offenders: [
+      { id: "OFF-S1", ageMs: 2 * DAY, confidence: 0.9, data: { ...offset(SCENE, 2100, 140), personRef: "DEMO-P-S1", name: "Demo Person S1", categories: ["chain_snatching"], mo: ["two on a motorcycle"], vehicleTypes: ["motorcycle"], custody: "free", releasedOn: "@21", warrants: 0 } },
+      ...many(80, (i) => ({
+        id: `OFF-${no(i)}`, ageMs: rnd() * 30 * DAY, confidence: conf(),
+        data: { ...near(9000), personRef: `DEMO-P-${no(i)}`, name: `Demo Person ${no(i)}`, categories: [pick(CATEGORIES)], mo: [pick(MOS)], vehicleTypes: [pick(["motorcycle", "car"])], custody: pick(["free", "bail", "custody"]), warrants: rnd() < 0.1 ? 1 : 0 },
+      })),
+    ],
+    cameras: many(220, (i) => ({ id: `CAM-${no(i)}`, ageMs: rnd() * 10 * MIN, confidence: 1, data: { ...(i <= 12 ? offset(SCENE, 40 * i, i * 77) : near(9000)), name: `Demo camera ${no(i)}`, working: i % 9 !== 0, facingDeg: Math.floor(rnd() * 360), viewM: 40 + Math.floor(rnd() * 80) } })),
+    vehicles: [
+      { id: "VEH-S1", ageMs: 3 * MIN, confidence: 0.92, data: { ...offset(SCENE, 1200, 45), registration: "TS09XX4587", type: "motorcycle", colour: "black", linkedToCrime: true } },
+      ...many(150, (i) => ({ id: `VEH-${no(i)}`, ageMs: rnd() * DAY, confidence: conf(), data: { ...near(9000), registration: `TS${String(1 + Math.floor(rnd() * 38)).padStart(2, "0")}XX${String(Math.floor(rnd() * 10000)).padStart(4, "0")}`, type: pick(["motorcycle", "car", "auto"]), colour: pick(COLOURS), linkedToCrime: rnd() < 0.05 } })),
+    ],
+    // every sixth position is over 5 minutes old, which must not be recommended (AC-PAT-2)
+    units: many(24, (i) => ({ id: `UNIT-${no(i)}`, ageMs: i % 6 === 0 ? 8 * MIN : rnd() * MIN, confidence: 1, data: { ...near(6000), callSign: `DEMO ${i}`, type: i % 3 === 0 ? "motorcycle" : "car", status: i % 4 === 0 ? "busy" : "free", capabilities: i % 5 === 0 ? ["women_help"] : [] } })),
+  };
+}

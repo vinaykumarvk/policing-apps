@@ -25,7 +25,7 @@ export const GENERATOR = "scripts/gen-service-workflows.mjs";
 
 export const NODE_APIS = ["platform-api", "dopams-api", "forensic-api", "social-media-api", "kavach-api", "case-fir-api", "entity-registry-api", "read-side-api", "raise112-api"];
 export const UIS = ["platform-web", "dopams-ui", "forensic-ui", "social-media-ui", "kavach-ui", "raise112-ui"];
-export const DEPLOYABLES = [...NODE_APIS, "kavach-analytics", ...UIS, "cctns-simulator"];
+export const DEPLOYABLES = [...NODE_APIS, "kavach-analytics", ...UIS, "cctns-simulator", "raise112-simulator"];
 
 // Domain API suites run against a fresh database (deploy/kavach-db build) and Kafka, as the P5-P7 oracles run them
 // (checks/_lib.sh api_green): migrate, then seed where the app has seed data. platform-api runs without a database and
