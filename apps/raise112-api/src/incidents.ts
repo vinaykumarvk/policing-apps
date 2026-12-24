@@ -48,6 +48,7 @@ export interface Caller {
 
 export interface VisibleIncident {
   incidentId: string;
+  sourceRef: string;
   areaPath: string;
   receivedAt: string;
   updatedAt: string;
@@ -67,7 +68,7 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
   const r = await pool.query(
-    `SELECT i.incident_id, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, i.ai_state, a.roles
+    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.is_demo, i.data, i.ai_state, a.roles
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
@@ -80,6 +81,7 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
   // the platform's own scope check on every row as well: a fault in the SQL above must not show another area's incident
   return r.rows.filter((x) => isWithinScope(x.area_path, c.scope)).map((x) => ({
     incidentId: x.incident_id,
+    sourceRef: x.source_ref,
     areaPath: x.area_path,
     receivedAt: x.received_at.toISOString(),
     updatedAt: x.updated_at.toISOString(),

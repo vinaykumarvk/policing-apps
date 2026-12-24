@@ -13,7 +13,7 @@ interface Props {
   onChange: (c: Change) => Promise<boolean>;
 }
 
-const CATEGORIES = ["suspicious_person", "suspicious_vehicle", "eve_teasing", "stalking", "sexual_harassment", "chain_snatching", "bodily_offence", "robbery", "dacoity", "murder", "other"];
+export const CATEGORIES = ["suspicious_person", "suspicious_vehicle", "eve_teasing", "stalking", "sexual_harassment", "chain_snatching", "bodily_offence", "robbery", "dacoity", "murder", "other"];
 /** The safety facts come first: they decide the colour. */
 const YES_FACTS = ["attack_in_progress", "weapon_used", "serious_injury", "person_held", "child_in_danger", "weapon_seen", "being_followed_now", "offender_threatening", "offender_fled_recently", "offender_nearby", "victim_alone", "victim_vulnerable"];
 const VALUE_FACTS = ["weapon_type", "offender_count", "offender_description", "vehicle_type", "vehicle_colour", "vehicle_number", "direction", "landmark"];

@@ -1,10 +1,12 @@
-import { checkSourceConfig, resolveConnectorMode, type SourceConfig } from "@puda/api-integrations";
+import { checkSourceConfig, resolveConnectorMode, type SourceConfig, type SourceConfigs, SOURCE_IDS } from "@puda/api-integrations";
 
 export interface RaiseConfig {
   port: number;
   databaseUrl: string;
   /** null: the 112 feed is not connected */
   intake: { feed: SourceConfig; area: string } | null;
+  /** empty: no source is connected, and everything they would tell is "not known" */
+  sources: SourceConfigs;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): RaiseConfig {
@@ -12,7 +14,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RaiseConfig {
   if (!databaseUrl) throw new Error("FATAL: RAISE112_DATABASE_URL is required");
   const port = Number((env.PORT ?? "").trim() || "8080");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("FATAL: PORT must be a TCP port number");
-  return { port, databaseUrl, intake: intakeConfig(env) };
+  return { port, databaseUrl, intake: intakeConfig(env), sources: sourcesConfig(env) };
 }
 
 function intakeConfig(env: NodeJS.ProcessEnv): RaiseConfig["intake"] {
@@ -21,4 +23,12 @@ function intakeConfig(env: NodeJS.ProcessEnv): RaiseConfig["intake"] {
   const area = (env.RAISE112_INTAKE_AREA ?? "").trim();
   if (!/^[a-z0-9_]+(\.[a-z0-9_]+)*$/.test(area)) throw new Error("FATAL: RAISE112_INTAKE_AREA must be the control room's node path");
   return { area, feed: checkSourceConfig("RAISE112_FEED", { baseUrl, key: (env.RAISE112_FEED_KEY ?? "").trim(), mode: resolveConnectorMode("DIAL112", env) }) };
+}
+
+/** In the demo one simulator plays every source. Real systems get their own address and key each (P13). */
+function sourcesConfig(env: NodeJS.ProcessEnv): SourceConfigs {
+  const baseUrl = (env.RAISE112_SOURCES_BASE_URL ?? "").trim();
+  if (!baseUrl) return {};
+  const cfg = checkSourceConfig("RAISE112_SOURCES", { baseUrl, key: (env.RAISE112_SOURCES_KEY ?? "").trim(), mode: resolveConnectorMode("RAISE112_SOURCES", env) });
+  return Object.fromEntries(SOURCE_IDS.map((id) => [id, cfg]));
 }

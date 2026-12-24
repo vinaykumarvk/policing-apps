@@ -95,6 +95,14 @@
       "reason": "The Dial 112 call feed (simulator of the external 112 system in the demo). RAISE-112 only reads it."
     },
     {
+      "env": "RAISE112_SOURCES_BASE_URL",
+      "kind": "external",
+      "used_by": [
+        "apps/raise112-api/src/config.ts"
+      ],
+      "reason": "The systems asked about an incident (one simulator in the demo): calls, FIRs, crime patterns, cameras, units, offenders and vehicles. RAISE-112 only reads them."
+    },
+    {
       "env": "SOCIAL_MEDIA_API_URL",
       "kind": "delegated-command",
       "used_by": [

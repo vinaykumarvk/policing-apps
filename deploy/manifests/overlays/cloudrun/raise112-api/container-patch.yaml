@@ -86,3 +86,16 @@
       secretKeyRef:
         name: gemini-api-key
         key: latest
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_SOURCES_BASE_URL
+    value: https://raise112-simulator-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: RAISE112_SOURCES_KEY
+    valueFrom:
+      secretKeyRef:
+        name: raise112-sim-key
+        key: latest

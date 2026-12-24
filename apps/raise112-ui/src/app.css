@@ -52,10 +52,22 @@ main:focus { outline: none; }
 .r-lines > li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
 .r-quote { margin: 0; padding-left: var(--space-3); border-left: 3px solid var(--color-border-strong); color: var(--color-text-muted); }
 .r-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Counts: on a phone each circle is its own block, so nothing scrolls sideways. */
+.r-counts { width: 100%; border-collapse: collapse; }
+.r-counts thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.r-counts tr { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--color-border); }
+.r-counts th { grid-column: 1 / -1; text-align: left; }
+.r-counts td { display: flex; justify-content: space-between; gap: var(--space-2); padding: 0; }
+.r-counts td::before { content: attr(data-label); color: var(--color-text-muted); }
+.r-filter { display: grid; gap: var(--space-3); }
 .r-removed { text-decoration: line-through; }
 
 @media (min-width: 48rem) {
-  .r-facts { grid-template-columns: repeat(2, 1fr); }
+  .r-facts, .r-filter { grid-template-columns: repeat(2, 1fr); }
+  .r-counts thead { position: static; width: auto; height: auto; clip-path: none; }
+  .r-counts tr { display: table-row; }
+  .r-counts th, .r-counts td { display: table-cell; padding: var(--space-2); text-align: left; border-top: 1px solid var(--color-border); }
+  .r-counts td::before { content: none; }
   .r-btn--primary { width: auto; min-height: 2.75rem; justify-self: start; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

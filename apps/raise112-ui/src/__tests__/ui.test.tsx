@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { ApiError, type IncidentView } from "../api";
-import { errorKey } from "../App";
+import { ApiError, errorKey, type IncidentView, type Nearby } from "../api";
 import i18n from "../i18n";
 import { IncidentDetail } from "../IncidentDetail";
+import { NearbyView } from "../Nearby";
 import en from "../locales/en";
 import te from "../locales/te";
 
@@ -65,4 +65,32 @@ it("every text has a Telugu version with the same placeholders", () => {
     expect(vars(te[k]), k).toEqual(vars(en[k]));
     if (k !== "app.brand") expect(te[k], k).not.toBe(en[k]);
   }
+});
+
+describe("nearby crime", () => {
+  const found: Nearby = {
+    place: { use: "EXACT", accuracyM: 40 }, filter: { radiusM: 2000, from: "2026-09-25T10:00:00Z", to: "2026-12-24T10:00:00Z", category: "robbery", mo: null },
+    sources: [{ source: "calls112", status: "ok", rejected: 0, retrievedAt: "" }, { source: "cctns", status: "timeout", rejected: 0, retrievedAt: "" }],
+    rings: [{ radiusM: 1000, calls: 0, firs: null, hotspots: 1, cameras: 4, units: 2 }], periods: [{ days: 1, calls: 3, firs: null }],
+    stationOnly: { total: 5, stations: [] }, unitsOutOfDate: 1, mos: [],
+    items: [{ kind: "call", id: "C", category: "robbery", at: "2026-12-01T10:00:00Z", distanceM: 412, mo: ["helmet kept on"] }],
+    repeats: { calls: [{ kind: "hour", value: "22", count: 6, of: 9, expected: 1.1 }, { kind: "festival", value: "ganesh", count: 4, of: 9, expected: 0.5 }], firs: null, festivalsListed: false },
+  };
+  const page = (f: Partial<Nearby> = {}) => renderToStaticMarkup(<NearbyView found={{ ...found, ...f }} />);
+  it("a source that did not answer is named and shown as not known, never as 0", () => {
+    const out = page();
+    expect(out).toContain("Not known: CCTNS. This does not mean the area is safe.");
+    expect(out).toMatch(/data-label="FIRs"><span role="img" aria-label="Not known">\?/);
+    expect(out).toMatch(/data-label="112 calls">0</);
+    for (const x of ["22:00 to 1:00", "Ganesh festival", "412 m", "5 more FIRs are known only by police station", en["nearby.festivals_missing"]]) expect(out).toContain(x);
+  });
+  it("without a place it asks for a landmark and shows no counts", () => {
+    const out = page({ place: { use: "NONE", accuracyM: null } });
+    expect(out).toContain("landmark");
+    expect(out).not.toContain("<table");
+  });
+  it("reads fully in Telugu", async () => {
+    await i18n.changeLanguage("te");
+    expect(page().replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]{3,}/);
+  });
 });
