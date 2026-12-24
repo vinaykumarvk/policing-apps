@@ -190,6 +190,8 @@ describe("the AI step", () => {
     expect(sent[0]).not.toMatch(/Ramesh|Kumar/);
     const v = await view(id);
     expect(v.aiState).toBe("DONE");
+    // the score follows the AI's reading at once
+    expect((await pool.query("SELECT cause, inputs->'levels'->>'severity' AS severity FROM raise112.incident_score WHERE incident_id = $1 ORDER BY score_id DESC LIMIT 1", [id])).rows).toEqual([{ cause: "AI", severity: "robbery" }]);
     expect(v.data.classification).toMatchObject({ category: "robbery", origin: "AI", confidence: 70, second: { category: "chain_snatching" } });
     expect(v.data.facts.find((f: { name: string }) => f.name === "direction").quote).toBe("Two men on a black motorcycle took my chain.");
     expect((await pool.query("SELECT origin FROM raise112.incident_category ORDER BY category_id")).rows.map((r) => r.origin)).toEqual(["RULES", "AI"]);

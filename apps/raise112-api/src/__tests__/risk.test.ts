@@ -192,17 +192,93 @@ describe("the score of a call", () => {
     expect(level(await score(other)).location).toBeNull();
   });
 
-  it("failed sources are asked again a few times, then left; only the failed ones", async () => {
+  it("only failed sources are asked again: quickly at first, then every five minutes for a day", async () => {
     broken = new Set(["units"]);
-    await call(SNATCH);
-    let rounds = 0;
-    for (; rounds < 10; rounds++) {
+    const id = await call(SNATCH);
+    const waits: number[] = [];
+    for (let round = 0; round < 6; round++) {
       asked = [];
-      await pool.query("UPDATE raise112.incident SET ask_at = now() WHERE ask_at IS NOT NULL");
-      if ((await askPending(pool, cfgs)) === 0) break;
-      if (rounds > 0) expect(asked).toEqual(["units"]);
+      await pool.query("UPDATE raise112.incident SET ask_at = now()");
+      await askPending(pool, cfgs);
+      if (round > 0) expect(asked).toEqual(["units"]);
+      waits.push(Number((await pool.query("SELECT extract(epoch FROM ask_at - clock_timestamp()) AS s FROM raise112.incident")).rows[0].s));
+      expect((await score(id)).asking).toBe(round < 3);
     }
-    expect(rounds).toBe(4);
+    expect(waits.map((w) => Math.round(w / 10) * 10)).toEqual([20, 40, 60, 300, 300, 300]);
+    await pool.query("UPDATE raise112.incident SET ask_at = now(), received_at = now() - interval '25 hours'");
+    await askPending(pool, cfgs);
+    expect((await pool.query("SELECT ask_at FROM raise112.incident")).rows[0].ask_at).toBeNull();
+    // a corrected category starts again at once
+    await send("call_taker", "POST", `/incidents/${id}/category`, { category: "robbery" });
+    expect((await pool.query("SELECT ask_attempts, asking FROM raise112.incident")).rows[0]).toEqual({ ask_attempts: 0, asking: true });
+  });
+
+  it("patrols are asked again while the incident is fresh, and old positions leave the score", async () => {
+    const near = () => (data = { units: [{ ...row("u1", 300, 0, { callSign: "a", type: "car", status: "free" }), recordTime: new Date().toISOString() }] });
+    near();
+    const id = await call(SNATCH, { receivedAt: new Date(Date.now() - 60_000).toISOString() });
+    await askPending(pool, cfgs);
+    expect(level(await score(id)).response).toBe("unit_within_1km");
+    const later = () => pool.query("UPDATE raise112.incident_source SET answered_at = answered_at - interval '11 minutes'; UPDATE raise112.incident SET ask_at = now()");
+    // a failed second look keeps the last position while it is still worth something
+    broken = new Set(["units"]);
+    await pool.query("UPDATE raise112.incident_source SET answered_at = answered_at - interval '5 minutes'; UPDATE raise112.incident SET ask_at = now()");
+    await askPending(pool, cfgs);
+    expect(level(await score(id)).response).toBe("unit_within_1km");
+    broken = new Set();
+    data = {};
+    asked = [];
+    await later();
+    await askPending(pool, cfgs);
+    expect([asked, level(await score(id)).response]).toEqual([["units"], "no_unit_within_3km"]);
+    await pool.query("UPDATE raise112.incident SET received_at = now() - interval '3 hours'");
+    asked = [];
+    await later();
+    await askPending(pool, cfgs);
+    expect([asked, level(await score(id)).response]).toEqual([[], null]);
+    expect((await pool.query("SELECT ask_at FROM raise112.incident")).rows[0].ask_at).toBeNull();
+  });
+
+  it("a slow worker never puts old answers over newer ones", async () => {
+    data = { calls112: [1, 2, 3].map((i) => row(`c${i}`, 500 * i, 7 * i, { category: "robbery", mo: ["x"] })) };
+    const id = await call(SNATCH);
+    during = async () => {
+      during = null;
+      await send("call_taker", "POST", `/incidents/${id}/category`, { category: "robbery" });
+      await askPending(pool, cfgs); // a second worker, faster
+      expect(level(await score(id)).location).toBe("three_to_five_2km");
+    };
+    await askPending(pool, cfgs);
+    expect(level(await score(id)).location).toBe("three_to_five_2km");
+    expect((await score(id)).asking).toBe(false);
+  });
+
+  it("a harmless new fact while every source is down never lowers the score (AC-RISK-4)", async () => {
+    data = { calls112: [1, 2, 3, 4, 5, 6].map((i) => row(`c${i}`, 300 * i, 7 * i, { category: "robbery", mo: ["x"] })) };
+    const id = await call("Someone robbed me of my phone and ran away.");
+    await askPending(pool, cfgs);
+    const before = (await score(id)).sum;
+    broken = new Set(SOURCE_IDS);
+    await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "offender_description", action: "confirm", value: "helmet" });
+    await askPending(pool, cfgs);
+    expect((await score(id)).sum).toBe(before);
+  });
+
+  it("two workers share the work, and Red goes first", async () => {
+    await call("There is a parked car I do not know.");
+    const red = await call(ATTACK, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
+    const seen: string[] = [];
+    during = async () => { seen.push((await pool.query("SELECT incident_id FROM raise112.incident WHERE ask_attempts = 1 ORDER BY risk_rank DESC")).rows.map((x) => x.incident_id).join()); };
+    await askPending(pool, cfgs, 1);
+    expect(seen).toEqual([red]);
+    during = null;
+    const c = await pool.connect();
+    await pool.query("UPDATE raise112.incident SET ask_at = now()");
+    await c.query("BEGIN; SELECT 1 FROM raise112.incident WHERE incident_id = '" + red + "' FOR UPDATE");
+    await pool.query("UPDATE raise112.incident SET ask_at = now() WHERE incident_id <> $1", [red]);
+    expect(await askPending(pool, cfgs)).toBe(1); // does not wait for the locked one
+    await c.query("ROLLBACK");
+    c.release();
   });
 
   it("a fact corrected while the sources answer is not lost, and the sources are asked the new question", async () => {
@@ -241,7 +317,7 @@ describe("who sees and changes what", () => {
     await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'user-first_responder', 'first_responder', 'x')", [id]);
     for (const s of [await score(id), (await send("dispatcher", "GET", "/incidents")).body.incidents[0].data.score]) for (const k of ["score", "inUse", "parts", "confidence", "confidenceBand"]) expect(s).toHaveProperty(k);
     const r = (await send("first_responder", "POST", `/incidents/${id}/view`, {})).body.data;
-    expect(r.risk).toEqual({ band: "ORANGE", safetyRule: "SERIOUS_THREAT", confidenceBand: expect.any(String) });
+    expect(r.risk).toEqual({ band: "ORANGE", calculated: null, safetyRule: "SERIOUS_THREAT", confidenceBand: expect.any(String) });
     expect(r).not.toHaveProperty("score");
   });
 
@@ -262,19 +338,55 @@ describe("who sees and changes what", () => {
 
   it("an officer sets another colour with a reason; both are kept; a new danger ends it (AC-RISK-8)", async () => {
     const id = await call(SNATCH);
-    const set = (role: string, body: object) => send(role, "POST", `/incidents/${id}/colour`, body);
+    const orange = { band: "ORANGE", safety: ["weapon_seen"] };
+    const set = (role: string, body: object, seen: object = orange) => send(role, "POST", `/incidents/${id}/colour`, { ...body, seen });
     expect((await set("call_taker", { band: "GREEN", reason: "It was a toy knife" })).status).toBe(403);
     expect((await set("dispatcher", { band: "GREEN", reason: "  no " })).status).toBe(400);
     expect((await set("dispatcher", { band: "PURPLE", reason: "long enough" })).status).toBe(400);
+    // decided on an older picture: another colour, or a danger that was not on the screen
+    for (const seen of [{ band: "YELLOW", safety: ["weapon_seen"] }, { band: "ORANGE", safety: [] }]) expect((await set("dispatcher", { band: "YELLOW", reason: "It was a toy knife" }, seen)).body.error.code).toBe("SCORE_CHANGED");
+    expect((await score(id)).override).toBeNull();
     expect((await set("dispatcher", { band: "YELLOW", reason: "It was a toy knife" })).status).toBe(200);
+    expect((await send("dispatcher", "GET", "/incidents")).body.incidents[0].data.risk).toMatchObject({ band: "YELLOW", calculated: "ORANGE" });
     expect(await score(id)).toMatchObject({ inUse: "YELLOW", band: "ORANGE", override: { band: "YELLOW", reason: "It was a toy knife", role: "dispatcher", lapsed: false } });
     await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "serious_injury", action: "confirm" });
     expect(await score(id)).toMatchObject({ inUse: "RED", band: "RED", override: { band: "YELLOW", lapsed: true } });
     expect((await send("dispatcher", "GET", "/incidents")).body.incidents[0].data.risk.band).toBe("RED");
-    await set("supervisor", { band: null, reason: "Use the calculated one" });
+    // it has ended for good, on the record, also when the injury turns out to be wrong
+    await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "serious_injury", action: "remove" });
+    expect(await score(id)).toMatchObject({ inUse: "ORANGE", band: "ORANGE", override: { lapsed: true } });
+    const ended = (await send("dispatcher", "POST", `/incidents/${id}/view`, {})).body.data.timeline.filter((x: { body: { ended?: boolean } }) => x.body.ended);
+    expect(ended.map((x: { body: object }) => x.body)).toEqual([{ before: "YELLOW", after: "RED", ended: true }]);
+    await set("supervisor", { band: null, reason: "Use the calculated one" }, orange);
     expect((await score(id)).override).toBeNull();
     const log = await pool.query("SELECT detail FROM raise112.audit_event WHERE entity_id = $1 AND action = 'COLOUR_SET' AND outcome = 'ALLOWED' ORDER BY position", [id]);
     expect(log.rows[0].detail).toEqual({ before: "ORANGE", after: "YELLOW", calculated: "ORANGE", score: 51 }); // the reason may name someone, so it stays out
+  });
+
+  it("only dispatcher and supervisor may set a colour, and the list follows it", async () => {
+    const calm = await call("There is a parked car I do not know.");
+    const id = await call(SNATCH, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
+    const body = { band: "GREEN", reason: "It was a toy knife", seen: { band: "ORANGE", safety: ["weapon_seen"] } };
+    await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'user-investigating_officer', 'investigating_officer', 'x')", [id]);
+    for (const role of ["command_centre", "investigating_officer", "call_taker"]) expect((await send(role, "POST", `/incidents/${id}/colour`, body)).status).toBe(403);
+    const order = async () => (await send("dispatcher", "GET", "/incidents")).body.incidents.map((i: { incidentId: string }) => i.incidentId);
+    expect(await order()).toEqual([id, calm]);
+    await send("dispatcher", "POST", `/incidents/${id}/colour`, body);
+    expect(await order()).toEqual([calm, id]);
+    await send("call_taker", "POST", `/incidents/${id}/facts`, { name: "vehicle_colour", action: "confirm", value: "red" });
+    expect(await order()).toEqual([calm, id]); // a new score keeps the officer's colour
+    await send("dispatcher", "POST", `/incidents/${id}/colour`, { ...body, band: "RED" });
+    expect(await order()).toEqual([id, calm]);
+    await pool.query("UPDATE raise112.incident SET received_at = now() - interval '25 hours' WHERE incident_id = $1", [id]);
+    expect(await order()).toEqual([calm, id]); // after a day only the date counts
+  });
+
+  it("incidents from before the score existed get one, whatever their age, without asking the sources", async () => {
+    const id = await call(ATTACK, { receivedAt: new Date(NOON - 40 * DAY).toISOString() });
+    await pool.query("DELETE FROM raise112.incident_score; UPDATE raise112.incident SET risk_rule_version = NULL, risk_rank = 0, ask_at = NULL, asking = false");
+    expect(await rescoreOutdated(pool)).toBe(1);
+    expect(await score(id)).toMatchObject({ band: "RED", asking: false });
+    expect(await askPending(pool, cfgs)).toBe(0);
   });
 
   it("only an administrator changes the rules: versioned, audited, and open incidents follow (AC-RISK-6)", async () => {

@@ -1,9 +1,9 @@
 // What the score wants to know from each source, and the levels that follow. Only counts and yes/no are kept: nothing here
 // names a person, and religion, caste, gender or community never reach it (the source contract drops them).
-import { askSources, type SourceAnswer, type SourceConfigs, type SourceId, type SourceRecord, type SourceStatus } from "@puda/api-integrations";
+import { askSources, type SourceAnswer, type SourceConfigs, type SourceStatus } from "@puda/api-integrations";
 import type { IncidentData } from "../access";
-import { inState, named, summarise, UNIT_FRESH_MS } from "../geo/nearby";
-import { DAY, fits, metresBetween } from "../geo/repeats";
+import { inState, isKnownCategory, named, recordsOf, similarTo, UNIT_FRESH_MS } from "../geo/nearby";
+import { DAY, events, findRepeats, fits, metresBetween, PLACE_M, SAME_EVENT_MS } from "../geo/repeats";
 import type { Known } from "../understanding/store";
 import { SAFETY_FACTS, type FactName } from "../understanding/vocabulary";
 import type { Part, ScoreInputs } from "./score";
@@ -22,18 +22,27 @@ export interface Subject {
   place?: IncidentData["place"];
   known: Known;
 }
+/** The methods and vehicles that calls and records can share, in the sources' own wording. */
+const METHODS = ["two on a motorcycle", "helmet kept on"] as const;
+const VEHICLE_TYPES = ["motorcycle", "car", "auto"] as const;
+/** Counted for every method, not only for this call's: a fact added later then needs no new answer, and cannot lose one. */
+type ByMethod = Partial<Record<string, number>>;
 interface Similar {
-  similar: number | null;
-  sameMethod: number | null;
+  similar: number;
+  byMethod: ByMethod;
   fitsPattern: boolean;
+  /** some records could not be read: what was found stands, but "none" is not known */
+  partial: boolean;
 }
 export interface Findings {
   calls112: Similar;
   cctns: Similar;
-  techdatum: { patterns: number };
-  offenders: { relevant: number; released: number };
+  techdatum: { byMethod: ByMethod; partial: boolean };
+  /** by method and by vehicle type */
+  offenders: { relevant: ByMethod; released: ByMethod; partial: boolean };
   vehicles: { linked: boolean };
-  units: { nearestM: number | null };
+  /** stale: some units have no recent position, so "no unit near" is not known */
+  units: { nearestM: number | null; stale: boolean };
 }
 export type Asked = keyof Findings;
 export interface Answer {
@@ -58,24 +67,24 @@ function methods(f: Map<FactName, string>): string[] {
 const pointOf = (s: Subject) => (s.place?.latitude !== undefined && s.place.longitude !== undefined && inState({ latitude: s.place.latitude, longitude: s.place.longitude }) ? { latitude: s.place.latitude, longitude: s.place.longitude } : null);
 const categoryOf = (s: Subject) => (s.known.category && s.known.category.category !== "other" ? s.known.category.category : null);
 
+const last4Of = (f: Map<FactName, string>) => /(\d{4})$/.exec(f.get("vehicle_number") ?? "")?.[1];
+
 /** The question for each source that can be asked now. A new answer is needed when its question changes. */
 export function questions(s: Subject): Partial<Record<Asked, string>> {
   const f = standing(s.known);
   const at = pointOf(s);
   const category = categoryOf(s);
-  const how = methods(f);
-  const vehicle = f.get("vehicle_type") ?? null;
-  const last4 = /(\d{4})$/.exec(f.get("vehicle_number") ?? "")?.[1];
-  const q = (...x: unknown[]) => JSON.stringify([at, s.place?.accuracyM ?? null, ...x]);
+  const last4 = last4Of(f);
+  const here = JSON.stringify([at, s.place?.accuracyM ?? null, category]);
   return {
-    ...(at && category ? { calls112: q(category, how), cctns: q(category, how) } : {}),
-    ...(at && category && how.length ? { techdatum: q(category, how) } : {}),
-    // an offence type alone fits too many people: the method or the vehicle must be known as well
-    ...(at && category && (how.length || vehicle) ? { offenders: q(category, how, vehicle) } : {}),
-    ...(at ? { units: q() } : {}),
-    ...(last4 ? { vehicles: JSON.stringify([last4, f.get("vehicle_colour") ?? null, vehicle]) } : {}),
+    ...(at && category ? { calls112: here, cctns: here, techdatum: here, offenders: here } : {}),
+    ...(at ? { units: JSON.stringify([at, s.place?.accuracyM ?? null]) } : {}),
+    ...(last4 ? { vehicles: JSON.stringify([last4, f.get("vehicle_colour") ?? null, f.get("vehicle_type") ?? null]) } : {}),
   };
 }
+/** An answer about the same number still counts while the vehicle's colour or type is asked anew. */
+export const stillAbout = (id: Asked, question: string, asked: string | undefined): boolean =>
+  asked !== undefined && (question === asked || (id === "vehicles" && JSON.parse(question)[0] === JSON.parse(asked)[0]));
 
 /** Asks the sources whose question has no answer yet. Never throws; a source that fails gives finding null. */
 export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked[], now = Date.now()): Promise<Answers> {
@@ -83,35 +92,47 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
   const at = pointOf(s);
   const category = categoryOf(s);
   const f = standing(s.known);
-  const how = methods(f);
-  const vehicle = f.get("vehicle_type");
-  const params = Object.fromEntries(Object.entries({ last4: /(\d{4})$/.exec(f.get("vehicle_number") ?? "")?.[1], colour: f.get("vehicle_colour"), type: vehicle }).filter(([, v]) => v !== undefined)) as Record<string, string>;
+  const params = Object.fromEntries(Object.entries({ last4: last4Of(f), colour: f.get("vehicle_colour"), type: f.get("vehicle_type") }).filter(([, v]) => v !== undefined)) as Record<string, string>;
   const answers = await askSources(cfgs, wanted.filter((x) => q[x]), {
     incidentId: s.incidentId, at: new Date(s.receivedAt).toISOString(), category, params, location: at && { ...at, radiusM: NEAR_M },
   });
-  const filter = { radiusM: SIMILAR_M, from: s.receivedAt - SIMILAR_DAYS * DAY, to: s.receivedAt, category, mo: null };
-  const similar = (kind: "calls" | "firs"): Similar => {
-    const all = summarise(answers, s, filter, now);
-    const same = how.map((mo) => summarise(answers, s, { ...filter, mo }, now).rings[1][kind] ?? 0);
-    return { similar: all.rings[1][kind], sameMethod: how.length && all.rings[1][kind] !== null ? Math.max(...same) : null, fitsPattern: !!all.repeats[kind]?.found.some((r) => fits(r, s.receivedAt)) };
-  };
-  const rows = <K extends SourceId>(a: SourceAnswer) => a.records as SourceRecord<K>[];
+  const since = s.receivedAt - SIMILAR_DAYS * DAY;
   const near = (d: { latitude?: number; longitude?: number }) => !!at && d.latitude !== undefined && d.longitude !== undefined && metresBetween(at, { latitude: d.latitude, longitude: d.longitude }) <= NEAR_M;
-  const sameMethod = (mo?: string[]) => !!mo?.some((m) => how.includes(m.trim().toLowerCase()));
+  const uses = (mo: string[] | undefined, method: string) => !!mo?.some((m) => m.trim().toLowerCase() === method);
+  const each = (keys: readonly string[], count: (key: string) => number): ByMethod => Object.fromEntries(keys.map((k) => [k, count(k)]));
+  const partial = (a: SourceAnswer) => a.rejected > 0 || a.records.some((r) => "category" in r.data && !isKnownCategory(r.data.category));
 
+  const similar = (a: SourceAnswer): Similar => {
+    const all = similarTo(recordsOf([a], a.source as "calls112" | "cctns")!, s, category)
+      .filter((x) => x.distanceM <= SIMILAR_M && x.at >= since && x.at <= s.receivedAt)
+      // other callers about this very crime
+      .filter((x) => x.distanceM > PLACE_M || s.receivedAt - x.at > SAME_EVENT_MS);
+    return {
+      similar: events(all).length, // several callers about one crime are one crime
+      byMethod: each(METHODS, (m) => events(all.filter((x) => uses(x.mo, m))).length),
+      fitsPattern: findRepeats(all, since, s.receivedAt, at!, SIMILAR_M).found.some((r) => fits(r, s.receivedAt)),
+      partial: partial(a),
+    };
+  };
   const read: { [K in Asked]: (a: SourceAnswer) => Findings[K] } = {
-    calls112: () => similar("calls"),
-    cctns: () => similar("firs"),
-    techdatum: (a) => ({ patterns: rows<"techdatum">(a).filter((r) => named(r.data.category) === category && sameMethod(r.data.mo) && near(r.data)).length }),
-    offenders: (a) => {
-      const relevant = rows<"offenders">(a).filter(({ data: d }) => d.custody !== "custody" && near(d) && d.categories.some((c) => named(c) === category) && (sameMethod(d.mo) || (!!vehicle && !!d.vehicleTypes?.includes(vehicle))));
-      const since = s.receivedAt - RECENT_RELEASE_DAYS * DAY;
-      return { relevant: relevant.length, released: relevant.filter((r) => r.data.releasedOn && Date.parse(r.data.releasedOn) >= since).length };
+    calls112: similar,
+    cctns: similar,
+    techdatum: (a) => {
+      const here = recordsOf([a], "techdatum")!.filter((r) => named(r.data.category) === category && near(r.data) && Date.parse(r.recordTime) >= since);
+      return { byMethod: each(METHODS, (m) => here.filter((r) => uses(r.data.mo, m)).length), partial: partial(a) };
     },
-    vehicles: (a) => ({ linked: a.records.length <= MAX_VEHICLES && rows<"vehicles">(a).some((r) => r.data.linkedToCrime) }),
+    offenders: (a) => {
+      const here = recordsOf([a], "offenders")!.filter(({ data: d }) => d.custody !== "custody" && near(d) && d.categories.some((c) => named(c) === category));
+      const recent = here.filter((r) => r.data.releasedOn && Date.parse(r.data.releasedOn) >= s.receivedAt - RECENT_RELEASE_DAYS * DAY);
+      const count = (rows: typeof here) => each([...METHODS, ...VEHICLE_TYPES], (k) => rows.filter((r) => uses(r.data.mo, k) || !!r.data.vehicleTypes?.includes(k as never)).length);
+      return { relevant: count(here), released: count(recent), partial: a.rejected > 0 };
+    },
+    vehicles: (a) => ({ linked: a.records.length <= MAX_VEHICLES && recordsOf([a], "vehicles")!.some((r) => r.data.linkedToCrime) }),
     units: (a) => {
-      const m = rows<"units">(a).filter((u) => u.data.status === "free" && now - Date.parse(u.recordTime) <= UNIT_FRESH_MS).map((u) => Math.round(metresBetween(at!, u.data)));
-      return { nearestM: m.length ? Math.min(...m) : null };
+      const all = recordsOf([a], "units")!;
+      const fresh = all.filter((u) => now - Date.parse(u.recordTime) <= UNIT_FRESH_MS);
+      const m = fresh.filter((u) => u.data.status === "free").map((u) => Math.round(metresBetween(at!, u.data)));
+      return { nearestM: m.length ? Math.min(...m) : null, stale: fresh.length < all.length || a.rejected > 0 };
     },
   };
   return Object.fromEntries(
@@ -123,23 +144,30 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
   );
 }
 
+/** Patrols move: an older answer says nothing about who is near now. */
+export const UNITS_VALID_MS = 10 * 60_000;
 const NIGHT = (ms: number) => { const h = new Date(ms + 5.5 * 3_600_000).getUTCHours(); return h >= 22 || h < 5; };
 
 /** Levels for the rules. null = not known. A source that is missing can leave a level unknown but never "safe". */
 export function inputsFrom(s: Subject, answers: Answers, now: number): ScoreInputs {
   const f = standing(s.known);
   const q = questions(s);
-  const got = <K extends Asked>(id: K): Findings[K] | null => (q[id] && answers[id]?.question === q[id] ? (answers[id]!.finding as Findings[K] | null) : null);
+  const got = <K extends Asked>(id: K): Findings[K] | null => (answers[id] && stillAbout(id, answers[id]!.question, q[id]) ? (answers[id]!.finding as Findings[K] | null) : null);
   const removed = (...names: FactName[]) => s.known.facts.some((x) => x.status === "REMOVED" && names.includes(x.name));
   const has = (...names: FactName[]) => names.some((n) => f.has(n));
   const accuracy = s.place?.accuracyM;
   const within = (m: number) => !!pointOf(s) && accuracy !== undefined && accuracy < m;
 
-  const [calls, firs, patterns, offenders, units] = [got("calls112"), got("cctns"), got("techdatum"), got("offenders"), got("units")];
+  const [calls, firs] = within(SIMILAR_M) ? [got("calls112"), got("cctns")] : [null, null];
+  const [patterns, offenders] = within(NEAR_M) ? [got("techdatum"), got("offenders")] : [null, null];
+  const units = within(NEAR_M) && now - (answers.units?.answeredAt ?? 0) <= UNITS_VALID_MS ? got("units") : null;
+  const how = methods(f);
+  const traits = [...how, ...VEHICLE_TYPES.filter((v) => f.get("vehicle_type") === v)];
+  const top = (b: ByMethod | undefined, keys: readonly string[]) => Math.max(0, ...keys.map((k) => b?.[k] ?? 0));
   /** Calls and FIRs may be about the same crimes, so the larger count is used and never the sum. */
-  const most = (a: number | null | undefined, b: number | null | undefined) => ({ n: Math.max(a ?? 0, b ?? 0), all: typeof a === "number" && typeof b === "number" });
-  const similar = most(calls?.similar, firs?.similar);
-  const method = most(calls?.sameMethod, firs?.sameMethod);
+  const similar = Math.max(calls?.similar ?? 0, firs?.similar ?? 0);
+  const method = Math.max(top(calls?.byMethod, how), top(firs?.byMethod, how));
+  const both = !!calls && !!firs && !calls.partial && !firs.partial; // only then does "none" mean none
 
   const threat = has("attack_in_progress") ? "attack_in_progress"
     : has("weapon_seen", "weapon_used") ? "weapon_seen"
@@ -149,20 +177,22 @@ export function inputsFrom(s: Subject, answers: Answers, now: number): ScoreInpu
   const levels: Record<Part, string | null> = {
     severity: categoryOf(s),
     threat,
-    location: similar.n >= 6 ? "six_or_more_2km" : similar.n >= 3 ? "three_to_five_2km" : similar.n >= 1 ? "one_or_two_2km" : similar.all ? "no_similar_90d" : null,
-    mo: method.n >= 2 || (patterns?.patterns ?? 0) > 0 ? "repeat_pattern" : method.n === 1 ? "one_match" : method.all && patterns ? "none" : null,
-    offender: !offenders ? null : offenders.released > 0 ? "relevant_recent_release" : offenders.relevant > 0 ? "relevant_nearby" : "none",
+    location: similar >= 6 ? "six_or_more_2km" : similar >= 3 ? "three_to_five_2km" : similar >= 1 ? "one_or_two_2km" : both ? "no_similar_90d" : null,
+    mo: method >= 2 || top(patterns?.byMethod, how) > 0 ? "repeat_pattern" : method === 1 ? "one_match" : how.length && both && patterns && !patterns.partial ? "none" : null,
+    offender: top(offenders?.released, traits) > 0 ? "relevant_recent_release" : top(offenders?.relevant, traits) > 0 ? "relevant_nearby" : offenders && !offenders.partial && traits.length ? "none" : null,
     vehicle: got("vehicles")?.linked ? "linked_to_crime" : has("vehicle_type", "vehicle_colour", "vehicle_number") ? "described" : removed("vehicle_type", "vehicle_number") ? "none" : null,
-    time: NIGHT(s.receivedAt) ? "night_or_isolated" : calls?.fitsPattern || firs?.fitsPattern ? "matches_past_pattern" : "ordinary",
+    time: NIGHT(s.receivedAt) ? "night_or_isolated" : calls?.fitsPattern || firs?.fitsPattern ? "matches_past_pattern" : both ? "ordinary" : null,
     victim: has("victim_vulnerable") ? "vulnerable" : has("victim_alone") ? "lone_adult" : null,
-    response: !units || !within(NEAR_M) ? null : units.nearestM !== null && units.nearestM <= 1000 && within(1000) ? "unit_within_1km" : units.nearestM !== null && units.nearestM <= NEAR_M ? "unit_within_3km" : "no_unit_within_3km",
+    response: !units ? null : units.nearestM !== null && units.nearestM <= 1000 && within(1000) ? "unit_within_1km" : units.nearestM !== null && units.nearestM <= NEAR_M ? "unit_within_3km" : units.stale ? null : "no_unit_within_3km",
   };
 
-  const checked: number[] = [
-    // what only the system read counts nothing here: confidence is never high until a call taker has checked something
-    s.known.category?.origin === "CALL_TAKER" ? 1 : 0,
-    ...s.known.facts.map((x): number => (x.status === "STATED" ? 0 : 1)),
-  ];
+  // What the call taker checked of the three things every call should tell. What only the system read counts nothing, and
+  // neither does what nobody knows: confidence must not be high while the threat is unknown.
+  const share = (...names: FactName[]) => {
+    const about = s.known.facts.filter((x) => names.includes(x.name));
+    return about.length ? about.filter((x) => x.status !== "STATED").length / about.length : 0;
+  };
+  const checked = [s.known.category?.origin === "CALL_TAKER" ? 1 : 0, share(...SAFETY_FACTS, "offender_nearby", "offender_fled_recently"), share("victim_vulnerable", "victim_alone")];
   // always expected; the vehicle register only when a number was given
   const expected: Asked[] = ["calls112", "cctns", "techdatum", "offenders", "units", ...(q.vehicles ? (["vehicles"] as const) : [])];
   const answered = expected.filter((x) => got(x) !== null);

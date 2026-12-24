@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { BANDS, type Band, type IncidentView, type Risk, type Score } from "./api";
+import { when } from "./i18n";
 import type { Change } from "./Understanding";
 
 /** The colour is always written out too: it must not depend on seeing colours. */
@@ -37,29 +38,35 @@ export function ScoreLine({ score }: { score: Score }) {
 export function RiskLine({ risk }: { risk: Risk }) {
   const { t } = useTranslation();
   return (
-    <p className="r-actions">
-      <Chip band={risk.band} />
-      <span>{risk.safetyRule && `${t(`rule.${risk.safetyRule}`)} · `}{t("score.confidence")}: {t(`confidence.${risk.confidenceBand}`)}</span>
-    </p>
+    <>
+      <span className="r-actions">
+        <Chip band={risk.band} />
+        <span>{risk.safetyRule && `${t(`rule.${risk.safetyRule}`)} · `}{t("score.confidence")}: {t(`confidence.${risk.confidenceBand}`)}</span>
+      </span>
+      {risk.calculated && <span>{t("score.override_short", { calculated: t(`band.${risk.calculated}`) })}</span>}
+    </>
   );
 }
 
 export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView; busy: boolean; onChange: (c: Change) => Promise<boolean> }) {
-  const { t, i18n } = useTranslation();
-  const [pick, setPick] = useState("");
+  const { t } = useTranslation();
+  const list = useRef<HTMLSelectElement>(null);
+  const [choice, setPick] = useState("");
   const [reason, setReason] = useState("");
   const { score, risk } = incident.data;
   if (!score) return risk ? <RiskLine risk={risk} /> : <p className="r-muted">{t("score.none")}</p>;
-  const time = (iso: string) => new Date(iso).toLocaleTimeString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata" });
+  // a live update can take the choice off the list: then nothing is chosen, as the screen shows
+  const pick = choice === score.inUse || (choice === "CALCULATED" && !score.override) ? "" : choice;
   const known = score.parts.filter((p) => p.level !== null).sort((a, b) => b.points - a.points);
   const unknown = score.parts.filter((p) => p.level === null);
   const silent = score.sources.filter((s) => s.status !== "ok");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!pick || reason.trim().length < 5) return;
-    if (await onChange({ kind: "colour", band: pick === "CALCULATED" ? null : (pick as Band), reason: reason.trim() })) {
+    if (await onChange({ kind: "colour", band: pick === "CALCULATED" ? null : (pick as Band), reason: reason.trim(), seen: { band: score.band, safety: score.safety } })) {
       setPick("");
       setReason("");
+      list.current?.focus();
     }
   };
   return (
@@ -71,7 +78,7 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
       </p>
       {score.override && (
         <p className="r-warning">
-          {t(score.override.lapsed ? "score.override_ended" : "score.override", { band: t(`band.${score.override.band}`), calculated: t(`band.${score.band}`), role: t(`role.${score.override.role}`), time: time(score.override.at) })}{" "}
+          {t(score.override.lapsed ? "score.override_ended" : "score.override", { band: t(`band.${score.override.band}`), calculated: t(`band.${score.band}`), role: t(`role.${score.override.role}`), time: when(score.override.at) })}{" "}
           {t("score.reason")}: {score.override.reason}
         </p>
       )}
@@ -89,11 +96,11 @@ export function ScoreCard({ incident, busy, onChange }: { incident: IncidentView
       {unknown.length > 0 && <p className="r-warning">{t("score.unknown", { parts: unknown.map((p) => t(`part.${p.part}`)).join(", ") })}</p>}
       {score.asking && <p className="r-muted" role="status">{t("score.asking")}</p>}
       {!score.asking && silent.length > 0 && <p className="r-warning">{t("score.silent", { names: silent.map((s) => t(`source.${s.source}`)).join(", ") })}</p>}
-      <p className="r-muted">{t("score.made", { time: time(score.at), version: score.ruleVersion })}</p>
+      <p className="r-muted">{t("score.made", { time: when(score.at), version: score.ruleVersion })}</p>
       {incident.can?.override && (
         <form className="r-form" onSubmit={(e) => void submit(e)}>
           <label htmlFor="colour">{t("score.set")}</label>
-          <select id="colour" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <select ref={list} id="colour" value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">{t("understanding.choose")}</option>
             {BANDS.filter((b) => b !== score.inUse).map((b) => <option key={b} value={b}>{t(`band.${b}`)}</option>)}
             {score.override && <option value="CALCULATED">{t("score.use_calculated", { band: t(`band.${score.band}`) })}</option>}

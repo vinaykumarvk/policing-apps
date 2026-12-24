@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { IncidentData, IncidentView } from "./api";
+import { when } from "./i18n";
 import { ScoreCard } from "./Score";
 import { Notes, Understanding, type Change } from "./Understanding";
 
@@ -42,7 +43,7 @@ export function IncidentDetail({ incident, busy, onPurpose, onChange }: { incide
       <dl className="r-facts">
         <div>
           <dt>{t("incidents.received")}</dt>
-          <dd>{new Date(incident.receivedAt).toLocaleString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata" })}</dd>
+          <dd>{when(incident.receivedAt)}</dd>
         </div>
         {ORDER.filter((f) => !withheld.includes(f)).map((f) => (
           <div key={f}>

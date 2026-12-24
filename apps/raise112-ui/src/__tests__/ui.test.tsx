@@ -121,7 +121,7 @@ describe("nearby crime", () => {
 
 describe("risk score", () => {
   const score: Score = {
-    score: 51, band: "ORANGE", inUse: "YELLOW", sum: 37, confidence: 20, confidenceBand: "LOW", ruleVersion: 1, at: "2026-12-24T10:00:00Z", asking: false,
+    score: 51, band: "ORANGE", inUse: "YELLOW", sum: 37, safety: ["weapon_seen"], confidence: 20, confidenceBand: "LOW", ruleVersion: 1, at: "2026-12-24T10:00:00Z", asking: false,
     parts: [{ part: "severity", level: "robbery", points: 20, max: 25 }, { part: "threat", level: "weapon_seen", points: 16, max: 20 }, { part: "location", level: null, points: 0, max: 10 }],
     floor: { id: "SERIOUS_THREAT", band: "ORANGE", facts: ["weapon_seen"], raised: true }, sources: [{ source: "cctns", status: "timeout", answeredAt: null }],
     override: { band: "YELLOW", reason: "Toy knife", role: "dispatcher", at: "2026-12-24T10:05:00Z", lapsed: false },
@@ -140,8 +140,8 @@ describe("risk score", () => {
     expect(of({}, { override: true })).toContain('id="colour"');
   });
   it("a responder gets the colour without the number", () => {
-    const out = html({ withheld: ["score"], data: { ...base.data, risk: { band: "RED", safetyRule: "LIFE_DANGER", confidenceBand: "LOW" } } });
-    expect(out).toContain("Red");
+    const out = html({ withheld: ["score"], data: { ...base.data, risk: { band: "GREEN", calculated: "RED", safetyRule: "LIFE_DANGER", confidenceBand: "LOW" } } });
+    expect(out).toContain("The calculated colour is Red");
     expect(out).not.toMatch(/of 100/);
   });
   it("reads fully in Telugu", async () => {

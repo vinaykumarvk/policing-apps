@@ -23,8 +23,8 @@ export interface IncidentData {
   /** each with the caller's own words */
   facts?: FactView[];
   timeline?: TimelineEntry[];
-  /** the colour in use and the safety rule behind it: all a first responder gets of the score */
-  risk?: { band: Band; safetyRule: string | null; confidenceBand: ConfidenceBand };
+  /** the colour in use, the calculated one when an officer set another, and the safety rule: all a first responder gets of the score */
+  risk?: { band: Band; calculated: Band | null; safetyRule: string | null; confidenceBand: ConfidenceBand };
   /** the number with its colour, reasons, confidence, sources and any override. It is never sent without them (AC-RISK-2) */
   score?: ScoreView;
   suspectLeads?: unknown[];

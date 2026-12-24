@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Band, IncidentView } from "./api";
+import { when } from "./i18n";
 
 export type Change =
   | { kind: "category"; category: string }
   | { kind: "fact"; name: string; action: "confirm" | "remove"; value?: string }
-  | { kind: "colour"; band: Band | null; reason: string }
+  | { kind: "colour"; band: Band | null; reason: string; seen: { band: Band; safety: string[] } }
   | { kind: "note"; text: string };
 interface Props {
   incident: IncidentView;
@@ -23,7 +24,10 @@ const FACTS = [...YES_FACTS, ...VALUE_FACTS];
 /** Pick one of a list and save it. `needsValue` lists the choices that also need a word or two. */
 function PickAndSave({ id, label, options, needsValue = [], busy, onSave }: { id: string; label: string; options: [string, string][]; needsValue?: string[]; busy: boolean; onSave: (picked: string, value?: string) => Promise<boolean> }) {
   const { t } = useTranslation();
-  const [picked, setPicked] = useState("");
+  const [choice, setPicked] = useState("");
+  const list = useRef<HTMLSelectElement>(null);
+  // a live update can take the choice off the list: then nothing is chosen, as the screen shows
+  const picked = options.some(([v]) => v === choice) ? choice : "";
   const [value, setValue] = useState("");
   const asks = needsValue.includes(picked);
   const submit = async (e: FormEvent) => {
@@ -31,11 +35,12 @@ function PickAndSave({ id, label, options, needsValue = [], busy, onSave }: { id
     if (!picked || !(await onSave(picked, asks ? value.trim() : undefined))) return;
     setPicked("");
     setValue("");
+    list.current?.focus(); // the button is disabled now and would drop the focus
   };
   return (
     <form className="r-form" onSubmit={(e) => void submit(e)}>
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={picked} onChange={(e) => setPicked(e.target.value)}>
+      <select ref={list} id={id} value={picked} onChange={(e) => setPicked(e.target.value)}>
         <option value="">{t("understanding.choose")}</option>
         {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
       </select>
@@ -113,7 +118,7 @@ export function Understanding({ incident, busy, onChange }: Props) {
 }
 
 export function Notes({ incident, busy, onChange }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [text, setText] = useState("");
   const { timeline } = incident.data;
   const known = (prefix: string, v: unknown) => (v ? t(`${prefix}.${String(v)}`) : t("field.not_known"));
@@ -122,6 +127,7 @@ export function Notes({ incident, busy, onChange }: Props) {
     kind === "NOTE" ? String(b.text)
       : kind === "CALL" ? t("timeline.CALL", { version: b.version })
       : kind === "SCORE" ? t(b.before ? "timeline.SCORE" : "timeline.SCORE_FIRST", { before: scored(b.before), after: scored(b.after), cause: t(`cause.${String(b.cause)}`) })
+      : kind === "OVERRIDE" && b.ended ? t("timeline.OVERRIDE_ENDED", { before: known("band", b.before), after: known("band", b.after) })
       : kind === "OVERRIDE" ? `${t("timeline.OVERRIDE", { before: known("band", b.before), after: known("band", b.after) })} ${String(b.reason)}`
       : kind === "CATEGORY" ? t("timeline.CATEGORY", { before: known("category", b.before), after: known("category", b.after) })
       : t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) });
@@ -138,7 +144,7 @@ export function Notes({ incident, busy, onChange }: Props) {
             {timeline.map((x, i) => (
               <li key={`${x.at}-${i}`}>
                 <span className="r-muted">
-                  {new Date(x.at).toLocaleTimeString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata", hour12: false })}{x.role && ` · ${t(`role.${x.role}`)}`}
+                  {when(x.at)}{x.role && ` · ${t(`role.${x.role}`)}`}
                 </span>
                 <span>{line(x.kind, x.body)}</span>
               </li>

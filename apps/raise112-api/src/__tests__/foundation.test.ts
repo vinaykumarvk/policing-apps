@@ -25,7 +25,7 @@ const DATA: Required<IncidentData> = {
   category: "chain_snatching", callerPhone: "+91 90000 12345", transcript: "made-up call text", callTakerNotes: "note", place: { text: "Demo Market" },
   description: "two people on a motorcycle", vehicle: "black motorcycle", weapon: "knife", safetyWarning: ["weapon_seen"], suspectLeads: [{ name: "Demo Person" }],
   classification: { category: "chain_snatching", origin: "RULES", confidence: 80, second: null, suggested: null }, facts: [], timeline: [],
-  risk: { band: "ORANGE", safetyRule: null, confidenceBand: "LOW" }, score: { score: 60 } as IncidentData["score"] & object,
+  risk: { band: "ORANGE", calculated: null, safetyRule: null, confidenceBand: "LOW" }, score: { score: 60 } as IncidentData["score"] & object,
 };
 
 let pool: pg.Pool;

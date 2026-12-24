@@ -77,9 +77,9 @@ function shares(from: number, to: number, groupsOf: (ms: number) => string[]): M
   return out;
 }
 
-const SAME_EVENT_MS = 15 * 60_000;
+export const SAME_EVENT_MS = 15 * 60_000;
 /** Several people ring about one crime: records close in time and place count once. */
-function events<T extends Happening>(all: T[]): T[] {
+export function events<T extends Happening>(all: T[]): T[] {
   const out: T[] = [];
   let open = 0;
   for (const x of [...all].sort((a, b) => a.at - b.at)) {

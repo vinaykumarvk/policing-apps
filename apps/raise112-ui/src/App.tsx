@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addNote, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
-import { setLanguage } from "./i18n";
+import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
+import { setLanguage, when } from "./i18n";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
 import { ScoreRules } from "./ScoreRules";
@@ -25,26 +25,112 @@ function useOnline(): boolean {
 }
 
 const EVERY_MS = 3000;
-/** Asks every few seconds whether something changed. True when that has failed for a while: then the page may be out of date. */
-function useWatch(on: boolean, look: () => Promise<void>): boolean {
+const HIDDEN_MS = 15_000;
+/**
+ * Asks every few seconds whether something changed, more slowly in a hidden tab. True when answers stop coming: then the
+ * page may be out of date.
+ */
+function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): boolean {
   const [lost, setLost] = useState(false);
   const latest = useRef(look);
   latest.current = look;
   useEffect(() => {
     if (!on) return;
-    let failed = 0;
-    let running = false;
-    const timer = setInterval(() => {
-      if (running || document.hidden) return;
-      running = true;
-      latest.current().then(() => (failed = 0), () => failed++).finally(() => {
-        running = false;
-        setLost(failed >= 3);
-      });
-    }, EVERY_MS);
-    return () => clearInterval(timer);
-  }, [on]);
+    let [failed, started, next, running] = [0, 0, Date.now() + everyMs, false];
+    const step = () => {
+      const now = Date.now();
+      if (running) {
+        if (now - started > 6000) setLost(true); // still waiting for an answer
+        return;
+      }
+      if (now < next) return;
+      [running, started] = [true, now];
+      let pause = 0;
+      latest.current()
+        .then(() => (failed = 0), (e) => {
+          failed++;
+          if (e instanceof ApiError && e.status === 429) pause = 20_000;
+        })
+        .finally(() => {
+          running = false;
+          next = Date.now() + pause + (document.hidden ? Math.max(HIDDEN_MS, everyMs) : everyMs);
+          setLost(failed >= 2);
+        });
+    };
+    const shown = () => {
+      if (!document.hidden) next = 0;
+      step();
+    };
+    const timer = setInterval(step, 500);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [on, everyMs]);
   return lost;
+}
+
+const colourOf = (i: Incident) => i.data.risk?.band ?? i.data.score?.inUse;
+interface Incidents {
+  rows: Incident[] | null;
+  /** when the list was last known to be right */
+  at: Date | null;
+  error: string | null;
+  busy: boolean;
+  lost: boolean;
+  /** incidents that came in, or rose to, Red or Orange and were not opened yet */
+  fresh: ReadonlySet<string>;
+  /** the last such change, for the banner and the screen reader */
+  urgent: Incident[];
+  load: () => Promise<void>;
+  /** the Refresh button: the officer has looked at the list, so its "new" marks go */
+  refresh: () => void;
+  seen: (id: string) => void;
+}
+/** The list lives above the pages, so that a new Red also reaches an officer who has another incident open. */
+function useIncidents(on: boolean, everyMs: number): Incidents {
+  const [rows, setRows] = useState<Incident[] | null>(null);
+  const [at, setAt] = useState<Date | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const mark = useRef("");
+  const before = useRef<Map<string, number> | null>(null);
+  const read = useCallback(async (known?: string) => {
+    const m = known ?? (await fetchChanges()); // first the mark, then the list: a change in between is found next time
+    const list = await fetchIncidents();
+    const rank = (i: Incident) => { const b = colourOf(i); return b ? BANDS.length - BANDS.indexOf(b) : 0; };
+    const old = before.current;
+    const rose = old ? list.filter((i) => rank(i) >= 3 && rank(i) > (old.get(i.incidentId) ?? 0)).map((i) => i.incidentId) : [];
+    before.current = new Map(list.map((i) => [i.incidentId, rank(i)]));
+    mark.current = m;
+    setRows(list);
+    if (rose.length) setFresh((f) => new Set([...f, ...rose]));
+  }, []);
+  const load = useCallback(async () => {
+    setBusy(true);
+    try {
+      await read();
+      setAt(new Date());
+      setError(null);
+    } catch (e) {
+      setError(errorKey(e)); // the last list stays on screen with its time
+    } finally {
+      setBusy(false);
+    }
+  }, [read]);
+  useEffect(() => {
+    if (on) void load();
+  }, [on, load]);
+  const lost = useWatch(on, everyMs, async () => {
+    const m = await fetchChanges();
+    if (m !== mark.current) await read(m);
+    setAt(new Date());
+    setError(null);
+  });
+  const seen = useCallback((id: string) => setFresh((f) => (f.has(id) ? new Set([...f].filter((x) => x !== id)) : f)), []);
+  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: () => { setFresh(new Set()); void load(); }, seen };
 }
 
 function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
@@ -57,41 +143,26 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
   );
 }
 
-function IncidentList({ online }: { online: boolean }) {
+const STILL_MS = 600;
+function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
-  const [rows, setRows] = useState<Incident[] | null>(null);
-  const [at, setAt] = useState<Date | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const seen = useRef("");
-  const load = useCallback(async (known?: string) => {
-    if (!known) setBusy(true);
-    try {
-      const mark = known ?? (await fetchChanges()); // first the mark, then the list: a change in between is found next time
-      setRows(await fetchIncidents());
-      seen.current = mark;
-      setAt(new Date());
-      setError(null);
-    } catch (e) {
-      setError(errorKey(e)); // the last list stays on screen with its time
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  useEffect(() => void load(), [load]);
-  const lost = useWatch(online, async () => {
-    const mark = await fetchChanges();
-    if (mark !== seen.current) await load(mark);
-  });
-  const time = (d: Date) => d.toLocaleTimeString(i18n.language === "te" ? "te-IN" : "en-IN", { timeZone: "Asia/Kolkata" });
+  const { rows, at, error, busy, lost, fresh, load, refresh } = list;
+  // a tap just after the rows moved was meant for the row that was there before
+  const order = rows?.map((i) => i.incidentId).join() ?? "";
+  const moved = useRef(0);
+  const last = useRef(order);
+  useLayoutEffect(() => {
+    if (last.current && last.current !== order) moved.current = Date.now();
+    last.current = order;
+  }, [order]);
   return (
     <>
       <div className="r-bar">
         <h1>{t("incidents.title")}</h1>
-        <button type="button" className="r-btn" onClick={() => void load()} disabled={busy || !online}>{t("incidents.refresh")}</button>
+        <button type="button" className="r-btn" onClick={refresh} disabled={busy || !online}>{t("incidents.refresh")}</button>
       </div>
-      {at && <p className="r-muted">{t("incidents.updated", { time: time(at) })}. {t("incidents.order")}</p>}
+      {at && <p className="r-muted">{t("incidents.updated", { time: when(at) })}. {t("incidents.order")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={() => void load()} />}
       {!rows && !error && <p role="status">{t("app.loading")}</p>}
@@ -99,11 +170,12 @@ function IncidentList({ online }: { online: boolean }) {
       <ul className="r-list">
         {rows?.map((i) => (
           <li key={i.incidentId}>
-            <a className="r-card r-row" href={`#/incident/${i.incidentId}`}>
+            <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) e.preventDefault(); }}>
+              {fresh.has(i.incidentId) && <span className="r-new">{t("incidents.new")}</span>}
               <strong>{category(i.data.category)}</strong>
               {i.data.score ? <ScoreLine score={i.data.score} /> : i.data.risk && <RiskLine risk={i.data.risk} />}
               <span>{placeText(i.data.place, (metres) => t("field.accuracy", { metres })) ?? t("field.not_known")}</span>
-              <span className="r-muted">{time(new Date(i.receivedAt))}</span>
+              <span className="r-muted">{when(i.receivedAt)}</span>
               {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i18n.exists(`value.${i.data.weapon}`) ? t(`value.${i.data.weapon}`) : i.data.weapon}</span>}
             </a>
           </li>
@@ -113,40 +185,70 @@ function IncidentList({ online }: { online: boolean }) {
   );
 }
 
-function IncidentPage({ id, online }: { id: string; online: boolean }) {
+const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
+
+function IncidentPage({ id, online, say }: { id: string; online: boolean; say: (text: string) => void }) {
   const { t } = useTranslation();
   const [view, setView] = useState<IncidentView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notSaved, setNotSaved] = useState<string | null>(null); // stays until the next attempt, whatever else happens
   const [busy, setBusy] = useState(false);
   const opened = useRef<string | null>(null);
   const purpose = useRef<string | undefined>(undefined); // kept, so that a refresh does not hide what was opened with a reason
+  const turn = useRef(0);
+  const colour = useRef<string | undefined>(undefined);
+  const openedAt = useRef(0);
   const open = useCallback(async (why?: string, quiet = false) => {
     purpose.current = why;
+    openedAt.current = Date.now();
+    const mine = ++turn.current;
     if (!quiet) setBusy(true);
     try {
-      setView(await openIncident(id, why));
+      const v = await openIncident(id, why);
+      if (mine !== turn.current) return; // a later opening has newer facts
+      setView(v);
       setError(null);
+      const band = colourOf(v);
+      if (band && colour.current && band !== colour.current) say(t("incidents.risk_now", { band: t(`band.${band}`) }));
+      colour.current = band;
     } catch (e) {
+      if (mine !== turn.current) return;
       setError(errorKey(e));
+      if (gone(e)) setView(null);
+      if (quiet) throw e;
     } finally {
-      setBusy(false);
+      if (!quiet) setBusy(false);
     }
-  }, [id]);
+  }, [id, say, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
-  const lost = useWatch(online && !!view && !busy, async () => {
-    if ((await fetchState(id)).changedAt !== view?.changedAt) await open(purpose.current, true);
+  const lost = useWatch(online && !!view && !busy, EVERY_MS, async () => {
+    try {
+      const { changedAt } = await fetchState(id);
+      if (changedAt === view?.changedAt) return setError(null);
+    } catch (e) {
+      if (!gone(e)) throw e;
+      setView(null); // no longer this officer's work: nothing of it may stay on screen
+      return setError("error.not_found");
+    }
+    // every opening is recorded and counts against the request limit
+    if (Date.now() - openedAt.current >= 6000) await open(purpose.current, true);
   });
   const change = async (c: Change) => {
     setBusy(true);
+    setNotSaved(null);
+    let saved = true;
     try {
-      await (c.kind === "category" ? setCategory(id, c.category) : c.kind === "fact" ? setFact(id, c.name, c.action, c.value) : c.kind === "colour" ? setColour(id, c.band, c.reason) : addNote(id, c.text));
+      await (c.kind === "category" ? setCategory(id, c.category) : c.kind === "fact" ? setFact(id, c.name, c.action, c.value) : c.kind === "colour" ? setColour(id, c.band, c.reason, c.seen) : addNote(id, c.text));
     } catch (e) {
-      setError(errorKey(e)); // what was typed stays on screen
-      setBusy(false);
-      return false;
+      setNotSaved(errorKey(e)); // what was typed stays on screen
+      saved = false;
+      if (!(e instanceof ApiError && e.code === "SCORE_CHANGED")) {
+        setBusy(false);
+        return false;
+      }
     }
     await open(purpose.current);
-    return true;
+    return saved;
   };
   useEffect(() => {
     if (opened.current === id) return; // every opening is recorded, so never ask twice for one
@@ -159,7 +261,9 @@ function IncidentPage({ id, online }: { id: string; online: boolean }) {
         <a className="r-btn" href="#/">{t("incidents.back")}</a>
         <button type="button" className="r-btn" onClick={() => void open(purpose.current)} disabled={busy || !online}>{t("incidents.refresh")}</button>
       </div>
+      <h1 className="r-sr">{t("incidents.one")}</h1>
       <p className="r-muted">{t("incidents.view_logged")}</p>
+      {notSaved && <p className="r-warning" role="alert">{notSaved !== "error.score_changed" && `${t("error.not_saved")} `}{t(notSaved)}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
@@ -192,6 +296,22 @@ export default function App() {
     return () => window.removeEventListener("hashchange", f);
   }, []);
   const onlyAdmin = session?.roles.length === 1 && session.roles[0] === "administrator";
+  const list = useIncidents(online && !!session?.roles.length && !onlyAdmin, incident || rulesPage ? 10_000 : EVERY_MS);
+  const [said, say] = useState("");
+  const category = useCategoryLabel();
+  const { fresh, urgent, seen } = list;
+  const brief = (i: Incident) => `${t(`band.${colourOf(i)}`)}, ${category(i.data.category)}`;
+  const news = urgent.filter((i) => i.incidentId !== incident);
+  const newsText = news.length ? t("incidents.urgent", { what: news.map(brief).join("; ") }) : "";
+  useEffect(() => {
+    if (newsText) say(newsText);
+  }, [newsText]);
+  useEffect(() => {
+    if (incident) seen(incident);
+  }, [incident, fresh, seen]);
+  useEffect(() => {
+    document.title = news.length ? `(${news.length}) RAISE-112` : "RAISE-112";
+  }, [news.length]);
   return (
     <>
       {/* a button, not #main: the hash is the page address */}
@@ -209,13 +329,15 @@ export default function App() {
       </header>
       <p className="r-demo">{t("app.demo_banner")}</p>
       {!online && <p className="r-warning" role="status">{t("app.offline")}</p>}
+      <p className="r-sr" role="status">{said}</p>
+      {newsText && (incident || rulesPage) && <p className="r-warning r-actions"><span>{newsText}</span> <a className="r-btn" href="#/">{t("incidents.show_urgent")}</a></p>}
       <main ref={main} tabIndex={-1}>
         {error ? <Problem k={error} onRetry={load} />
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
-          : incident ? <IncidentPage key={incident} id={incident} online={online} />
-          : <IncidentList online={online} />}
+          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} />
+          : <IncidentList online={online} list={list} />}
       </main>
     </>
   );

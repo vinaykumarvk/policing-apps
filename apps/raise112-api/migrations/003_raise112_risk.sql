@@ -160,18 +160,22 @@ CREATE TABLE raise112.score_override (
   calculated_band text NOT NULL,
   calculated_score smallint NOT NULL,
   -- the dangers known then: a new one ends an override that lowered the colour
-  safety_facts text[] NOT NULL
+  safety_facts text[] NOT NULL,
+  ended_at timestamptz NULL
 );
 CREATE INDEX score_override_idx ON raise112.score_override (incident_id, override_id DESC);
 
--- What lists sort by, and the work still to do. ask_at: when to ask the sources (again); NULL means nothing to ask.
+-- What lists sort by, and the work still to do. ask_at: when to look at the sources (again).
+-- asking: officers are told that answers are still on their way.
 ALTER TABLE raise112.incident
   ADD COLUMN risk_rank smallint NOT NULL DEFAULT 0,
   ADD COLUMN risk_rule_version integer NULL,
   ADD COLUMN ask_at timestamptz NULL,
+  ADD COLUMN asking boolean NOT NULL DEFAULT false,
   ADD COLUMN ask_attempts smallint NOT NULL DEFAULT 0,
   ADD COLUMN changed_at timestamptz NOT NULL DEFAULT clock_timestamp();
 CREATE INDEX incident_ask_idx ON raise112.incident (ask_at) WHERE ask_at IS NOT NULL;
+CREATE INDEX incident_unscored_idx ON raise112.incident (received_at DESC) WHERE risk_rule_version IS NULL;
 
 ALTER TABLE raise112.incident_update DROP CONSTRAINT incident_update_kind_check;
 ALTER TABLE raise112.incident_update ADD CONSTRAINT incident_update_kind_check CHECK (kind IN ('CALL', 'NOTE', 'CATEGORY', 'FACT', 'SCORE', 'OVERRIDE'));

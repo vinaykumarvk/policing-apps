@@ -79,12 +79,15 @@ export interface OverrideFacts {
   band: Band | null;
   calculatedBand: Band;
   safetyFacts: string[];
+  /** once ended it stays ended, also when the new danger is taken back */
+  ended?: boolean;
 }
 /**
  * The colour officers work with. An officer's higher colour always stands. A lower one ends when the calculated colour
  * rises above what the officer saw, or when a danger they did not know of is reported.
  */
 export function colourInUse(calculated: Band, safety: readonly string[], o: OverrideFacts | null): { band: Band; lapsed: boolean } {
+  if (o?.band && o.ended) return { band: calculated, lapsed: true };
   if (!o?.band || rankOf(o.band) >= rankOf(calculated)) return { band: o?.band ?? calculated, lapsed: false };
   const lapsed = rankOf(calculated) > rankOf(o.calculatedBand) || safety.some((f) => (SAFETY_FACTS as readonly string[]).includes(f) && !o.safetyFacts.includes(f));
   return { band: lapsed ? calculated : o.band, lapsed };

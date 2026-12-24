@@ -42,7 +42,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
     safetyWarning: warnings.length ? [...warnings] : undefined,
     classification: k.category ?? undefined,
     facts: k.facts.length ? k.facts : undefined,
-    risk: score && { band: score.inUse, safetyRule: score.floor?.id ?? null, confidenceBand: score.confidenceBand },
+    risk: score && { band: score.inUse, calculated: score.inUse === score.band ? null : score.band, safetyRule: score.floor?.id ?? null, confidenceBand: score.confidenceBand },
     score,
   };
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
@@ -83,7 +83,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
 
   // For open screens: has anything changed? Neither answer says anything about a call, so they are not recorded as views.
   app.get("/api/v1/changes", async (request) => {
-    const rows = await visibleIncidents(d.pool, caller(request), { limit: 100, urgentFirst: true });
+    const rows = await visibleIncidents(d.pool, caller(request), { limit: 100, urgentFirst: true, withoutData: true });
     // every row counts, not the newest time: of two changes made together the later one saved can carry the earlier time
     return { mark: createHash("sha256").update(rows.map((i) => `${i.incidentId} ${i.changedAt}`).join("\n")).digest("hex") };
   });
@@ -217,15 +217,16 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string } }>(
+  app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string; seen: { band: Band; safety: string[] } } }>(
     "/api/v1/incidents/:id/colour",
-    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 } } } } },
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason", "seen"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 }, seen: { type: "object", additionalProperties: false, required: ["band", "safety"], properties: { band: { enum: [...BANDS] }, safety: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } } } } } } } },
     async (request, reply) => {
       const w = await toChange(request, reply, "COLOUR_SET", OVERRIDE_ROLES);
       if (!w) return reply;
       const reason = request.body.reason.trim();
       if (reason.length < 5 || CONTROL.test(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 characters" } });
-      const r = await overrideColour(d.pool, w.c, w.i.via.find((x) => OVERRIDE_ROLES.includes(x))!, w.i.incidentId, request.body.band, reason);
+      const r = await overrideColour(d.pool, w.c, w.i.via.find((x) => OVERRIDE_ROLES.includes(x))!, w.i.incidentId, request.body.band, reason, request.body.seen);
+      if (r === "SCORE_CHANGED") return reply.code(409).send({ error: { code: r, message: "The risk changed meanwhile. Look at it again" } });
       if (r === "NO_SCORE") return reply.code(409).send({ error: { code: r, message: "This incident has no score yet" } });
       return { ok: true };
     },
