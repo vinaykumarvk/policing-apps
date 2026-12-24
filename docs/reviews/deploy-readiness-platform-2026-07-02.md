@@ -857,3 +857,36 @@ Image-only redeploy of two services; no migration and no configuration change.
   this is inferred from the absence of the error. No code path writes `mr_upload` yet, so it has no files to process.
 - **Still open:** the screenshot service (`/data` not writable), and occasional database connection timeouts, mostly in the
   first minutes after start (one at 17:49 UTC, 24 minutes in). The jobs recover on their next run.
+
+## Addendum 2026-12-24: trace clean-up and platform updates
+
+Image-only release from `209710d` (merged as PR #7; PR #6 holds the trace change). No schema or environment change.
+
+- **otel-collector:** config secret version 2, revision `otel-collector-redact1`, 100% from 2026-12-23T19:29:21Z. It removes URL query strings from spans. Rollback: `otel-collector-00001-7zq`, which reads the latest secret version, so also restore the version 1 content.
+- **Services:** npm compatible updates, Node 22, nginx 1.30, FastAPI 0.166 with Starlette 1.x.
+
+| Service | New revision | Digest | Previous |
+|---|---|---|---|
+| social-media-api | `social-media-api-p00-1` | `sha256:cd8b5c7908e7` | `social-media-api-fix1-1` |
+| dopams-api | `dopams-api-p00-1` | `sha256:445bc562f447` | `dopams-api-fix1-1` |
+| forensic-api | `forensic-api-p00-1` | `sha256:284dc235a663` | `forensic-api-p7s1-2` |
+| platform-api | `platform-api-p00-1` | `sha256:8503a343ac91` | `platform-api-p7s1-2` |
+| cctns-simulator | `cctns-simulator-p00-1` | `sha256:43a93b58208e` | `cctns-simulator-00006-gux` |
+| case-fir-api | `case-fir-api-p00-1` | `sha256:b82617f84044` | `case-fir-api-p7s1-2` |
+| entity-registry-api | `entity-registry-api-p00-1` | `sha256:5c0a5a3f10d7` | `entity-registry-api-p7s1-2` |
+| read-side-api | `read-side-api-p00-1` | `sha256:91a5a14d2ff4` | `read-side-api-p7s1-2` |
+| kavach-api | `kavach-api-p00-1` | `sha256:695f413488f2` | `kavach-api-p7s1-2` |
+| dopams-ui | `dopams-ui-p00-1` | `sha256:0f240e60bd29` | `dopams-ui-p7s1-2` |
+| forensic-ui | `forensic-ui-p00-1` | `sha256:c2d8291f61f9` | `forensic-ui-p7s1-2` |
+| social-media-ui | `social-media-ui-p00-1` | `sha256:f4fddddda4a5` | `social-media-ui-p7s1-2` |
+| kavach-ui | `kavach-ui-p00-1` | `sha256:7d200e3f5af5` | `kavach-ui-p7s1-2` |
+| platform-web | `platform-web-p00-1` | `sha256:7629f6d7df1d` | `platform-web-p7s1-2` |
+| kavach-analytics | `kavach-analytics-p00-1` | `sha256:8519f757e683` | `kavach-analytics-p7s1-2` |
+
+Checks: every tagged revision answered `/health` and `/ready` (analytics `/ready` needs a service token, as before); domain migrations processed 0; front-door answers were unchanged after each promotion; app spans read after the release carry no query string. Database connection timeouts appeared only while revisions were starting, as on earlier releases.
+
+Known limit: Cloud Run's own front-end spans still record the inbound address, so searches with personal details belong in a request body.
+
+`kavach-analytics` was released last, with the operator's approval, while its model gate was red. The gate rejects
+`hotspot_dbscan`, `hotspot_kmeans` and `anomaly_iforest`, as in the P17 review; every capability still has a passing
+model. The full evaluation gave identical scores with the old and the new packages.
