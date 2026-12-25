@@ -129,7 +129,7 @@ export interface Watch {
   ended: boolean;
   /** the source has answered at least once */
   checked: boolean;
-  sightings: { seenAt: string; confidence: number; from: FromScene }[];
+  sightings: { seenAt: string; confidence: number; from: FromScene; used?: boolean }[];
 }
 
 /** status 0: no answer from the network */
@@ -295,6 +295,7 @@ export const decidePatrol = (id: string, body: { adviceId: string; slot: Slot; a
 export const fetchVehicles = (id: string, ask: VehicleAsk) => request<Vehicles>(of(id, "vehicles"), ask);
 export const startWatch = (id: string, registration: string, reason: string) => request(of(id, "watches"), { registration, reason });
 export const endWatch = (id: string, watchId: string) => request(of(id, `watches/${encodeURIComponent(watchId)}/end`), {});
+export const markUsed = (id: string, watchId: string, seenAt: string, used: boolean) => request(of(id, `watches/${encodeURIComponent(watchId)}/used`), { seenAt, used });
 export const fetchOfficers = async (id: string) => (await request<{ officers: Officer[] }>(of(id, "officers"), {})).officers;
 export const setAssigned = (id: string, userId: string, role: Officer["role"], on: boolean) => request(of(id, "assignments"), { userId, role, on });
 export const fetchLeads = (id: string, purpose: string) => request<Leads>(`/v1/incidents/${encodeURIComponent(id)}/leads`, { purpose });
@@ -323,6 +324,10 @@ export interface RuleVersion {
 }
 export const fetchRules = async () => (await request<{ versions: RuleVersion[] }>("/v1/score-rules")).versions;
 export const saveRules = (body: { basedOn: number; weights: Record<string, number>; bands: Record<string, number>; reason: string }) => request("/v1/score-rules", body);
+
+export interface RetentionVersion { version: number; adviceDays: number; sightingDays: number; reason: string; by: string; at: string }
+export const fetchRetention = async () => (await request<{ versions: RetentionVersion[] }>("/v1/retention")).versions;
+export const saveRetention = (body: { basedOn: number; adviceDays: number; sightingDays: number; reason: string }) => request("/v1/retention", body);
 
 export type RepeatKind = "place" | "hour" | "weekday" | "season" | "festival";
 export interface Repeats {
@@ -420,6 +425,7 @@ const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
+  if (e instanceof ApiError && e.code === "NO_SIGHTING") return "error.no_sighting";
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
   if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";
@@ -428,4 +434,48 @@ export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.status === 429) return "error.too_many";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";
+}
+
+export interface MapFilter { hours: number; area?: string; category?: string; bands?: Band[] }
+type At = { latitude: number; longitude: number };
+export interface CommandMap {
+  at: string;
+  areas: string[];
+  incidents: { incidentId: string; areaPath: string; receivedAt: string; category?: string; place?: IncidentData["place"]; band: Band | null; state: "NO_UNIT" | "UNIT" | "CLOSED"; unit: string | null; isDemo: boolean }[];
+  more: boolean;
+  around: null | "FAR" | {
+    units: { status: string; rejected: number; outOfDate: number; list: ({ id: string; callSign: string; type: string; free: boolean; recordTime: string } & At)[] };
+    cameras: { status: string; rejected: number; total: number; working: number; list: ({ id: string; name: string; working: boolean; anpr: boolean } & At)[] };
+  };
+  readings: ({ incidentId: string; registration: string; seenAt: string } & At)[];
+}
+/** percent: null when there were too few before for a percentage to mean anything */
+export interface Level { recent: number; earlier: number; usual: number; percent: number | null }
+export interface Hotspot extends At {
+  radiusM: number;
+  roads: string[];
+  strength: "CLEAR" | "EARLY";
+  calls: Level | null;
+  firs: Level | null;
+  signals: (Level & { source: "calls" | "firs"; kind: "ALL" | "WOMEN" | "SUSPICIOUS" | "MO"; mo?: string })[];
+  categories: { category: string; calls: number; firs: number }[];
+  suggest: ("PATROL" | "CAMERAS" | "VEHICLE_CHECK")[];
+}
+export interface Hotspots {
+  at: string;
+  sources: { source: "calls112" | "cctns"; status: string; rejected: number; counted: number; unplaced: number; pastDays: number }[];
+  hotspots: Hotspot[];
+}
+export interface RoadLines { box: [number, number, number, number] | null; asOf: string | null; lines: number[][] }
+export const fetchCommandMap = (f: MapFilter) => request<CommandMap>("/v1/command/map", f);
+export const fetchHotspots = (area?: string) => request<Hotspots>("/v1/command/hotspots", area ? { area } : {});
+export const fetchRoads = () => request<RoadLines>("/v1/command/roads");
+/** Names of the police units under a posting, from the platform's own list (its session, not ours). */
+export async function fetchAreaNames(scope: string[]): Promise<Map<string, { en: string; te: string }>> {
+  const all = await Promise.all(scope.slice(0, 5).map(async (under) => {
+    const r = await fetch(`/api/v1/platform/hierarchy/nodes?under=${encodeURIComponent(under)}&limit=200`, { credentials: "same-origin" });
+    if (!r.ok) throw new ApiError(r.status, "NAMES");
+    return ((await r.json()) as { nodes: { path: string; nameEn: string; nameTe?: string | null }[] }).nodes;
+  }));
+  return new Map(all.flat().map((n) => [n.path, { en: n.nameEn, te: n.nameTe || n.nameEn }]));
 }

@@ -14,6 +14,8 @@ import { plain } from "./search";
 
 export const WATCH_HOURS = 24;
 export const MOST_WATCHES = 5;
+/** of one watch, on a page */
+const MOST_SIGHTINGS = 200;
 const EVERY_MS = 1000;
 const SOURCE_MS = 2000;
 const AT_ONCE = 250; // 50 incidents with five each (NFR-3)
@@ -37,13 +39,13 @@ export interface WatchView {
   failing: boolean;
   /** it has answered at least once */
   checked: boolean;
-  sightings: { seenAt: string; latitude: number | null; longitude: number | null; confidence: number; from: ReturnType<typeof fromScene> }[];
+  sightings: { seenAt: string; latitude: number | null; longitude: number | null; confidence: number; from: ReturnType<typeof fromScene>; /** an officer keeps it for the case: it is not deleted after the set period */ used: boolean }[];
 }
 
 export async function readWatches(db: Pool | PoolClient, incidentId: string, scene: Parameters<typeof fromScene>[0]): Promise<WatchView[]> {
   const r = await db.query(
     `SELECT w.*, w.ends_at <= clock_timestamp() AS ended, COALESCE(s.seen, '[]') AS seen FROM raise112.vehicle_watch w
-       CROSS JOIN LATERAL (SELECT json_agg(x.sighting ORDER BY x.seen_at DESC) AS seen FROM (SELECT seen_at, sighting FROM raise112.vehicle_sighting WHERE watch_id = w.watch_id ORDER BY seen_at DESC LIMIT 5) x) s
+       CROSS JOIN LATERAL (SELECT json_agg(x.sighting::jsonb || jsonb_build_object('used', x.used_at IS NOT NULL) ORDER BY x.seen_at DESC) AS seen FROM (SELECT seen_at, sighting, used_at FROM raise112.vehicle_sighting WHERE watch_id = w.watch_id ORDER BY seen_at DESC LIMIT ${MOST_SIGHTINGS}) x) s
       WHERE w.incident_id = $1 AND (w.ends_at > clock_timestamp() OR s.seen IS NOT NULL) ORDER BY ended, w.started_at DESC, w.watch_id LIMIT 20`,
     [incidentId],
   );
@@ -82,6 +84,21 @@ export async function endWatch(pool: Pool, who: Caller, role: string, incidentId
     if (!w) return "NOT_WATCHED";
     await addUpdate(c, incidentId, "VEHICLE", { action: "UNWATCH", registration: w.registration }, { userId: who.userId, role });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "VEHICLE_WATCH_END", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { watch: watchId } });
+    return "OK";
+  });
+}
+
+/** Marks a sighting as used for the case, or takes that back. Also after closing: it changes nothing but how long it is kept. */
+export async function markUsed(pool: Pool, who: Caller, role: string, incidentId: string, watchId: string, seenAt: string, used: boolean): Promise<"OK" | "NO_SIGHTING"> {
+  return inTransaction(pool, async (c) => {
+    await lock(c, incidentId);
+    const s = (await c.query("SELECT w.registration, s.used_at IS NOT NULL AS used FROM raise112.vehicle_sighting s JOIN raise112.vehicle_watch w USING (watch_id) WHERE w.watch_id = $1 AND w.incident_id = $2 AND s.seen_at = $3", [watchId, incidentId, seenAt])).rows[0];
+    if (!s) return "NO_SIGHTING";
+    if (s.used === used) return "OK";
+    const done = await c.query("UPDATE raise112.vehicle_sighting SET used_by = $3, used_at = CASE WHEN $3::text IS NULL THEN NULL ELSE clock_timestamp() END WHERE watch_id = $1 AND seen_at = $2", [watchId, seenAt, used ? who.userId : null]);
+    if (!done.rowCount) return "NO_SIGHTING"; // deleted this moment
+    await addUpdate(c, incidentId, "VEHICLE", { action: used ? "USED" : "UNUSED", registration: s.registration, seenAt }, { userId: who.userId, role });
+    await writeAudit(c, { actorId: who.userId, roles: who.roles, action: used ? "SIGHTING_USED" : "SIGHTING_UNUSED", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { watch: watchId, seenAt } });
     return "OK";
   });
 }
