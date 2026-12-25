@@ -12,6 +12,7 @@ BEGIN
     GRANT SELECT, INSERT ON raise112.score_rule_version, raise112.incident_score, raise112.score_override TO raise112_runtime;
     GRANT UPDATE (ended_at) ON raise112.score_override TO raise112_runtime;
     GRANT SELECT, INSERT ON raise112.patrol_advice, raise112.patrol_decision, raise112.vehicle_sighting TO raise112_runtime;
+    GRANT SELECT, INSERT, UPDATE ON raise112.officer TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.vehicle_watch TO raise112_runtime;
     GRANT SELECT ON raise112.llm_system_prompt TO raise112_runtime;
     GRANT INSERT ON raise112.model_prediction_log TO raise112_runtime;

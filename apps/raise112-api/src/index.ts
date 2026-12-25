@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   }
   const roads = readRoads(config.roadsFile); // without its map the service does not start: routes and units would silently be missing
   logInfo("road map read", { as_of: roads.asOf });
-  const app = await buildRaiseApp({ pool, sources: config.sources, roads });
+  const app = await buildRaiseApp({ pool, sources: config.sources, roads, live: true });
   if (Object.keys(config.sources).length === 0) logWarn("RAISE112_SOURCES_BASE_URL is not set: nearby crime is not known");
   await app.listen({ port: config.port, host: "0.0.0.0" });
   logInfo("raise112-api started", { port: config.port });

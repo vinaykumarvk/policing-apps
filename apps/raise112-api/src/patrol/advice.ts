@@ -6,6 +6,7 @@ import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import { recordsOf, UNIT_FRESH_MS } from "../geo/nearby";
 import { metresBetween } from "../geo/repeats";
+import type { Meet } from "../access";
 import type { Caller } from "../incidents";
 import type { Direction } from "../leads/direction";
 import { categoryOf, pointOf, standing, type Subject } from "../risk/findings";
@@ -176,6 +177,26 @@ export async function readDecisions(pool: Pool, incidentId: string): Promise<Dec
     [incidentId],
   );
   return r.rows.map((x) => ({ adviceId: x.advice_id, slot: x.slot, action: x.action, at: x.at.toISOString(), unitId: x.chosen_unit, callSign: x.call_sign, suggested: x.suggested }));
+}
+
+/** The unit chosen to go to each incident, for lists: whether anybody is on it yet. */
+export async function chosenUnits(pool: Pool, ids: string[]): Promise<Map<string, { callSign: string | null; at: string }>> {
+  if (!ids.length) return new Map();
+  const r = await pool.query(
+    `SELECT DISTINCT ON (a.incident_id) a.incident_id, d.at, (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign
+       FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = ANY($1::uuid[]) AND d.slot = 'MAIN' AND d.chosen_unit IS NOT NULL ORDER BY a.incident_id, d.at DESC`,
+    [ids],
+  );
+  return new Map(r.rows.map((x) => [x.incident_id, { callSign: x.call_sign, at: x.at.toISOString() }]));
+}
+/** Where a unit was last chosen to wait, for the officers on their way. */
+export async function readMeet(pool: Pool, incidentId: string, about: string): Promise<Meet | undefined> {
+  const x = (await pool.query(
+    `SELECT d.at, a.advice->>'about' AS about, a.advice->'intercept'->'at' AS stop, (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign
+       FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = $1 AND d.slot = 'INTERCEPT' AND d.chosen_unit IS NOT NULL ORDER BY d.at DESC LIMIT 1`,
+    [incidentId],
+  )).rows[0];
+  return x?.stop && x.call_sign ? { callSign: x.call_sign, roads: x.stop.roads, soonest: x.stop.soonest, at: x.at.toISOString(), changed: x.about !== about } : undefined;
 }
 
 /** Records what the dispatcher decided about one place of the advice. The caller must have checked their right to the incident. */

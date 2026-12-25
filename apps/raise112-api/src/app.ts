@@ -3,12 +3,17 @@ import type { Pool } from "pg";
 import type { JwksResolver } from "@policing-platform/authz";
 import { createApp, createPlatformTokenAuth, logWarn, platformJwksFromEnv, type AuditLogger } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
-import { registerRaiseRoutes } from "./routes";
+import { LiveUpdates } from "./live";
+import { RAISE_AUDIENCE, registerRaiseRoutes } from "./routes";
 import type { RoadMap } from "./routing/roads";
 
-export const RAISE_AUDIENCE = "raise112";
+export { RAISE_AUDIENCE };
 
-export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; roads?: RoadMap | null; jwks?: JwksResolver | null; logger?: boolean }): Promise<FastifyInstance> {
+const STOP_MS = 3000;
+
+export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; roads?: RoadMap | null; jwks?: JwksResolver | null; logger?: boolean; live?: boolean }): Promise<FastifyInstance> {
+  const live = o.live ? new LiveUpdates(o.pool) : null;
+  await live?.start();
   const ping = () => o.pool.query("SELECT 1");
   const auth = createPlatformTokenAuth({
     audience: RAISE_AUDIENCE,
@@ -31,7 +36,13 @@ export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; ro
       },
       compression: false,
       swaggerUi: false,
-      domainRoutes: async (app) => registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {}, roads: o.roads ?? null }),
+      domainRoutes: async (app) => {
+        app.addHook("preClose", async () => {
+          await live?.close();
+          setTimeout(() => app.server.closeAllConnections(), STOP_MS).unref(); // a connection that never asked anything would hold up the end for a minute
+        });
+        registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {}, roads: o.roads ?? null, live });
+      },
     },
     o.logger ?? true,
   );

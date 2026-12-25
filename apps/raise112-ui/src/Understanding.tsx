@@ -137,6 +137,7 @@ export function Notes({ incident, busy, onChange }: Props) {
       : kind === "OVERRIDE" ? `${t("timeline.OVERRIDE", { before: known("band", b.before), after: known("band", b.after) })} ${String(b.reason)}`
       : kind === "PATROL" ? `${t(`timeline.PATROL_${b.action === "CHANGE" && !b.suggested ? "CHOSEN" : String(b.action)}`, { slot: t(`slot.${String(b.slot)}`), unit: b.unit, suggested: b.suggested ?? t("field.not_known") })} ${b.reason ? String(b.reason) : ""}`
       : kind === "VEHICLE" ? `${t(`timeline.VEHICLE_${String(b.action)}`, { registration: b.registration, time: b.seenAt ? when(String(b.seenAt)) : "" })} ${b.reason ? String(b.reason) : ""}`
+      : kind === "ASSIGN" ? t(b.action === "ADD" ? "team.added" : "team.removed", { name: b.officer ?? t("team.unnamed"), role: t(`role.${String(b.role)}`) })
       : kind === "CATEGORY" ? t("timeline.CATEGORY", { before: known("category", b.before), after: known("category", b.after) })
       : t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) });
   const submit = async (e: FormEvent) => {

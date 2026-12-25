@@ -21,7 +21,7 @@ async function subjectOf(db: Db, id: string, lock: boolean): Promise<(Subject & 
   if (!i) return null;
   return { incidentId: id, sourceRef: i.source_ref, receivedAt: i.received_at.getTime(), place: i.place ?? undefined, rank: i.risk_rank, known: (await readKnown(db, [id])).get(id)! };
 }
-async function answersOf(db: Db, id: string): Promise<Answers> {
+export async function answersOf(db: Db, id: string): Promise<Answers> {
   const r = await db.query("SELECT * FROM raise112.incident_source WHERE incident_id = $1", [id]);
   return Object.fromEntries(r.rows.map((x) => [x.source, { question: x.question, status: x.status, askedAt: x.asked_at.getTime(), finding: x.finding, answeredAt: x.answered_at?.getTime() ?? null }]));
 }
@@ -168,7 +168,7 @@ export async function readScores(db: Db, ids: string[]): Promise<Map<string, Sco
       const colour = colourInUse(x.band, x.inputs.safety, o ? { band: o.band, calculatedBand: o.calculated_band, safetyFacts: o.safety_facts, ended: o.ended_at !== null } : null);
       return [x.incident_id, {
         ...(x.result as ScoreResult), inUse: colour.band, safety: x.inputs.safety, ruleVersion: x.rule_version, at: x.at.toISOString(), asking: x.asking,
-        sources: sources.rows.filter((y) => y.incident_id === x.incident_id).map((y) => ({ source: y.source, status: y.status, answeredAt: y.answered_at?.toISOString() ?? null })),
+        sources: sources.rows.filter((y) => y.incident_id === x.incident_id && y.source !== "cameras").map((y) => ({ source: y.source, status: y.status, answeredAt: y.answered_at?.toISOString() ?? null })),
         override: o?.band ? { band: o.band, reason: o.reason, role: o.role_key, at: o.at.toISOString(), lapsed: colour.lapsed } : null,
       }];
     }),

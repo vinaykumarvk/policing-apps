@@ -3,27 +3,31 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
-import { CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type IncidentData, type RaiseRole } from "./access";
+import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
+import { insights } from "./insights";
+import { tokenEnd, type LiveUpdates } from "./live";
 import { camerasAbout, findCameras } from "./leads/cameras";
 import { DIRECTIONS, type Direction } from "./leads/direction";
 import { findSuspects, leadsAbout } from "./leads/suspects";
-import { advise, decide, patrolAbout, readDecisions, saveAdvice, takenElsewhere, SLOTS, type Decision } from "./patrol/advice";
+import { advise, chosenUnits, decide, patrolAbout, readDecisions, readMeet, saveAdvice, takenElsewhere, SLOTS, type Decision } from "./patrol/advice";
 import { pointOf, VEHICLE_TYPES, type Subject } from "./risk/findings";
 import { BANDS, PARTS, type Band, type RuleChange } from "./risk/score";
-import { overrideColour, readScores, rulesHistory, saveRules, type ScoreView } from "./risk/store";
+import { answersOf, overrideColour, readScores, rulesHistory, saveRules, type ScoreView } from "./risk/store";
 import { myTurn, type RoadMap } from "./routing/roads";
 import { findRoutes, routesAbout } from "./routing/routes";
 import { COLOURS } from "./understanding/lexicon";
+import { assign, mayAssign, officersFor, readAssigned, rememberOfficer } from "./team";
 import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
 import { CATEGORIES, FACTS, SAFETY_FACTS, type Category, type FactName } from "./understanding/vocabulary";
 import { findVehicles, plateOf, type VehicleAsk } from "./vehicle/search";
 import { countSightings, endWatch, lastSightings, readWatches, startWatch } from "./vehicle/watch";
 
 /** RAISE-112 serves one police force. platform-api refuses other tenants a token; this is the second barrier. */
+export const RAISE_AUDIENCE = "raise112";
 export const RAISE_TENANT = "telangana-police";
 const UUID = "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$";
 const LIST_FIELDS = ["category", "place", "weapon", "safetyWarning", "risk", "score"] as const;
@@ -50,6 +54,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
   const extra: IncidentData = {
     category: k.category?.category,
     weapon: join("weapon_type"),
+    direction: join("direction"),
     vehicle: join("vehicle_colour", "vehicle_type", "vehicle_number"),
     description: join("offender_count", "offender_description"),
     safetyWarning: warnings.length ? [...warnings] : undefined,
@@ -61,7 +66,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
 
-export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; roads: RoadMap | null }): void {
+export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; roads: RoadMap | null; live: LiveUpdates | null }): void {
   app.addHook("preHandler", async (request, reply) => {
     if (!request.routeOptions.url?.startsWith("/api/")) return; // /health and /ready have no user
     reply.header("cache-control", "no-store");
@@ -73,6 +78,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
 
   app.get("/api/v1/auth/me", async (request) => {
     const c = caller(request);
+    await rememberOfficer(d.pool, c, request.authUser?.username ?? "");
     return { userId: c.userId, username: request.authUser?.username, roles: c.roles, scope: c.scope };
   });
 
@@ -83,12 +89,12 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const c = caller(request);
       const rows = await visibleIncidents(d.pool, c, { limit: request.query.limit, urgentFirst: true });
       const ids = rows.map((i) => i.incidentId);
-      const [known, scores, seen] = await Promise.all([readKnown(d.pool, ids), readScores(d.pool, ids), lastSightings(d.pool, rows.filter((i) => may(i, VEHICLE_ROLES)).map((i) => i.incidentId))]);
+      const [known, scores, chosen, seen] = await Promise.all([readKnown(d.pool, ids), readScores(d.pool, ids), chosenUnits(d.pool, ids), lastSightings(d.pool, rows.filter((i) => may(i, VEHICLE_ROLES)).map((i) => i.incidentId))]);
       await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_LIST", entityType: "incident", outcome: "ALLOWED", detail: { count: rows.length, ...(seen.size ? { sightings_of: [...seen.keys()] } : {}) } });
       return {
         incidents: rows.map((i) => {
           const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId))).data;
-          return { ...head(i), seen: seen.get(i.incidentId), data: Object.fromEntries(LIST_FIELDS.filter((f) => f in v).map((f) => [f, v[f]])) };
+          return { ...head(i), seen: seen.get(i.incidentId), ...(may(i, ROUTE_ROLES) ? { unit: chosen.get(i.incidentId) ?? null } : {}), data: Object.fromEntries(LIST_FIELDS.filter((f) => f in v).map((f) => [f, v[f]])) };
         }),
       };
     },
@@ -99,6 +105,13 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     const rows = await visibleIncidents(d.pool, caller(request), { limit: 100, urgentFirst: true, withoutData: true });
     // every row counts, not the newest time: of two changes made together the later one saved can carry the earlier time
     return { mark: createHash("sha256").update(rows.map((i) => `${i.incidentId} ${i.changedAt}`).join("\n")).digest("hex") };
+  });
+  // Says only that something has changed; the screen then asks as above. No answer here is a fault: it asks every few seconds instead.
+  app.get("/api/v1/live", async (request, reply) => {
+    const c = caller(request);
+    if (!c.roles.some((r) => r !== "administrator")) return deny(reply);
+    if (d.live && (await d.live.open(c, reply.raw, tokenEnd(request.headers, `pp_at_${RAISE_AUDIENCE}`)))) return reply.hijack();
+    return reply.code(503).send({ error: { code: "LIVE_UNAVAILABLE", message: "Ask every few seconds instead" } });
   });
   app.get<{ Params: { id: string } }>("/api/v1/incidents/:id/state", { schema: { params: ID_PARAMS } }, async (request, reply) => {
     const [i] = await visibleIncidents(d.pool, caller(request), { incidentId: request.params.id, limit: 1 });
@@ -123,17 +136,20 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         return reply.code(404).send({ error: { code: "INCIDENT_NOT_FOUND", message: "No such incident in your work" } });
       }
       const [known, timeline, scores] = await Promise.all([readKnown(d.pool, [i.incidentId]), readTimeline(d.pool, i.incidentId, Object.keys(LINE_ROLES).filter((k) => !may(i, LINE_ROLES[k]))), readScores(d.pool, [i.incidentId])]);
-      const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), timeline };
-      const view = viewFor(i.via, data);
       const subject = subjectOf(i, known.get(i.incidentId)!);
+      const meet = may(i, FIELD_ROLES.meet) ? await readMeet(d.pool, i.incidentId, patrolAbout(subject)) : undefined;
+      const data: IncidentData = { ...withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId)), timeline, ...(meet ? { meet } : {}) };
+      const view = viewFor(i.via, data);
       const sightings = may(i, VEHICLE_ROLES) ? await countSightings(d.pool, i.incidentId) : undefined; // counted first, so that none is missed
       const watches = may(i, VEHICLE_ROLES) ? await readWatches(d.pool, i.incidentId, pointOf(subject)) : undefined;
+      const decisions = may(i, ROUTE_ROLES) ? await readDecisions(d.pool, i.incidentId) : undefined;
+      const cards = may(i, INSIGHT_ROLES) ? insights(i.via, subject, scores.get(i.incidentId), await answersOf(d.pool, i.incidentId), watches ?? [], decisions ?? []) : undefined;
+      const team = may(i, TEAM_ROLES) ? await readAssigned(d.pool, i.incidentId) : undefined;
       await writeAudit(d.pool, {
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
-        detail: { via: i.via, fields: Object.keys(view.data).sort(), ...(watches?.length ? { watches: watches.map((w) => w.watchId) } : {}) },
+        detail: { via: i.via, fields: Object.keys(view.data).sort(), ...(cards ? { cards: cards.cards.map((x) => x.kind) } : {}), ...(watches?.length ? { watches: watches.map((w) => w.watchId) } : {}) },
       });
-      const decisions = may(i, ROUTE_ROLES) ? await readDecisions(d.pool, i.incidentId) : undefined;
-      return { ...head(i), ...view, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
+      return { ...head(i), ...view, via: i.via, insights: cards, team, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES), assign: mayAssign(i.via) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
     },
   );
 
@@ -189,6 +205,26 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       if (!text || CONTROL.test(text)) return reply.code(400).send({ error: { code: "NOTE_INVALID", message: "Write the note as ordinary text" } });
       await addNote(d.pool, w.c, w.i.via.find((r) => NOTE_ROLES.includes(r))!, w.i.incidentId, text);
       return reply.code(201).send({ ok: true });
+    },
+  );
+
+  // The officers who could be put on this incident. Names of colleagues: on record as a look, like every other name.
+  app.post<{ Params: { id: string }; Body: object | null }>("/api/v1/incidents/:id/officers", { schema: { params: ID_PARAMS, body: { type: ["object", "null"], additionalProperties: false, properties: {} } } }, async (request, reply) => {
+    const w = await toChange(request, reply, "OFFICERS_VIEW", ASSIGN_ROLES.first_responder);
+    if (!w) return reply;
+    const officers = await officersFor(d.pool, w.i.areaPath, mayAssign(w.i.via));
+    await writeAudit(d.pool, { actorId: w.c.userId, roles: w.c.roles, action: "OFFICERS_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED", detail: { officers: officers.length } });
+    return { officers };
+  });
+  app.post<{ Params: { id: string }; Body: { userId: string; role: AssignedRole; on: boolean } }>(
+    "/api/v1/incidents/:id/assignments",
+    { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["userId", "role", "on"], properties: { userId: { type: "string", minLength: 1, maxLength: 200 }, role: { enum: Object.keys(ASSIGN_ROLES) }, on: { type: "boolean" } } } } },
+    async (request, reply) => {
+      const { userId, role, on } = request.body;
+      const w = await toChange(request, reply, on ? "OFFICER_ASSIGNED" : "OFFICER_REMOVED", ASSIGN_ROLES[role]);
+      if (!w) return reply;
+      const r = await assign(d.pool, w.c, w.i.via.find((x) => ASSIGN_ROLES[role].includes(x))!, w.i, userId, role, on);
+      return r === "OK" ? { ok: true } : reply.code(409).send({ error: { code: r, message: r === "OFFICER_UNKNOWN" ? "This officer cannot be assigned here" : "Someone changed this meanwhile" } });
     },
   );
 

@@ -57,6 +57,8 @@ export interface IncidentData {
   description?: string;
   vehicle?: string;
   weapon?: string;
+  direction?: string;
+  meet?: { callSign: string; roads: string[]; soonest: string; at: string; changed: boolean };
   safetyWarning?: string[];
   classification?: {
     category: string;
@@ -81,12 +83,18 @@ export interface Incident {
   aiState?: string;
   /** lists only: the newest sighting of a watched vehicle */
   seen?: { registration: string; seenAt: string };
+  /** lists only, for roles that may see units: the unit chosen to go. null: none yet */
+  unit?: { callSign: string | null; at: string } | null;
   data: IncidentData;
 }
 
 export interface IncidentView extends Incident {
   withheld: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean; assign?: Officer["role"][] };
+  /** the roles that make this incident visible: they decide which screen it is */
+  via?: string[];
+  insights?: Insights;
+  team?: { userId: string; username: string | null; role: Officer["role"]; at: string }[];
   /** marks of what a search for leads and cameras rests on now */
   about?: { leads: string; cameras: string; routes?: string; patrol?: string };
   watches?: Watch[];
@@ -96,6 +104,17 @@ export interface IncidentView extends Incident {
   decisions?: Decision[];
 }
 export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null; suggested: string | null }
+export interface Officer { userId: string; username: string; role: "first_responder" | "investigating_officer"; seenAt: string }
+export type PanelName = "patrol" | "vehicles" | "leads" | "nearby" | "cameras";
+export interface Card {
+  kind: "DANGER" | "SEEN" | "NO_UNIT" | "UNIT" | "VEHICLE" | "OFFENDERS" | "SIMILAR" | "CAMERAS";
+  urgent: boolean;
+  values: Record<string, string | number | boolean | string[] | null>;
+  source: string;
+  at: string;
+  open: PanelName;
+}
+export interface Insights { cards: Card[]; silent: string[]; asking: boolean }
 /** from the scene */
 export type FromScene = { distanceM: number; direction: string } | null;
 export interface Watch {
@@ -276,6 +295,8 @@ export const decidePatrol = (id: string, body: { adviceId: string; slot: Slot; a
 export const fetchVehicles = (id: string, ask: VehicleAsk) => request<Vehicles>(of(id, "vehicles"), ask);
 export const startWatch = (id: string, registration: string, reason: string) => request(of(id, "watches"), { registration, reason });
 export const endWatch = (id: string, watchId: string) => request(of(id, `watches/${encodeURIComponent(watchId)}/end`), {});
+export const fetchOfficers = async (id: string) => (await request<{ officers: Officer[] }>(of(id, "officers"), {})).officers;
+export const setAssigned = (id: string, userId: string, role: Officer["role"], on: boolean) => request(of(id, "assignments"), { userId, role, on });
 export const fetchLeads = (id: string, purpose: string) => request<Leads>(`/v1/incidents/${encodeURIComponent(id)}/leads`, { purpose });
 /** direction: null when nobody knows; left out, the server uses what the caller said */
 export const fetchCameras = (id: string, direction?: string | null) => request<Cameras>(`/v1/incidents/${encodeURIComponent(id)}/cameras`, direction === undefined ? {} : { direction });
@@ -340,7 +361,7 @@ export interface NearbyAsk {
 }
 export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/incidents/${encodeURIComponent(id)}/nearby`, ask);
 
-const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched" };
+const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned" };
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";

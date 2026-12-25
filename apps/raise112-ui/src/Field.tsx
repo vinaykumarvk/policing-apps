@@ -198,11 +198,18 @@ export function PatrolView({ found, id, mayDecide, online, changed = false, deci
   );
 }
 
-export function PatrolUnits({ id, online, now, onRefused, mayDecide, decisions = [], onChanged }: PanelProps & { mayDecide: boolean; decisions?: Decision[]; onChanged?: () => void }) {
+export function PatrolUnits({ id, online, now, onRefused, mayDecide, auto = false, decisions = [], onChanged }: PanelProps & { mayDecide: boolean; /** ask at once when the page opens: for a dispatcher the nearest unit is the first question */ auto?: boolean; decisions?: Decision[]; onChanged?: () => void }) {
   const { t } = useTranslation();
   const [direction, setDirection] = useState("SAID");
   const [saving, setSaving] = useState(0);
   const { found, changed, error, busy, ask } = useAsk<Patrol>(now, onRefused);
+  const [pressed, setPressed] = useState(false);
+  const begun = useRef(false);
+  useEffect(() => {
+    if (!auto || !online || begun.current) return;
+    begun.current = true; // once: every look is recorded
+    if (!decisions.some((d) => d.slot === "MAIN" && d.unitId)) void ask(fetchPatrol(id));
+  }, [auto, online]);
   const before = decisions.filter((d) => d.adviceId !== found?.adviceId);
   // the words of the timeline: whether the unit has been sent through 112 by now is not known here
   const past = (d: Decision) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`timeline.PATROL_${d.action === "CHANGE" && !d.suggested ? "CHOSEN" : d.action}`, { slot: t(`slot.${d.slot}`), unit: d.callSign, suggested: d.suggested })}</span><span className="r-muted">{when(d.at)}</span></li>;
@@ -215,14 +222,14 @@ export function PatrolUnits({ id, online, now, onRefused, mayDecide, decisions =
           {before.length > 3 && <details><summary>{t("patrol.earlier", { n: before.length - 3 })}</summary><ul className="r-lines">{before.slice(3).map(past)}</ul></details>}
         </section>
       )}
-      <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (!saving) void ask(fetchPatrol(id, chosen(direction))); }}>
+      <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (saving) return; setPressed(true); void ask(fetchPatrol(id, chosen(direction))); }}>
         <DirectionChoice id="patrol-direction" value={direction} onChange={setDirection} />
         <button type="submit" className="r-btn r-btn--primary" disabled={busy || saving > 0 || !online}>{t("patrol.show")}</button>
       </form>
     </>
   );
   const summary = !found ? "" : found.state !== "OK" ? t(NO_ANSWER[found.state]) : found.source?.status !== "ok" ? t("patrol.source_down") : `${t(found.total ? "patrol.found" : found.source.rejected ? "patrol.none_read" : "patrol.none", { n: found.total, km: NEAR_KM })} ${found.source.rejected ? t("patrol.partial", { n: found.source.rejected }) : ""}`;
-  return <Panel title={t("patrol.title")} busy={busy} error={error} loading={t("patrol.loading")} changed={changed} form={form} summary={summary}>{found && <PatrolView key={found.adviceId} found={found} id={id} mayDecide={mayDecide} online={online} changed={changed} decisions={decisions} onBusy={(by) => setSaving((n) => n + by)} onChanged={onChanged} />}</Panel>;
+  return <Panel title={t("patrol.title")} quiet={!pressed} busy={busy} error={error} loading={t("patrol.loading")} changed={changed} form={form} summary={summary}>{found && <PatrolView key={found.adviceId} found={found} id={id} mayDecide={mayDecide} online={online} changed={changed} decisions={decisions} onBusy={(by) => setSaving((n) => n + by)} onChanged={onChanged} />}</Panel>;
 }
 
 const COLOURS = ["black", "white", "red", "blue", "green", "yellow", "grey", "silver", "brown"];

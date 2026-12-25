@@ -1,0 +1,80 @@
+// Which officers are on this incident. Responders and investigating officers see nothing until somebody puts them on it.
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { errorKey, fetchOfficers, setAssigned, type IncidentView, type Officer } from "../api";
+import { when } from "../i18n";
+
+const keyOf = (o: { userId: string; role: string }) => `${o.role} ${o.userId}`;
+
+export function Team({ id, incident, online, onChanged }: { id: string; incident: IncidentView; online: boolean; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const [officers, setOfficers] = useState<Officer[] | null>(null);
+  const [picked, setPicked] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState("");
+  const list = useRef<HTMLSelectElement>(null);
+  const result = useRef<HTMLParagraphElement>(null);
+  const roles = incident.can?.assign ?? [];
+  const team = incident.team ?? [];
+  const free = officers?.filter((o) => !team.some((x) => keyOf(x) === keyOf(o))) ?? [];
+  const pick = free.find((o) => keyOf(o) === picked);
+  useEffect(() => {
+    if (officers) list.current?.focus({ preventScroll: true });
+  }, [officers]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setError(null);
+    setDone("");
+    try {
+      setDone(await f());
+      result.current?.focus({ preventScroll: true }); // the button that was pressed is gone or switched off
+    } catch (e) {
+      setError(errorKey(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (o: { userId: string; role: Officer["role"] }, name: string, on: boolean) => run(async () => {
+    try {
+      await setAssigned(id, o.userId, o.role, on);
+    } finally {
+      onChanged(); // also after a refusal: someone else was faster
+    }
+    setPicked("");
+    return t(on ? "team.added" : "team.removed", { name, role: t(`role.${o.role}`) });
+  });
+  return (
+    <section className="r-card r-detail" aria-labelledby="team" aria-busy={busy}>
+      <h2 id="team">{t("team.title")}</h2>
+      {team.length === 0 && <p>{t("team.none")}</p>}
+      <ul className="r-lines">
+        {team.map((o) => {
+          const name = o.username ?? t("team.unnamed");
+          return (
+            <li key={keyOf(o)}>
+              <span><strong>{name}</strong> ({t(`role.${o.role}`)})</span>
+              <span className="r-muted">{t("team.since", { time: when(o.at) })}</span>
+              {roles.includes(o.role) && <button type="button" className="r-btn r-go" disabled={busy || !online} aria-label={`${t("team.remove")}: ${name}`} onClick={() => void change(o, name, false)}>{t("team.remove")}</button>}
+            </li>
+          );
+        })}
+      </ul>
+      <p ref={result} tabIndex={-1} role="status" className="r-result">{done}</p>
+      {error && <p className="r-warning" role="alert">{t(error)}</p>}
+      {roles.length > 0 && !officers && <button type="button" className="r-btn r-go" disabled={busy || !online} onClick={() => void run(async () => { setOfficers(await fetchOfficers(id)); return ""; })}>{t("team.choose")}</button>}
+      {officers && free.length === 0 && <p>{t("team.nobody")}</p>}
+      {free.length > 0 && (
+        <form className="r-form" onSubmit={(e: FormEvent) => { e.preventDefault(); if (pick) void change(pick, pick.username, true); }}>
+          <label htmlFor="officer">{t("team.officer")}</label>
+          <select ref={list} id="officer" value={pick ? picked : ""} onChange={(e) => setPicked(e.target.value)}>
+            <option value="">{t("understanding.choose")}</option>
+            {roles.map((r) => <optgroup key={r} label={t(`role.${r}`)}>{free.filter((o) => o.role === r).map((o) => <option key={keyOf(o)} value={keyOf(o)}>{t("team.option", { name: o.username, time: when(o.seenAt) })}</option>)}</optgroup>)}
+          </select>
+          <p className="r-muted">{t("team.hint")}</p>
+          <button type="submit" className="r-btn r-btn--primary" disabled={busy || !online || !pick}>{t("team.add")}</button>
+        </form>
+      )}
+    </section>
+  );
+}
