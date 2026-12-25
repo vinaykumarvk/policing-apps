@@ -69,7 +69,6 @@ export interface IncidentData {
   timeline?: { at: string; kind: string; role: string | null; body: Record<string, unknown> }[];
   risk?: Risk;
   score?: Score;
-  suspectLeads?: unknown[];
 }
 
 export interface Incident {
@@ -85,8 +84,9 @@ export interface Incident {
 
 export interface IncidentView extends Incident {
   withheld: string[];
-  purposeNeededFor: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean };
+  /** marks of what a search for leads and cameras rests on now */
+  about?: { leads: string; cameras: string };
 }
 
 /** status 0: no answer from the network */
@@ -139,8 +139,63 @@ async function request<T>(path: string, body?: object): Promise<T> {
 
 export const fetchSession = () => request<Session>("/v1/auth/me");
 export const fetchIncidents = async () => (await request<{ incidents: Incident[] }>("/v1/incidents")).incidents;
-export const openIncident = (id: string, purpose?: string) =>
-  request<IncidentView>(`/v1/incidents/${encodeURIComponent(id)}/view`, purpose ? { purpose } : {});
+export const openIncident = (id: string) => request<IncidentView>(`/v1/incidents/${encodeURIComponent(id)}/view`, {});
+
+export interface Asked {
+  status: string;
+  rejected: number;
+  retrievedAt: string;
+}
+export interface Lead {
+  personRef: string;
+  name: string;
+  points: number;
+  reasons: { part: string; points: number; max: number; value: string }[];
+  differs: { part: string; value: string }[];
+  context: { custody: string; releasedOn: string | null; daysSinceRelease: number | null; warrants: number };
+  recordTime: string;
+  confidence: number;
+}
+export interface Leads {
+  about: string;
+  /** changedAt of the incident it was made from */
+  asOf: string;
+  state: "OK" | "NO_PLACE" | "ROUGH" | "TOO_LITTLE";
+  basis: Record<"category" | "method" | "vehicle" | "weapon", string | null>;
+  askedM: number;
+  source: Asked | null;
+  leads: Lead[];
+  total: number;
+  inCustody: number;
+}
+export const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
+export interface Camera {
+  id: string;
+  name: string;
+  distanceM: number;
+  where: string;
+  working: boolean;
+  points: number;
+  reasons: { part: string; points: number; max: number; value: string }[];
+  owner: string | null;
+  checkedAt: string;
+}
+export interface Cameras {
+  about: string;
+  /** changedAt of the incident it was made from */
+  asOf: string;
+  state: "OK" | "NO_PLACE" | "ROUGH";
+  accuracyM: number | null;
+  direction: string | null;
+  footage: { from: string; to: string };
+  source: Asked | null;
+  rings: { radiusM: number; cameras: number | null; working: number | null }[];
+  cameras: Camera[];
+  total: number;
+}
+export const fetchLeads = (id: string, purpose: string) => request<Leads>(`/v1/incidents/${encodeURIComponent(id)}/leads`, { purpose });
+/** direction: null when nobody knows; left out, the server uses what the caller said */
+export const fetchCameras = (id: string, direction?: string | null) => request<Cameras>(`/v1/incidents/${encodeURIComponent(id)}/cameras`, direction === undefined ? {} : { direction });
 export const setCategory = (id: string, category: string) => request(`/v1/incidents/${encodeURIComponent(id)}/category`, { category });
 export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
   request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
@@ -207,6 +262,8 @@ export function errorKey(e: unknown): string {
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
   if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";
+  if (e instanceof ApiError && e.code === "PURPOSE_INVALID") return "error.purpose";
+  if (e instanceof ApiError && e.status === 403) return "error.forbidden";
   if (e instanceof ApiError && e.status === 429) return "error.too_many";
   const status = e instanceof ApiError ? e.status : -1;
   return status === 0 ? "error.network" : status === 401 ? "error.session" : status === 404 ? "error.not_found" : "error.server";

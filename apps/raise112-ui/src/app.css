@@ -63,6 +63,9 @@ html:has(.r-news) { scroll-padding-top: 9rem; }
 .r-lines { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .r-lines > li { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
 .r-quote { margin: 0; padding-left: var(--space-3); border-left: 3px solid var(--color-border-strong); color: var(--color-text-muted); }
+.r-answer { display: grid; gap: var(--space-3); }
+.r-answer:focus { outline: none; }
+.r-answer:empty { display: none; }
 .r-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Counts: on a phone each circle is its own block, so nothing scrolls sideways. */
 .r-counts { width: 100%; border-collapse: collapse; }

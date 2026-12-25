@@ -27,8 +27,10 @@ export interface SourceData {
   offenders: Partial<Point> & {
     personRef: string; name: string; categories: string[]; mo?: string[]; vehicleTypes?: string[]; weapons?: string[];
     custody: "free" | "bail" | "custody" | "unknown"; releasedOn?: string; warrants?: number;
+    /** earlier cases by kind of crime */
+    cases?: { category: string; count: number }[];
   };
-  cameras: Point & { name: string; working: boolean; facingDeg?: number; viewM?: number };
+  cameras: Point & { name: string; working: boolean; facingDeg?: number; viewM?: number; kind?: "ordinary" | "junction" | "anpr"; owner?: "government" | "community" | "private" };
   vehicles: Partial<Point> & { registration: string; type?: string; colour?: string; seenAt?: string; linkedToCrime?: boolean };
   units: Point & { callSign: string; type: string; status: "free" | "busy"; capabilities?: string[] };
 }
@@ -55,8 +57,9 @@ const DATA_SCHEMAS: Record<SourceId, object> = {
   offenders: obj(["personRef", "name", "categories", "custody"], {
     ...point, personRef: text, name: text, categories: texts, mo: texts, vehicleTypes: texts, weapons: texts,
     custody: { enum: ["free", "bail", "custody", "unknown"] }, releasedOn: { type: "string", format: "date" }, warrants: { type: "integer", minimum: 0 },
+    cases: { type: "array", maxItems: 200, items: obj(["category", "count"], { category: text, count: { type: "integer", minimum: 0 } }) },
   }),
-  cameras: obj([...PLACE, "name", "working"], { ...point, name: text, working: { type: "boolean" }, facingDeg: { type: "number", minimum: 0, maximum: 360 }, viewM: { type: "number", minimum: 0 } }),
+  cameras: obj([...PLACE, "name", "working"], { ...point, name: text, working: { type: "boolean" }, facingDeg: { type: "number", minimum: 0, maximum: 360 }, viewM: { type: "number", minimum: 0 }, kind: { enum: ["ordinary", "junction", "anpr"] }, owner: { enum: ["government", "community", "private"] } }),
   vehicles: obj(["registration"], { ...point, registration: text, type: text, colour: text, seenAt: time, linkedToCrime: { type: "boolean" } }),
   units: obj([...PLACE, "callSign", "type", "status"], { ...point, callSign: text, type: text, status: { enum: ["free", "busy"] }, capabilities: texts }),
 };
@@ -177,7 +180,8 @@ export async function askSource<K extends SourceId>(cfg: SourceConfig, source: K
   if (status !== "ok") return answer(status);
   if (body.source !== source || !Array.isArray(body.records)) return answer("malformed");
   const latest = now().getTime() + FUTURE_MS;
-  const good = body.records.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
+  const read = body.records.map(tidy);
+  const good = read.filter((r) => validators[source](r) && Date.parse((r as SourceRecord).recordTime) <= latest) as SourceRecord<K>[];
   const rejected = body.records.length - good.length;
   return answer(good.length === 0 && rejected > 0 ? "malformed" : "ok", good, rejected);
 }
@@ -251,9 +255,22 @@ const clean = (v: unknown): unknown =>
     : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)]))
     : v;
 
+/** Sources send null for "nothing here"; the contract knows only absent fields. */
+const withoutNulls = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(withoutNulls) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) : v;
+
+/** null, which breaks every contract, when a record is nested too deep to read. */
+function tidy(r: unknown): unknown {
+  try {
+    return withoutNulls(clean(r));
+  } catch {
+    return null;
+  }
+}
+
 /** An emergency call is not lost over a bad detail: long text is cut, and an unreadable optional field is left out. */
 function readCall(raw: unknown): CallItem | null {
-  const c = clean(raw) as Record<string, unknown> | null;
+  const c = tidy(raw) as Record<string, unknown> | null;
   if (!c || typeof c !== "object" || Array.isArray(c)) return null;
   for (const [k, max] of [["text", 4000], ["notes", 2000]] as const) if (typeof c[k] === "string") c[k] = [...(c[k] as string)].slice(0, max).join("");
   for (let i = 0; i < 12; i++) {

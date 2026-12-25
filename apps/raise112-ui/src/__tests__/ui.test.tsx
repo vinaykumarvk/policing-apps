@@ -6,27 +6,23 @@ import { askOf, lastOnly, NearbyView, nearbyKey } from "../Nearby";
 import en from "../locales/en";
 import te from "../locales/te";
 import { ScoreLine } from "../Score";
-import type { Score } from "../api";
+import type { Cameras, Leads, Score } from "../api";
+import { CamerasView, LeadsView } from "../Leads";
 
 const base: IncidentView = {
   incidentId: "x", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", isDemo: true,
-  data: { category: "robbery", place: { text: "Demo Market", accuracyM: 50 }, weapon: "knife" }, withheld: [], purposeNeededFor: [],
+  data: { category: "robbery", place: { text: "Demo Market", accuracyM: 50 }, weapon: "knife" }, withheld: [],
 };
-const html = (v: Partial<IncidentView>) => renderToStaticMarkup(<IncidentDetail incident={{ ...base, ...v }} busy={false} onPurpose={() => undefined} onChange={async () => true} />);
+const html = (v: Partial<IncidentView>) => renderToStaticMarkup(<IncidentDetail incident={{ ...base, ...v }} busy={false} onChange={async () => true} />);
 
 afterEach(() => void i18n.changeLanguage("en"));
 
 describe("incident detail", () => {
   it("a missing fact is 'Not known'; a withheld field is not mentioned", () => {
-    const out = html({ withheld: ["callerPhone", "transcript", "suspectLeads"] });
+    const out = html({ withheld: ["callerPhone", "transcript"] });
     expect(out).toContain("Demo Market (within 50 m)");
     expect(out).toMatch(/Vehicle<\/dt><dd[^>]*>Not known/);
-    expect(out).not.toMatch(/Caller&#x27;s number|What the caller said|Suspect leads/);
-  });
-  it("asks for a purpose only when the server says one is needed, and marks shown leads as unverified", () => {
-    expect(html({})).not.toContain("<form");
-    expect(html({ withheld: ["suspectLeads"], purposeNeededFor: ["suspectLeads"] })).toContain("<form");
-    expect(html({ data: { ...base.data, suspectLeads: [{}] } })).toContain(en["leads.disclaimer"]);
+    expect(out).not.toMatch(/Caller&#x27;s number|What the caller said/);
   });
   const read: Partial<IncidentView> = {
     aiState: "DONE",
@@ -158,5 +154,52 @@ describe("risk score", () => {
   it("reads fully in Telugu", async () => {
     await i18n.changeLanguage("te");
     expect(of({}).replace(/Toy knife|Demo Market/g, "").replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]{3,}/);
+  });
+});
+
+describe("leads and cameras", () => {
+  const source = { status: "ok", rejected: 0, retrievedAt: "2026-12-24T10:00:00Z" };
+  const leads: Leads = {
+    state: "OK", about: "k", asOf: "1", askedM: 10_000, source, total: 12, inCustody: 2, basis: { category: "chain_snatching", method: "two on a motorcycle", vehicle: "motorcycle", weapon: null },
+    leads: [{
+      personRef: "P-1", name: "Demo Person", points: 62, reasons: [{ part: "category", points: 30, max: 30, value: "chain_snatching" }, { part: "method", points: 25, max: 25, value: "two on a motorcycle" }, { part: "vehicle", points: 15, max: 15, value: "motorcycle, car" }, { part: "distance", points: 7, max: 10, value: "2100" }],
+      differs: [{ part: "vehicle", value: "car" }], context: { custody: "bail", releasedOn: "2026-12-03", daysSinceRelease: 21, warrants: 1 }, recordTime: "2026-12-24T10:00:00Z", confidence: 0.9,
+    }],
+  };
+  const cams: Cameras = {
+    state: "OK", about: "k", asOf: "1", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
+    cameras: [
+      { id: "1", name: "Cam 1", distanceM: 90, where: "SCENE", working: true, points: 70, owner: "private", checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 25, max: 25, value: "yes" }, { part: "way", points: 25, max: 25, value: "NE" }, { part: "kind", points: 10, max: 10, value: "anpr" }, { part: "checked", points: 0, max: 10, value: "old" }] },
+      { id: "2", name: "Cam 2", distanceM: 200, where: "250", working: false, points: 90, owner: null, checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 0, max: 25, value: "no" }] },
+    ],
+  };
+  const l = (x: Partial<Leads> = {}) => renderToStaticMarkup(<LeadsView found={{ ...leads, ...x }} />);
+  const c = (x: Partial<Cameras> = {}) => renderToStaticMarkup(<CamerasView found={{ ...cams, ...x }} />);
+  it("every lead shows its reasons, what differs, background apart, and the notice (AC-07-1, AC-07-2)", () => {
+    const out = l();
+    for (const x of ["Demo Person", "62 of 100 points match", "Same method: two on a motorcycle", "2.1 km away", "Also on record, not matching: car", "Background only, no points: on bail, days since release: 21, open warrants: 1", "Investigative lead only. Human verification required.", "not the chance that this person did it", "are now: 2."]) expect(out).toContain(x);
+    expect(l({ leads: [...leads.leads, { ...leads.leads[0], personRef: "P-2" }] }).split(en["leads.disclaimer"])).toHaveLength(3);
+  });
+  it("no leads, too little known, no place and a silent source read differently", () => {
+    const empty = { leads: [], total: 0, inCustody: 0 };
+    const all = [l(empty), l({ ...empty, state: "TOO_LITTLE", source: null }), l({ ...empty, state: "NO_PLACE", source: null }), l({ ...empty, source: { ...source, status: "timeout" } })];
+    expect(l({ ...empty, inCustody: 3 })).toContain("was in custody then or is now");
+    expect(l({ ...empty, source: { ...source, rejected: 7 } })).toContain(en["leads.none_read"]);
+    expect(l({ source: { ...source, rejected: 7 } })).toContain("could not be read: 7");
+    [en["leads.none"].replace("{{km}}", "10"), en["leads.too_little"], en["leads.no_place"], en["leads.source_down"]].forEach((x, i) => all.forEach((out, k) => expect(out.includes(x), `${i} ${k}`).toBe(i === k)));
+  });
+  it("cameras show reasons, the recordings to ask for, and a faulty one without points", () => {
+    const out = c();
+    for (const x of ["points at the scene", "lies in the direction they went", "reads number plates", "state last recorded", "Direction used: north-east", "Within 100 m: not known", "Within 250 m: cameras 2, recorded as working 1", "only exact to 150 m", "Not working", "Ask for recordings from"]) expect(out).toContain(x);
+    expect(out).not.toContain("90 of 100");
+    expect(c({ source: { ...source, status: "timeout" }, cameras: [] })).toContain(en["cameras.source_down"]);
+    const unread = c({ source: { ...source, rejected: 9 }, cameras: [] });
+    expect(unread).toContain(en["cameras.none_read"]);
+    expect(unread).toContain("cameras 2 or more");
+    expect(c({ state: "ROUGH", source: null, cameras: [] })).toContain(en["cameras.rough"]);
+  });
+  it("reads fully in Telugu", async () => {
+    await i18n.changeLanguage("te");
+    expect((l() + c()).replace(/Demo Person|P-1|Cam \d/g, "").replace(/<[^>]+>/g, " ")).not.toMatch(/[A-Za-z]{3,}/);
   });
 });

@@ -10,20 +10,20 @@ import { saveIncident } from "../incidents";
 
 const N = "ts.com_demo.zon_1";
 const STATION = `${N}.sdv_11.ps_01`;
-// The approved requirements, section 1, written out by hand: full | masked | purpose | - (not shown).
-const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "suspectLeads", "classification", "facts", "timeline", "risk", "score"] as const;
+// The approved requirements, section 1, written out by hand: full | masked | - (not shown).
+const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "classification", "facts", "timeline", "risk", "score"] as const;
 const TABLE: Record<RaiseRole, string> = {
-  call_taker: "full full full full full full full full full - full full full full full",
-  dispatcher: "full full full full full full full full full - full full full full full",
-  first_responder: "full - - - full full full full full - - - - full -",
-  investigating_officer: "full full full full full full full full full purpose full full full full full",
-  supervisor: "full masked full full full full full full full purpose full full full full full",
-  command_centre: "full masked full full full full full full full - full full full full full",
+  call_taker: "full full full full full full full full full full full full full full",
+  dispatcher: "full full full full full full full full full full full full full full",
+  first_responder: "full - - - full full full full full - - - full -",
+  investigating_officer: "full full full full full full full full full full full full full full",
+  supervisor: "full masked full full full full full full full full full full full full",
+  command_centre: "full masked full full full full full full full full full full full full",
   administrator: "",
 };
 const DATA: Required<IncidentData> = {
   category: "chain_snatching", callerPhone: "+91 90000 12345", transcript: "made-up call text", callTakerNotes: "note", place: { text: "Demo Market" },
-  description: "two people on a motorcycle", vehicle: "black motorcycle", weapon: "knife", safetyWarning: ["weapon_seen"], suspectLeads: [{ name: "Demo Person" }],
+  description: "two people on a motorcycle", vehicle: "black motorcycle", weapon: "knife", safetyWarning: ["weapon_seen"],
   classification: { category: "chain_snatching", origin: "RULES", confidence: 80, second: null, suggested: null }, facts: [], timeline: [],
   risk: { band: "ORANGE", calculated: null, safetyRule: null, confidenceBand: "LOW" }, score: { score: 60 } as IncidentData["score"] & object,
 };
@@ -68,36 +68,28 @@ describe("role by field", () => {
   it.each(RAISE_ROLES)("%s sees exactly the approved fields", async (role) => {
     const t = await token([role]);
     const expected = TABLE[role].split(" ").filter(Boolean);
-    for (const purpose of [undefined, "Checking leads for case D-1"]) {
-      const r = await view(t, purpose ? { purpose } : {});
-      if (expected.length === 0) {
-        expect(r.statusCode).toBe(404);
-        continue;
-      }
-      expect(r.statusCode).toBe(200);
-      const body = r.json();
-      COLS.forEach((f, i) => {
-        const shown = expected[i] === "full" || expected[i] === "masked" || (expected[i] === "purpose" && purpose);
-        if (!shown) {
-          expect(body.data, `${role}.${f}`).not.toHaveProperty(f);
-          expect(body.withheld).toContain(f);
-        } else expect(body.data[f], `${role}.${f}`).toEqual(expected[i] === "masked" ? "******45" : DATA[f]);
-      });
-      expect(body.purposeNeededFor).toEqual(expected[9] === "purpose" && !purpose ? ["suspectLeads"] : []);
-    }
+    const r = await view(t);
+    expect(r.statusCode).toBe(expected.length ? 200 : 404);
+    if (!expected.length) return;
+    const body = r.json();
+    COLS.forEach((f, i) => {
+      if (expected[i] === "-") {
+        expect(body.data, `${role}.${f}`).not.toHaveProperty(f);
+        expect(body.withheld).toContain(f);
+      } else expect(body.data[f], `${role}.${f}`).toEqual(expected[i] === "masked" ? "******45" : DATA[f]);
+    });
   });
 
   it("a field nobody listed is left out", () => {
-    expect(viewFor([...RAISE_ROLES], { religion: "x" } as unknown as IncidentData, "purpose").data).toEqual({});
+    expect(viewFor([...RAISE_ROLES], { religion: "x", suspectLeads: [{ name: "x" }] } as unknown as IncidentData).data).toEqual({});
   });
 
   it("the answer does not tell whether hidden fields exist", () => {
-    expect(viewFor(["first_responder"], {}, null).withheld).toEqual(viewFor(["first_responder"], DATA, null).withheld);
+    expect(viewFor(["first_responder"], {}).withheld).toEqual(viewFor(["first_responder"], DATA).withheld);
   });
 
-  it("a padded, short or unprintable reason, and an odd id, are refused with 400", async () => {
+  it("an odd id is refused with 400", async () => {
     const t = await token(["supervisor"]);
-    for (const purpose of ["a    ", "    ", "", "reason\u0000x"]) expect((await view(t, { purpose })).statusCode, JSON.stringify(purpose)).toBe(400);
     expect((await view(t, {}, `urn:uuid:${incidentId}`)).statusCode).toBe(400);
   });
 
@@ -129,8 +121,9 @@ describe("area and assignment", () => {
   it("a second role does not widen an incident it was not assigned for", async () => {
     const other = (await saveIncident(pool, input(1, "D-2"))).incidentId;
     const t = await token(["command_centre", "investigating_officer"], [N], user("investigating_officer"));
-    const r = (await view(t, { purpose: "Checking leads" }, other)).json();
-    expect(r.data).not.toHaveProperty("suspectLeads");
+    const r = (await view(t, {}, other)).json();
+    expect(r.can.leads).toBe(false);
+    expect((await call("POST", `/api/v1/incidents/${other}/leads`, t, { purpose: "Checking leads" })).statusCode).toBe(403);
     expect(r.data.callerPhone).toBe("******45");
   });
 });
@@ -177,10 +170,10 @@ describe("versions (AC-01-2)", () => {
 });
 
 describe("audit", () => {
-  it("records who, what and why for allowed and refused views, without call content", async () => {
-    await view(await token(["supervisor"]), { purpose: "Weekly review of D-1" });
+  it("records who and what for allowed and refused views, without call content", async () => {
+    await view(await token(["supervisor"]));
     const ok = await lastAudit();
-    expect(ok).toMatchObject({ actor_id: user("supervisor"), action: "INCIDENT_VIEW", entity_id: incidentId, outcome: "ALLOWED", purpose: "Weekly review of D-1" });
+    expect(ok).toMatchObject({ actor_id: user("supervisor"), action: "INCIDENT_VIEW", entity_id: incidentId, outcome: "ALLOWED" });
     expect(JSON.stringify(ok)).not.toMatch(/12345|made-up call|Demo Person|Demo Market/);
     await view(await token(["supervisor"], ["ts.com_demo.zon_2"]));
     expect(await lastAudit()).toMatchObject({ outcome: "DENIED", entity_id: incidentId });

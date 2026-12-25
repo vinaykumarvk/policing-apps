@@ -14,11 +14,14 @@ export interface AuditEntry {
 }
 
 export async function writeAudit(db: Pool | PoolClient, e: AuditEntry): Promise<void> {
+  // the database's own error repeats the row, reason and names of records included, and errors are logged
   await db.query(
     `INSERT INTO raise112.audit_event (actor_id, actor_roles, action, entity_type, entity_id, outcome, purpose, detail)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [e.actorId, [...e.roles], e.action, e.entityType, e.entityId ?? null, e.outcome, e.purpose ?? null, JSON.stringify(e.detail ?? {})],
-  );
+  ).catch((x: { code?: string }) => {
+    throw Object.assign(new Error("audit record not written"), { code: x.code ?? "08006" }); // the code tells whether to try again; the driver gives none when the connection is lost
+  });
 }
 
 /** True when this login could rewrite the audit trail: it owns the table (or is a superuser), or may change its rows. */

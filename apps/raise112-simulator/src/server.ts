@@ -77,8 +77,8 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
 
   const render = (r: Rec) => {
     const data = { ...r.data };
-    // "@21" = 21 days ago
-    if (typeof data.releasedOn === "string") data.releasedOn = new Date(now().getTime() - Number(data.releasedOn.slice(1)) * 86_400_000).toISOString().slice(0, 10);
+    // "@21" = 21 days ago, as a date in India
+    if (typeof data.releasedOn === "string") data.releasedOn = new Date(now().getTime() + 5.5 * 3_600_000 - Number(data.releasedOn.slice(1)) * 86_400_000).toISOString().slice(0, 10);
     const recordTime = new Date(now().getTime() - r.ageMs).toISOString();
     if (r.afterMs !== undefined) data.occurredAt = new Date(now().getTime() - r.ageMs - r.afterMs).toISOString();
     return { id: r.id, recordTime, confidence: r.confidence, data: r.id.startsWith("VEH") ? { ...data, seenAt: recordTime } : data };
