@@ -154,14 +154,15 @@ export function CamerasView({ found }: { found: Cameras }) {
   return (
     <>
       <p><strong>{t("cameras.footage", { from: when(found.footage.from), to: when(found.footage.to) })}</strong></p>
-      <p>{found.way ? t(found.way === "ROADS" ? (found.direction ? "cameras.roads" : "cameras.roads_guess") : "cameras.way", { direction: found.direction && t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>
+      {/* without the wider answer nothing was looked at along the roads */}
+      {(!found.way || found.wayStatus === "ok") && <p>{found.way ? t(found.way === "ROADS" ? (found.direction ? "cameras.roads" : "cameras.roads_guess") : "cameras.way", { direction: found.direction && t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>}
       {found.source.rejected > 0 && <p className="r-warning">{t("cameras.partial", { n: found.source.rejected })}</p>}
       {found.wayStatus !== null && found.wayStatus !== "ok" && <p className="r-warning">{t("cameras.way_down")}</p>}
       <p className="r-muted">{t("leads.as_of", { time: when(found.source.retrievedAt) })}</p>
       {(found.accuracyM ?? 0) > 100 && <p className="r-warning">{t("cameras.inexact", { m: found.accuracyM })}</p>}
       <ul>{found.rings.map((r) => <li key={r.radiusM}>{r.cameras === null ? t("cameras.ring_unknown", { m: r.radiusM, accuracy: found.accuracyM }) : t(found.source!.rejected ? "cameras.ring_least" : "cameras.ring", { m: r.radiusM, n: r.cameras, working: r.working })}</li>)}</ul>
       {found.total > found.cameras.length && <p className="r-muted">{t("cameras.nearest", { n: found.cameras.length, of: found.total })}</p>}
-      {found.cameras.length === 0 && <p>{t(found.source.rejected ? "cameras.none_read" : "cameras.none")}</p>}
+      {found.cameras.length === 0 && <p>{t(found.source.rejected ? "cameras.none_read" : found.way && found.wayStatus !== "ok" ? "cameras.none_near" : "cameras.none")}</p>}
       <ol className="r-lines">
         {found.cameras.map((c) => (
           <li key={c.id}>

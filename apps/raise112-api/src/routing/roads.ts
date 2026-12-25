@@ -20,8 +20,10 @@ const CELL = 200; // 1/100000 degree, about 200 m
 const SNAP_M = 300;
 const NONE = -1;
 
-/** as near as the nearest road: the place itself is not known better than this */
+/** as near as the nearest road: the place of a call is not known better than this */
 const AS_NEAR_M = 15;
+/** For a vehicle that reports its own position: the road below a flyover, or the other carriageway, is not its road. */
+export const ON_ROAD_M = 3;
 /** seconds per metre between a place and its road, 10 km/h */
 const OFF_ROAD = 0.36;
 
@@ -119,8 +121,8 @@ export class RoadMap {
     for (let i = 0; i < mid.length; i += 2) between.push([mid[i], mid[i + 1]]);
     return [at(a), ...between, at(b)];
   }
-  /** Nearest place on a road, no more than 300 m off. */
-  snap(p: Point): Snap | null {
+  /** Nearest place on a road, no more than 300 m off, with every road that is up to `asNearM` farther. */
+  snap(p: Point, asNearM = AS_NEAR_M): Snap | null {
     const [py, px] = [p.latitude * 1e5, p.longitude * 1e5];
     const spots: Spot[] = [];
     const near = new Set<number>();
@@ -132,7 +134,7 @@ export class RoadMap {
     }
     if (!spots.length) return null;
     spots.sort((a, b) => a.offM - b.offM || a.edge - b.edge);
-    return { ...spots[0], spots: spots.filter((s) => s.offM <= spots[0].offM + AS_NEAR_M) };
+    return { ...spots[0], spots: spots.filter((s) => s.offM <= spots[0].offM + asNearM) };
   }
   /** A junction as a place. */
   at(node: number): Snap {

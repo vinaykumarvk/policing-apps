@@ -205,9 +205,15 @@ describe("cameras on likely routes (AC-08-1, AC-09-1)", () => {
     data.cameras = [cam("near", 200, 200)];
     const c = await findCameras(wideDown, subject(), "E", map);
     expect([c.source!.status, c.wayStatus, c.cameras.map((x) => x.id)]).toEqual(["ok", "unavailable", ["near"]]);
+    const nearDown: SourceConfigs = { cameras: { ...cfgs.cameras!, fetchImpl: ((u: string, i: RequestInit) => (JSON.parse(String(i.body)).location.radiusM > 500 ? cfgs.cameras!.fetchImpl!(u, i) : Promise.resolve(new Response("", { status: 503 })))) as typeof fetch } };
+    const w = await findCameras(nearDown, subject(), "E", map);
+    expect([w.source!.status, w.cameras.map((x) => x.id)]).toEqual(["ok", ["near"]]);
     data.cameras = [...Array.from({ length: 45 }, (_, i) => { const x = cam(`r${i}`, 5, -600 - i * 10); return { ...x, data: { ...x.data, kind: "junction" } }; }), { ...cam("scene", 300, 300), recordTime: new Date(Date.now() - 86_400_000).toISOString() }];
     const many = await findCameras(cfgs, subject(), "S", map);
     expect([many.cameras.length, many.cameras.some((x) => x.id === "scene")]).toEqual([40, true]);
+    // also not by junctions a ring farther out
+    data.cameras = [...Array.from({ length: 45 }, (_, i) => { const x = cam(`r${i}`, 5, -110 - i * 3); return { ...x, data: { ...x.data, kind: "junction", facingDeg: 0, viewM: 400 } }; }), { ...cam("scene", 10, 5), recordTime: new Date(Date.now() - 86_400_000).toISOString() }];
+    expect((await findCameras(cfgs, subject({}, { accuracyM: 20 }), "S", map)).cameras.some((x) => x.id === "scene")).toBe(true);
   });
   it("with no direction every route is a guess, and worth less", async () => {
     const c = await run(null);
@@ -253,6 +259,18 @@ describe("patrol units (FR-PATROL)", () => {
     expect(await who([unit("busy", 2000, -1400, { status: "busy" }), unit("free", -5400, 0)])).toBe("busy");
     expect(await who([unit("c", 2000, -1000)], { accuracyM: 100 })).toBe("c");
     expect(await who([unit("c", 2000, -1000)], { accuracyM: 101 })).toBeUndefined();
+  });
+  it("a unit is on the road it says it is on, not on the one ten metres beside it", async () => {
+    // two one-way carriageways, 10 m apart: from the eastbound one the scene in the west is a long way round
+    const two = draw({ a: [-2000, 0], b: [2000, 0], c: [2000, 10], d: [-2000, 10] }, [["a", "b", PRIMARY, "Eastbound", 1], ["b", "c", PRIMARY, "Turn"], ["c", "d", PRIMARY, "Westbound", 1], ["d", "a", PRIMARY, "Turn"]]);
+    const s = subject();
+    s.place = { ...s.place!, ...at(-1000, 10) };
+    data.units = [unit("east", 0, 0), unit("west", 0, 10)];
+    expect((await advise(cfgs, two, s, null)).units.map((u) => [u.id, u.minutes])).toEqual([["west", 2], ["east", 10]]);
+  });
+  it("of very many units the nearest are looked at, and the rest is said", async () => {
+    const a = await go([...Array.from({ length: 70 }, (_, i) => unit(`far${i}`, 0, 3000 + i)), unit("m", 100, 0), unit("busy", 50, 0, { status: "busy" })]);
+    expect([a.main!.id, a.total, a.farther, a.units.some((u) => u.id === "busy")]).toEqual(["m", 60, 12, false]);
   });
   it("without units, with the source down, off the roads or without a place it says so", async () => {
     expect(await go([unit("lost", 3000, 3000)])).toMatchObject({ state: "OK", main: null, total: 0, noWay: 1 });
@@ -309,7 +327,7 @@ describe("patrol units (FR-PATROL)", () => {
     for (const x of [{ action: "ACCEPT" }, { action: "CHANGE", unitId: "c" }]) expect((await post(id, "patrol/decisions", { adviceId, slot: "BACKUP", ...x })).body.error.code).toBe("ADVICE_CHANGED");
     expect((await post(id, "patrol/decisions", { adviceId, slot: "BACKUP", action: "REJECT" })).status).toBe(201);
     const decisions = async (role?: string) => (await post(id, "view", {}, role)).body.decisions;
-    expect(await decisions()).toMatchObject([{ adviceId, slot: "BACKUP", action: "REJECT", unitId: null, callSign: null }, { slot: "MAIN", action: "ACCEPT", unitId: "m", callSign: "Call m" }]);
+    expect(await decisions()).toMatchObject([{ adviceId, slot: "BACKUP", action: "REJECT", unitId: null, callSign: null, suggested: "Call b" }, { slot: "MAIN", action: "ACCEPT", unitId: "m", callSign: "Call m" }]);
     expect(await decisions("call_taker")).toBeUndefined();
   });
   it("two dispatchers with their own advice do not both send a main unit; asking again allows a new choice", async () => {
@@ -320,6 +338,49 @@ describe("patrol units (FR-PATROL)", () => {
     expect((await Promise.all([say(one), say(two, { action: "CHANGE", unitId: "b" })])).sort()).toEqual([201, "ALREADY_DECIDED"]);
     expect(await say((await advice(id)).adviceId)).toBe(201);
     expect(await say((await advice(id)).adviceId, { unitId: "b" })).toBe("UNIT_UNKNOWN"); // accepts something else than what was suggested
+  });
+  it("what stands is the newest choice for each place, on every incident", async () => {
+    data.units = units();
+    const [id, other] = [await incident(), await incident()];
+    const say = async (adviceId: string, slot: string, unitId?: string, i = id) => { const r = await post(i, "patrol/decisions", { adviceId, slot, action: unitId ? "CHANGE" : "ACCEPT", ...(unitId ? { unitId } : {}) }); return r.body.error?.code ?? r.status; };
+    const [one, two] = [(await advice(id)).adviceId, (await advice(id)).adviceId];
+    expect([await say(one, "MAIN"), await say(two, "BACKUP", "m")]).toEqual([201, "UNIT_TAKEN"]); // the same unit twice, by two pieces of advice
+    const before = await advice(other);
+    expect(await say((await advice(id)).adviceId, "MAIN", "c")).toBe(201); // m is replaced and free again
+    expect((await post(id, "patrol/decisions", { adviceId: (await advice(id)).adviceId, slot: "MAIN", action: "REJECT" })).status).toBe(201); // which leaves c standing
+    const free = await advice(other);
+    expect(free.units.map((u) => [u.id, u.status]).sort()).toEqual([["b", "free"], ["c", "busy"], ["m", "free"]]);
+    expect(await say(before.adviceId, "MAIN", "c", other)).toBe("UNIT_TAKEN"); // chosen since that advice was made
+  });
+  it("a unit busy in its own system is not taken by two without the second knowing", async () => {
+    data.units = [unit("m", 100, 0, { status: "busy" }), unit("b", 0, 3000, { status: "busy" })];
+    const [x, y] = [await incident(), await incident()];
+    const [forX, forY] = [await advice(x), await advice(y)];
+    const take = async (i: string, adviceId: string) => (await post(i, "patrol/decisions", { adviceId, slot: "MAIN", action: "ACCEPT" })).body.error?.code ?? "OK";
+    expect([await take(x, forX.adviceId), await take(y, forY.adviceId)]).toEqual(["OK", "UNIT_TAKEN"]);
+  });
+  it("advice counts from when its making began: a decision made meanwhile is not doubled", async () => {
+    data.units = units();
+    const id = await incident();
+    const quick = (await advice(id)).adviceId;
+    const real = cfgs.units!.fetchImpl!;
+    let go: () => void = () => undefined;
+    const reached = new Promise<void>((there) => { cfgs.units!.fetchImpl = (async (u: string, i: RequestInit) => { there(); await new Promise<void>((r) => (go = r)); return real(u, i); }) as typeof fetch; });
+    try {
+      const slow = advice(id);
+      await reached;
+      expect((await post(id, "patrol/decisions", { adviceId: quick, slot: "MAIN", action: "ACCEPT" })).status).toBe(201);
+      go();
+      expect((await post(id, "patrol/decisions", { adviceId: (await slow).adviceId, slot: "MAIN", action: "CHANGE", unitId: "c" })).body.error.code).toBe("ALREADY_DECIDED");
+    } finally {
+      cfgs.units!.fetchImpl = real;
+    }
+  });
+  it("eight incidents that want one unit at the same moment: one gets it", async () => {
+    data.units = [unit("m", 100, 0)];
+    const all = await Promise.all(Array.from({ length: 8 }, async () => { const id = await incident(); return { id, adviceId: (await advice(id)).adviceId }; }));
+    const got = await Promise.all(all.map(async ({ id, adviceId }) => (await post(id, "patrol/decisions", { adviceId, slot: "MAIN", action: "ACCEPT" })).status));
+    expect(got.filter((s) => s === 201)).toHaveLength(1);
   });
   it("a unit accepted for one incident is on a task for the others", async () => {
     data.units = units();
@@ -482,6 +543,48 @@ describe("watched vehicles (AC-VEH-1)", () => {
     await round();
     expect((await watches(id))[0].sightings).toMatchObject([{ seenAt, latitude: expect.any(Number) }]);
   });
+  it("a sighting without a place hides no later one with a place; repeats push no other place out", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    data.vehicles = [seen("a", 50_000, 500, { latitude: undefined, longitude: undefined })];
+    await round();
+    data.vehicles = [seen("b", 45_000, 900)];
+    await round();
+    expect(await times(id)).toBe(2);
+    data.vehicles = [seen("c", 40_000, 4000), ...[1, 2, 3, 4, 5, 6].map((i) => seen(`d${i}`, 30_000 - i * 1000, 500))];
+    await round();
+    await round();
+    expect((await watches(id))[0].sightings.map((s: { from: { distanceM: number } | null }) => s.from && Math.round(s.from.distanceM / 100))).toEqual([5, 40, 9, null]);
+  });
+  it("a watch another server holds is passed over", async () => {
+    const [a, b] = [await incident(), await incident()];
+    for (const i of [a, b]) await post(i, "watches", WATCH);
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM raise112.vehicle_watch WHERE incident_id = $1 FOR UPDATE", [a]);
+      const from = Date.now();
+      expect(await Promise.race([askWatches(pool, cfgs), new Promise((r) => setTimeout(() => r("waited"), 1500))])).toBe(1);
+      expect(Date.now() - from).toBeLessThan(1400);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+  });
+  it("the list tells of a sighting only to those who may know, and that is on record", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    data.vehicles = [seen("v", 1000)];
+    await round();
+    const list = async (role: string) => {
+      const bearer = await mintTestAccessToken({ audience: "raise112", sub: `user-${role}`, username: role, roles: [role], tenant: "telangana-police", nodes: [AREA] });
+      return (await app.inject({ method: "GET", url: "/api/v1/incidents", headers: { authorization: `Bearer ${bearer}` } })).json().incidents[0].seen?.registration;
+    };
+    expect(await list("dispatcher")).toBe("TS09XX4587");
+    expect((await lastAudit()).detail.sightings_of).toEqual([id]);
+    expect(await list("call_taker")).toBeUndefined();
+    expect((await lastAudit()).detail.sightings_of).toBeUndefined();
+  });
   it("an answer that could not be read in full may have been about this vehicle", async () => {
     const id = await incident();
     await post(id, "watches", WATCH);
@@ -611,7 +714,7 @@ describe("the real road map of the demo city", () => {
     expect(a.total).toBeGreaterThan(18); // some stand on the airfield or in the lake
   });
   it("50 officers at once on 50 incidents: 95% inside 3 seconds, no source given up, and the service keeps answering (NFR-3)", async () => {
-    const units = Array.from({ length: 24 }, (_, i) => ({ ...unit(`u${i}`, 0, 0), data: { ...offset(S, 500 + i * 230, i * 47), callSign: `C${i}`, type: "car", status: "free" } }));
+    const units = Array.from({ length: 200 }, (_, i) => ({ ...unit(`u${i}`, 0, 0), data: { ...offset(S, 500 + i * 40, i * 47), callSign: `C${i}`, type: "car", status: "free" } }));
     const slow: SourceConfigs = { units: { ...cfgs.units!, timeoutMs: 2000, fetchImpl: (async () => { await new Promise((r) => setTimeout(r, 50)); return new Response(JSON.stringify({ source: "units", records: units })); }) as typeof fetch } };
     const places = Array.from({ length: 80 }, (_, i) => offset(S, 40 * i, i * 31)).filter((p) => roads.snap(p)).slice(0, 50);
     expect(places).toHaveLength(50);

@@ -42,6 +42,7 @@ export interface CameraLead {
   /** when the source last recorded whether it works */
   checkedAt: string;
 }
+const RINGS: CameraLead["where"][] = ["SCENE", "100", "250", "500", "ROUTE", "WAY"];
 export interface Cameras {
   state: "OK" | "NO_PLACE" | "ROUGH";
   about: string;
@@ -79,7 +80,8 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
   const way = out.routes.length ? "ROADS" : direction ? "STRAIGHT" : null;
   const ask = async (radiusM: number) => (await askSources(cfgs, ["cameras"], { incidentId: s.incidentId, at: new Date(s.receivedAt).toISOString(), category: null, location: { ...scene, radiusM } }))[0];
   // asked apart: in a dense part of the city the wide answer can be too long to read, and must not take the scene's cameras with it
-  const [a, wide] = await Promise.all([ask(NEAR_M), way ? ask(way === "ROADS" ? out.outM : WAY_M) : null]);
+  const [close, wide] = await Promise.all([ask(NEAR_M), way ? ask(way === "ROADS" ? out.outM : WAY_M) : null]);
+  const a = close.status !== "ok" && wide?.status === "ok" ? wide : close; // the wide circle holds the scene too
   const near = recordsOf([a], "cameras");
   const rows = near && [...new Map([...(wide ? (recordsOf([wide], "cameras") ?? []) : []), ...near].map((r) => [r.id, r])).values()];
   const found = (rows ?? []).flatMap(({ id, recordTime, data: d }): CameraLead[] => {
@@ -110,7 +112,7 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
   found.sort((x, y) => Number(y.working) - Number(x.working) || y.points - x.points || x.distanceM - y.distanceM || (x.id < y.id ? -1 : 1));
   const faulty = found.filter((c) => !c.working); // listed after the others, never cut off by them
   const works = found.filter((c) => c.working);
-  const first = new Set([...works].sort((x, y) => Number(y.distanceM <= NEAR_M) - Number(x.distanceM <= NEAR_M)).slice(0, LISTED)); // those around the scene are never cut off by the roads
+  const first = new Set([...works].sort((x, y) => RINGS.indexOf(x.where) - RINGS.indexOf(y.where)).slice(0, LISTED)); // filled ring by ring: those around the scene are never cut off
   const within = (r: number) => found.filter((c) => c.distanceM <= r);
   return {
     state: "OK", about: none.about, accuracyM: accuracy, direction, way, footage, source: { status: a.status, rejected: Math.max(a.rejected, wide?.rejected ?? 0), retrievedAt: a.retrievedAt }, wayStatus: wide?.status ?? null,

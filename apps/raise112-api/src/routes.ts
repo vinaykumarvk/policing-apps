@@ -82,9 +82,9 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     async (request) => {
       const c = caller(request);
       const rows = await visibleIncidents(d.pool, c, { limit: request.query.limit, urgentFirst: true });
-      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_LIST", entityType: "incident", outcome: "ALLOWED", detail: { count: rows.length } });
       const ids = rows.map((i) => i.incidentId);
       const [known, scores, seen] = await Promise.all([readKnown(d.pool, ids), readScores(d.pool, ids), lastSightings(d.pool, rows.filter((i) => may(i, VEHICLE_ROLES)).map((i) => i.incidentId))]);
+      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "INCIDENT_LIST", entityType: "incident", outcome: "ALLOWED", detail: { count: rows.length, ...(seen.size ? { sightings_of: [...seen.keys()] } : {}) } });
       return {
         incidents: rows.map((i) => {
           const v = viewFor(i.via, withKnown(i, known.get(i.incidentId)!, scores.get(i.incidentId))).data;
@@ -279,8 +279,9 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
   app.post<Way>("/api/v1/incidents/:id/patrol", { schema: { params: ID_PARAMS, body: WAY_BODY } }, async (request, reply) => {
     const w = await toChange(request, reply, "PATROL_VIEW", ROUTE_ROLES);
     if (!w) return reply;
-    const advice = await advise(d.sources, d.roads, await readSubject(w.i), request.body?.direction, await takenElsewhere(d.pool, w.i.incidentId));
-    const adviceId = await saveAdvice(d.pool, w.c, w.i.incidentId, advice);
+    const { taken, at } = await takenElsewhere(d.pool, w.i.incidentId);
+    const advice = await advise(d.sources, d.roads, await readSubject(w.i), request.body?.direction, taken);
+    const adviceId = await saveAdvice(d.pool, w.c, w.i.incidentId, advice, at);
     await writeAudit(d.pool, {
       actorId: w.c.userId, roles: w.c.roles, action: "PATROL_VIEW", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED",
       detail: { advice: adviceId, state: advice.state, main: advice.main?.id ?? null, backup: advice.backup?.id ?? null, intercept: advice.intercept?.unit.id ?? null, units: advice.total, out_of_date: advice.outOfDate },

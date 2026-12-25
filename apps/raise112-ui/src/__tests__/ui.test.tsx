@@ -7,7 +7,7 @@ import en from "../locales/en";
 import te from "../locales/te";
 import { ScoreLine } from "../Score";
 import type { Cameras, Leads, Score } from "../api";
-import { CamerasView, LeadsView } from "../Leads";
+import { camerasSummary, CamerasView, LeadsView } from "../Leads";
 
 const base: IncidentView = {
   incidentId: "x", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", isDemo: true,
@@ -157,6 +157,14 @@ describe("risk score", () => {
   });
 });
 
+it("the timeline tells what was decided about units, and that nothing was sent", () => {
+  const line = (body: object) => renderToStaticMarkup(<IncidentDetail incident={{ incidentId: "i", areaPath: "ts", receivedAt: "2026-12-24T10:00:00Z", updatedAt: "2026-12-24T10:00:00Z", changedAt: "1", isDemo: true, withheld: [], can: { correct: false, note: false }, data: { timeline: [{ at: "2026-12-24T10:00:00Z", kind: "PATROL", role: "dispatcher", body }] } } as never} busy={false} onChange={async () => true} />);
+  expect(line({ slot: "MAIN", action: "ACCEPT", unit: "D1", suggested: "D1" })).toContain("Main unit: suggestion D1 accepted (not sent from here).");
+  expect(line({ slot: "MAIN", action: "CHANGE", unit: "D2", suggested: "D1", reason: "Nearer" })).toContain("Main unit: D2 chosen instead of D1 (not sent from here). Nearer");
+  expect(line({ slot: "BACKUP", action: "CHANGE", unit: "D2", suggested: null })).toContain("Backup unit: D2 chosen (not sent from here).");
+  expect(line({ slot: "MAIN", action: "REJECT", unit: null, suggested: "D1" })).toContain("Main unit: suggestion D1 rejected.");
+});
+
 describe("leads and cameras", () => {
   const source = { status: "ok", rejected: 0, retrievedAt: "2026-12-24T10:00:00Z" };
   const leads: Leads = {
@@ -194,6 +202,9 @@ describe("leads and cameras", () => {
     expect(out).not.toContain("90 of 100");
     expect(out).not.toContain(en["cameras.way_down"]);
     expect(c({ wayStatus: "malformed" })).toContain(en["cameras.way_down"]);
+    expect(c({ wayStatus: "malformed" })).not.toContain("Likely roads out");
+    expect(c({ wayStatus: "malformed", cameras: [] })).toContain(en["cameras.none_near"]);
+    expect(camerasSummary({ ...cams, wayStatus: "malformed" }, i18n.t.bind(i18n) as never)).toContain(en["cameras.way_down"]);
     expect(c({ source: { ...source, status: "timeout" }, cameras: [] })).toContain(en["cameras.source_down"]);
     const unread = c({ source: { ...source, rejected: 9 }, cameras: [] });
     expect(unread).toContain(en["cameras.none_read"]);

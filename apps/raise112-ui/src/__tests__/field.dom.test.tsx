@@ -15,7 +15,7 @@ const unit = (id: string, x: Partial<Unit> = {}): Unit => ({ id, callSign: `DEMO
 const advice: Patrol = {
   about: "a", asOf: T, adviceId: "adv", state: "OK", inexact: false, accuracyM: 40, source: asked, main: unit("1", { has: ["armed"] }), backup: unit("2", { status: "busy" }),
   intercept: { unit: unit("3"), route: "FIRST", at: { roads: ["A Road", "B Road"], distanceM: 2400, soonest: T }, ahead: false },
-  units: [unit("1"), unit("2"), unit("3"), unit("4")], total: 4, outOfDate: 2, noWay: 0, routes: { direction: null, confidence: "LOW", because: ["NO_DIRECTION"] },
+  units: [unit("1"), unit("2"), unit("3"), unit("4")], total: 4, outOfDate: 2, noWay: 0, farther: 7, routes: { direction: null, confidence: "LOW", because: ["NO_DIRECTION"] },
 };
 const routes: Routes = {
   about: "a", asOf: T, state: "OK", direction: null, confidence: "LOW", because: ["NO_DIRECTION"], outM: 5000, map: { source: "x", asOf: T },
@@ -63,17 +63,16 @@ const units = (mayDecide = true, online = true) => show(<PatrolUnits id="i" onli
 let made: Decision[];
 let refreshed: number;
 beforeEach(() => void ([made, refreshed] = [[], 0]));
-const decided = (slot: Decision["slot"], action: Decision["action"], unitId: string | null, adviceId = "adv"): Decision => ({ adviceId, slot, action, at: T, unitId, callSign: unitId && `DEMO ${unitId}` });
+const decided = (slot: Decision["slot"], action: Decision["action"], unitId: string | null, adviceId = "adv"): Decision => ({ adviceId, slot, action, at: T, unitId, callSign: unitId && `DEMO ${unitId}`, suggested: "DEMO 9" });
 it("units: says it is only advice, shows why, and records what the dispatcher decides", async () => {
   replies.patrol = [200, advice];
   await units();
   await press(en["patrol.show"]);
-  for (const x of [en["patrol.notice"], "DEMO 1 (car), about 4 min away", "has: armed officers", en["patrol.busy"], "Wait at A Road × B Road", en["patrol.not_ahead"], en["patrol.guess.LOW"], en["routes.because.NO_DIRECTION"], "over 5 minutes old: 2"]) expect(text()).toContain(x);
+  for (const x of [en["patrol.notice"], "DEMO 1 (car), about 4 min away", "has: armed officers", en["patrol.busy"], "Wait at A Road × B Road", en["patrol.not_ahead"], en["patrol.guess.LOW"], en["routes.because.NO_DIRECTION"], "over 5 minutes old: 2", "not looked at: 7"]) expect(text()).toContain(x);
   await press("Accept: Main unit, DEMO 1");
   expect(sent.at(-1)).toEqual({ url: "patrol/decisions", body: { adviceId: "adv", slot: "MAIN", action: "ACCEPT" } });
   expect(text()).toContain("Suggestion accepted: DEMO 1. Not sent");
   expect(refreshed).toBe(1);
-  expect(document.activeElement!.textContent).toContain("Suggestion accepted: DEMO 1");
   made = [decided("MAIN", "ACCEPT", "1")]; // as the page then reads it
   await units();
   expect(button("Accept: Main unit, DEMO 1")).toBeUndefined();
@@ -104,7 +103,7 @@ it("units: the record is what counts: lost answers, other dispatchers and earlie
   replies["patrol/decisions"] = [504, {}];
   made = [decided("MAIN", "ACCEPT", "2", "earlier")];
   await units();
-  expect(text()).toContain(`${en["patrol.before"]}Main unit: Suggestion accepted: DEMO 2.`);
+  expect(text()).toContain(`${en["patrol.before"]}Main unit: suggestion DEMO 2 accepted (not sent from here).`);
   await press(en["patrol.show"]);
   await press("Accept: Main unit, DEMO 1");
   expect(text()).toContain(en["error.maybe_saved"]);
@@ -121,6 +120,10 @@ it("units: another unit to wait does not inherit the promise made for the first"
   await units();
   await press(en["patrol.show"]);
   expect(text()).toContain(en["patrol.ahead"]);
+  made = [decided("INTERCEPT", "CHANGE", "4", "earlier"), decided("INTERCEPT", "ACCEPT", "1", "first")];
+  await units();
+  expect(Array.from(box.querySelectorAll("#other-BACKUP option")).map((o) => (o as HTMLOptionElement).value)).toEqual(["", "1", "3"]); // 4 stands as the one who waits, 1 no longer
+  expect(button("Accept: Unit to wait on a route, DEMO 3").disabled).toBe(false); // the same place may be decided anew
   made = [decided("INTERCEPT", "CHANGE", "4")];
   await units();
   for (const x of [en["patrol.ahead"], "DEMO 3 (car), about 4 min away"]) expect(text()).not.toContain(x);
@@ -142,7 +145,12 @@ it("units: advice the call has moved on from, or read offline, cannot be accepte
   let answer: () => void = () => undefined;
   const quick = globalThis.fetch;
   globalThis.fetch = (async (u: string, i: RequestInit) => { await new Promise<void>((r) => (answer = r)); return quick(u, i); }) as typeof fetch;
-  await act(async () => { accept().click(); accept().click(); });
+  let begun = 0;
+  const slow = globalThis.fetch;
+  globalThis.fetch = ((u: string, i: RequestInit) => (begun++, slow(u, i))) as typeof fetch;
+  await act(async () => { accept().click(); });
+  await act(async () => { accept().click(); });
+  expect(begun).toBe(1);
   expect(button(en["patrol.show"]).disabled).toBe(true); // a new question would hide a failed save
   await act(async () => answer());
   await settle();
@@ -255,41 +263,178 @@ it("a new sighting shows on the open page within 5 seconds, by itself (AC-VEH-1)
   const from = Date.now();
   const strip = () => box.querySelector(".r-seen")?.textContent ?? "";
   const status = () => Array.from(box.querySelectorAll('[role="status"]')).map((x) => x.textContent).join(" ");
-  while (!(strip().includes("TS09XX4587 was seen by a camera") && status().includes("TS09XX4587 was seen by a camera")) && Date.now() - from < 6000) await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+  while (!(strip().includes("TS09XX4587 was seen") && status().includes("TS09XX4587 was seen by a camera")) && Date.now() - from < 6000) await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
   expect(Date.now() - from).toBeLessThan(3700); // the server needs up to 1.3 s more
   expect(status()).toContain("The risk colour is now"); // both of the same moment are read out
 }, 10_000);
 
-it("a tap just after the page has moved is not taken for another button; one on a page at rest is", async () => {
-  const { default: App } = await import("../App");
-  const calls: string[] = [];
-  globalThis.fetch = (async (url: string) => {
-    const p = String(url).split("/v1/")[1];
-    calls.push(p);
-    return Response.json(p === "auth/me" ? { userId: "u", roles: ["dispatcher"], scope: [] } : p === "changes" ? { mark: "m" } : p === "incidents" ? { incidents: [] } : p.endsWith("/view") ? { ...incident(), can: { correct: false, note: false, routes: true } } : p.endsWith("/routes") ? routes : { aiState: "DONE", changedAt: T });
-  }) as typeof fetch;
-  let top = 100;
-  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetTop");
-  Object.defineProperty(HTMLElement.prototype, "offsetTop", { configurable: true, get: () => top });
-  try {
-    window.location.hash = "#/incident/00000000-0000-4000-8000-000000000002";
-    await show(<App />);
+describe("on the page", () => {
+  const ID = "00000000-0000-4000-8000-000000000002";
+  let calls: string[];
+  let views: IncidentView;
+  let hold: Promise<void> | null;
+  const watchOf = (n: number, x: object = {}) => ({ watchId: `w${n}`, registration: `TS09XX000${n}`, reason: "r", role: "dispatcher", since: T, until: T, failing: false, checked: true, ended: false, sightings: [{ seenAt: T, confidence: 0.9, from: { distanceM: 800, direction: "S" } }], ...x });
+  const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  const status = () => Array.from(box.querySelectorAll('[role="status"]')).map((x) => x.textContent).join(" ");
+  const open = async (v: Partial<IncidentView>, list: unknown[] = []) => {
+    const { default: App } = await import("../App");
+    calls = [];
+    hold = null;
+    views = incident(v);
+    globalThis.fetch = (async (url: string) => {
+      const what = String(url).split("/v1/")[1];
+      calls.push(what);
+      if (what.endsWith("/decisions") || what.endsWith("/notes")) await hold;
+      return Response.json(what === "auth/me" ? { userId: "u", roles: ["dispatcher"], scope: [] } : what === "changes" ? { mark: "m" } : what === "incidents" ? { incidents: list } : what.endsWith("/view") ? views : what.endsWith("/patrol") ? { ...advice, about: "p" } : what.endsWith("/routes") ? routes : { aiState: "DONE", changedAt: views.changedAt, sightings: views.sightings });
+    }) as typeof fetch;
+    window.location.hash = list.length ? "#/" : `#/incident/${ID}`;
+    await show(<App key={Math.random()} />);
     await settle();
-    const tap = async () => { await act(async () => button(en["routes.show"]).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))); await settle(); return calls.filter((c) => c.endsWith("/routes")).length; };
-    expect(await tap()).toBe(1);
-    top = 260;
-    await show(<App />);
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    await set(box.querySelector<HTMLSelectElement>("select[id*=direction]")!, "N"); // draws the panel again
-    await act(async () => window.dispatchEvent(new Event("offline")));
-    await act(async () => window.dispatchEvent(new Event("online")));
-    expect(await tap()).toBe(1);
-    await act(async () => { await new Promise((r) => setTimeout(r, 650)); });
-    expect(await tap()).toBe(2);
-  } finally {
-    if (real) Object.defineProperty(HTMLElement.prototype, "offsetTop", real);
-    else delete (HTMLElement.prototype as { offsetTop?: number }).offsetTop;
-  }
+  };
+  const CAN = { correct: false, note: true, routes: true, dispatch: true, vehicles: true, watch: true };
+  const count = (end: string) => calls.filter((c) => c.endsWith(end)).length;
+
+  it("a tap on a button that has just slid under the finger is not carried out, and says so; any other is", async () => {
+    let grown: () => void = () => undefined;
+    globalThis.ResizeObserver = class { constructor(f: () => void) { grown = f; } observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+    let y = 100;
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () { return { ...real.call(this), top: y } as DOMRect; };
+    try {
+      await open({ can: CAN });
+      const tap = async (detail = 1) => { await act(async () => button(en["routes.show"]).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }))); await settle(); return count("/routes"); };
+      act(() => grown());
+      expect(await tap()).toBe(1); // the page has changed, this button has not moved
+      y = 104;
+      act(() => grown());
+      expect(await tap()).toBe(2); // a hair's breadth
+      y = 260;
+      act(() => grown());
+      expect(await tap()).toBe(2);
+      expect(box.querySelector(".r-seen")!.textContent).toContain(en["app.tap_ignored"]);
+      await wait(160);
+      expect(status()).toContain(en["app.tap_ignored"]);
+      expect(await tap(0)).toBe(3); // the keyboard cannot miss
+      await wait(300);
+      expect(await tap()).toBe(4);
+      y = 500;
+      act(() => void window.dispatchEvent(new Event("scroll"))); // the officer moved it
+      act(() => grown());
+      expect(await tap()).toBe(5);
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+      delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+    }
+  });
+  it("the page hands the panel what was decided, and only a dispatcher decides", async () => {
+    await open({ can: CAN, about: { leads: "", cameras: "", patrol: "p" }, decisions: [decided("MAIN", "ACCEPT", "2", "earlier")] });
+    expect(text()).toContain("Main unit: suggestion DEMO 2 accepted (not sent from here).");
+    await press(en["patrol.show"]);
+    expect(button("Accept: Main unit, DEMO 1").disabled).toBe(false);
+    expect(text()).not.toContain(en["leads.changed"]);
+    await open({ can: { ...CAN, dispatch: false } });
+    await press(en["patrol.show"]);
+    expect(button("Accept: Main unit, DEMO 1")).toBeUndefined();
+    expect(text()).toContain("DEMO 1");
+  });
+  it("sightings: one line each, the rest counted; closed until the next; not for an ended watch; read out once", async () => {
+    await open({ can: CAN, sightings: 3, watches: [1, 2, 3].map((n) => watchOf(n)) });
+    const strip = () => box.querySelector(".r-seen");
+    expect(strip()!.querySelectorAll("p")).toHaveLength(3);
+    expect(strip()!.textContent).toContain("1 more");
+    expect(document.title).toBe("Vehicle seen · RAISE-112");
+    await wait(200);
+    expect(status()).toContain("TS09XX0001 was seen");
+    await press(en["watch.close"]);
+    expect([strip(), document.title]).toEqual([null, "RAISE-112"]);
+    views = { ...views, changedAt: `${T}x`, sightings: 4, watches: [watchOf(1, { sightings: [{ seenAt: "2026-12-24T11:00:00.000Z", confidence: 0.9, from: null }] }), watchOf(2), watchOf(3, { ended: true })] };
+    await wait(3500);
+    expect(strip()!.textContent).toContain("TS09XX0001");
+    expect(strip()!.textContent).not.toContain("TS09XX0003");
+    expect(status()).toContain("TS09XX0001 was seen");
+    expect(status()).not.toContain("TS09XX0002"); // that one was said before
+  }, 10_000);
+  it("a page with a watch asks often, but opens again at once only for a sighting; also while a save is under way", async () => {
+    await open({ can: CAN, sightings: 0, watches: [watchOf(1, { sightings: [] })] });
+    let saved: () => void = () => undefined;
+    hold = new Promise((r) => (saved = r));
+    const note = box.querySelector<HTMLTextAreaElement>("form textarea")!;
+    await set(note, "A note");
+    await act(async () => note.form!.querySelector<HTMLButtonElement>("button[type=submit], button:not([type])")!.click());
+    expect(count("/notes")).toBe(1);
+    const views0 = count("/view");
+    views = { ...views, changedAt: `${T}a` };
+    await wait(3300);
+    expect(count("/state")).toBeGreaterThanOrEqual(2);
+    expect(count("/view")).toBe(views0); // an ordinary change waits its 6 seconds
+    views = { ...views, changedAt: `${T}b`, sightings: 1, watches: [watchOf(1)] };
+    await wait(2200);
+    expect(box.querySelector(".r-seen")?.textContent).toContain("TS09XX0001");
+    await act(async () => saved());
+    await settle();
+  }, 10_000);
+  it("the list tells of a sighting", async () => {
+    await open({}, [{ ...incident(), incidentId: ID, seen: { registration: "TS09XX4587", seenAt: T } }]);
+    expect(text()).toContain("TS09XX4587 was seen by a camera");
+  });
+});
+
+it("units: decided on other advice meanwhile: the place is closed; earlier ones stay open", async () => {
+  replies.patrol = [200, advice];
+  await units();
+  await press(en["patrol.show"]);
+  made = [{ ...decided("MAIN", "ACCEPT", "4", "other"), at: "2026-12-24T10:00:09.000Z" }];
+  await units();
+  expect(text()).toContain("Decided on other advice meanwhile: DEMO 4");
+  expect(button("Accept: Main unit, DEMO 1")).toBeUndefined();
+  expect(button("Accept: Backup unit, DEMO 2").disabled).toBe(false);
+  made = ["1", "2", "3", "4"].map((n) => decided("MAIN", "REJECT", null, `old${n}`));
+  await units();
+  expect(box.querySelector("details")!.textContent).toContain("Earlier decisions: 1");
+  expect(text().split("suggestion DEMO 9 rejected")).toHaveLength(5); // each of the four once
+  expect(text()).toContain("Main unit: suggestion DEMO 9 rejected.");
+});
+it("units: the focus goes to the result, but never away from where someone is typing", async () => {
+  replies.patrol = [200, advice];
+  await show(<><input id="elsewhere" /><PatrolUnits id="i" online now={page} onRefused={() => undefined} mayDecide /></>);
+  await press(en["patrol.show"]);
+  button("Accept: Main unit, DEMO 1").focus();
+  await press("Accept: Main unit, DEMO 1");
+  expect([document.activeElement!.tagName, document.activeElement!.textContent]).toEqual(["P", "Suggestion accepted: DEMO 1. Not sent: send the unit through 112."]);
+  button("Reject: Backup unit, DEMO 2").focus();
+  await act(async () => { button("Reject: Backup unit, DEMO 2").click(); box.querySelector<HTMLInputElement>("#elsewhere")!.focus(); });
+  await settle();
+  expect(text()).toContain(en["patrol.done.REJECT"]);
+  expect(document.activeElement!.id).toBe("elsewhere");
+});
+it("watch: after saving the focus is on the list, a failure is shown, and pressing again leads to the form again", async () => {
+  replies.vehicles = [200, vehicles()];
+  await search();
+  await press(en["vehicles.show"]);
+  await press("Watch this vehicle: TS09XX4587");
+  button(en["vehicles.show"]).focus();
+  await press("Watch this vehicle: TS09XX4587");
+  expect(document.activeElement!.id).toBe("watch-reason");
+  await set(box.querySelector<HTMLTextAreaElement>("#watch-reason")!, "Seen at the scene");
+  replies.watches = [409, { error: { code: "TOO_MANY_WATCHES" } }];
+  await press(en["watch.start"]);
+  expect(text()).toContain(en["error.watches"]);
+  replies.watches = [201, {}];
+  button(en["watch.start"]).focus();
+  await press(en["watch.start"]);
+  await settle();
+  expect(document.activeElement!.className).toBe("r-result");
+});
+it("routes and units say at the top when the call has changed, and when the place is not exact", async () => {
+  replies = { patrol: [200, { ...advice, inexact: true }], routes: [200, routes] };
+  const later = { about: "b", changedAt: "2026-12-24T10:05:00.000Z" };
+  await show(<PatrolUnits id="i" online now={later} onRefused={() => undefined} mayDecide={false} />);
+  await press(en["patrol.show"]);
+  for (const x of [en["leads.changed"], en["patrol.inexact"]]) expect(text()).toContain(x);
+  expect(Array.from(box.querySelectorAll(".r-warning")).some((x) => x.textContent!.includes(en["patrol.guess.LOW"]))).toBe(true);
+  await show(<LikelyRoutes id="i" online now={later} onRefused={() => undefined} />);
+  await press(en["routes.show"]);
+  expect(text()).toContain(en["leads.changed"]);
 });
 
 it("reads fully in Telugu", async () => {

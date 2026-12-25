@@ -84,8 +84,14 @@ function Wait({ found, unit }: { found: Patrol; unit: "SUGGESTED" | "OTHER" }) {
   );
 }
 
+/** The focus follows an action only when it has nowhere to be: never away from where an officer is typing by now. */
+const follow = (to: HTMLElement | null, pressed: Element | null) => {
+  const now = document.activeElement;
+  if (!now || now === document.body || now === pressed) to?.focus({ preventScroll: true });
+};
+
 /** One place of the advice, with the dispatcher's decision. */
-function Place({ slot, unit, found, id, stop, taken, made, onBusy, onChanged }: { slot: Slot; unit: Unit | null; found: Patrol; id: string; stop: string | null; taken: Map<string, Slot>; made: Decision | undefined; onBusy: (by: 1 | -1) => void; onChanged: () => void }) {
+function Place({ slot, unit, found, id, stop, taken, made, since, onBusy, onChanged }: { slot: Slot; unit: Unit | null; found: Patrol; id: string; stop: string | null; taken: Map<string, Slot>; made: Decision | undefined; since: Decision | undefined; onBusy: (by: 1 | -1) => void; onChanged: () => void }) {
   const { t } = useTranslation();
   const words = useWords();
   const [saved, setSaved] = useState<{ action: Action; callSign: string | null } | null>(null);
@@ -93,17 +99,21 @@ function Place({ slot, unit, found, id, stop, taken, made, onBusy, onChanged }: 
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState("");
   const result = useRef<HTMLParagraphElement>(null);
-  const acted = useRef(false);
+  const pressed = useRef<Element | null | undefined>(undefined); // undefined: nothing was done here
+  const closed = !made && !!since; // decided on other advice after this one came: the server takes no second decision
   const done = made ?? saved; // the record is what counts, also when another dispatcher made it
   const name = t(`slot.${slot}`);
-  const others = found.units.filter((u) => u.id !== unit?.id && !taken.has(u.id));
-  const elsewhere = unit && taken.get(unit.id);
+  const others = found.units.filter((u) => u.id !== unit?.id && (taken.get(u.id) ?? slot) === slot);
+  const chosenAs = unit && taken.get(unit.id);
+  const elsewhere = chosenAs !== slot && chosenAs;
   useEffect(() => {
-    if (acted.current && (done || error)) result.current?.focus({ preventScroll: true });
+    if (pressed.current === undefined || !(done || error)) return;
+    follow(result.current, pressed.current);
+    pressed.current = undefined;
   }, [done?.action, error]);
   const decide = async (action: Action, u?: Unit) => {
     if (busy) return;
-    acted.current = true;
+    pressed.current = document.activeElement;
     setBusy(true);
     onBusy(1);
     setError(null);
@@ -124,16 +134,17 @@ function Place({ slot, unit, found, id, stop, taken, made, onBusy, onChanged }: 
       {done?.action === "CHANGE" ? null : unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}
       {slot === "INTERCEPT" && found.intercept && done?.action !== "REJECT" && <Wait found={found} unit={done?.action === "CHANGE" ? "OTHER" : "SUGGESTED"} />}
       <p ref={result} tabIndex={-1} role="status" className="r-result">{done && <strong>{t(`patrol.done.${done.action}`, { unit: done.callSign })}</strong>}</p>
-      {error && !done && <p className="r-warning" role="alert">{t(error)}</p>}
-      {!done && stop && <p className="r-warning">{t(stop)}</p>}
-      {!done && elsewhere && <span className="r-muted">{t("patrol.elsewhere", { slot: t(`slot.${elsewhere}`) })}</span>}
-      {!done && unit && (
+      {closed && !done && <p className="r-warning">{t("patrol.other_advice", { unit: since!.callSign })}</p>}
+      {error && !done && !closed && <p className="r-warning" role="alert">{t(error)}</p>}
+      {!done && !closed && stop && <p className="r-warning">{t(stop)}</p>}
+      {!done && !closed && elsewhere && <span className="r-muted">{t("patrol.elsewhere", { slot: t(`slot.${elsewhere}`) })}</span>}
+      {!done && !closed && unit && (
         <span className="r-actions">
           <button type="button" className="r-btn" disabled={busy || !!stop || !!elsewhere} aria-label={`${t("patrol.accept")}: ${name}, ${unit.callSign}`} onClick={() => void decide("ACCEPT", unit)}>{t("patrol.accept")}</button>
           <button type="button" className="r-btn" disabled={busy || stop === "app.offline"} aria-label={`${t("patrol.reject")}: ${name}, ${unit.callSign}`} onClick={() => void decide("REJECT")}>{t("patrol.reject")}</button>
         </span>
       )}
-      {!done && !stop && others.length > 0 && (
+      {!done && !closed && !stop && others.length > 0 && (
         <form className="r-form" onSubmit={(e) => { e.preventDefault(); const u = others.find((x) => x.id === other); if (u) void decide("CHANGE", u); }}>
           <label htmlFor={`other-${slot}`}>{t("patrol.other")} ({name})</label>
           <select id={`other-${slot}`} value={other} onChange={(e) => setOther(e.target.value)}>
@@ -150,6 +161,7 @@ function Place({ slot, unit, found, id, stop, taken, made, onBusy, onChanged }: 
 /** Sent, but no readable answer: it may have been saved. */
 const maybe = (e: unknown) => (e instanceof ApiError && [0, 502, 504].includes(e.status) ? "error.maybe_saved" : errorKey(e));
 
+const SLOTS: Slot[] = ["MAIN", "BACKUP", "INTERCEPT"];
 const OLD_MS = 5 * 60_000;
 const NEAR_KM = 10;
 export function PatrolView({ found, id, mayDecide, online, changed = false, decisions = [], onBusy = () => undefined, onChanged = () => undefined }: { found: Patrol; id: string; mayDecide: boolean; online: boolean; changed?: boolean; decisions?: Decision[]; onBusy?: (by: 1 | -1) => void; onChanged?: () => void }) {
@@ -163,20 +175,23 @@ export function PatrolView({ found, id, mayDecide, online, changed = false, deci
   if (found.source?.status !== "ok") return <p className="r-warning">{t("patrol.source_down")}</p>;
   const places: [Slot, Unit | null][] = [["MAIN", found.main], ["BACKUP", found.backup], ["INTERCEPT", found.intercept?.unit ?? null]];
   const mine = decisions.filter((d) => d.adviceId === found.adviceId);
-  const taken = new Map(mine.flatMap((d) => (d.unitId ? [[d.unitId, d.slot] as const] : [])));
+  // what stands now, whatever advice it came from: the newest choice for each place
+  const taken = new Map(SLOTS.flatMap((slot) => { const d = decisions.find((x) => x.slot === slot && x.unitId); return d ? [[d.unitId!, slot] as const] : []; }));
   const stop = !online ? "app.offline" : changed ? "patrol.changed" : old ? "error.advice_old" : null;
   return (
     <>
       <p className="r-warning">{t("patrol.notice")}</p>
+      {found.routes.direction && <p>{t("routes.asked", { direction: t(`dir.${found.routes.direction}`) })}</p>}
       {found.inexact && <p className="r-warning">{t("patrol.inexact")}</p>}
       {found.source.rejected > 0 && <p className="r-warning">{t("patrol.partial", { n: found.source.rejected })}</p>}
       {found.total === 0 ? <p>{t(found.source.rejected ? "patrol.none_read" : "patrol.none", { km: NEAR_KM })}</p> : (
         <ol className="r-lines">
-          {places.map(([slot, unit]) => mayDecide ? <Place key={slot} slot={slot} unit={unit} found={found} id={id} stop={stop} taken={taken} made={mine.find((d) => d.slot === slot)} onBusy={onBusy} onChanged={onChanged} />
+          {places.map(([slot, unit]) => mayDecide ? <Place key={slot} slot={slot} unit={unit} found={found} id={id} stop={stop} taken={taken} made={mine.find((d) => d.slot === slot)} since={decisions.find((d) => d.slot === slot && d.unitId && d.adviceId !== found.adviceId && Date.parse(d.at) > Date.parse(found.asOf))} onBusy={onBusy} onChanged={onChanged} />
             : <li key={slot}><h3>{t(`slot.${slot}`)}</h3>{unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}{slot === "INTERCEPT" && found.intercept && <Wait found={found} unit="SUGGESTED" />}</li>)}
         </ol>
       )}
       {found.outOfDate > 0 && <p className="r-muted">{t("patrol.out_of_date", { n: found.outOfDate })}</p>}
+      {found.farther > 0 && <p className="r-muted">{t("patrol.farther", { n: found.farther })}</p>}
       {found.noWay > 0 && <p className="r-muted">{t("patrol.no_way", { n: found.noWay })}</p>}
       <p className="r-muted">{t("leads.as_of", { time: when(found.source.retrievedAt) })}</p>
     </>
@@ -189,12 +204,15 @@ export function PatrolUnits({ id, online, now, onRefused, mayDecide, decisions =
   const [saving, setSaving] = useState(0);
   const { found, changed, error, busy, ask } = useAsk<Patrol>(now, onRefused);
   const before = decisions.filter((d) => d.adviceId !== found?.adviceId);
+  // the words of the timeline: whether the unit has been sent through 112 by now is not known here
+  const past = (d: Decision) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`timeline.PATROL_${d.action === "CHANGE" && !d.suggested ? "CHOSEN" : d.action}`, { slot: t(`slot.${d.slot}`), unit: d.callSign, suggested: d.suggested })}</span><span className="r-muted">{when(d.at)}</span></li>;
   const form = (
     <>
       {before.length > 0 && (
         <section className="r-form">
           <h3>{t("patrol.before")}</h3>
-          <ul className="r-lines">{before.map((d) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`slot.${d.slot}`)}: {t(`patrol.done.${d.action}`, { unit: d.callSign })}</span><span className="r-muted">{when(d.at)}</span></li>)}</ul>
+          <ul className="r-lines">{before.slice(0, 3).map(past)}</ul>
+          {before.length > 3 && <details><summary>{t("patrol.earlier", { n: before.length - 3 })}</summary><ul className="r-lines">{before.slice(3).map(past)}</ul></details>}
         </section>
       )}
       <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (!saving) void ask(fetchPatrol(id, chosen(direction))); }}>
@@ -292,26 +310,30 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged, say 
   const [notSaved, setNotSaved] = useState<string | null>(null);
   const may = !!incident.can?.watch;
   const wanted = askFrom(number);
+  const [asked, setAsked] = useState(0);
   const reasonBox = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const watch = (registration: string | null) => {
     if (registration !== watching) setReason(""); // a reason belongs to one vehicle
     setNotSaved(null);
     setWatching(registration);
+    setAsked((n) => n + 1);
   };
   useEffect(() => {
-    if (!watching) return;
+    if (!asked) return;
+    if (!watching) return follow(list.current, null);
     reasonBox.current?.focus();
     reasonBox.current?.scrollIntoView({ block: "center" });
-  }, [watching]);
+  }, [asked]); // at every press, also for the same vehicle
   const save = async (p: Promise<unknown>, registration: string, saved: string) => {
+    const pressed = document.activeElement;
     setSaving(true);
     setNotSaved(null);
     try {
       await p;
       setWatching((w) => (w === registration ? null : w));
       say(saved);
-      list.current?.focus({ preventScroll: true });
+      setTimeout(() => follow(list.current, pressed), 0); // when the form has gone
     } catch (e) {
       setNotSaved(maybe(e));
       if (e instanceof ApiError && (e.status === 403 || e.status === 404)) onRefused(e.status);
@@ -350,7 +372,7 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged, say 
           <textarea id="watch-reason" rows={2} maxLength={300} ref={reasonBox} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="watch-hint" />
           <p id="watch-hint" className="r-muted">{t("watch.hint")}</p>
           <button type="submit" className="r-btn r-btn--primary" disabled={saving || !online || !isReason(reason)}>{t("watch.start")}</button>
-          <button type="button" className="r-btn" onClick={() => watch(null)}>{t("watch.cancel")}</button>
+          <button type="button" className="r-btn" disabled={saving} onClick={() => watch(null)}>{t("watch.cancel")}</button>
         </form>
       )}
     </>

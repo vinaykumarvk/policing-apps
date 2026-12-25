@@ -1,14 +1,15 @@
 // Which patrol units could go (FR-PATROL): by travel time on real roads, by what they are doing and what they can do.
 // It is advice. A dispatcher decides, and nothing is sent to a unit from here.
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import { askSources, type SourceConfigs, type SourceStatus } from "@puda/api-integrations";
 import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import { recordsOf, UNIT_FRESH_MS } from "../geo/nearby";
+import { metresBetween } from "../geo/repeats";
 import type { Caller } from "../incidents";
 import type { Direction } from "../leads/direction";
 import { categoryOf, pointOf, standing, type Subject } from "../risk/findings";
-import { myTurn, type Reach, type RoadMap, type Snap } from "../routing/roads";
+import { myTurn, ON_ROAD_M, type Reach, type RoadMap, type Snap } from "../routing/roads";
 import { findRoutes, routesAbout, type EscapeRoute, type EscapeRoutes, type StopPoint } from "../routing/routes";
 import { addUpdate } from "../understanding/store";
 
@@ -20,6 +21,9 @@ const LIMIT_S = 60 * 60;
 /** a unit on another task counts as this much later, one without what the call needs as this much */
 const BUSY_S = 600;
 const LACKS_S = 180;
+/** only so many units are looked at, the nearest first; a busy one counts as this much farther */
+const LOOKED_AT = 60;
+const BUSY_M = 4000;
 /** clocks of units may run this much ahead */
 const AHEAD_MS = 60_000;
 const LISTED = 10;
@@ -62,6 +66,8 @@ export interface Advice {
   outOfDate: number;
   /** left out because no road leads from where they are, or it takes over an hour */
   noWay: number;
+  /** not looked at, because so many others are nearer */
+  farther: number;
   routes: Pick<EscapeRoutes, "direction" | "confidence" | "because">;
 }
 
@@ -76,7 +82,7 @@ export async function advise(cfgs: SourceConfigs, map: RoadMap | null, s: Subjec
   await myTurn();
   const escape = findRoutes(map, s, chosen);
   const none: Advice = {
-    state: "NO_PLACE", about: patrolAbout(s), inexact: accuracy === undefined || accuracy > 100, accuracyM: accuracy ?? null, needs, source: null, main: null, backup: null, intercept: null, units: [], total: 0, outOfDate: 0, noWay: 0,
+    state: "NO_PLACE", about: patrolAbout(s), inexact: accuracy === undefined || accuracy > 100, accuracyM: accuracy ?? null, needs, source: null, main: null, backup: null, intercept: null, units: [], total: 0, outOfDate: 0, noWay: 0, farther: 0,
     routes: { direction: escape.direction, confidence: escape.confidence, because: escape.because },
   };
   if (!scene) return none;
@@ -90,7 +96,9 @@ export async function advise(cfgs: SourceConfigs, map: RoadMap | null, s: Subjec
   const rows = recordsOf([a], "units") ?? [];
   const age = (u: (typeof rows)[number]) => now - Date.parse(u.recordTime);
   const fresh = rows.filter((u) => age(u) <= UNIT_FRESH_MS && age(u) >= -AHEAD_MS); // a time still to come says nothing about how old a position is
-  const placed = fresh.flatMap((u) => { const at = map.snap(u.data); return at ? [{ u, at }] : []; });
+  const far = (u: (typeof rows)[number]) => metresBetween(scene, u.data) + (u.data.status === "busy" || taken.has(u.id) ? BUSY_M : 0);
+  const looked = fresh.length <= LOOKED_AT ? fresh : fresh.map((u) => ({ u, m: far(u) })).sort((x, y) => x.m - y.m).slice(0, LOOKED_AT).map((x) => x.u);
+  const placed = looked.flatMap((u) => { const at = map.snap(u.data, ON_ROAD_M); return at ? [{ u, at }] : []; });
   type Placed = (typeof placed)[number];
   /** Drive times to `target` for these units; the search ends when it has met them all. */
   const times = async (target: Snap, units: Placed[], limitS: number) => {
@@ -136,48 +144,50 @@ export async function advise(cfgs: SourceConfigs, map: RoadMap | null, s: Subjec
   return {
     ...none, state: "OK", source: { status: a.status, rejected: a.rejected, retrievedAt: a.retrievedAt },
     main: main ? show(main) : null, backup: backup ? show(backup) : null, intercept: wait ? { unit: show(wait.unit), route: wait.route, at: wait.at, ahead: wait.ahead } : null,
-    units: [...all.slice(0, LISTED), ...all.slice(LISTED).filter((u) => u.id === wait?.unit.id)].map(show), total: all.length, outOfDate: rows.length - fresh.length, noWay: fresh.length - all.length,
+    units: [...all.slice(0, LISTED), ...all.slice(LISTED).filter((u) => u.id === wait?.unit.id)].map(show), total: all.length, outOfDate: rows.length - fresh.length, noWay: looked.length - all.length, farther: fresh.length - looked.length,
   };
 }
 
-/** Units accepted for another incident within the hour. */
-export async function takenElsewhere(db: Pool | PoolClient, incidentId: string): Promise<Set<string>> {
-  const r = await db.query("SELECT DISTINCT d.chosen_unit FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id <> $1 AND d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour'", [incidentId]);
-  return new Set(r.rows.map((x) => x.chosen_unit));
+/** What stands on every incident: the newest choice for each place. Rejecting a later suggestion does not undo it. */
+const STANDING = `SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, d.at FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
+  WHERE d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour' ORDER BY a.incident_id, d.slot, d.at DESC`;
+/** Units chosen for other incidents within the hour, and the time of this look by the database's clock. */
+export async function takenElsewhere(db: Pool, incidentId: string): Promise<{ taken: Set<string>; at: string }> {
+  const at = (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at; // first: what is decided from here on, the advice does not know
+  const r = await db.query(`SELECT chosen_unit FROM (${STANDING}) s WHERE incident_id <> $1`, [incidentId]);
+  return { taken: new Set(r.rows.map((x) => x.chosen_unit)), at };
 }
 
-/** Keeps the advice as it is shown, so that decisions refer to it. */
-export async function saveAdvice(pool: Pool, who: Caller, incidentId: string, advice: Advice): Promise<string> {
-  return (await pool.query("INSERT INTO raise112.patrol_advice (incident_id, user_id, advice) VALUES ($1, $2, $3) RETURNING advice_id", [incidentId, who.userId, JSON.stringify(advice)])).rows[0].advice_id;
+/** Keeps the advice as it is shown, so that decisions refer to it. `began`: when its making began. */
+export async function saveAdvice(pool: Pool, who: Caller, incidentId: string, advice: Advice, began: string): Promise<string> {
+  return (await pool.query("INSERT INTO raise112.patrol_advice (incident_id, user_id, advice, at) VALUES ($1, $2, $3, $4) RETURNING advice_id", [incidentId, who.userId, JSON.stringify(advice), began])).rows[0].advice_id;
 }
 
 export type Decision = { slot: Slot; action: "ACCEPT" | "REJECT" | "CHANGE"; unitId?: string; reason?: string };
 export type Refusal = "ADVICE_CHANGED" | "ADVICE_UNKNOWN" | "ADVICE_OLD" | "ALREADY_DECIDED" | "UNIT_TAKEN" | "UNIT_UNKNOWN" | "NOTHING_TO_ACCEPT";
-export interface DecisionView { adviceId: string; slot: Slot; action: Decision["action"]; at: string; unitId: string | null; callSign: string | null }
+export interface DecisionView { adviceId: string; slot: Slot; action: Decision["action"]; at: string; unitId: string | null; callSign: string | null; suggested: string | null }
 /** What was decided on this incident, newest first. */
 export async function readDecisions(pool: Pool, incidentId: string): Promise<DecisionView[]> {
   const r = await pool.query(
     `SELECT d.advice_id, d.slot, d.action, d.at, d.chosen_unit,
-            (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign
+            (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign,
+            CASE d.slot WHEN 'MAIN' THEN a.advice->'main'->>'callSign' WHEN 'BACKUP' THEN a.advice->'backup'->>'callSign' ELSE a.advice->'intercept'->'unit'->>'callSign' END AS suggested
        FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = $1 ORDER BY d.at DESC LIMIT 20`,
     [incidentId],
   );
-  return r.rows.map((x) => ({ adviceId: x.advice_id, slot: x.slot, action: x.action, at: x.at.toISOString(), unitId: x.chosen_unit, callSign: x.call_sign }));
+  return r.rows.map((x) => ({ adviceId: x.advice_id, slot: x.slot, action: x.action, at: x.at.toISOString(), unitId: x.chosen_unit, callSign: x.call_sign, suggested: x.suggested }));
 }
 
 /** Records what the dispatcher decided about one place of the advice. The caller must have checked their right to the incident. */
 export async function decide(pool: Pool, who: Caller, incidentId: string, adviceId: string, about: string, d: Decision): Promise<"OK" | Refusal> {
   return inTransaction(pool, async (c) => {
     await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
-    const row = (await c.query("SELECT advice, at, at < clock_timestamp() - $3 * interval '1 millisecond' AS old FROM raise112.patrol_advice WHERE advice_id = $1 AND incident_id = $2", [adviceId, incidentId, UNIT_FRESH_MS])).rows[0];
+    const row = (await c.query("SELECT advice, at::text AS at, at < clock_timestamp() - $3 * interval '1 millisecond' AS old FROM raise112.patrol_advice WHERE advice_id = $1 AND incident_id = $2", [adviceId, incidentId, UNIT_FRESH_MS])).rows[0];
     if (!row) return "ADVICE_UNKNOWN";
     const advice = row.advice as Advice;
     const suggested = d.slot === "MAIN" ? advice.main : d.slot === "BACKUP" ? advice.backup : (advice.intercept?.unit ?? null);
     const made = (await c.query("SELECT slot, chosen_unit FROM raise112.patrol_decision WHERE advice_id = $1", [adviceId])).rows;
     if (made.some((m) => m.slot === d.slot)) return "ALREADY_DECIDED";
-    // decided by someone else on newer or older advice, after this one was read: that dispatcher's unit is not to be doubled
-    const since = await c.query("SELECT 1 FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = $1 AND d.slot = $2 AND d.chosen_unit IS NOT NULL AND d.at > $3", [incidentId, d.slot, row.at]);
-    if (since.rowCount && d.action !== "REJECT") return "ALREADY_DECIDED";
     if (row.old && d.action !== "REJECT") return "ADVICE_OLD"; // the units have moved since
     if (advice.about !== about && d.action !== "REJECT") return "ADVICE_CHANGED"; // the call says something else now
     if (d.action !== "CHANGE" && !suggested) return "NOTHING_TO_ACCEPT";
@@ -187,7 +197,12 @@ export async function decide(pool: Pool, who: Caller, incidentId: string, advice
     if (chosen && made.some((m) => m.chosen_unit === chosen.id)) return "UNIT_TAKEN";
     if (chosen) {
       await c.query("SELECT pg_advisory_xact_lock(hashtextextended('raise112 unit ' || $1, 0))", [chosen.id]); // two incidents may want it at the same moment
-      if (chosen.status !== "busy" && (await takenElsewhere(c, incidentId)).has(chosen.id)) return "UNIT_TAKEN"; // shown as busy, the dispatcher knew
+      const standing = (await c.query(`SELECT incident_id, slot, chosen_unit, at > $1 AS since FROM (${STANDING}) s`, [row.at])).rows;
+      const here = standing.filter((x) => x.incident_id === incidentId);
+      if (here.some((x) => x.slot === d.slot && x.since)) return "ALREADY_DECIDED"; // by someone else, after this advice was made: their unit is not to be doubled
+      if (here.some((x) => x.slot !== d.slot && x.chosen_unit === chosen.id)) return "UNIT_TAKEN";
+      // elsewhere: a dispatcher who saw it as busy may still take it, unless that came later
+      if (standing.some((x) => x.incident_id !== incidentId && x.chosen_unit === chosen.id && (x.since || chosen.status !== "busy"))) return "UNIT_TAKEN";
     }
     await c.query("INSERT INTO raise112.patrol_decision (advice_id, slot, action, suggested_unit, chosen_unit, reason, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7)", [adviceId, d.slot, d.action, suggested?.id ?? null, chosen?.id ?? null, d.reason ?? null, who.userId]);
     await addUpdate(c, incidentId, "PATROL", { slot: d.slot, action: d.action, unit: chosen?.callSign ?? null, suggested: suggested?.callSign ?? null, reason: d.reason ?? null }, { userId: who.userId, role: "dispatcher" });

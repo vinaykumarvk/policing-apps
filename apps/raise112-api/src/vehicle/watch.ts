@@ -16,12 +16,13 @@ export const WATCH_HOURS = 24;
 export const MOST_WATCHES = 5;
 const EVERY_MS = 1000;
 const SOURCE_MS = 2000;
-const AT_ONCE = 100;
+const AT_ONCE = 250; // 50 incidents with five each (NFR-3)
 const LEASE_MS = 15_000;
 const AHEAD_MS = 2 * 60_000;
 const NEWEST = 5;
 const SAME_PLACE_MS = 10 * 60_000;
 const MOVED_M = 200;
+const LOCKED = "55P03";
 
 export interface WatchView {
   watchId: string;
@@ -100,7 +101,7 @@ export async function startWatches(pool: Pool, cfgs: SourceConfigs, running: Set
   for (const w of due) {
     const from = Date.now();
     const one: Promise<void> = askOne(pool, { vehicles: cfg }, w)
-      .catch((e) => logWarn("a watched vehicle could not be updated", { watch_id: w.watch_id, code: (e as { code?: string }).code ?? (e as Error).name })) // no message: it may quote a number
+      .catch((e) => (e as { code?: string }).code !== LOCKED && logWarn("a watched vehicle could not be updated", { watch_id: w.watch_id, code: (e as { code?: string }).code ?? (e as Error).name })) // no message: it may quote a number
       .then(() => pool.query("UPDATE raise112.vehicle_watch SET ask_at = clock_timestamp() + $2 * interval '1 millisecond' WHERE watch_id = $1", [w.watch_id, Math.max(0, EVERY_MS - (Date.now() - from))]))
       .then(() => undefined, () => undefined) // then the lease runs out
       .finally(() => running.delete(one));
@@ -121,7 +122,8 @@ interface Sighting { seenAt: string; latitude: number | null; longitude: number 
 /** A vehicle that stands in front of a camera is seen every second: that is news only once in a while. */
 const isNews = (x: Sighting, before: Sighting | undefined) => {
   if (!before || Date.parse(x.seenAt) - Date.parse(before.seenAt) >= SAME_PLACE_MS) return true;
-  if (x.latitude === null || x.longitude === null || before.latitude === null || before.longitude === null) return false;
+  if (x.latitude === null || x.longitude === null) return false;
+  if (before.latitude === null || before.longitude === null) return true; // now there is a place
   return metresBetween({ latitude: x.latitude, longitude: x.longitude }, { latitude: before.latitude, longitude: before.longitude }) >= MOVED_M;
 };
 
@@ -135,12 +137,11 @@ async function askOne(pool: Pool, cfgs: SourceConfigs, w: Due): Promise<void> {
     const at = r.data.seenAt ? Date.parse(r.data.seenAt) : NaN;
     if (plain(r.data.registration) !== w.registration || !(at >= w.received_at.getTime() && at <= latest)) return [];
     return [{ seenAt: new Date(at).toISOString(), latitude: r.data.latitude ?? null, longitude: r.data.longitude ?? null, confidence: r.confidence }];
-  }).sort((x, y) => (x.seenAt < y.seenAt ? -1 : 1)).slice(-NEWEST);
+  }).sort((x, y) => (x.seenAt < y.seenAt ? -1 : 1)).reduce<Sighting[]>((all, x) => (isNews(x, all.at(-1)) ? [...all, x] : all), []).slice(-NEWEST); // repeats go first, so that they push no other place out
   const failing = !rows || (a.rejected > 0 && !seen.length); // what could not be read may have been this vehicle
   if (!seen.length && w.failing === failing && (w.answered_at || failing)) return void (failing || (await pool.query("UPDATE raise112.vehicle_watch SET answered_at = clock_timestamp() WHERE watch_id = $1", [w.watch_id])));
   await inTransaction(pool, async (c) => {
-    await c.query("SET LOCAL lock_timeout = '1000ms'"); // a busy incident is asked again in a second
-    await lock(c, w.incident_id);
+    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE NOWAIT", [w.incident_id]); // a locked incident is asked again in a second; waiting would use up the connections
     if (!(await c.query("SELECT 1 FROM raise112.vehicle_watch WHERE watch_id = $1 AND ends_at > clock_timestamp()", [w.watch_id])).rowCount) return;
     for (const x of seen) {
       const old = (await c.query("SELECT seen_at, sighting FROM raise112.vehicle_sighting WHERE watch_id = $1 AND seen_at <= $2 ORDER BY seen_at DESC LIMIT 1", [w.watch_id, x.seenAt])).rows[0];

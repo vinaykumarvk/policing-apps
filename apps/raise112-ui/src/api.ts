@@ -95,7 +95,7 @@ export interface IncidentView extends Incident {
   /** what dispatchers decided about units, newest first */
   decisions?: Decision[];
 }
-export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null }
+export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null; suggested: string | null }
 /** from the scene */
 export type FromScene = { distanceM: number; direction: string } | null;
 export interface Watch {
@@ -256,6 +256,7 @@ export interface Patrol {
   total: number;
   outOfDate: number;
   noWay: number;
+  farther: number;
   routes: { direction: string | null; confidence: string; because: string[] };
 }
 export type Slot = "MAIN" | "BACKUP" | "INTERCEPT";
