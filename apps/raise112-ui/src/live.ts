@@ -52,10 +52,10 @@ export function useLive(on: boolean): Live {
           rest = parts.pop()!;
           for (const part of parts) {
             if (part.startsWith("event: open")) {
-              wait = FIRST_WAIT_MS;
               setAlive(true);
               tell(null);
-            } else if (part.startsWith("data: ")) tell((JSON.parse(part.slice(6)) as { incidents: string[] }).incidents);
+            } else if (part.startsWith(":")) wait = FIRST_WAIT_MS; // it lasts; one that opens and ends at once must not be tried again and again
+            else if (part.startsWith("data: ")) tell((JSON.parse(part.slice(6)) as { incidents: string[] }).incidents);
           }
         }
       } catch {

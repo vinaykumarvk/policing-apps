@@ -7,7 +7,8 @@ const km = (m: unknown) => (Number(m) / 1000).toFixed(1);
 
 export function useCardWords(): (c: Card) => { title: string; why: string[] } {
   const { t } = useTranslation();
-  return ({ kind, values: v }) => {
+  const about = (v: Card["values"]) => (v.accuracyM ? [t("card.about", { metres: v.accuracyM })] : []);
+  const words = ({ kind, values: v }: Pick<Card, "kind" | "values">): { title: string; why: string[] } => {
     const more = (yes: unknown, key: string, x = v) => (yes ? [t(key, x)] : []);
     switch (kind) {
       case "DANGER": return { title: t(`rule.${String(v.rule)}`), why: [(v.facts as string[]).map((f) => t(`fact.${f}`)).join(", ")] };
@@ -16,10 +17,11 @@ export function useCardWords(): (c: Card) => { title: string; why: string[] } {
       case "UNIT": return { title: t("card.UNIT", { km: km(v.distanceM) }), why: [t("card.UNIT.why")] };
       case "VEHICLE": return { title: t("card.VEHICLE", v), why: [t("card.VEHICLE.why")] };
       case "OFFENDERS": return { title: t("card.OFFENDERS", v), why: [...more(v.released, "card.OFFENDERS.released"), t("leads.disclaimer")] };
-      case "SIMILAR": return { title: t(v.least ? "card.SIMILAR.least" : "card.SIMILAR", v), why: [...(v.lastDays === null ? [] : [Number(v.lastDays) > 0 ? t("card.SIMILAR.last", v) : t("card.SIMILAR.today")]), ...more(v.sameMethod, "card.SIMILAR.method"), ...more(v.fits, "card.SIMILAR.fits")] };
+      case "SIMILAR": return { title: t(v.least ? "card.SIMILAR.least" : "card.SIMILAR", v), why: [...(v.lastDays === null ? [] : [`${Number(v.lastDays) > 0 ? t("card.SIMILAR.last", v) : t("card.SIMILAR.today")}${v.lastFrom ? ` (${t(`card.from.${String(v.lastFrom)}`)})` : ""}`]), ...more(v.sameMethod, "card.SIMILAR.method"), ...more(v.fits, "card.SIMILAR.fits")] };
       case "CAMERAS": return { title: t(v.least ? "card.CAMERAS.least" : "card.CAMERAS", v), why: [t("card.CAMERAS.why")] };
     }
   };
+  return (c) => { const { title, why } = words(c); return { title, why: [...why, ...about(c.values)] }; };
 }
 
 export function Cards({ found, onOpen }: { found: Insights; onOpen: (panel: PanelName) => void }) {
@@ -28,7 +30,7 @@ export function Cards({ found, onOpen }: { found: Insights; onOpen: (panel: Pane
   return (
     <section className="r-card r-detail" aria-labelledby="cards">
       <h2 id="cards">{t("card.title")}</h2>
-      {found.cards.length === 0 && <p>{t(found.asking ? "score.asking" : "card.none")}</p>}
+      {found.asking ? <p>{t("card.asking")}</p> : found.cards.length === 0 && <p>{t("card.none")}</p>}
       <ol className="r-lines">
         {found.cards.map((c) => {
           const { title, why } = words(c);
@@ -43,7 +45,8 @@ export function Cards({ found, onOpen }: { found: Insights; onOpen: (panel: Pane
           );
         })}
       </ol>
-      {!found.asking && found.silent.length > 0 && <p className="r-warning">{t("card.silent", { names: found.silent.map((s) => t(`source.${s}`)).join(", ") })}</p>}
+      {!!found.unweighed?.length && <p className="r-warning">{t("card.unweighed", { names: found.unweighed.map((s) => t(`source.${s}`)).join(", ") })}</p>}
+      {found.silent.length > 0 && <p className="r-warning">{t("card.silent", { names: found.silent.map((s) => t(`source.${s}`)).join(", ") })}</p>}
     </section>
   );
 }

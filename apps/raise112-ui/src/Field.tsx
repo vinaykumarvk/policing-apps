@@ -84,8 +84,13 @@ function Wait({ found, unit }: { found: Patrol; unit: "SUGGESTED" | "OTHER" }) {
   );
 }
 
+/** The unit that is to come: the newest choice, unless that unit was chosen for another incident since. */
+export const comingUnit = (decisions: Decision[] | undefined): Decision | undefined => {
+  const d = decisions?.find((x) => x.slot === "MAIN" && x.unitId);
+  return d?.movedOn ? undefined : d;
+};
 /** The focus follows an action only when it has nowhere to be: never away from where an officer is typing by now. */
-const follow = (to: HTMLElement | null, pressed: Element | null) => {
+export const follow = (to: HTMLElement | null, pressed: Element | null) => {
   const now = document.activeElement;
   if (!now || now === document.body || now === pressed) to?.focus({ preventScroll: true });
 };
@@ -159,7 +164,7 @@ function Place({ slot, unit, found, id, stop, taken, made, since, onBusy, onChan
   );
 }
 /** Sent, but no readable answer: it may have been saved. */
-const maybe = (e: unknown) => (e instanceof ApiError && [0, 502, 504].includes(e.status) ? "error.maybe_saved" : errorKey(e));
+export const maybe = (e: unknown) => (e instanceof ApiError && [0, 502, 504].includes(e.status) ? "error.maybe_saved" : errorKey(e));
 
 const SLOTS: Slot[] = ["MAIN", "BACKUP", "INTERCEPT"];
 const OLD_MS = 5 * 60_000;
@@ -208,11 +213,11 @@ export function PatrolUnits({ id, online, now, onRefused, mayDecide, auto = fals
   useEffect(() => {
     if (!auto || !online || begun.current) return;
     begun.current = true; // once: every look is recorded
-    if (!decisions.some((d) => d.slot === "MAIN" && d.unitId)) void ask(fetchPatrol(id));
+    if (!comingUnit(decisions)) void ask(fetchPatrol(id));
   }, [auto, online]);
   const before = decisions.filter((d) => d.adviceId !== found?.adviceId);
   // the words of the timeline: whether the unit has been sent through 112 by now is not known here
-  const past = (d: Decision) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`timeline.PATROL_${d.action === "CHANGE" && !d.suggested ? "CHOSEN" : d.action}`, { slot: t(`slot.${d.slot}`), unit: d.callSign, suggested: d.suggested })}</span><span className="r-muted">{when(d.at)}</span></li>;
+  const past = (d: Decision) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`timeline.PATROL_${d.action === "CHANGE" && !d.suggested ? "CHOSEN" : d.action}`, { slot: t(`slot.${d.slot}`), unit: d.callSign, suggested: d.suggested })}</span><span className="r-muted">{when(d.at)}</span>{d.movedOn && <span className="r-tag">{t("patrol.moved_on")}</span>}</li>;
   const form = (
     <>
       {before.length > 0 && (

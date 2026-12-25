@@ -69,6 +69,7 @@ export function useWatch({ on, everyMs, gapMs, live, about }: Look, look: () => 
     return () => {
       clearInterval(timer);
       deaf();
+      wake.current = () => undefined;
       document.removeEventListener("visibilitychange", shown);
     };
   }, [on, everyMs, gapMs, live.hear]);

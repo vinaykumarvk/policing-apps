@@ -36,6 +36,7 @@ export function Screen({ name, parts, open, onTab }: { name: ScreenName; parts: 
   const tabs = TABS.filter(([, inside]) => inside.some((p) => parts[p]));
   const at = tabs.some(([x]) => x === open) ? open : tabs[0][0];
   const move = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // the browser's own keys
     const n = tabs.findIndex(([x]) => x === at);
     const to = e.key === "ArrowRight" ? n + 1 : e.key === "ArrowLeft" ? n - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
     if (to === null) return;

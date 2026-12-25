@@ -1,7 +1,8 @@
 // Which officers are on this incident. Responders and investigating officers see nothing until somebody puts them on it.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { errorKey, fetchOfficers, setAssigned, type IncidentView, type Officer } from "../api";
+import { fetchOfficers, setAssigned, type IncidentView, type Officer } from "../api";
+import { follow, maybe } from "../Field";
 import { when } from "../i18n";
 
 const keyOf = (o: { userId: string; role: string }) => `${o.role} ${o.userId}`;
@@ -15,25 +16,36 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
   const [done, setDone] = useState("");
   const list = useRef<HTMLSelectElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
+  const problem = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef<Element | null>(null);
   const roles = incident.can?.assign ?? [];
   const team = incident.team ?? [];
   const free = officers?.filter((o) => !team.some((x) => keyOf(x) === keyOf(o))) ?? [];
   const pick = free.find((o) => keyOf(o) === picked);
   useEffect(() => {
-    if (officers) list.current?.focus({ preventScroll: true });
+    if (officers) follow(list.current, pressed.current);
   }, [officers]);
   const run = async (f: () => Promise<string>) => {
+    pressed.current = document.activeElement;
+    let to = result;
     setBusy(true);
     setError(null);
     setDone("");
     try {
       setDone(await f());
-      result.current?.focus({ preventScroll: true }); // the button that was pressed is gone or switched off
     } catch (e) {
-      setError(errorKey(e));
+      setError(maybe(e));
+      to = problem;
     } finally {
       setBusy(false);
+      setTimeout(() => follow(list.current ?? to.current, pressed.current), 0); // the button that was pressed may be gone
     }
+  };
+  const choose = async () => {
+    const found = await fetchOfficers(id);
+    if (!found.some((o) => !team.some((x) => keyOf(x) === keyOf(o)))) return t("team.nobody");
+    setOfficers(found);
+    return "";
   };
   const change = (o: { userId: string; role: Officer["role"] }, name: string, on: boolean) => run(async () => {
     try {
@@ -42,6 +54,7 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
       onChanged(); // also after a refusal: someone else was faster
     }
     setPicked("");
+    setOfficers(null); // who is free has changed
     return t(on ? "team.added" : "team.removed", { name, role: t(`role.${o.role}`) });
   });
   return (
@@ -61,9 +74,8 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
         })}
       </ul>
       <p ref={result} tabIndex={-1} role="status" className="r-result">{done}</p>
-      {error && <p className="r-warning" role="alert">{t(error)}</p>}
-      {roles.length > 0 && !officers && <button type="button" className="r-btn r-go" disabled={busy || !online} onClick={() => void run(async () => { setOfficers(await fetchOfficers(id)); return ""; })}>{t("team.choose")}</button>}
-      {officers && free.length === 0 && <p>{t("team.nobody")}</p>}
+      {error && <p ref={problem} tabIndex={-1} className="r-warning" role="alert">{t(error)}</p>}
+      {roles.length > 0 && !officers && <button type="button" className="r-btn r-go" disabled={busy || !online} onClick={() => void run(choose)}>{t("team.choose")}</button>}
       {free.length > 0 && (
         <form className="r-form" onSubmit={(e: FormEvent) => { e.preventDefault(); if (pick) void change(pick, pick.username, true); }}>
           <label htmlFor="officer">{t("team.officer")}</label>

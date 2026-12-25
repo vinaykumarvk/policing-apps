@@ -47,7 +47,7 @@ export interface Findings {
   offenders: { relevant: ByMethod; released: ByMethod; partial: boolean };
   vehicles: { linked: boolean };
   /** stale: some units have no recent position, so "no unit near" is not known */
-  units: { nearestM: number | null; stale: boolean };
+  units: { nearestM: number | null; stale: boolean; /** the nearest free ones, at most FREE_LISTED */ free?: { id: string; m: number }[] };
   /** for the cards only: the score does not count them */
   cameras: { total: number; working: number; partial: boolean };
 }
@@ -163,8 +163,8 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
     units: (a) => {
       const all = recordsOf([a], "units")!;
       const fresh = all.filter((u) => now - Date.parse(u.recordTime) <= UNIT_FRESH_MS);
-      const m = fresh.filter((u) => u.data.status === "free").map((u) => Math.round(metresBetween(at!, u.data)));
-      return { nearestM: m.length ? Math.min(...m) : null, stale: fresh.length < all.length || a.rejected > 0 };
+      const free = fresh.filter((u) => u.data.status === "free").map((u) => ({ id: u.id, m: Math.round(metresBetween(at!, u.data)) })).sort((x, y) => x.m - y.m);
+      return { nearestM: free[0]?.m ?? null, stale: fresh.length < all.length || a.rejected > 0, free: free.slice(0, FREE_LISTED) };
     },
     cameras: (a) => {
       const here = recordsOf([a], "cameras")!.filter((r) => metresBetween(at!, r.data) <= CAMERAS_M);
@@ -182,22 +182,28 @@ export async function askForScore(cfgs: SourceConfigs, s: Subject, wanted: Asked
 
 /** Patrols move: an older answer says nothing about who is near now. */
 export const UNITS_VALID_MS = 10 * 60_000;
+export const FREE_LISTED = 20;
 const NIGHT = (ms: number) => { const h = new Date(ms + 5.5 * 3_600_000).getUTCHours(); return h >= 22 || h < 5; };
 
 /**
  * What the sources said that still counts for this call: about the place, crime and vehicle as they are known now, and only
  * where the place is exact enough for the distance. null: not known.
  */
-export function heard(s: Subject, answers: Answers, now: number): { [K in Asked]: Findings[K] | null } & { silent: Asked[] } {
+export function heard(s: Subject, answers: Answers, now: number): { [K in Asked]: Findings[K] | null } & { silent: Asked[]; unweighed: Asked[] } {
   const q = questions(s);
   const got = <K extends Asked>(id: K): Findings[K] | null => (answers[id] && stillAbout(id, answers[id]!.question, q[id]) ? (answers[id]!.finding as Findings[K] | null) : null);
   const accuracy = s.place?.accuracyM;
   const within = (m: number) => !!pointOf(s) && accuracy !== undefined && accuracy < m;
   const near = <K extends Asked>(id: K, m: number) => (within(m) ? got(id) : null);
+  const moved = now - (answers.units?.answeredAt ?? 0) > UNITS_VALID_MS;
+  const silent = (Object.keys(q) as Asked[]).filter((x) => got(x) === null || (x === "units" && moved));
+  const reach: Partial<Record<Asked, number>> = { calls112: SIMILAR_M, cctns: SIMILAR_M, techdatum: NEAR_M, offenders: NEAR_M, units: NEAR_M, cameras: CAMERAS_M };
   return {
     calls112: near("calls112", SIMILAR_M), cctns: near("cctns", SIMILAR_M), techdatum: near("techdatum", NEAR_M), offenders: near("offenders", NEAR_M), vehicles: got("vehicles"), cameras: near("cameras", CAMERAS_M),
-    units: now - (answers.units?.answeredAt ?? 0) <= UNITS_VALID_MS ? near("units", NEAR_M) : null,
-    silent: (Object.keys(q) as Asked[]).filter((x) => got(x) === null),
+    units: moved ? null : near("units", NEAR_M),
+    silent,
+    // could not be asked, or their answer cannot be used, because the place or the kind of crime is not known well enough
+    unweighed: (Object.keys(reach) as Asked[]).filter((x) => !silent.includes(x) && (!q[x] || !within(reach[x]!))),
   };
 }
 /** What of this call can be compared with an offender's record. */

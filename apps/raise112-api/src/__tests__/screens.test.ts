@@ -3,7 +3,7 @@
 import type { AddressInfo } from "node:net";
 import pg from "pg";
 import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
 import { SOURCE_IDS, type SourceConfigs } from "@puda/api-integrations";
 import { offset } from "../../../raise112-simulator/src/data";
@@ -12,6 +12,7 @@ import { buildRaiseApp } from "../app";
 import { saveIncident } from "../incidents";
 import { insights, type Card } from "../insights";
 import { tokenEnd } from "../live";
+import { decide as reallyDecide } from "../patrol/advice";
 import { questions, type Answers, type Subject } from "../risk/findings";
 import { askPending, type ScoreView } from "../risk/store";
 import type { WatchView } from "../vehicle/watch";
@@ -39,9 +40,9 @@ const answers = (s: Subject, x: Partial<Record<keyof typeof FOUND, object | null
 const score = (id: string | null) => ({ at: "2026-12-24T11:59:30.000Z", asking: false, floor: id && { id, band: "RED", facts: ["weapon_used"], raised: true } }) as unknown as ScoreView;
 const watch = (seenAt: string, x: Partial<WatchView> = {}) => ({ registration: "TS09XX4587", ended: false, sightings: [{ seenAt, latitude: 1, longitude: 1, confidence: 1, from: { distanceM: 1900, direction: "NE" } }], ...x }) as unknown as WatchView;
 const JUST = "2026-12-24T11:59:00.000Z";
-const cards = (via: RaiseRole[], o: { s?: Subject; a?: Answers; floor?: string | null; watches?: WatchView[]; chosen?: boolean } = {}) => {
+const cards = (via: RaiseRole[], o: { s?: Subject; a?: Answers; floor?: string | null; watches?: WatchView[]; chosen?: boolean; movedOn?: boolean; taken?: string[] } = {}) => {
   const s = o.s ?? subject();
-  return insights(via, s, score(o.floor ?? null), o.a ?? answers(s), o.watches ?? [], o.chosen ? [{ slot: "MAIN", unitId: "U" } as never] : [], NOW);
+  return insights(via, s, score(o.floor ?? null), o.a ?? answers(s), o.watches ?? [], o.chosen ? [{ slot: "MAIN", unitId: "U", movedOn: !!o.movedOn } as never, { slot: "MAIN", unitId: "OLD", movedOn: false } as never] : [], new Set(o.taken), NOW);
 };
 const kinds = (r: ReturnType<typeof cards>) => r!.cards.map((c) => c.kind);
 const card = (r: ReturnType<typeof cards>, k: Card["kind"]) => r!.cards.find((c) => c.kind === k);
@@ -57,12 +58,13 @@ describe("insight cards", () => {
   it("says only what the sources answered (AC-CARD-2)", () => {
     const r = cards(["supervisor"]);
     // the FIRs know more than the calls and may be the same crimes, so nothing is added up
-    expect(card(r, "SIMILAR")).toEqual({ kind: "SIMILAR", urgent: false, source: "cctns", at: new Date(NOW - 5000).toISOString(), open: "nearby", values: { n: 3, least: false, km: 2, days: 90, sameMethod: 2, lastDays: 4, fits: true } });
+    expect(card(r, "SIMILAR")).toEqual({ kind: "SIMILAR", urgent: false, source: "cctns", at: new Date(NOW - 5000).toISOString(), open: "nearby", values: { n: 3, least: false, km: 2, days: 90, sameMethod: 2, lastDays: 0, lastFrom: "calls112", fits: true } });
     expect(card(r, "OFFENDERS")!.values).toEqual({ n: 3, km: 3, released: 1 });
     expect(card(r, "CAMERAS")!.values).toEqual({ n: 5, of: 6, least: false, m: 500 });
     expect(card(r, "UNIT")!.values).toEqual({ distanceM: 1200 });
     expect(card(r, "VEHICLE")!.values).toEqual({ last4: "4587" });
-    expect(card(cards(["supervisor"], { a: answers(subject(), { calls112: { ...FOUND.calls112, similar: 9, partial: true, lastAt: undefined } }) }), "SIMILAR")).toMatchObject({ source: "calls112", values: { n: 9, least: true, lastDays: null, sameMethod: 0 } });
+    expect(card(cards(["supervisor"], { a: answers(subject(), { calls112: { ...FOUND.calls112, similar: 9, partial: true, lastAt: undefined } }) }), "SIMILAR")).toMatchObject({ source: "calls112", values: { n: 9, least: true, lastDays: 4, lastFrom: "cctns", sameMethod: 0 } });
+    expect(card(cards(["supervisor"], { a: answers(subject(), { offenders: { relevant: { [method]: 5, motorcycle: 2 }, released: { [method]: 0, motorcycle: 2 }, partial: false } }) }), "OFFENDERS")!.values).toEqual({ n: 5, km: 3, released: 2 }); // both are said as "at least"
   });
   it("what is not known is on no card, and the silent sources are named", () => {
     const none = Object.fromEntries(Object.keys(FOUND).map((k) => [k, null]));
@@ -74,12 +76,34 @@ describe("insight cards", () => {
     const zero = { calls112: { ...FOUND.calls112, similar: 0 }, cctns: { ...FOUND.cctns, similar: 0 }, offenders: { relevant: {}, released: { [method]: 0 }, partial: false }, vehicles: { linked: false }, cameras: { total: 0, working: 0, partial: false }, units: { nearestM: 1, stale: false } };
     expect(kinds(cards(["supervisor"], { a: answers(subject(), zero) }))).toEqual(["UNIT"]);
   });
+  it("what a vague place or an old answer makes unusable is named, and distances from a vague place say so", () => {
+    const at = (accuracyM: number) => cards(["supervisor"], { s: subject({ accuracyM }) })!;
+    expect([at(40).unweighed, at(40).silent]).toEqual([[], []]);
+    expect(kinds(at(5000))).toEqual(["VEHICLE"]);
+    expect([...at(5000).unweighed].sort()).toEqual(["calls112", "cameras", "cctns", "offenders", "techdatum", "units"]);
+    expect([kinds(at(2500)), [...at(2500).unweighed].sort()]).toEqual([["VEHICLE", "OFFENDERS"], ["calls112", "cameras", "cctns", "units"]]); // offenders are looked for within 3 km
+    expect(card(at(400), "UNIT")!.values).toEqual({ distanceM: 1200, accuracyM: 400 });
+    for (const k of ["OFFENDERS", "SIMILAR", "CAMERAS"] as const) expect([k, card(at(400), k)!.values.accuracyM, card(at(40), k)!.values.accuracyM]).toEqual([k, 400, undefined]);
+    expect(cards(["supervisor"], { a: answers(subject(), {}, 11 * 60_000) })!.silent).toEqual(["units"]);
+    const noPlace = { ...subject(), place: undefined } as Subject;
+    expect(cards(["supervisor"], { s: noPlace, a: {} })!.unweighed).toContain("units");
+  });
+  it("a unit chosen for another incident is not the nearest free one", () => {
+    const free = [{ id: "A", m: 300 }, { id: "B", m: 2000 }];
+    const got = (taken: string[], f = free) => cards(["dispatcher"], { taken, a: answers(subject(), { units: { nearestM: 300, stale: false, free: f } }) })!;
+    expect([card(got([]), "UNIT")!.values.distanceM, card(got(["A"]), "UNIT")!.values.distanceM]).toEqual([300, 2000]);
+    expect(kinds(got(["A", "B"]))).toContain("NO_UNIT");
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `M${i}`, m: 100 + i }));
+    const unsure = got(many.map((x) => x.id), many); // there may be more than were listed
+    expect([kinds(unsure).some((k) => k === "UNIT" || k === "NO_UNIT"), unsure.unweighed]).toEqual([false, ["units"]]);
+  });
   it("an answer about another place or vehicle counts no more", () => {
     const old = answers(subject());
     expect(kinds(cards(["supervisor"], { a: old, s: subject({ category: "robbery", facts: { ...facts, vehicle_number: "9999" } }) }))).toEqual(["CAMERAS", "UNIT"]);
   });
   it("a unit once chosen, an ended watch and an old sighting are no urgent news", () => {
     expect(kinds(cards(["dispatcher"], { chosen: true }))).toEqual(["VEHICLE", "SIMILAR", "CAMERAS"]);
+    expect(kinds(cards(["dispatcher"], { chosen: true, movedOn: true }))).toContain("UNIT"); // it went elsewhere, and the older choice does not come back
     expect(kinds(cards(["dispatcher"], { watches: [watch(JUST, { ended: true })] }))).not.toContain("SEEN");
     expect(kinds(cards(["dispatcher"], { watches: [watch("2026-12-24T09:00:00.000Z")] })).at(-1)).toBe("SEEN");
     expect(card(cards(["dispatcher"], { watches: [watch("2026-12-24T11:50:00.000Z"), watch(JUST, { registration: "NEW" })] }), "SEEN")).toMatchObject({ at: JUST, values: { registration: "NEW", distanceM: 1900, direction: "NE" } });
@@ -176,7 +200,9 @@ describe("officers on an incident", () => {
     expect((await assign(id, "resp-1", "first_responder", "dispatcher")).status).toBe(200);
     expect((await assign(id, "resp-1", "first_responder", "dispatcher")).body.error.code).toBe("ASSIGNED");
     expect((await mine()).status).toBe(200);
-    const v = (await view(id, "call_taker")).body;
+    const taker = (await view(id, "call_taker")).body; // the names of colleagues are not part of their screen
+    expect([taker.team, taker.data.timeline.some((x: { kind: string }) => x.kind === "ASSIGN")]).toEqual([undefined, false]);
+    const v = (await view(id, "supervisor")).body;
     expect(v.team).toEqual([{ userId: "resp-1", username: "name-resp-1", role: "first_responder", at: expect.any(String) }]);
     expect(v.data.timeline[0]).toMatchObject({ kind: "ASSIGN", role: "dispatcher", body: { action: "ADD", role: "first_responder", officer: "name-resp-1" } });
     expect((await assign(id, "resp-1", "first_responder", "dispatcher", false)).status).toBe(200);
@@ -203,6 +229,7 @@ describe("officers on an incident", () => {
   });
   it("who may assign whom", async () => {
     const id = await incident();
+    expect((await assign(id, "a\u0000b", "first_responder")).status).toBe(400);
     await visit("investigating_officer", { sub: "io" });
     for (const r of RAISE_ROLES) {
       const io = (await assign(id, "io", "investigating_officer", r)).status;
@@ -218,7 +245,7 @@ describe("officers on an incident", () => {
 
 describe("what the role screens are made of", () => {
   const decide = async (id: string, slot: string, unit: string, about?: string) => {
-    const advice = { about: about ?? (await view(id, "dispatcher")).body.about.patrol, units: [{ id: "U1", callSign: "Demo 1" }, { id: "U2", callSign: "Demo 2" }], intercept: { at: { roads: ["A Road", "B Road"], soonest: "2026-12-24T10:00:00.000Z" } } };
+    const advice = { about: about ?? (await view(id, "dispatcher")).body.about.patrol, units: [{ id: "U1", callSign: "Demo 1" }, { id: "U2", callSign: "Demo 2" }, { id: "UX1", callSign: "Demo X1" }, { id: "UX2", callSign: "Demo X2" }], intercept: { at: { roads: ["A Road", "B Road"], soonest: "2026-12-24T10:00:00.000Z" } } };
     const { advice_id } = (await pool.query("INSERT INTO raise112.patrol_advice (incident_id, user_id, advice) VALUES ($1, 'u', $2) RETURNING advice_id", [id, JSON.stringify(advice)])).rows[0];
     await pool.query("INSERT INTO raise112.patrol_decision (advice_id, slot, action, chosen_unit, user_id) VALUES ($1, $2, 'ACCEPT', $3, 'u')", [advice_id, slot, unit]);
   };
@@ -236,6 +263,46 @@ describe("what the role screens are made of", () => {
     await decide(id, "INTERCEPT", "U1", "another call");
     expect((await mine()).data.meet).toMatchObject({ callSign: "Demo 1", changed: true });
     expect((await view(id, "dispatcher")).body.data).not.toHaveProperty("meet");
+  });
+  it("a unit chosen for another incident later is no longer coming here, and the officers here are told", async () => {
+    const [a, b] = [await incident(), await incident()];
+    await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'user-first_responder', 'first_responder', 't')", [a]);
+    await decide(a, "MAIN", "UX1");
+    await decide(a, "INTERCEPT", "UX2");
+    const row = async () => (await call("GET", "incidents?limit=100", undefined, "supervisor")).body.incidents.find((i: { incidentId: string }) => i.incidentId === a);
+    const meet = async () => (await view(a, "first_responder")).body.data.meet;
+    expect([(await row()).unit?.callSign, (await meet())?.callSign]).toEqual(["Demo X1", "Demo X2"]);
+    const { about } = (await view(b, "dispatcher")).body;
+    const unit = (n: number) => ({ id: `UX${n}`, callSign: `Demo X${n}`, status: "busy" });
+    const make = async (id: string, n: number, about: string) => (await pool.query("INSERT INTO raise112.patrol_advice (incident_id, user_id, advice) VALUES ($1, 'u', $2) RETURNING advice_id", [id, JSON.stringify({ about, main: unit(n), units: [unit(n)] })])).rows[0].advice_id;
+    const before = (await row()).changedAt;
+    const who = { userId: "d", roles: ["dispatcher" as const], scope: [AREA] };
+    expect(await reallyDecide(pool, who, b, await make(b, 1, about.patrol), about.patrol, { slot: "MAIN", action: "ACCEPT" })).toBe("OK");
+    const now = await row();
+    expect([now.unit, now.changedAt > before]).toEqual([null, true]);
+    expect(await meet()).toBeDefined(); // another unit
+    const v = (await view(a, "dispatcher")).body;
+    expect(v.decisions.map((d: { unitId: string; movedOn: boolean }) => [d.unitId, d.movedOn])).toEqual([["UX2", false], ["UX1", true]]);
+    expect(v.data.timeline[0]).toMatchObject({ kind: "PATROL", body: { slot: "MAIN", action: "MOVED", unit: "Demo X1" } });
+    expect(JSON.stringify(v)).not.toContain(b);
+    // told once, and back again
+    expect(await reallyDecide(pool, who, b, await make(b, 2, about.patrol), about.patrol, { slot: "BACKUP", action: "ACCEPT" })).toBe("NOTHING_TO_ACCEPT");
+    await decide(b, "BACKUP", "UX2");
+    expect(await meet()).toBeUndefined();
+    const moves = async (id: string) => (await view(id, "dispatcher")).body.data.timeline.filter((x: { body: { action?: string } }) => x.body.action === "MOVED").length;
+    expect([await moves(a), await moves(b)]).toEqual([1, 0]);
+  });
+  it("two decisions that each take the other's unit do not wait for each other for ever", async () => {
+    const who = { userId: "d", roles: ["dispatcher" as const], scope: [AREA] };
+    for (let n = 0; n < 6; n++) {
+      const [a, b] = [await incident(), await incident()];
+      const { patrol } = (await view(a, "dispatcher")).body.about;
+      const make = async (id: string, u: string, status: string) => (await pool.query("INSERT INTO raise112.patrol_advice (incident_id, user_id, advice) VALUES ($1, 'u', $2) RETURNING advice_id", [id, JSON.stringify({ about: patrol, main: { id: u, callSign: u, status }, units: [] })])).rows[0].advice_id;
+      const take = (id: string, adviceId: string) => reallyDecide(pool, who, id, adviceId, patrol, { slot: "MAIN", action: "ACCEPT" });
+      expect([await take(a, await make(a, `P${n}`, "free")), await take(b, await make(b, `Q${n}`, "free"))]).toEqual(["OK", "OK"]);
+      const [x, y] = [await make(a, `Q${n}`, "busy"), await make(b, `P${n}`, "busy")];
+      expect(await Promise.all([take(a, x), take(b, y)])).toEqual(["OK", "OK"]);
+    }
   });
   it("lists say whether a unit has been chosen, to those who may see units", async () => {
     const id = await incident();
@@ -329,6 +396,35 @@ describe("live updates", () => {
     await note(id);
     expect(await t.until(() => t.told().includes(id))).toBe(true);
     t.stop();
+  });
+  it("when a question to the database hangs, the streams end instead of going silent, and new ones work", async () => {
+    const id = await incident();
+    await quiet();
+    const s = await listen("dispatcher");
+    const real = pool.query.bind(pool) as (...a: unknown[]) => unknown;
+    const spy = vi.spyOn(pool, "query").mockImplementation(((...a: unknown[]) => (String(a[0]).includes("CROSS JOIN LATERAL") ? new Promise(() => undefined) : real(...a))) as never);
+    await pool.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [id]);
+    expect(await s.until(s.ended, 7000)).toBe(true);
+    spy.mockRestore();
+    const t = await listen("dispatcher");
+    await note(id);
+    expect(await t.until(() => t.told().includes(id))).toBe(true);
+    t.stop();
+  }, 15_000);
+  it("officers who see the same are asked about once; assigned work is asked about for each", async () => {
+    const id = await incident();
+    await quiet();
+    const all = [];
+    for (let n = 0; n < 5; n++) all.push(await listen("dispatcher", { sub: `d-${n}` }), await listen("first_responder", { sub: `r-${n}` }));
+    const spy = vi.spyOn(pool, "query");
+    await note(id);
+    for (const s of all.filter((_, i) => i % 2 === 0)) expect(await s.until(() => s.told().includes(id))).toBe(true);
+    await quiet();
+    // one is the note's own check of the right to the incident
+    expect(spy.mock.calls.filter((c) => String(c[0]).includes("CROSS JOIN LATERAL")).length).toBe(1 + 1 + 5);
+    spy.mockRestore();
+    expect(all.filter((_, i) => i % 2).flatMap((s) => s.told())).toEqual([]);
+    all.forEach((s) => s.stop());
   });
   it("open streams do not keep the server from stopping", async () => {
     const own = await buildRaiseApp({ pool, logger: false, live: true });

@@ -103,7 +103,7 @@ export interface IncidentView extends Incident {
   /** what dispatchers decided about units, newest first */
   decisions?: Decision[];
 }
-export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null; suggested: string | null }
+export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null; suggested: string | null; /** the unit was chosen for another incident later */ movedOn?: boolean }
 export interface Officer { userId: string; username: string; role: "first_responder" | "investigating_officer"; seenAt: string }
 export type PanelName = "patrol" | "vehicles" | "leads" | "nearby" | "cameras";
 export interface Card {
@@ -114,7 +114,7 @@ export interface Card {
   at: string;
   open: PanelName;
 }
-export interface Insights { cards: Card[]; silent: string[]; asking: boolean }
+export interface Insights { cards: Card[]; silent: string[]; unweighed?: string[]; asking: boolean }
 /** from the scene */
 export type FromScene = { distanceM: number; direction: string } | null;
 export interface Watch {

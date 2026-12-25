@@ -13,7 +13,7 @@ import { screenOf } from "../views/Screen";
 const T = "2026-12-24T10:00:01.000Z";
 const ID = "00000000-0000-4000-8000-000000000002";
 const card = (kind: Card["kind"], values: Card["values"], x: Partial<Card> = {}): Card => ({ kind, urgent: false, values, source: "cctns", at: T, open: "nearby", ...x });
-const SIMILAR = card("SIMILAR", { n: 3, least: false, km: 2, days: 90, sameMethod: 2, lastDays: 4, fits: true });
+const SIMILAR = card("SIMILAR", { n: 3, least: false, km: 2, days: 90, sameMethod: 2, lastDays: 4, lastFrom: "calls112", fits: true });
 const ALL: Card[] = [
   card("DANGER", { rule: "LIFE_DANGER", facts: ["weapon_used"] }, { urgent: true, source: "call", open: "patrol" }),
   card("SEEN", { registration: "TS09XX4587", distanceM: 1900, direction: "NE" }, { source: "anpr", open: "vehicles" }),
@@ -36,6 +36,8 @@ let list: Partial<Incident>[];
 let replies: Record<string, [number, unknown]>;
 let mark: string;
 let failing: boolean;
+let flaky: boolean; // every connection opens and ends at once
+let wait: Promise<void> | null; // holds back the answer to an assignment
 let live: ((text: string | null) => void) | "none";
 const settle = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const count = (end: string) => calls.filter((c) => c.what.endsWith(end)).length;
@@ -59,9 +61,11 @@ const open = async (v: Partial<IncidentView> | null, streams = false) => {
         live = (x) => { if (over) return; if (x === null) { over = true; c.close(); } else c.enqueue(new TextEncoder().encode(x)); };
         init!.signal!.addEventListener("abort", () => { if (!over) { over = true; c.error(new Error("aborted")); } });
         live("event: open\ndata: {}\n\n");
+        if (flaky) live(null);
       } }), { headers: { "content-type": "text/event-stream; charset=utf-8" } });
     }
     if (failing) throw new Error("down");
+    if (what.endsWith("/assignments") && wait) await wait;
     if (what.endsWith("/nearby")) return Response.json({ error: { code: "X" } }, { status: 503 });
     const own = replies[what.split("/").slice(2).join("/")];
     if (own) return Response.json(own[1], { status: own[0] });
@@ -71,7 +75,7 @@ const open = async (v: Partial<IncidentView> | null, streams = false) => {
   await settle(20);
 };
 beforeEach(() => {
-  [calls, list, replies, mark, failing] = [[], [], {}, "m", false];
+  [calls, list, replies, mark, failing, flaky, wait] = [[], [], {}, "m", false, false, null];
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
 });
@@ -103,8 +107,8 @@ describe("each role has its own screen", () => {
     expect(text()).toContain("Chosen: DEMO 1");
   }, 10_000);
   it("call taker: what was understood comes before the score, and no cards", async () => {
-    await open({ via: ["call_taker"], can: { correct: true, note: true, assign: [] }, insights: undefined, decisions: undefined });
-    expect(parts()).toEqual(["head", "call", "team"]);
+    await open({ via: ["call_taker"], can: { correct: true, note: true, assign: [] }, insights: undefined, team: undefined, decisions: undefined });
+    expect(parts()).toEqual(["head", "call"]);
     const at = (x: string) => box.querySelector("#panel-call")!.textContent!.indexOf(x);
     expect(at(en["understanding.title"])).toBeGreaterThan(0);
     expect(at(en["understanding.title"])).toBeLessThan(at("Red"));
@@ -116,6 +120,26 @@ describe("each role has its own screen", () => {
     expect(parts()).toEqual(["responder"]);
     for (const x of ["Demo Market (within 40 m)", "17.44000, 78.45000", "Weapon used", "Knife", "flyover", "DEMO 3 to wait at A Road × B Road", "This is not an order", en["responder.meet_changed"], en["note.label"]]) expect(text().toLowerCase()).toContain(x.toLowerCase());
     expect(text()).not.toContain(en["timeline.title"]);
+  });
+  it("an officer who is also a call taker still sees where a unit is to wait", async () => {
+    await open({ via: ["call_taker", "first_responder"], data: { ...incident().data, meet: { callSign: "DEMO 3", roads: ["A Road"], soonest: T, at: T, changed: false } } });
+    expect(box.querySelector("#panel-head")!.textContent).toContain("DEMO 3 to wait at A Road");
+  });
+  it("the units are asked for when the place is known, not before", async () => {
+    const known = incident().data;
+    await open({ via: ["dispatcher"], can: can({ dispatch: true }), data: { ...known, place: undefined } });
+    expect(count("/patrol")).toBe(0);
+    view = { ...view, changedAt: `${T}2`, data: known };
+    await press("Refresh");
+    expect(count("/patrol")).toBe(1);
+  });
+  it("a unit that went to another incident is no longer shown as coming, nor an older choice", async () => {
+    const d = (unitId: string, x: object = {}) => ({ adviceId: unitId, slot: "MAIN" as const, action: "ACCEPT" as const, at: T, unitId, callSign: `DEMO ${unitId}`, suggested: `DEMO ${unitId}`, ...x });
+    await open({ via: ["dispatcher"], can: can({ dispatch: true }), decisions: [d("2", { movedOn: true }), d("1")], data: { ...incident().data, timeline: [{ at: T, kind: "PATROL", role: "dispatcher", body: { slot: "MAIN", action: "MOVED", unit: "DEMO 2" } }] } });
+    expect(box.querySelector("#panel-head")!.textContent).toContain(en["head.no_unit"]);
+    expect(count("/patrol")).toBe(1);
+    expect(box.querySelector("#panel-patrol")!.textContent).toContain(en["patrol.moved_on"]);
+    expect(text()).toContain("DEMO 2 is no longer coming");
   });
   it("investigating officer and supervisor: tabs, and what was typed in one stays when another is opened", async () => {
     await open({});
@@ -131,6 +155,9 @@ describe("each role has its own screen", () => {
     await act(async () => void tabs()[3].dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
     await act(async () => void tabs()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
     expect(showing()).toEqual(["tabpanel-patrol"]);
+    const back = new KeyboardEvent("keydown", { key: "ArrowLeft", altKey: true, bubbles: true, cancelable: true });
+    await act(async () => void tabs()[5].dispatchEvent(back)); // the browser's way back
+    expect([showing(), back.defaultPrevented]).toEqual([["tabpanel-patrol"], false]);
     expect(box.querySelector("#purpose")).toBe(typed);
     await open({ via: ["command_centre"], can: can({ leads: false }) });
     expect(tabs().map((x) => x.textContent)).not.toContain("Suspect leads");
@@ -142,7 +169,7 @@ describe("insight cards", () => {
     await open({ insights: { cards: ALL, silent: ["units"], asking: false } });
     const items = Array.from(box.querySelectorAll("#panel-cards li")).map((x) => x.textContent!);
     [["Urgent", "Danger to life", "Weapon used", "Source: the call"], ["TS09XX4587 was seen", "1.9 km to the north-east"], ["No free unit within 3 km"], ["nearest free unit is 1.2 km away", "straight line"], ["ending in 4587", "may be another vehicle"],
-      ["within 3 km with something in common: 3", "released in the last 30 days: 1", en["leads.disclaimer"]], ["Similar crimes within 2 km in 90 days: 3", "Days since the last one: 4", "same method: 2", "fits a pattern", "FIRs in CCTNS"], ["Working cameras within 500 m: 5 of 6"]]
+      ["within 3 km with something in common: at least 3", "Released in the last 30 days: at least 1", en["leads.disclaimer"]], ["Similar crimes within 2 km in 90 days: 3", "Days since the last one: 4. (112 calls)", "same method: 2", "fits a pattern", "FIRs in CCTNS"], ["Working cameras within 500 m: 5 of 6"]]
       .forEach((want, i) => want.forEach((x) => expect(items[i]).toContain(x)));
     expect(items.filter((x) => x.includes("Urgent"))).toHaveLength(1);
     expect(text()).toContain("not covered here: patrol units");
@@ -155,8 +182,14 @@ describe("insight cards", () => {
     expect(out).toContain("at least 3");
     expect(out).toContain(en["card.no_place"]);
     for (const x of ["Days since", "same method", "pattern", "less than a day"]) expect(out).not.toContain(x);
+    await open({ insights: { cards: [SIMILAR], silent: ["units"], asking: true } });
+    expect(box.querySelector("#panel-cards")!.textContent).toContain(en["card.asking"]);
+    expect(box.querySelector("#panel-cards")!.textContent).toContain("not covered here: patrol units");
+    await open({ insights: { cards: [card("UNIT", { distanceM: 1200, accuracyM: 400 })], silent: [], unweighed: ["cameras"], asking: false } });
+    expect(box.querySelector("#panel-cards")!.textContent).toContain("only to within 400 m");
+    expect(box.querySelector("#panel-cards")!.textContent).toMatch(/Not used, because .*: cameras/i);
     await open({ insights: { cards: [], silent: [], asking: true } });
-    expect(box.querySelector("#panel-cards")!.textContent).toContain(en["score.asking"]);
+    expect(box.querySelector("#panel-cards")!.textContent).not.toContain(en["card.none"]);
     await open({ insights: { cards: [], silent: [], asking: false } });
     expect(box.querySelector("#panel-cards")!.textContent).toContain(en["card.none"]);
   });
@@ -189,8 +222,22 @@ describe("officers on an incident", () => {
     await press(`Remove: ${en["team.unnamed"]}`);
     expect(text()).toContain(en["error.assigned"]);
     expect(count("/view")).toBe(views + 1);
+    expect(document.activeElement!.textContent).toBe(en["error.assigned"]);
     await press(en["team.choose"]);
-    expect(text()).toContain(en["team.nobody"]);
+    expect(box.querySelector(".r-result")!.textContent).toBe(en["team.nobody"]);
+  });
+  it("an answer that comes while the officer is typing does not take the focus; a lost one is not called a failure", async () => {
+    await open({ team: [{ userId: "1", username: "Name 1", role: "first_responder", at: T }] });
+    let go = () => undefined as void;
+    wait = new Promise((r) => { go = () => r(); });
+    replies = { assignments: [504, {}] };
+    await press("Remove: Name 1");
+    const field = box.querySelector<HTMLTextAreaElement>("#note")!;
+    field.focus();
+    go();
+    await settle(20);
+    expect(document.activeElement).toBe(field);
+    expect(text()).toContain(en["error.maybe_saved"]);
   });
   it("the timeline tells it", async () => {
     await open({ data: { ...incident().data, timeline: [{ at: T, kind: "ASSIGN", role: "dispatcher", body: { action: "ADD", role: "first_responder", officer: "Name 2" } }] } });
@@ -209,10 +256,25 @@ it("the list: counts of each colour, and the urgent ones without a unit; a call 
   expect([places(), button("Red and Orange (2)").getAttribute("aria-pressed")]).toEqual(["ab", "true"]);
   await press("Of these, no unit chosen (1)");
   expect(places()).toBe("a");
-  list = list.map(({ unit: _u, ...i }) => i);
+  expect(text()).not.toContain("There may be more");
+  // an urgent incident must not stay hidden behind the filter when the officer goes to it
+  list = [...list, row("d", "GREEN", { callSign: "DEMO 8", at: T })];
+  mark = "m2";
+  await settle(3400);
+  list = list.map((i) => (i.incidentId === "d" ? { ...i, data: { ...i.data!, risk: { ...RISK, band: "RED" as const } } } : i));
+  mark = "m3";
+  await settle(3400);
+  expect(places()).toBe("a");
+  await act(async () => box.querySelector<HTMLElement>(".r-news a")!.click());
+  expect(places()).toBe("abcd");
+  list = [...list, ...Array.from({ length: 46 }, (_, i) => ({ ...row(`z${i}`, "GREEN", null), data: { category: "robbery", place: { text: "Place z" } } }))];
+  await open(null);
+  expect(text()).toContain("only the 50 incidents");
+  expect(text()).toContain("Without a colour yet: 46");
+  list = list.slice(0, 3).map(({ unit: _u, ...i }) => i);
   await open(null);
   expect([places(), box.querySelector(".r-bands")]).toEqual(["abc", null]);
-});
+}, 15_000);
 
 describe("live updates", () => {
   const say = (ids: string[]) => act(async () => { (live as (x: string) => void)(`data: ${JSON.stringify({ incidents: ids })}\n\n`); await new Promise((r) => setTimeout(r, 30)); });
@@ -266,6 +328,31 @@ describe("live updates", () => {
     await settle(3400);
     expect(count("/state")).toBe(states + 2);
   }, 10_000);
+  it("a connection that opens and ends at once is tried less and less often", async () => {
+    flaky = true;
+    await open({}, true);
+    await settle(9000);
+    expect(count("live")).toBeLessThan(8); // with a steady half second it would be about 18
+    expect(count("live")).toBeGreaterThan(2);
+  }, 12_000);
+  it("a page that is offline or whose incident is gone does not look again when the connection ends", async () => {
+    await open({}, true);
+    await settle(1500);
+    replies = { state: [404, { error: { code: "INCIDENT_NOT_FOUND" } }] };
+    await act(async () => { (live as (x: string) => void)(`data: ${JSON.stringify({ incidents: [ID] })}\n\n`); await new Promise((r) => setTimeout(r, 1200)); });
+    expect(parts()).toEqual([]);
+    replies = {};
+    const [states, views] = [count("/state"), count("/view")];
+    await act(async () => { (live as (x: null) => void)(null); await new Promise((r) => setTimeout(r, 600)); });
+    expect([count("/state"), count("/view"), parts()]).toEqual([states, views, []]);
+  });
+  it("when a change is known but cannot be read, the page says that it may be out of date", async () => {
+    await open({});
+    view = { ...view, changedAt: `${T}2` };
+    replies = { view: [503, { error: { code: "X" } }] };
+    await settle(15_500);
+    expect(text()).toContain("Live updates have stopped");
+  }, 20_000);
   it("a connection that has gone silent is given up", async () => {
     const real = globalThis.setTimeout;
     const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((f: () => void, ms?: number) => real(f, ms === 12_000 ? 300 : ms)) as typeof setTimeout);

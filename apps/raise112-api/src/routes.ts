@@ -107,9 +107,12 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     return { mark: createHash("sha256").update(rows.map((i) => `${i.incidentId} ${i.changedAt}`).join("\n")).digest("hex") };
   });
   // Says only that something has changed; the screen then asks as above. No answer here is a fault: it asks every few seconds instead.
-  app.get("/api/v1/live", async (request, reply) => {
+  app.get("/api/v1/live", { config: { staysOpen: true } }, async (request, reply) => {
     const c = caller(request);
-    if (!c.roles.some((r) => r !== "administrator")) return deny(reply);
+    if (!c.roles.some((r) => r !== "administrator")) {
+      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "LIVE_OPEN", entityType: "app", outcome: "DENIED" });
+      return deny(reply);
+    }
     if (d.live && (await d.live.open(c, reply.raw, tokenEnd(request.headers, `pp_at_${RAISE_AUDIENCE}`)))) return reply.hijack();
     return reply.code(503).send({ error: { code: "LIVE_UNAVAILABLE", message: "Ask every few seconds instead" } });
   });
@@ -143,7 +146,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const sightings = may(i, VEHICLE_ROLES) ? await countSightings(d.pool, i.incidentId) : undefined; // counted first, so that none is missed
       const watches = may(i, VEHICLE_ROLES) ? await readWatches(d.pool, i.incidentId, pointOf(subject)) : undefined;
       const decisions = may(i, ROUTE_ROLES) ? await readDecisions(d.pool, i.incidentId) : undefined;
-      const cards = may(i, INSIGHT_ROLES) ? insights(i.via, subject, scores.get(i.incidentId), await answersOf(d.pool, i.incidentId), watches ?? [], decisions ?? []) : undefined;
+      const cards = may(i, INSIGHT_ROLES) ? insights(i.via, subject, scores.get(i.incidentId), await answersOf(d.pool, i.incidentId), watches ?? [], decisions ?? [], (await takenElsewhere(d.pool, i.incidentId)).taken) : undefined;
       const team = may(i, TEAM_ROLES) ? await readAssigned(d.pool, i.incidentId) : undefined;
       await writeAudit(d.pool, {
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
@@ -221,6 +224,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["userId", "role", "on"], properties: { userId: { type: "string", minLength: 1, maxLength: 200 }, role: { enum: Object.keys(ASSIGN_ROLES) }, on: { type: "boolean" } } } } },
     async (request, reply) => {
       const { userId, role, on } = request.body;
+      if (CONTROL.test(userId)) return reply.code(400).send({ error: { code: "VALUE_INVALID", message: "Use ordinary text" } });
       const w = await toChange(request, reply, on ? "OFFICER_ASSIGNED" : "OFFICER_REMOVED", ASSIGN_ROLES[role]);
       if (!w) return reply;
       const r = await assign(d.pool, w.c, w.i.via.find((x) => ASSIGN_ROLES[role].includes(x))!, w.i, userId, role, on);

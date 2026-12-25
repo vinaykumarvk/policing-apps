@@ -37,8 +37,8 @@ function useOnline(): boolean {
 }
 
 const EVERY_MS = 3000;
-/** between two looks when messages come in a row: the list costs more than one incident */
-const GAP_MS = { list: 2000, incident: 1000 };
+/** between two looks when messages come in a row. The list costs two requests: two open windows must stay below 100 a minute, and a first score must show within 5 seconds */
+const GAP_MS = { list: 3000, incident: 1000 };
 
 const colourOf = (i: Incident) => i.data.risk?.band ?? i.data.score?.inUse;
 const rankOf = (i: Incident) => { const b = colourOf(i); return b ? BANDS.length - BANDS.indexOf(b) : 0; };
@@ -116,11 +116,10 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
 }
 
 const STILL_MS = 600;
-function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
+function IncidentList({ online, list, show, onShow }: { online: boolean; list: Incidents; show: Show; onShow: (s: Show) => void }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const { rows, at, error, busy, lost, fresh, load, refresh } = list;
-  const [show, setShow] = useState<Show>("ALL");
   const over = watchesOver(rows);
   const shown = over ? rows?.filter(fits(show)) : rows;
   // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
@@ -143,7 +142,7 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
       {error && <Problem k={error} onRetry={() => void load()} />}
       {!rows && !error && <p role="status">{t("app.loading")}</p>}
       {rows?.length === 0 && <p className="r-card">{t("incidents.empty")}</p>}
-      {over && <ListTools rows={rows!} show={show} onShow={setShow} />}
+      {over && <ListTools rows={rows!} show={show} onShow={onShow} />}
       {!!rows?.length && shown?.length === 0 && <p className="r-card">{t("list.empty")}</p>}
       <ul ref={box} className="r-list">
         {shown?.map((i) => (
@@ -202,6 +201,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
   const colour = useRef<string | undefined>(undefined);
   const hit = useRef(new Set<string>());
   const openedAt = useRef(0);
+  const failed = useRef(false); // the last opening
   const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
     const mine = ++turn.current;
@@ -210,6 +210,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       const v = await openIncident(id);
       if (mine !== turn.current || !here.current) return; // a later opening has newer facts
       setView(v);
+      failed.current = false;
       checked.current = new Date();
       onSeen(v);
       setError(null);
@@ -222,6 +223,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       colour.current = band;
     } catch (e) {
       if (mine !== turn.current) return;
+      failed.current = true;
       setError(errorKey(e));
       if (gone(e)) setView(null);
       if (quiet) throw e;
@@ -236,8 +238,10 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
     try {
       const { changedAt, sightings } = await fetchState(id);
       seenNow = (sightings ?? 0) > (view?.sightings ?? 0);
-      checked.current = new Date();
-      if (changedAt === view?.changedAt) return setError(null);
+      if (changedAt === view?.changedAt) {
+        checked.current = new Date();
+        return setError(null);
+      }
     } catch (e) {
       if (!gone(e)) throw e;
       setView(null); // no longer this officer's work: nothing of it may stay on screen
@@ -245,7 +249,10 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
     }
     // every opening is recorded and counts against the request limit
     const early = openedAt.current + (seenNow ? 2000 : 6000) - Date.now();
-    if (early > 0) return early;
+    if (early > 0) {
+      if (failed.current) throw new Error("out of date"); // it has changed and cannot be read: that is no answer
+      return early;
+    }
     await open(true);
   });
   // the message is shown here, because the panel it belongs to goes when the page no longer allows it
@@ -302,7 +309,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       call: <IncidentDetail incident={v} busy={busy || !online} onChange={change} under={screen} />,
       team: v.team && <Team id={id} incident={v} online={online} onChanged={again} />,
       leads: v.can?.leads && <SuspectLeads {...p} now={now(v.about?.leads)} />,
-      patrol: v.can?.routes && <PatrolUnits {...p} now={now(v.about?.patrol)} mayDecide={!!v.can.dispatch} auto={screen === "dispatcher"} decisions={v.decisions ?? []} onChanged={again} />,
+      patrol: v.can?.routes && <PatrolUnits {...p} now={now(v.about?.patrol)} mayDecide={!!v.can.dispatch} auto={screen === "dispatcher" && v.data.place?.latitude !== undefined} decisions={v.decisions ?? []} onChanged={again} />,
       routes: v.can?.routes && <LikelyRoutes {...p} now={now(v.about?.routes)} />,
       vehicles: v.can?.vehicles && <VehicleSearch {...p} incident={v} onChanged={again} say={say} />,
       cameras: v.can?.cameras && <CameraLeads {...p} now={now(v.about?.cameras)} />,
@@ -384,6 +391,7 @@ export default function App() {
   const { fresh, urgent, seen } = list;
   const brief = (i: Incident) => [t(`band.${colourOf(i)}`), category(i.data.category), i.data.place?.text].filter(Boolean).join(", ");
   const urgentText = (some: Incident[]) => t("incidents.urgent", { what: some.slice(0, 2).map(brief).join("; ") }) + (some.length > 2 ? ` ${t("incidents.more", { n: some.length - 2 })}` : "");
+  const [show, setShow] = useState<Show>("ALL");
   const news = urgent.filter((i) => i.incidentId !== incident);
   const newsText = news.length ? urgentText(news) : "";
   const newsKey = news.map((i) => `${i.incidentId}:${rankOf(i)}`).join();
@@ -417,7 +425,7 @@ export default function App() {
       <p className="r-demo">{t("app.demo_banner")}</p>
       {!online && <p className="r-warning" role="status">{t("app.offline")}</p>}
       <p className="r-sr" role="status">{said}</p>
-      {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => window.scrollTo(0, 0)}>{t("incidents.show_urgent")}</a></p>}
+      {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => { setShow("ALL"); window.scrollTo(0, 0); }}>{t("incidents.show_urgent")}</a></p>}
       {list.lost && (incident || rulesPage) && <p className="r-warning" role="alert">{t("app.lost_news")}</p>}
       <main ref={main} tabIndex={-1}>
         {error ? <Problem k={error} onRetry={load} />
@@ -425,7 +433,7 @@ export default function App() {
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
           : incident ? <IncidentPage key={incident} id={incident} online={online} live={live} say={say} onTitle={setMark} onSeen={list.known} />
-          : <IncidentList online={online} list={list} />}
+          : <IncidentList online={online} list={list} show={show} onShow={setShow} />}
       </main>
     </>
   );

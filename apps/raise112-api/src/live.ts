@@ -4,6 +4,7 @@
 import type { ServerResponse } from "node:http";
 import pg, { type Pool } from "pg";
 import { logWarn } from "@puda/api-core";
+import { ASSIGNED_ROLES } from "./access";
 import { visibleIncidents, type Caller } from "./incidents";
 
 const CHANNEL = "raise112_incident";
@@ -16,9 +17,17 @@ const MOST_EACH = 10;
 const LONGEST_MS = 5 * 60_000;
 const UNREAD_BYTES = 64 * 1024;
 const AT_ONCE = 5;
+/** a question to the database that takes longer has gone wrong; the screens must not go on believing that they are told */
+const TELL_MS = 5000;
 
 interface Stream { caller: Caller; out: ServerResponse; known: Set<string>; timer: NodeJS.Timeout }
-const keyOf = (c: Caller) => JSON.stringify([c.userId, c.roles, c.scope]);
+/** Officers with the same key see the same incidents, so one question serves them all. Only assigned work is personal. */
+const keyOf = (c: Caller) => JSON.stringify([c.roles.some((r) => ASSIGNED_ROLES.includes(r)) ? c.userId : null, c.roles, c.scope]);
+async function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("no answer")), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
 
 export class LiveUpdates {
   private streams = new Set<Stream>();
@@ -47,7 +56,7 @@ export class LiveUpdates {
       if (n.payload) this.changed.add(n.payload);
       this.gather ??= setTimeout(() => {
         this.gather = null;
-        this.telling = this.telling.then(() => this.tell()).catch((e) => {
+        this.telling = this.telling.then(() => inTime(this.tell(), TELL_MS)).catch((e) => {
           logWarn("live updates could not be told", { code: (e as { code?: string }).code ?? (e as Error).name });
           this.endAll(); // the screens ask for themselves and come back
         });
@@ -67,10 +76,7 @@ export class LiveUpdates {
 
   private async beatOnce(client: pg.Client): Promise<void> {
     for (const s of this.streams) this.write(s, ": still here\n\n");
-    let timer: NodeJS.Timeout | undefined;
-    // a connection can be dead without a word
-    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("no answer")), BEAT_MS - 500); });
-    await Promise.race([client.query("SELECT 1"), late]).catch(() => this.lose(client)).finally(() => clearTimeout(timer));
+    await inTime(client.query("SELECT 1"), BEAT_MS - 500).catch(() => this.lose(client)); // a connection can be dead without a word
   }
 
   /** Without the database's signal nobody would be told: every stream ends, so that the screens ask for themselves. */
@@ -155,8 +161,9 @@ export class LiveUpdates {
     for (const t of [this.beat, this.retry, this.gather]) if (t) clearTimeout(t);
     this.endAll();
     await this.telling;
-    await this.client?.end().catch(() => undefined);
+    const { client } = this;
     this.client = null;
+    if (client) await inTime(client.end(), 1000).catch(() => undefined);
   }
 }
 
