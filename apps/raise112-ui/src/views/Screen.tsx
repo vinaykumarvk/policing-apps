@@ -10,13 +10,13 @@ export function screenOf(via: string[] | undefined): ScreenName {
   return is("dispatcher") ? "dispatcher" : is("investigating_officer", "supervisor", "command_centre") ? "workspace" : is("first_responder") && !is("call_taker") ? "responder" : "call_taker";
 }
 
-export type Parts = Partial<Record<PanelName | "head" | "cards" | "team" | "routes" | "call" | "responder", ReactNode>>;
-type Tab = "call" | "nearby" | "leads" | "cameras" | "vehicles" | "patrol";
-const TABS: [Tab, (keyof Parts)[]][] = [["call", ["call", "team"]], ["nearby", ["nearby"]], ["leads", ["leads"]], ["cameras", ["cameras"]], ["vehicles", ["vehicles"]], ["patrol", ["patrol", "routes"]]];
+export type Parts = Partial<Record<PanelName | "head" | "cards" | "team" | "routes" | "call" | "responder" | "investigation", ReactNode>>;
+export type Tab = "call" | "investigation" | "nearby" | "leads" | "cameras" | "vehicles" | "patrol";
+const TABS: [Tab, (keyof Parts)[]][] = [["call", ["call", "team"]], ["investigation", ["investigation"]], ["nearby", ["nearby"]], ["leads", ["leads"]], ["cameras", ["cameras"]], ["vehicles", ["vehicles"]], ["patrol", ["patrol", "routes"]]];
 const ORDER: Record<Exclude<ScreenName, "workspace">, (keyof Parts)[]> = {
   responder: ["responder"],
-  call_taker: ["head", "call", "team", "patrol", "routes", "vehicles", "cameras", "leads", "nearby"],
-  dispatcher: ["head", "cards", "patrol", "team", "routes", "vehicles", "cameras", "leads", "call", "nearby"],
+  call_taker: ["head", "call", "team", "patrol", "routes", "vehicles", "cameras", "leads", "nearby", "investigation"],
+  dispatcher: ["head", "cards", "patrol", "team", "routes", "vehicles", "cameras", "leads", "call", "nearby", "investigation"],
 };
 export const panelId = (name: string) => `panel-${name}`;
 /** The panel's own heading gets the focus, so that a screen reader says where the officer has come to. */
@@ -30,7 +30,7 @@ export function goTo(name: PanelName): void {
 
 const Part = ({ name, children }: { name: string; children: ReactNode }) => <div id={panelId(name)} className="r-part">{children}</div>;
 
-export function Screen({ name, parts, open, onTab }: { name: ScreenName; parts: Parts; open: PanelName | "call"; onTab: (t: PanelName | "call") => void }) {
+export function Screen({ name, parts, open, onTab }: { name: ScreenName; parts: Parts; open: Tab; onTab: (t: Tab) => void }) {
   const { t } = useTranslation();
   if (name !== "workspace") return <>{ORDER[name].map((p) => parts[p] && <Part key={p} name={p}>{parts[p]}</Part>)}</>;
   const tabs = TABS.filter(([, inside]) => inside.some((p) => parts[p]));

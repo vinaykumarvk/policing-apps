@@ -14,7 +14,7 @@ export const SIMILAR_M = 2000;
 export const SIMILAR_DAYS = 90;
 export const NEAR_M = 3000;
 export const CAMERAS_M = 500;
-const RECENT_RELEASE_DAYS = 30;
+export const RECENT_RELEASE_DAYS = 30;
 /** More matches than this say nothing about one vehicle. */
 const MAX_VEHICLES = 20;
 

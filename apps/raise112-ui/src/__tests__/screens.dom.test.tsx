@@ -417,3 +417,16 @@ it("every text exists in both languages, and the new screens read fully in Telug
   expect(left()).toBeNull();
   expect(i18n.language).toBe("te");
 });
+
+it("the investigation is read only when the officer opens it: its tab, or a button on a screen without tabs", async () => {
+  const found = { pack: null, making: false, tasks: [], evidence: [], closed: null, userId: "u", asOf: T };
+  replies = { investigation: [200, found] };
+  await open({ can: can({ investigate: true }) });
+  expect(count("/investigation")).toBe(0);
+  await press("Investigation");
+  expect([count("/investigation"), text().includes(en["pack.none"])]).toEqual([1, true]);
+  await open({ can: can({ investigate: true, dispatch: true }), via: ["dispatcher", "supervisor"] });
+  expect(count("/investigation")).toBe(1);
+  await press(en["investigation.open"]);
+  expect(count("/investigation")).toBe(2);
+});
