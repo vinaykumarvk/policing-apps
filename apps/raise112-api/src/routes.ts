@@ -12,6 +12,7 @@ import { insights } from "./insights";
 import { registerInvestigationRoutes } from "./investigation/routes";
 import { tokenEnd, type LiveUpdates } from "./live";
 import { camerasAbout, findCameras } from "./leads/cameras";
+import { registerCommandRoutes } from "./command/routes";
 import { DIRECTIONS, type Direction } from "./leads/direction";
 import { findSuspects, leadsAbout } from "./leads/suspects";
 import { advise, chosenUnits, decide, patrolAbout, readDecisions, readMeet, saveAdvice, takenElsewhere, SLOTS, type Decision } from "./patrol/advice";
@@ -77,6 +78,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     return deny(reply);
   });
 
+  registerCommandRoutes(app, { ...d, caller, deny });
   app.get("/api/v1/auth/me", async (request) => {
     const c = caller(request);
     await rememberOfficer(d.pool, c, request.authUser?.username ?? "");

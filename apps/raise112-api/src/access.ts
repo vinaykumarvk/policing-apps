@@ -89,6 +89,8 @@ export type AssignedRole = "first_responder" | "investigating_officer";
 export const ASSIGN_ROLES: Readonly<Record<AssignedRole, readonly RaiseRole[]>> = { first_responder: ["dispatcher", "supervisor"], investigating_officer: ["supervisor"] };
 /** Who reads the investigation pack, decides about its tasks and adds evidence. */
 export const INVESTIGATION_ROLES: readonly RaiseRole[] = ["investigating_officer", "supervisor"];
+/** Who has the command centre: the map of their area and its emerging hotspots. */
+export const COMMAND_ROLES: readonly RaiseRole[] = ["supervisor", "command_centre"];
 /** Timeline lines that not everyone who sees the timeline may read. */
 export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES, ASSIGN: TEAM_ROLES, PACK: INVESTIGATION_ROLES, TASK: INVESTIGATION_ROLES, EVIDENCE: INVESTIGATION_ROLES };
 

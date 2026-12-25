@@ -13,13 +13,15 @@ export interface SourceQuery {
   location: { latitude: number; longitude: number; radiusM: number } | null;
   at: string;
   category: string | null;
+  /** with location null: `area`, a station or a unit above it, and `since`, a time; records from elsewhere or before may be left out */
   params?: Record<string, string | number | boolean>;
 }
 
 type Point = { latitude: number; longitude: number };
 /** What each source returns in `data`. Anything else a source sends is dropped before it reaches the application. */
 export interface SourceData {
-  calls112: Point & { category: string; mo?: string[] };
+  /** stationPath: the station whose area the call came from; without it the call counts in no area */
+  calls112: Point & { category: string; mo?: string[]; stationPath?: string };
   /** occurredAt: when it happened; the record time is when the FIR was registered. precision "station": the place is only the station's, not where it happened */
   cctns: Partial<Point> & { firNo: string; category: string; precision: "exact" | "station"; stationPath: string; mo?: string[]; occurredAt?: string };
   /** Assumption: crime-pattern records. The department has not yet described this system. */
@@ -47,7 +49,7 @@ const time = { type: "string", format: "date-time" };
 // additionalProperties:false with removeAdditional strips unlisted fields: a source that sends religion, caste, gender or
 // community (AC-07-3) cannot get them past this point.
 const DATA_SCHEMAS: Record<SourceId, object> = {
-  calls112: obj([...PLACE, "category"], { ...point, category: text, mo: texts }),
+  calls112: obj([...PLACE, "category"], { ...point, category: text, mo: texts, stationPath: text }),
   cctns: {
     ...obj(["firNo", "category", "precision", "stationPath"], { ...point, firNo: text, category: text, precision: { enum: ["exact", "station"] }, stationPath: text, mo: texts, occurredAt: time }),
     if: { properties: { precision: { const: "exact" } } },

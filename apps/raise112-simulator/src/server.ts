@@ -10,7 +10,7 @@ interface Query {
   location: { latitude: number; longitude: number; radiusM: number } | null;
   at: string;
   category: string | null;
-  params?: { plate?: string; last4?: string; colour?: string; type?: string };
+  params?: { area?: string; since?: string; plate?: string; last4?: string; colour?: string; type?: string };
 }
 interface Call {
   ref: string;
@@ -96,11 +96,13 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
     if (f?.fault === "malformed") return reply.type("text/html").send("<html>Maintenance</html>");
     const { location, params = {} } = req.body;
     const byPlate = params.plate ?? params.last4;
-    const found = all.filter(({ data }) => {
+    const found = all.filter(({ data, ageMs }) => {
       if (source === "vehicles" && byPlate) {
         const reg = String(data.registration);
         return (!params.plate || plateMatches(params.plate, reg)) && (!params.last4 || reg.endsWith(params.last4)) && (!params.colour || data.colour === params.colour) && (!params.type || data.type === params.type);
       }
+      // no place but an area: everything of the stations in it
+      if (!location && params.area) return `${String(data.stationPath)}.`.startsWith(`${params.area}.`) && (!params.since || now().getTime() - ageMs >= Date.parse(params.since));
       return !!location && metresBetween(location, data as typeof SCENE) <= location.radiusM;
     });
     const records: unknown[] = found.map(render);

@@ -258,6 +258,17 @@ export class RoadMap {
   node(n: number): Point {
     return { latitude: this.f.nodes[n * 2] / 1e5, longitude: this.f.nodes[n * 2 + 1] / 1e5 };
   }
+  /** Main roads near a place, by name, to tell officers where it is. */
+  roadsNear(p: Point): string[] {
+    const near = this.snap(p, 200)?.spots.map((s) => this.leg(s.edge * 2)).filter((r) => r.name) ?? [];
+    return [...new Set(near.sort((a, b) => a.cls - b.cls).map((r) => r.name))].slice(0, 2);
+  }
+  /** Main roads for drawing a map: kind of road, then its points in 1/100000 degree, latitude first. */
+  background(): { box: RoadFile["box"]; asOf: string; source: string; lines: number[][] } {
+    this.drawn ??= this.f.edges.flatMap((e, i) => (e[3] % 10 <= 3 ? [[e[3] % 10, ...this.line(i).flat()]] : []));
+    return { box: this.box, asOf: this.asOf, source: this.source, lines: this.drawn };
+  }
+  private drawn?: number[][];
   /** Metres to the nearest edge of the map; 0 outside it. */
   toBorder(p: Point): number {
     const [s, w, n, e] = this.box;
