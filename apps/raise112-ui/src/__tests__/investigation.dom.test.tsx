@@ -129,8 +129,15 @@ it("a failed look is told, asked for again on request and when the connection is
   await show();
   await show();
   expect([looks(), text().includes(en["error.server"])]).toEqual([1, true]); // no hammering: every look is recorded
+  const usual = globalThis.fetch;
+  let go = () => {};
+  globalThis.fetch = (async (u: string, i: RequestInit) => { await new Promise<void>((ok) => { go = ok; }); return usual(u, i); }) as typeof fetch;
   await press(en["app.retry"]);
-  expect(looks()).toBe(2);
+  expect([button(en["app.retry"]), text().includes(en["app.loading"]), box.querySelector("[role=alert]")]).toEqual([undefined, true, null]); // no second press
+  go();
+  await settle();
+  globalThis.fetch = usual;
+  expect([looks(), text().includes(en["error.server"])]).toEqual([2, true]);
   await show({ online: false });
   expect(looks()).toBe(2);
   replies = {};
@@ -170,6 +177,36 @@ it("what came of it is told at the task, and the focus stays there", async () =>
   await press("Accept: Get the recording of Cam 1");
   expect([box.querySelector("#told-t-CAMERA")!.textContent, document.activeElement!.id]).toEqual([en["task.saved"], "told-t-CAMERA"]); // that button is gone
 });
+it("a decided task stays where it was, with its message; new ones come last", async () => {
+  const at3 = (a: Task["state"]) => [task("CAMERA", { state: a }), task("ANPR"), task("VEHICLE", { detail: { registration: "X1" } })];
+  found = { ...found, tasks: at3("SUGGESTED") };
+  await show();
+  const names = () => Array.from(box.querySelectorAll("h4")).map((h) => h.textContent);
+  const before = names();
+  found = { ...found, tasks: [task("DESCRIPTION"), ...at3("ACCEPTED").reverse()] }; // the server puts decided ones last
+  await press("Accept: Get the recording of Cam 1");
+  expect(names()).toEqual([...before, en["task.DESCRIPTION"]]);
+  expect(box.querySelector("li #told-t-CAMERA")!.textContent).toBe(en["task.saved"]);
+});
+it("where a tapped button takes no focus, the message still gets it", async () => {
+  await show();
+  (document.activeElement as HTMLElement).blur();
+  expect(document.activeElement).toBe(document.body);
+  await press("Accept: Get the recording of Cam 1");
+  expect(document.activeElement!.id).toBe("told-t-CAMERA");
+});
+it("a pack that is there at once is announced, until the next action or until it is out of date", async () => {
+  await show();
+  expect(text()).not.toContain(en["pack.ready"]); // it was there already
+  found = { ...found, pack: { ...found.pack!, packId: "p2" } };
+  await press(en["pack.again"]);
+  expect(text()).toContain(en["pack.ready"]);
+  await press("Accept: Get the recording of Cam 1");
+  expect(text()).not.toContain(en["pack.ready"]);
+  found = { ...found, pack: { ...found.pack!, packId: "p3", stale: true } };
+  await press(en["pack.again"]);
+  expect([text().includes(en["pack.stale"]), text().includes(en["pack.ready"])]).toEqual([true, false]);
+});
 it("a download gives the file itself; a page, half a file or a missing one is never saved", async () => {
   const e = { evidenceId: "e1", taskId: null, name: "scene.png", mediaType: "image/png", sizeBytes: 7, sha256: "f", at: T, by: "Name io" };
   found = { ...found, evidence: [e] };
@@ -195,6 +232,7 @@ it("a download gives the file itself; a page, half a file or a missing one is ne
 it("a running task: who, overdue, notes; done, a note, and a refusal that is shown while the note stays typed", async () => {
   await show();
   for (const x of ["Responsible: Name io", en["task.late"], "Asked"]) expect(text()).toContain(x);
+  expect(Array.from(box.querySelectorAll("li")).filter((l) => l.querySelector("h4") && l.textContent!.includes(en["task.late"])).map((l) => l.querySelector("h4")!.textContent)).toEqual([en["task.ANPR"]]);
   expect(button("Mark as done: Get the recording of Cam 1")).toBeUndefined(); // nobody has accepted it
   await press(`Mark as done: ${en["task.ANPR"]}`);
   expect(last()!.body).toEqual({ action: "DONE", seen: "ACCEPTED" });

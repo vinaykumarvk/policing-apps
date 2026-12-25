@@ -78,6 +78,8 @@ const TO = { ACCEPT: "ACCEPTED", REJECT: "REJECTED", DONE: "DONE", REOPEN: "ACCE
 export async function changeTask(pool: Pool, who: Caller, role: string, incidentId: string, taskId: string, seen: TaskState, d: TaskChange, note?: string): Promise<"OK" | TaskRefusal> {
   return inTransaction(pool, async (c) => {
     if (!(await holdOpen(c, incidentId))) return "CLOSED";
+    const assigned = async (userId: string) => !!(await c.query("SELECT 1 FROM raise112.incident_assignment WHERE incident_id = $1 AND user_id = $2 AND role_key = 'investigating_officer'", [incidentId, userId])).rowCount;
+    if (role === "investigating_officer" && !(await assigned(who.userId))) return "TASK_UNKNOWN"; // taken off the incident while this waited
     const t = (await c.query("SELECT * FROM raise112.investigation_task WHERE task_id = $1 AND incident_id = $2", [taskId, incidentId])).rows[0];
     if (!t) return "TASK_UNKNOWN";
     let owner: string | null = t.owner_id;
@@ -89,7 +91,7 @@ export async function changeTask(pool: Pool, who: Caller, role: string, incident
       if (accept) {
         owner = accept.ownerId ?? who.userId;
         // the officer accepting it, or an investigating officer on this incident: nobody else could open the task
-        if (owner !== who.userId && !(await c.query("SELECT 1 FROM raise112.incident_assignment WHERE incident_id = $1 AND user_id = $2 AND role_key = 'investigating_officer'", [incidentId, owner])).rowCount) return "OWNER_UNKNOWN";
+        if (owner !== who.userId && !(await assigned(owner))) return "OWNER_UNKNOWN";
         if (accept.dueAt && !(Date.parse(accept.dueAt) > Date.now())) return "DUE_INVALID";
       }
       // accepted after the suggested time has passed: the hours count from now, or it would be late at once

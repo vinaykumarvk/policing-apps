@@ -175,6 +175,22 @@ describe("the pack", () => {
     await call(`incidents/${id}/pack`, {}, "supervisor");
     await make();
     expect((await look(id)).pack.stale).toBe(false);
+    await pool.query("UPDATE raise112.incident SET data = jsonb_set(data, '{place,text}', '\"Other gate\"') WHERE incident_id = $1", [id]);
+    expect((await look(id)).pack.stale).toBe(true);
+  });
+  it("after a short fault it is tried again within seconds; one that keeps failing waits longer", async () => {
+    await make();
+    const id = await incident();
+    const broken = new Proxy(cfgs, { get: () => { throw new Error("fault"); }, ownKeys: () => { throw new Error("fault"); }, has: () => { throw new Error("fault"); } });
+    const wait = async () => Number((await pool.query("SELECT extract(epoch FROM make_at - clock_timestamp()) AS s FROM raise112.investigation_pack WHERE incident_id = $1", [id])).rows[0].s);
+    await makePacks(pool, broken, null);
+    expect(await wait()).toBeLessThan(2.1);
+    await pool.query("UPDATE raise112.investigation_pack SET attempts = 3, make_at = clock_timestamp() WHERE incident_id = $1", [id]);
+    await makePacks(pool, broken, null);
+    expect(await wait()).toBeGreaterThan(60);
+    await pool.query("UPDATE raise112.investigation_pack SET make_at = clock_timestamp() WHERE incident_id = $1", [id]);
+    await make();
+    expect((await look(id)).pack).not.toBeNull();
   });
   it("also when an officer sets Red, and for an old call that turns Red; not for an old call because of new rules", async () => {
     const calm = await incident({ facts: { vehicle_type: "motorcycle" } });
@@ -288,6 +304,8 @@ describe("tasks", () => {
     expect((await leave()).body.error.code).toBe("HAS_TASKS");
     await change(await one("ANPR"), { action: "DONE" });
     expect((await leave()).status).toBe(200);
+    // taken off while their own acceptance was already on its way
+    expect(await changeTask(pool, { userId: "io-1", roles: ["investigating_officer"], scope: [AREA] } as never, "investigating_officer", id, (await one("CAMERA")).taskId, "SUGGESTED", { action: "ACCEPT" })).toBe("TASK_UNKNOWN");
   });
   it("a rejected suggestion does not come back with the next pack", async () => {
     const { id, one, change, tasks } = await ready();

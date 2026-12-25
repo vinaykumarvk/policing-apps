@@ -188,7 +188,9 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
   const active = shown === true || (shown === "ASK" && opened);
   const turn = useRef(0);
   const read = useRef(""); // how far what is shown goes; empty after a failure, so that it is asked for again
-  const waits = useRef(false);
+  const known = useRef<string | null | undefined>(undefined); // the pack last seen; undefined before the first answer
+  const order = useRef<string[]>([]); // a task stays where the officer saw it, also when it is decided; new ones come last
+  const [again, setAgain] = useState(false);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => void (here.current = false); }, []);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -199,8 +201,11 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
     try {
       const f = await fetchInvestigation(id);
       if (mine !== turn.current || !here.current) return;
-      if (waits.current !== f.making) setReady(waits.current);
-      waits.current = f.making;
+      const packId = f.pack?.packId ?? null;
+      if (known.current !== undefined && known.current !== packId) setReady(true);
+      known.current = packId;
+      order.current.push(...f.tasks.map((x) => x.taskId).filter((x) => !order.current.includes(x)));
+      f.tasks.sort((x, y) => order.current.indexOf(x.taskId) - order.current.indexOf(y.taskId));
       read.current = f.asOf;
       setFound(f);
       setError(null);
@@ -221,6 +226,7 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
     const pressed = document.activeElement as HTMLElement | null;
     setBusy(true);
     setLast(null);
+    setReady(false);
     let ok = true;
     let told: Outcome | null = done ? { at, ok, text: done } : null;
     try {
@@ -238,10 +244,18 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
     if (changes) onChanged();
     // a button that was disabled meanwhile has lost the focus; one that is gone hands it to the message
     setTimeout(() => {
-      const still = pressed?.isConnected && !(pressed as HTMLButtonElement).disabled;
+      const still = pressed !== document.body && pressed?.isConnected && // on an iPhone a tapped button has no focus
+         !(pressed as HTMLButtonElement).disabled;
       follow(still ? pressed : document.getElementById(`told-${at}`), pressed);
     }, 0);
     return ok;
+  };
+  const retry = async () => {
+    heading.current?.focus({ preventScroll: true });
+    setAgain(true); // each look is recorded: one at a time
+    setError(null);
+    await load();
+    if (here.current) setAgain(false);
   };
   const upload = async (e: FormEvent) => {
     e.preventDefault();
@@ -267,8 +281,8 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
     <section className="r-card r-detail" aria-labelledby="investigation" aria-busy={busy}>
       <h2 id="investigation" ref={heading} tabIndex={-1}>{t("investigation.title")}</h2>
       {shown === "ASK" && !opened && <><p>{t("investigation.recorded")}</p><button type="button" className="r-btn r-go" disabled={!online} onClick={() => { heading.current?.focus({ preventScroll: true }); setOpened(true); }}>{t("investigation.open")}</button></>}
-      {error && <><p className="r-warning" role="alert">{t(error)}</p><button type="button" className="r-btn r-go" disabled={off} onClick={() => { heading.current?.focus({ preventScroll: true }); void load(); }}>{t("app.retry")}</button></>}
-      {active && !found && !error && <p role="status">{t(online ? "app.loading" : "error.network")}</p>}
+      {error && <><p className="r-warning" role="alert">{t(error)}</p><button type="button" className="r-btn r-go" disabled={off} onClick={() => void retry()}>{t("app.retry")}</button></>}
+      {active && (!found || again) && !error && <p role="status">{t(online ? "app.loading" : "error.network")}</p>}
       {found?.closed && (
         <div className="r-form">
           <p><strong>{t("close.closed", { time: when(found.closed.at), role: t(`role.${found.closed.role}`) })}</strong></p>
@@ -279,7 +293,7 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
       {found && (
         <>
           <h3>{t("pack.title")}</h3>
-          <p role="status">{found.making ? t("pack.making") : ready ? t("pack.ready") : ""}</p>
+          <p role="status">{found.making ? t("pack.making") : ready && !found.pack?.stale ? t("pack.ready") : ""}</p>
           {!found.pack && !found.making && <p>{t("pack.none")}</p>}
           {found.pack && <p className="r-muted">{t(found.pack.auto ? "pack.auto" : "pack.asked", { time: when(found.pack.madeAt) })}</p>}
           {found.pack?.stale && open && !found.making && <p className="r-warning">{t("pack.stale")}</p>}

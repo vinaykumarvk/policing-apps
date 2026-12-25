@@ -46,7 +46,7 @@ export interface PackContent {
   missing: Missing[];
 }
 
-export const packAbout = (s: Subject): string => createHash("sha256").update(JSON.stringify([categoryOf(s), [...standing(s.known)].sort(), pointOf(s), s.place?.accuracyM ?? null])).digest("hex").slice(0, 16);
+export const packAbout = (s: Subject): string => createHash("sha256").update(JSON.stringify([categoryOf(s), [...standing(s.known)].sort(), pointOf(s), s.place?.accuracyM ?? null, s.place?.text ?? null])).digest("hex").slice(0, 16);
 
 export async function readSubject(db: Pool | PoolClient, id: string): Promise<Subject | null> {
   const i = (await db.query("SELECT source_ref, received_at, data->'place' AS place FROM raise112.incident WHERE incident_id = $1", [id])).rows[0];
@@ -136,6 +136,8 @@ export async function makePacks(pool: Pool, cfgs: SourceConfigs, roads: RoadMap 
         await writeAudit(c, { actorId: x.asked_by ?? "system", roles: [], action: "PACK_MADE", entityType: "incident", entityId: x.incident_id, outcome: "ALLOWED", detail: { pack: x.pack_id, missing: content.missing.map((m) => `${m.part}:${m.why}`), tasks } });
       });
     } catch (e) {
+      // a short fault is over soon, and the pack is due within 30 s; the lease is for a server that stopped
+      await pool.query("UPDATE raise112.investigation_pack SET make_at = clock_timestamp() + interval '2 seconds' WHERE pack_id = $1 AND made_at IS NULL AND attempts <= 3", [x.pack_id]).catch(() => undefined);
       logWarn("investigation pack not made, will try again", { code: (e as { code?: string }).code ?? (e as Error).name }); // never the message: it can repeat the data
     }
   }));
