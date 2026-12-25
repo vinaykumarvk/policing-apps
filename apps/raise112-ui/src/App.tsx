@@ -54,8 +54,8 @@ interface Incidents {
   /** the last such change, for the banner and the screen reader */
   urgent: Incident[];
   load: () => Promise<void>;
-  /** the Refresh button: the officer has looked at the list, so its "new" marks go */
-  refresh: () => void;
+  /** the Refresh button: the officer has looked at the list, so its "new" marks go; not those of incidents the filter hides */
+  refresh: (hidden: string[]) => void;
   seen: (id: string) => void;
   /** the officer has this incident open with this colour, so it is no news */
   known: (i: Incident) => void;
@@ -102,7 +102,7 @@ function useIncidents(on: boolean, everyMs: number, live: Live): Incidents {
   });
   const seen = useCallback((id: string) => setFresh((f) => (f.has(id) ? new Set([...f].filter((x) => x !== id)) : f)), []);
   const known = useCallback((i: Incident) => void before.current?.set(i.incidentId, rankOf(i)), []);
-  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: () => { setFresh(new Set()); void load(); }, seen, known };
+  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: (hidden) => { setFresh((f) => new Set(hidden.filter((id) => f.has(id)))); void load(); }, seen, known };
 }
 
 function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
@@ -116,6 +116,8 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
 }
 
 const STILL_MS = 600;
+/** from here on the server names no units: the place is too rough (TOO_ROUGH_M there) */
+const ROUGH_M = 3000;
 function IncidentList({ online, list, show, onShow }: { online: boolean; list: Incidents; show: Show; onShow: (s: Show) => void }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
@@ -135,7 +137,7 @@ function IncidentList({ online, list, show, onShow }: { online: boolean; list: I
     <>
       <div className="r-bar">
         <h1>{t("incidents.title")}</h1>
-        <button type="button" className="r-btn" onClick={refresh} disabled={busy || !online}>{t("incidents.refresh")}</button>
+        <button type="button" className="r-btn" onClick={() => refresh(rows?.filter((i) => !shown!.includes(i)).map((i) => i.incidentId) ?? [])} disabled={busy || !online}>{t("incidents.refresh")}</button>
       </div>
       {at && <p className="r-muted">{t("incidents.updated", { time: when(at) })}. {t("incidents.order")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
@@ -309,7 +311,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       call: <IncidentDetail incident={v} busy={busy || !online} onChange={change} under={screen} />,
       team: v.team && <Team id={id} incident={v} online={online} onChanged={again} />,
       leads: v.can?.leads && <SuspectLeads {...p} now={now(v.about?.leads)} />,
-      patrol: v.can?.routes && <PatrolUnits {...p} now={now(v.about?.patrol)} mayDecide={!!v.can.dispatch} auto={screen === "dispatcher" && v.data.place?.latitude !== undefined} decisions={v.decisions ?? []} onChanged={again} />,
+      patrol: v.can?.routes && <PatrolUnits {...p} now={now(v.about?.patrol)} mayDecide={!!v.can.dispatch} auto={screen === "dispatcher" && v.data.place?.latitude !== undefined && (v.data.place.accuracyM ?? 0) < ROUGH_M} decisions={v.decisions ?? []} onChanged={again} />,
       routes: v.can?.routes && <LikelyRoutes {...p} now={now(v.about?.routes)} />,
       vehicles: v.can?.vehicles && <VehicleSearch {...p} incident={v} onChanged={again} say={say} />,
       cameras: v.can?.cameras && <CameraLeads {...p} now={now(v.about?.cameras)} />,

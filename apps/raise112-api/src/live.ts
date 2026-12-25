@@ -125,6 +125,7 @@ export class LiveUpdates {
     const waiting = [...groups.values()];
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       for (let g = waiting.pop(); g; g = waiting.pop()) {
+        if (!g.some((s) => this.streams.has(s))) continue; // they have ended meanwhile
         const now = new Set((await visibleIncidents(this.pool, g[0].caller, { incidentIds: ids, limit: ids.length, withoutData: true })).map((i) => i.incidentId));
         for (const s of g) {
           // also one that has just left this officer's work: it must go from their screen

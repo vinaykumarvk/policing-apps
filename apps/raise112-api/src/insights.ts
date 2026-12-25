@@ -31,6 +31,8 @@ export interface Insights {
   silent: string[];
   /** sources that could not be used, because the place or the kind of crime is not known well enough */
   unweighed: string[];
+  /** so many free units are chosen for other incidents that it is not known whether another one is near */
+  unitsUnsure?: boolean;
   asking: boolean;
 }
 
@@ -43,7 +45,8 @@ export function insights(via: readonly RaiseRole[], s: Subject, score: ScoreView
   const top = (b: ByMethod | undefined, keys: readonly string[]) => Math.max(0, ...keys.map((k) => b?.[k] ?? 0));
   const accuracy = s.place?.accuracyM ?? Infinity;
   /** no exact distance from a place that is not exact */
-  const about: Record<string, number> = accuracy > EXACT_M && Number.isFinite(accuracy) ? { accuracyM: Math.round(accuracy) } : {};
+  const about: Record<string, number | boolean> = accuracy <= EXACT_M ? {} : Number.isFinite(accuracy) ? { accuracyM: Math.round(accuracy) } : { inexact: true };
+  let unitsUnsure = false;
   const unweighed = new Set<string>(h.unweighed);
   const found: (Omit<Card, "urgent"> & { weight: number })[] = [];
 
@@ -60,9 +63,9 @@ export function insights(via: readonly RaiseRole[], s: Subject, score: ScoreView
   else if (h.units && may(ROUTE_ROLES) && (!main || main.movedOn)) {
     const { free } = h.units;
     const left = free?.find((u) => !taken.has(u.id)); // chosen for another incident: their own system may still say free
-    const unsure = !left && free?.length === FREE_LISTED; // there may be more
+    unitsUnsure = !left && free?.length === FREE_LISTED && free[FREE_LISTED - 1].m <= NEAR_M; // there may be more, not listed
     const m = free ? (left?.m ?? null) : h.units.nearestM;
-    if (unsure) unweighed.add("units");
+    if (unitsUnsure) { /* neither can be said */ }
     else if (m !== null && m <= NEAR_M) found.push({ kind: "UNIT", weight: 45, values: { distanceM: m, ...about }, source: "units", at: told("units"), open: "patrol" });
     else if (!h.units.stale) found.push({ kind: "NO_UNIT", weight: URGENT, values: { km: NEAR_M / 1000, ...about }, source: "units", at: told("units"), open: "patrol" });
   }
@@ -91,6 +94,6 @@ export function insights(via: readonly RaiseRole[], s: Subject, score: ScoreView
 
   return {
     cards: found.sort((a, b) => b.weight - a.weight).slice(0, MOST_CARDS).map(({ weight, ...c }) => ({ ...c, urgent: weight >= URGENT })),
-    silent: h.silent, unweighed: [...unweighed], asking: score?.asking ?? true,
+    silent: h.silent, unweighed: [...unweighed], ...(unitsUnsure ? { unitsUnsure } : {}), asking: score?.asking ?? true,
   };
 }

@@ -114,7 +114,7 @@ export interface Card {
   at: string;
   open: PanelName;
 }
-export interface Insights { cards: Card[]; silent: string[]; unweighed?: string[]; asking: boolean }
+export interface Insights { cards: Card[]; silent: string[]; unweighed?: string[]; unitsUnsure?: boolean; asking: boolean }
 /** from the scene */
 export type FromScene = { distanceM: number; direction: string } | null;
 export interface Watch {

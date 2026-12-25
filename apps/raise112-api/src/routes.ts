@@ -342,6 +342,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const w = await toChange(request, reply, "PATROL_DECIDED", DISPATCH_ROLES);
       if (!w) return reply;
       const { adviceId, slot, action, unitId } = request.body;
+      if (unitId && CONTROL.test(unitId)) return reply.code(400).send({ error: { code: "VALUE_INVALID", message: "Use ordinary text" } });
       const reason = request.body.reason?.trim() || undefined;
       if (reason && CONTROL.test(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Use ordinary text" } });
       const r = await decide(d.pool, w.c, w.i.incidentId, adviceId, patrolAbout(await readSubject(w.i)), { slot, action, unitId, reason });

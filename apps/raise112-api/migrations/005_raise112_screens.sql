@@ -23,3 +23,6 @@ END $$;
 CREATE TRIGGER incident_new AFTER INSERT ON raise112.incident FOR EACH ROW EXECUTE FUNCTION raise112.incident_changed_fn();
 CREATE TRIGGER incident_changed AFTER UPDATE ON raise112.incident FOR EACH ROW
   WHEN (OLD.changed_at IS DISTINCT FROM NEW.changed_at OR OLD.area_path IS DISTINCT FROM NEW.area_path) EXECUTE FUNCTION raise112.incident_changed_fn();
+
+-- Whether a unit was chosen for another incident later is asked for every incident in a list.
+CREATE INDEX patrol_decision_chosen_idx ON raise112.patrol_decision (chosen_unit, at) WHERE chosen_unit IS NOT NULL;

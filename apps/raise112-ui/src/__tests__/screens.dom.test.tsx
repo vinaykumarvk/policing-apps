@@ -132,6 +132,13 @@ describe("each role has its own screen", () => {
     view = { ...view, changedAt: `${T}2`, data: known };
     await press("Refresh");
     expect(count("/patrol")).toBe(1);
+    // known only to within 3 km the server names no unit: the one question is kept for the exact place
+    calls = [];
+    await open({ via: ["dispatcher"], can: can({ dispatch: true }), data: { ...known, place: { ...known.place!, accuracyM: 3000 } } });
+    expect(count("/patrol")).toBe(0);
+    view = { ...view, changedAt: `${T}3`, data: known };
+    await press("Refresh");
+    expect(count("/patrol")).toBe(1);
   });
   it("a unit that went to another incident is no longer shown as coming, nor an older choice", async () => {
     const d = (unitId: string, x: object = {}) => ({ adviceId: unitId, slot: "MAIN" as const, action: "ACCEPT" as const, at: T, unitId, callSign: `DEMO ${unitId}`, suggested: `DEMO ${unitId}`, ...x });
@@ -188,6 +195,9 @@ describe("insight cards", () => {
     await open({ insights: { cards: [card("UNIT", { distanceM: 1200, accuracyM: 400 })], silent: [], unweighed: ["cameras"], asking: false } });
     expect(box.querySelector("#panel-cards")!.textContent).toContain("only to within 400 m");
     expect(box.querySelector("#panel-cards")!.textContent).toMatch(/Not used, because .*: cameras/i);
+    await open({ insights: { cards: [card("UNIT", { distanceM: 1200, inexact: true })], silent: [], unitsUnsure: true, asking: false } });
+    expect(box.querySelector("#panel-cards")!.textContent).toContain(en["card.inexact"]);
+    expect(box.querySelector("#panel-cards")!.textContent).toContain(en["card.units_unsure"]);
     await open({ insights: { cards: [], silent: [], asking: true } });
     expect(box.querySelector("#panel-cards")!.textContent).not.toContain(en["card.none"]);
     await open({ insights: { cards: [], silent: [], asking: false } });
@@ -234,10 +244,25 @@ describe("officers on an incident", () => {
     await press("Remove: Name 1");
     const field = box.querySelector<HTMLTextAreaElement>("#note")!;
     field.focus();
-    go();
+    await act(async () => { go(); await Promise.resolve(); });
     await settle(20);
     expect(document.activeElement).toBe(field);
     expect(text()).toContain(en["error.maybe_saved"]);
+  });
+  it("when somebody else assigns the last officer first, others can still be asked for; a list that did not load saved nothing", async () => {
+    await open({});
+    replies = { officers: [504, {}] };
+    await press(en["team.choose"]);
+    expect(text()).toContain(en["error.server"]);
+    expect(text()).not.toContain(en["error.maybe_saved"]);
+    replies = { officers: [200, { officers: [officer("2")] }], assignments: [409, { error: { code: "ASSIGNED" } }] };
+    await press(en["team.choose"]);
+    await pick("first_responder 2");
+    view = { ...view, team: [{ userId: "2", username: "Name 2", role: "first_responder", at: T }] };
+    await press(en["team.add"]);
+    expect(box.querySelector("#officer")).toBeNull();
+    await press(en["team.choose"]);
+    expect(text()).toContain(en["team.nobody"]);
   });
   it("the timeline tells it", async () => {
     await open({ data: { ...incident().data, timeline: [{ at: T, kind: "ASSIGN", role: "dispatcher", body: { action: "ADD", role: "first_responder", officer: "Name 2" } }] } });
@@ -265,8 +290,12 @@ it("the list: counts of each colour, and the urgent ones without a unit; a call 
   mark = "m3";
   await settle(3400);
   expect(places()).toBe("a");
+  await press("Refresh"); // the officer has not seen what the filter hides
+  expect(box.querySelector(".r-news")!.textContent).toContain("Place d");
   await act(async () => box.querySelector<HTMLElement>(".r-news a")!.click());
   expect(places()).toBe("abcd");
+  await press("Refresh");
+  expect(box.querySelector(".r-news")).toBeNull();
   list = [...list, ...Array.from({ length: 46 }, (_, i) => ({ ...row(`z${i}`, "GREEN", null), data: { category: "robbery", place: { text: "Place z" } } }))];
   await open(null);
   expect(text()).toContain("only the 50 incidents");

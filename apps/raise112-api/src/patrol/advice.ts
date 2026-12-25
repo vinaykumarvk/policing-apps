@@ -149,11 +149,12 @@ export async function advise(cfgs: SourceConfigs, map: RoadMap | null, s: Subjec
   };
 }
 
-/** What stands on every incident: the newest choice for each place. Rejecting a later suggestion does not undo it. */
-const STANDING = `SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, d.at FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
-  WHERE d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour' ORDER BY a.incident_id, d.slot, d.at DESC`;
 /** The unit of this decision (alias d, advice a) was chosen for another incident later, so it is no longer coming here. */
 const MOVED_ON = `EXISTS (SELECT 1 FROM raise112.patrol_decision e JOIN raise112.patrol_advice b USING (advice_id) WHERE e.chosen_unit = d.chosen_unit AND e.at > d.at AND b.incident_id <> a.incident_id)`;
+/** What stands on every incident: the newest choice for each place, while its unit is still coming. Rejecting a later suggestion does not undo it. */
+const STANDING = `SELECT incident_id, slot, chosen_unit, at FROM (SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, d.at, ${MOVED_ON} AS moved_on
+  FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
+  WHERE d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour' ORDER BY a.incident_id, d.slot, d.at DESC) n WHERE NOT moved_on`;
 /** Units chosen for other incidents within the hour, and the time of this look by the database's clock. */
 export async function takenElsewhere(db: Pool, incidentId: string): Promise<{ taken: Set<string>; at: string }> {
   const at = (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at; // first: what is decided from here on, the advice does not know

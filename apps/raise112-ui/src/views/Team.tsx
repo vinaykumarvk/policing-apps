@@ -1,7 +1,7 @@
 // Which officers are on this incident. Responders and investigating officers see nothing until somebody puts them on it.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { fetchOfficers, setAssigned, type IncidentView, type Officer } from "../api";
+import { errorKey, fetchOfficers, setAssigned, type IncidentView, type Officer } from "../api";
 import { follow, maybe } from "../Field";
 import { when } from "../i18n";
 
@@ -25,7 +25,7 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
   useEffect(() => {
     if (officers) follow(list.current, pressed.current);
   }, [officers]);
-  const run = async (f: () => Promise<string>) => {
+  const run = async (f: () => Promise<string>, problemOf = maybe) => {
     pressed.current = document.activeElement;
     let to = result;
     setBusy(true);
@@ -34,7 +34,7 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
     try {
       setDone(await f());
     } catch (e) {
-      setError(maybe(e));
+      setError(problemOf(e));
       to = problem;
     } finally {
       setBusy(false);
@@ -75,7 +75,7 @@ export function Team({ id, incident, online, onChanged }: { id: string; incident
       </ul>
       <p ref={result} tabIndex={-1} role="status" className="r-result">{done}</p>
       {error && <p ref={problem} tabIndex={-1} className="r-warning" role="alert">{t(error)}</p>}
-      {roles.length > 0 && !officers && <button type="button" className="r-btn r-go" disabled={busy || !online} onClick={() => void run(choose)}>{t("team.choose")}</button>}
+      {roles.length > 0 && !free.length && <button type="button" className="r-btn r-go" disabled={busy || !online} onClick={() => void run(choose, errorKey)}>{t("team.choose")}</button>}
       {free.length > 0 && (
         <form className="r-form" onSubmit={(e: FormEvent) => { e.preventDefault(); if (pick) void change(pick, pick.username, true); }}>
           <label htmlFor="officer">{t("team.officer")}</label>

@@ -7,7 +7,7 @@ const km = (m: unknown) => (Number(m) / 1000).toFixed(1);
 
 export function useCardWords(): (c: Card) => { title: string; why: string[] } {
   const { t } = useTranslation();
-  const about = (v: Card["values"]) => (v.accuracyM ? [t("card.about", { metres: v.accuracyM })] : []);
+  const about = (v: Card["values"]) => (v.accuracyM ? [t("card.about", { metres: v.accuracyM })] : v.inexact ? [t("card.inexact")] : []);
   const words = ({ kind, values: v }: Pick<Card, "kind" | "values">): { title: string; why: string[] } => {
     const more = (yes: unknown, key: string, x = v) => (yes ? [t(key, x)] : []);
     switch (kind) {
@@ -46,6 +46,7 @@ export function Cards({ found, onOpen }: { found: Insights; onOpen: (panel: Pane
         })}
       </ol>
       {!!found.unweighed?.length && <p className="r-warning">{t("card.unweighed", { names: found.unweighed.map((s) => t(`source.${s}`)).join(", ") })}</p>}
+      {found.unitsUnsure && <p className="r-warning">{t("card.units_unsure")}</p>}
       {found.silent.length > 0 && <p className="r-warning">{t("card.silent", { names: found.silent.map((s) => t(`source.${s}`)).join(", ") })}</p>}
     </section>
   );

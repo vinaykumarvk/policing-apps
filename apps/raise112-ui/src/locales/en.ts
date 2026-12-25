@@ -606,6 +606,9 @@ export default {
   "card.unweighed": "Not used, because the place or the kind of crime is not known well enough: {{names}}.",
   "list.no_colour": "Without a colour yet: {{n}}",
   "list.only": "These counts cover only the {{n}} incidents listed here. There may be more.",
+  "patrol.gone": "{{unit}} was chosen for another incident since. Ask for units again.",
   "patrol.moved_on": "Chosen for another incident since",
   "timeline.PATROL_MOVED": "{{slot}}: {{unit}} is no longer coming. It was chosen for another incident.",
+  "card.inexact": "It is not known how exact the place is, so distances are approximate.",
+  "card.units_unsure": "The nearest free units are chosen for other incidents. Use the patrol units panel to look for another.",
 } as const;

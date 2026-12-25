@@ -12,7 +12,7 @@ import { buildRaiseApp } from "../app";
 import { saveIncident } from "../incidents";
 import { insights, type Card } from "../insights";
 import { tokenEnd } from "../live";
-import { decide as reallyDecide } from "../patrol/advice";
+import { decide as reallyDecide, takenElsewhere } from "../patrol/advice";
 import { questions, type Answers, type Subject } from "../risk/findings";
 import { askPending, type ScoreView } from "../risk/store";
 import type { WatchView } from "../vehicle/watch";
@@ -85,6 +85,8 @@ describe("insight cards", () => {
     expect(card(at(400), "UNIT")!.values).toEqual({ distanceM: 1200, accuracyM: 400 });
     for (const k of ["OFFENDERS", "SIMILAR", "CAMERAS"] as const) expect([k, card(at(400), k)!.values.accuracyM, card(at(40), k)!.values.accuracyM]).toEqual([k, 400, undefined]);
     expect(cards(["supervisor"], { a: answers(subject(), {}, 11 * 60_000) })!.silent).toEqual(["units"]);
+    const seen = cards(["dispatcher"], { s: { ...subject(), place: { text: "x", ...SCENE } } as Subject, watches: [watch(JUST)] });
+    expect(card(seen, "SEEN")!.values.inexact).toBe(true); // nobody said how exact the place is
     const noPlace = { ...subject(), place: undefined } as Subject;
     expect(cards(["supervisor"], { s: noPlace, a: {} })!.unweighed).toContain("units");
   });
@@ -95,7 +97,9 @@ describe("insight cards", () => {
     expect(kinds(got(["A", "B"]))).toContain("NO_UNIT");
     const many = Array.from({ length: 20 }, (_, i) => ({ id: `M${i}`, m: 100 + i }));
     const unsure = got(many.map((x) => x.id), many); // there may be more than were listed
-    expect([kinds(unsure).some((k) => k === "UNIT" || k === "NO_UNIT"), unsure.unweighed]).toEqual([false, ["units"]]);
+    expect([kinds(unsure).some((k) => k === "UNIT" || k === "NO_UNIT"), unsure.unitsUnsure, unsure.unweighed]).toEqual([false, true, []]);
+    const far = [...many.slice(1), { id: "FAR", m: 6700 }]; // everything within 3 km was listed, and all of it is taken
+    expect(kinds(got(far.map((x) => x.id), far))).toContain("NO_UNIT");
   });
   it("an answer about another place or vehicle counts no more", () => {
     const old = answers(subject());
@@ -285,10 +289,15 @@ describe("what the role screens are made of", () => {
     expect(v.decisions.map((d: { unitId: string; movedOn: boolean }) => [d.unitId, d.movedOn])).toEqual([["UX2", false], ["UX1", true]]);
     expect(v.data.timeline[0]).toMatchObject({ kind: "PATROL", body: { slot: "MAIN", action: "MOVED", unit: "Demo X1" } });
     expect(JSON.stringify(v)).not.toContain(b);
+    const odd = await call("POST", `incidents/${b}/patrol/decisions`, { adviceId: await make(b, 1, about.patrol), slot: "MAIN", action: "CHANGE", unitId: "a\u0000b" }, "dispatcher");
+    expect([odd.status, odd.body.error.code]).toEqual([400, "VALUE_INVALID"]);
     // told once, and back again
     expect(await reallyDecide(pool, who, b, await make(b, 2, about.patrol), about.patrol, { slot: "BACKUP", action: "ACCEPT" })).toBe("NOTHING_TO_ACCEPT");
     await decide(b, "BACKUP", "UX2");
     expect(await meet()).toBeUndefined();
+    await decide(b, "BACKUP", "UX3"); // the other incident lets it go again, so it is free for a third
+    const third = await takenElsewhere(pool, await incident());
+    expect([third.taken.has("UX1"), third.taken.has("UX2"), third.taken.has("UX3")]).toEqual([true, false, true]);
     const moves = async (id: string) => (await view(id, "dispatcher")).body.data.timeline.filter((x: { body: { action?: string } }) => x.body.action === "MOVED").length;
     expect([await moves(a), await moves(b)]).toEqual([1, 0]);
   });
@@ -425,6 +434,21 @@ describe("live updates", () => {
     spy.mockRestore();
     expect(all.filter((_, i) => i % 2).flatMap((s) => s.told())).toEqual([]);
     all.forEach((s) => s.stop());
+  });
+  it("a question that comes too late is not asked for streams that have ended", async () => {
+    const id = await incident();
+    await quiet();
+    const all = [];
+    for (let n = 0; n < 30; n++) all.push(await listen("first_responder", { sub: `late-${n}` }));
+    const real = pool.query.bind(pool) as (...a: unknown[]) => unknown;
+    let asked = 0;
+    const spy = vi.spyOn(pool, "query").mockImplementation(((...a: unknown[]) => (String(a[0]).includes("CROSS JOIN LATERAL") ? (asked++, new Promise((r) => setTimeout(r, 300)).then(() => real(...a))) : real(...a))) as never);
+    await pool.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [id]);
+    await new Promise((r) => setTimeout(r, 500));
+    all.forEach((s) => s.stop());
+    await new Promise((r) => setTimeout(r, 1500));
+    spy.mockRestore();
+    expect(asked).toBeLessThan(15);
   });
   it("open streams do not keep the server from stopping", async () => {
     const own = await buildRaiseApp({ pool, logger: false, live: true });
