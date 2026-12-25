@@ -82,7 +82,8 @@ export async function rescore(c: PoolClient, incidentId: string, cause: Cause): 
     `UPDATE raise112.incident SET risk_rank = $2, risk_rule_version = $3${different || ask ? ", changed_at = clock_timestamp()" : ""}${ask ? ", ask_at = clock_timestamp(), ask_attempts = 0, asking = true" : ""} WHERE incident_id = $1`,
     [incidentId, rankOf(colour.band), version],
   );
-  if (colour.band === "RED" && Date.now() - s.receivedAt < DAY_MS) await askForPack(c, incidentId, null);
+  // a call of any age that turns Red gets its pack; only new rules are no reason to make them for old calls
+  if (colour.band === "RED" && (cause !== "RULES" || Date.now() - s.receivedAt < DAY_MS)) await askForPack(c, incidentId, null);
 }
 
 const QUICK_ASKS = 4;

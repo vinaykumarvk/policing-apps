@@ -5,6 +5,7 @@ import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
 import { addUpdate } from "../understanding/store";
+import { holdOpen } from "./ask";
 import type { PackContent } from "./pack";
 
 export const TASK_KINDS = ["CAMERA", "VEHICLE", "ANPR", "RELEASED", "DESCRIPTION", "NEIGHBOURS"] as const;
@@ -35,7 +36,7 @@ export function tasksFrom(p: PackContent): Suggestion[] {
     ...(has("vehicle_number") ? [{ kind: "ANPR", subject: "number", detail: {} } as Suggestion] : []),
     ...(p.leads && p.leads.released > 0 ? [{ kind: "RELEASED", subject: "released", detail: { n: p.leads.released } } as Suggestion] : []), // how many, never who
     ...(has("offender_description") ? [] : [{ kind: "DESCRIPTION", subject: "offender", detail: {} } as Suggestion]),
-    ...(p.similar?.items.length ? [{ kind: "NEIGHBOURS", subject: "similar", detail: { n: p.similar.items.length } } as Suggestion] : []),
+    ...(p.similar?.items.length ? [{ kind: "NEIGHBOURS", subject: "similar", detail: { n: p.similar.itemsTotal ?? p.similar.items.length } } as Suggestion] : []),
   ];
 }
 
@@ -69,14 +70,14 @@ export async function readTasks(pool: Pool, incidentId: string): Promise<TaskVie
 export type TaskChange =
   | { action: "ACCEPT"; ownerId?: string; priority?: Priority; dueAt?: string }
   | { action: "REJECT" | "DONE" | "REOPEN" | "NOTE" };
-export type TaskRefusal = "TASK_UNKNOWN" | "TASK_CHANGED" | "OWNER_UNKNOWN" | "DUE_INVALID" | "NOTE_NEEDED";
+export type TaskRefusal = "CLOSED" | "TASK_UNKNOWN" | "TASK_CHANGED" | "OWNER_UNKNOWN" | "DUE_INVALID" | "NOTE_NEEDED";
 const FROM: Record<Exclude<TaskChange["action"], "NOTE">, TaskState[]> = { ACCEPT: ["SUGGESTED", "REJECTED"], REJECT: ["SUGGESTED", "ACCEPTED"], DONE: ["ACCEPTED"], REOPEN: ["DONE"] };
 const TO = { ACCEPT: "ACCEPTED", REJECT: "REJECTED", DONE: "DONE", REOPEN: "ACCEPTED" } as const;
 
 /** `seen` is the state on the officer's screen, so that two officers do not decide over each other. The caller must have checked their right to the incident. */
 export async function changeTask(pool: Pool, who: Caller, role: string, incidentId: string, taskId: string, seen: TaskState, d: TaskChange, note?: string): Promise<"OK" | TaskRefusal> {
   return inTransaction(pool, async (c) => {
-    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
+    if (!(await holdOpen(c, incidentId))) return "CLOSED";
     const t = (await c.query("SELECT * FROM raise112.investigation_task WHERE task_id = $1 AND incident_id = $2", [taskId, incidentId])).rows[0];
     if (!t) return "TASK_UNKNOWN";
     let owner: string | null = t.owner_id;
@@ -91,7 +92,8 @@ export async function changeTask(pool: Pool, who: Caller, role: string, incident
         if (owner !== who.userId && !(await c.query("SELECT 1 FROM raise112.incident_assignment WHERE incident_id = $1 AND user_id = $2 AND role_key = 'investigating_officer'", [incidentId, owner])).rowCount) return "OWNER_UNKNOWN";
         if (accept.dueAt && !(Date.parse(accept.dueAt) > Date.now())) return "DUE_INVALID";
       }
-      await c.query("UPDATE raise112.investigation_task SET state = $2, owner_id = $3, priority = COALESCE($4, priority), due_at = COALESCE($5::timestamptz, due_at), decided_at = clock_timestamp() WHERE task_id = $1", [taskId, TO[d.action], owner, accept?.priority ?? null, accept?.dueAt ?? null]);
+      // accepted after the suggested time has passed: the hours count from now, or it would be late at once
+      await c.query("UPDATE raise112.investigation_task SET state = $2, owner_id = $3, priority = COALESCE($4, priority), due_at = COALESCE($5::timestamptz, CASE WHEN $6 AND due_at < clock_timestamp() THEN clock_timestamp() + $7 * interval '1 hour' ELSE due_at END), decided_at = clock_timestamp() WHERE task_id = $1", [taskId, TO[d.action], owner, accept?.priority ?? null, accept?.dueAt ?? null, !!accept, TASK_RULES[t.kind as TaskKind].hours]);
     }
     await addUpdate(c, incidentId, "TASK", { taskId, kind: t.kind, action: d.action, ...(note ? { note } : {}) }, { userId: who.userId, role });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: `TASK_${d.action}`, entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { task: taskId, kind: t.kind, before: t.state, ...(d.action === "ACCEPT" ? { owner } : {}) } });

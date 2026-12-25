@@ -229,7 +229,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const w = await toChange(request, reply, on ? "OFFICER_ASSIGNED" : "OFFICER_REMOVED", ASSIGN_ROLES[role]);
       if (!w) return reply;
       const r = await assign(d.pool, w.c, w.i.via.find((x) => ASSIGN_ROLES[role].includes(x))!, w.i, userId, role, on);
-      return r === "OK" ? { ok: true } : reply.code(409).send({ error: { code: r, message: r === "OFFICER_UNKNOWN" ? "This officer cannot be assigned here" : "Someone changed this meanwhile" } });
+      return r === "OK" ? { ok: true } : reply.code(409).send({ error: { code: r, message: r === "OFFICER_UNKNOWN" ? "This officer cannot be assigned here" : r === "HAS_TASKS" ? "This officer still has accepted tasks here" : "Someone changed this meanwhile" } });
     },
   );
 

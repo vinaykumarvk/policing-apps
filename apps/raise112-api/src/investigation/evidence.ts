@@ -6,15 +6,18 @@ import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
 import { addUpdate } from "../understanding/store";
+import { holdOpen } from "./ask";
 
 export const MOST_BYTES = 7 * 1024 * 1024;
 export const MOST_FILES = 50;
 const starts = (b: Buffer, at: number, text: string) => b.subarray(at, at + text.length).toString("latin1") === text;
+/** Pictures, sound and QuickTime films begin the same way, but are no MP4. */
+const MP4_BRANDS = /^(iso[m2-9]|mp4[12]|avc1|dash|M4V |MSNV|XAVC)$/;
 export function mediaTypeOf(b: Buffer): string | null {
   if (starts(b, 0, "\xff\xd8\xff")) return "image/jpeg";
   if (starts(b, 0, "\x89PNG\r\n\x1a\n")) return "image/png";
   if (starts(b, 0, "%PDF-")) return "application/pdf";
-  if (starts(b, 4, "ftyp") && !starts(b, 8, "hei") && !starts(b, 8, "mif") && !starts(b, 8, "avif")) return "video/mp4";
+  if (starts(b, 4, "ftyp") && MP4_BRANDS.test(b.subarray(8, 12).toString("latin1"))) return "video/mp4";
   return null;
 }
 
@@ -24,7 +27,7 @@ export async function readEvidence(pool: Pool, incidentId: string): Promise<Evid
   return r.rows.map((x) => ({ evidenceId: x.evidence_id, taskId: x.task_id, name: x.name, mediaType: x.media_type, sizeBytes: x.size_bytes, sha256: x.sha256, at: x.added_at.toISOString(), by: x.username }));
 }
 
-export type EvidenceRefusal = "FILE_INVALID" | "FILE_TOO_BIG" | "FILE_TYPE" | "FILE_KNOWN" | "TOO_MANY_FILES" | "TASK_UNKNOWN";
+export type EvidenceRefusal = "CLOSED" | "FILE_INVALID" | "FILE_TOO_BIG" | "FILE_TYPE" | "FILE_KNOWN" | "TOO_MANY_FILES" | "TASK_UNKNOWN";
 /** The caller must have checked their right to the incident. */
 export async function addEvidence(pool: Pool, who: Caller, role: string, incidentId: string, f: { name: string; base64: string; taskId?: string }): Promise<{ evidenceId: string } | EvidenceRefusal> {
   const content = Buffer.from(f.base64, "base64");
@@ -34,7 +37,7 @@ export async function addEvidence(pool: Pool, who: Caller, role: string, inciden
   if (!mediaType) return "FILE_TYPE";
   const sha256 = createHash("sha256").update(content).digest("hex");
   return inTransaction(pool, async (c) => {
-    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
+    if (!(await holdOpen(c, incidentId))) return "CLOSED";
     if (f.taskId && !(await c.query("SELECT 1 FROM raise112.investigation_task WHERE task_id = $1 AND incident_id = $2", [f.taskId, incidentId])).rowCount) return "TASK_UNKNOWN";
     if (Number((await c.query("SELECT count(*) AS n FROM raise112.investigation_evidence WHERE incident_id = $1", [incidentId])).rows[0].n) >= MOST_FILES) return "TOO_MANY_FILES";
     const r = await c.query("INSERT INTO raise112.investigation_evidence (incident_id, task_id, name, media_type, size_bytes, sha256, content, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING evidence_id", [incidentId, f.taskId ?? null, f.name, mediaType, content.length, sha256, content, who.userId]);

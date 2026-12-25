@@ -316,7 +316,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       routes: v.can?.routes && <LikelyRoutes {...p} now={now(v.about?.routes)} />,
       vehicles: v.can?.vehicles && <VehicleSearch {...p} incident={v} onChanged={again} say={say} />,
       cameras: v.can?.cameras && <CameraLeads {...p} now={now(v.about?.cameras)} />,
-      investigation: v.can?.investigate && <Investigation {...p} incident={v} active={screen !== "workspace" || tab === "investigation"} onChanged={again} />,
+      investigation: v.can?.investigate && <Investigation {...p} incident={v} active={screen === "workspace" ? tab === "investigation" : "ASK"} onChanged={again} />,
       nearby: nearbyKey(v) && <Nearby key={nearbyKey(v)} id={id} online={online} />,
     };
   };

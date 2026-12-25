@@ -374,13 +374,12 @@ export interface Task {
 }
 /** What the sources said when it was made. No names of suspects: only how many match. */
 export interface Pack {
-  asOf: string;
   summary: { category: string | null; receivedAt: string; place: NonNullable<IncidentData["place"]> | null; facts: { name: string; value: string; status: string }[]; methods: string[]; risk: { score: number; band: Band; inUse: Band; confidenceBand: string } | null };
   similar: { items: Nearby["items"]; itemsTotal: number | null } | null;
   leads: { total: number; released: number } | null;
   cameras: { listed: Camera[]; total: number; footage: { from: string; to: string } } | null;
   routes: Pick<Routes, "routes" | "confidence" | "because" | "map"> | null;
-  vehicles: Pick<Vehicles, "asked" | "total" | "vehicles"> | null;
+  vehicles: (Pick<Vehicles, "asked" | "total" | "vehicles"> & { retrievedAt: string }) | null;
   watches: Watch[];
   missing: { part: string; source: string | null; why: string }[];
 }
@@ -389,12 +388,14 @@ export type Question = (typeof QUESTIONS)[number];
 export const ANSWERS = ["YES", "PARTLY", "NO", "NOT_USED"] as const;
 export type Answer = (typeof ANSWERS)[number];
 export interface Investigation {
-  pack: { packId: string; auto: boolean; madeAt: string; content: Pack } | null;
+  pack: { packId: string; auto: boolean; madeAt: string; /** something else is known by now */ stale: boolean; content: Pack } | null;
   making: boolean;
   tasks: Task[];
   evidence: { evidenceId: string; taskId: string | null; name: string; mediaType: string; sizeBytes: number; sha256: string; at: string; by: string | null }[];
   closed: { at: string; role: string; answers: Record<Question, Answer>; note: string | null } | null;
   userId: string;
+  /** the last change of the incident that this answer knows */
+  asOf: string;
 }
 export const fetchInvestigation = (id: string) => request<Investigation>(of(id, "investigation"), {});
 export const askPack = (id: string) => request(of(id, "pack"), {});
@@ -404,16 +405,18 @@ const UPLOAD_MS = 120_000;
 export const sendEvidence = (id: string, body: { name: string; base64: string; taskId?: string }) => request(of(id, "evidence"), body, UPLOAD_MS);
 export const closeIncident = (id: string, answers: Record<Question, Answer>, note: string) => request(of(id, "close"), { answers, ...(note ? { note } : {}) });
 /** The file itself. Each opening is recorded. */
-export async function openEvidence(id: string, evidenceId: string): Promise<Blob> {
+export async function openEvidence(id: string, e: Investigation["evidence"][number]): Promise<Blob> {
   const [res, file] = await within(UPLOAD_MS, async (signal) => {
-    const r = await fetch(`${API_BASE}${of(id, `evidence/${encodeURIComponent(evidenceId)}/open`)}`, { method: "POST", credentials: "same-origin", signal, headers: { "content-type": "application/json" }, body: "{}" });
+    const r = await fetch(`${API_BASE}${of(id, `evidence/${encodeURIComponent(e.evidenceId)}/open`)}`, { method: "POST", credentials: "same-origin", signal, headers: { "content-type": "application/json" }, body: "{}" });
     return [r, await r.blob()] as const;
   }).catch(() => { throw new ApiError(0, "NETWORK_ERROR"); });
-  if (!res.ok) throw new ApiError(res.status, "INTERNAL_ERROR");
+  if (!res.ok) throw new ApiError(res.status, await file.text().then((x) => String(JSON.parse(x).error.code)).catch(() => "INTERNAL_ERROR"));
+  // a page or half a file must never be kept as evidence
+  if (file.size !== e.sizeBytes || !res.headers.get("content-type")?.startsWith(e.mediaType)) throw new ApiError(502, "INTERNAL_ERROR");
   return file;
 }
 
-const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned", MAKING: "pack.making", TASK_CHANGED: "error.assigned", TASK_UNKNOWN: "error.assigned", OWNER_UNKNOWN: "error.officer", FILE_INVALID: "error.file_broken", FILE_TOO_BIG: "error.file_big", FILE_TYPE: "error.file_type", FILE_KNOWN: "error.file_known", TOO_MANY_FILES: "error.file_many", CLOSED: "error.closed", TASKS_OPEN: "error.tasks_open" };
+const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned", MAKING: "pack.making", TASK_CHANGED: "error.assigned", TASK_UNKNOWN: "error.assigned", OWNER_UNKNOWN: "error.officer", FILE_INVALID: "error.file_broken", FILE_TOO_BIG: "error.file_big", FILE_TYPE: "error.file_type", FILE_KNOWN: "error.file_known", TOO_MANY_FILES: "error.file_many", CLOSED: "error.closed", TASKS_OPEN: "error.tasks_open", NOTE_NEEDED: "error.note", HAS_TASKS: "error.has_tasks", EVIDENCE_UNKNOWN: "error.file_gone" };
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";

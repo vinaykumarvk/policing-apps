@@ -5,6 +5,7 @@ import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
 import { addUpdate } from "../understanding/store";
+import { holdOpen } from "./ask";
 
 export const QUESTIONS = ["classification", "score", "leads", "cameras", "vehicle", "drone", "detected"] as const;
 export type Question = (typeof QUESTIONS)[number];
@@ -21,8 +22,7 @@ export async function readClosed(pool: Pool, incidentId: string): Promise<Closed
 /** The caller must have checked their right to the incident. Tasks that were accepted and not done keep it open. */
 export async function closeIncident(pool: Pool, who: Caller, role: string, incidentId: string, answers: Feedback, note?: string): Promise<"OK" | "CLOSED" | "TASKS_OPEN"> {
   return inTransaction(pool, async (c) => {
-    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
-    if ((await c.query("SELECT 1 FROM raise112.incident_feedback WHERE incident_id = $1", [incidentId])).rowCount) return "CLOSED";
+    if (!(await holdOpen(c, incidentId))) return "CLOSED";
     if ((await c.query("SELECT 1 FROM raise112.investigation_task WHERE incident_id = $1 AND state = 'ACCEPTED' LIMIT 1", [incidentId])).rowCount) return "TASKS_OPEN";
     await c.query(
       "INSERT INTO raise112.incident_feedback (incident_id, answers, note, rule_version, user_id, role_key) SELECT $1, $2, $3, risk_rule_version, $4, $5 FROM raise112.incident WHERE incident_id = $1",

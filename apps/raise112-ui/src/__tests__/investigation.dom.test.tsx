@@ -14,7 +14,6 @@ const T = "2026-12-24T10:00:01.000Z";
 const LATER = "2099-01-01T00:00:00.000Z";
 const at = { latitude: 17.44, longitude: 78.45 };
 const pack = (x: Partial<Pack> = {}): Pack => ({
-  asOf: T, timeline: [],
   summary: { category: "chain_snatching", receivedAt: T, place: { text: "Demo Market", ...at, accuracyM: 40 }, facts: [{ name: "weapon_used", value: "yes", status: "CONFIRMED" }, { name: "vehicle_type", value: "motorcycle", status: "STATED" }], methods: ["two on a motorcycle"], risk: { score: 80, band: "RED", inUse: "RED", confidenceBand: "LOW" } },
   similar: { items: [{ kind: "fir", id: "F1", firNo: "1/2026", category: "chain_snatching", at: T, timeOf: "event", distanceM: 500, mo: [] }], itemsTotal: 1 },
   leads: { total: 4, released: 1 },
@@ -50,7 +49,7 @@ const looks = () => calls.filter((c) => c.what === "investigation").length;
 const last = () => calls.filter((c) => c.what !== "investigation").at(-1);
 beforeEach(() => {
   [calls, replies, changed, refused] = [[], {}, 0, []];
-  found = { pack: { packId: "p", auto: true, madeAt: T, content: pack() }, making: false, tasks: [task("CAMERA"), task("ANPR", { state: "ACCEPTED", owner: { userId: "io", username: "Name io" }, dueAt: "2020-01-01T00:00:00.000Z", notes: [{ at: T, role: "supervisor", text: "Asked" }] })], evidence: [], closed: null, userId: "me" };
+  found = { pack: { packId: "p", auto: true, madeAt: T, stale: false, content: pack() }, making: false, tasks: [task("CAMERA"), task("ANPR", { state: "ACCEPTED", owner: { userId: "io", username: "Name io" }, dueAt: "2020-01-01T00:00:00.000Z", notes: [{ at: T, role: "supervisor", text: "Asked" }] })], evidence: [], closed: null, userId: "me", asOf: T };
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     const what = String(url).split("/incidents/i/")[1];
     calls.push({ what, body: JSON.parse(String(init.body)) });
@@ -68,6 +67,7 @@ it("nothing is read before the tab is open; after that once for each change", as
   await show();
   await show();
   expect(looks()).toBe(1);
+  found = { ...found, asOf: LATER };
   await show({ incident: incident({ changedAt: LATER }) });
   expect(looks()).toBe(2);
 });
@@ -75,6 +75,9 @@ it("the pack says what is missing and that it names nobody; the sketch asks no m
   await show();
   for (const x of ["Made by itself at", "Vehicles: no answer from vehicle records", "Similar crimes: some of CCTNS could not be read", "Chain snatching, Red (80 of 100)", "Weapon used (Confirmed)", "Similar crimes: 1", "1/2026", "People who match: 4", en["pack.no_names"], en["leads.disclaimer"], "Cam 1"]) expect(text()).toContain(x);
   expect(box.querySelectorAll("svg polyline")).toHaveLength(1);
+  const [x, y] = box.querySelector("polyline")!.getAttribute("points")!.split(" ")[1].split(",").map(Number);
+  expect([Math.round(x), Math.round(y / 100)]).toEqual([0, -45]); // 4.5 km north is up
+  expect(text()).toContain("The first 1 are shown"); // of five cameras
   expect(box.querySelectorAll("img, iframe, image")).toHaveLength(0);
 });
 it("no pack yet, one being made, and asking for one", async () => {
@@ -85,6 +88,16 @@ it("no pack yet, one being made, and asking for one", async () => {
   await press(en["pack.make"]);
   expect(last()).toEqual({ what: "pack", body: {} });
   expect([text().includes(en["pack.making"]), button(en["pack.make"]).disabled]).toEqual([true, true]);
+  found = { ...found, making: false, asOf: LATER, pack: { packId: "p", auto: false, madeAt: T, stale: false, content: pack() } };
+  await show({ incident: incident({ changedAt: LATER }) });
+  expect([text().includes(en["pack.making"]), text().includes(en["pack.ready"])]).toEqual([false, true]);
+  expect(text()).not.toContain(en["pack.stale"]);
+  found = { ...found, pack: { ...found.pack!, stale: true }, asOf: "2099-01-02T00:00:00.000Z" };
+  await show({ incident: incident({ changedAt: "2099-01-02T00:00:00.000Z" }) });
+  expect(text()).toContain(en["pack.stale"]);
+  replies.pack = [409, { error: { code: "MAKING" } }];
+  await press(en["pack.again"]);
+  expect(box.querySelector("[role=alert]")).toBeNull();
 });
 it("accepting names the officer responsible: oneself, or an investigating officer on the incident", async () => {
   await show();
@@ -96,6 +109,88 @@ it("accepting names the officer responsible: oneself, or an investigating office
   await press(name);
   expect(last()!.body.ownerId).toBe("io");
   expect(changed).toBe(2);
+});
+it("an owner who has left is not sent; a file is not filed under a task rejected meanwhile", async () => {
+  await show();
+  await set("#owner-t-CAMERA", "io");
+  await set("#evidence-task", "t-CAMERA");
+  await show({ incident: incident({ team: [] }) });
+  await press("Accept: Get the recording of Cam 1");
+  expect(last()!.body.ownerId).toBe("me");
+  found = { ...found, tasks: [task("CAMERA", { state: "REJECTED" })], asOf: LATER };
+  await show({ incident: incident({ changedAt: LATER }) });
+  Object.defineProperty(box.querySelector("#evidence-file")!, "files", { configurable: true, value: [new File(["x"], "a.png")] });
+  await act(async () => box.querySelector("#evidence-file")!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await settle();
+  expect(last()!.body).toEqual({ name: "a.png", base64: btoa("x") });
+});
+it("a failed look is told, asked for again on request and when the connection is back", async () => {
+  replies.investigation = [503, {}];
+  await show();
+  await show();
+  expect([looks(), text().includes(en["error.server"])]).toEqual([1, true]); // no hammering: every look is recorded
+  await press(en["app.retry"]);
+  expect(looks()).toBe(2);
+  await show({ online: false });
+  expect(looks()).toBe(2);
+  replies = {};
+  await show();
+  expect([looks(), text().includes(en["pack.title"]), button(en["app.retry"])]).toEqual([3, true, undefined]);
+  replies.investigation = [503, {}]; // the action works, the look after it does not
+  await press("Accept: Get the recording of Cam 1");
+  replies = {};
+  await show({ online: false });
+  await show();
+  expect([looks(), button(en["app.retry"])]).toEqual([5, undefined]);
+});
+it("opened without a connection it says so", async () => {
+  await show({ online: false });
+  expect([looks(), text().includes(en["error.network"]), text().includes(en["app.loading"])]).toEqual([0, true, false]);
+});
+it("one action is one more look; after leaving there is none", async () => {
+  await show();
+  found = { ...found, asOf: LATER };
+  await press("Accept: Get the recording of Cam 1");
+  await show({ incident: incident({ changedAt: LATER }) }); // the page hears of the officer's own change
+  expect(looks()).toBe(2);
+  await act(async () => { button("Reject: Get the recording of Cam 1").click(); root.render(null); });
+  await settle();
+  expect([looks(), changed]).toEqual([2, 1]);
+});
+it("what came of it is told at the task, and the focus stays there", async () => {
+  await show();
+  replies["tasks/t-CAMERA"] = [409, { error: { code: "TASK_CHANGED" } }];
+  button("Accept: Get the recording of Cam 1").focus();
+  await press("Accept: Get the recording of Cam 1");
+  expect(box.querySelector("#told-t-CAMERA [role=alert]")!.textContent).toBe(en["error.assigned"]);
+  expect(box.querySelectorAll("[role=alert]")).toHaveLength(1); // there and nowhere else
+  expect(document.activeElement).toBe(button("Accept: Get the recording of Cam 1"));
+  replies = {};
+  found = { ...found, tasks: [task("CAMERA", { state: "ACCEPTED" })] };
+  await press("Accept: Get the recording of Cam 1");
+  expect([box.querySelector("#told-t-CAMERA")!.textContent, document.activeElement!.id]).toEqual([en["task.saved"], "told-t-CAMERA"]); // that button is gone
+});
+it("a download gives the file itself; a page, half a file or a missing one is never saved", async () => {
+  const e = { evidenceId: "e1", taskId: null, name: "scene.png", mediaType: "image/png", sizeBytes: 7, sha256: "f", at: T, by: "Name io" };
+  found = { ...found, evidence: [e] };
+  const saved: string[] = [];
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { saved.push(this.download); };
+  const usual = globalThis.fetch;
+  let answer: () => Response = () => new Response("made up", { headers: { "content-type": "image/png" } });
+  let asked = 0;
+  globalThis.fetch = (async (u: string, i: RequestInit) => (String(u).endsWith("evidence/e1/open") ? (asked++, answer()) : usual(u, i))) as typeof fetch;
+  await show();
+  const get = async () => { await press("Download: scene.png"); await settle(); return box.querySelector("#told-e1")!.textContent; };
+  expect([await get(), asked, saved, looks()]).toEqual([en["evidence.saved"], 1, ["scene.png"], 1]);
+  for (const [r, said] of [
+    [() => new Response("<html>!", { headers: { "content-type": "text/html" } }), en["error.server"]],
+    [() => new Response("made", { headers: { "content-type": "image/png" } }), en["error.server"]],
+    [() => Response.json({ error: { code: "EVIDENCE_UNKNOWN" } }, { status: 404 }), en["error.file_gone"]],
+    [() => { throw new Error("down"); }, en["error.network"]],
+  ] as const) { answer = r as () => Response; expect(await get()).toBe(said); }
+  expect(saved).toHaveLength(1);
+  HTMLAnchorElement.prototype.click = click;
 });
 it("a running task: who, overdue, notes; done, a note, and a refusal that is shown while the note stays typed", async () => {
   await show();
@@ -122,6 +217,9 @@ it("evidence: too big is refused here, the rest is sent as it is", async () => {
   pick(big);
   await send();
   expect([text().includes(en["error.file_big"]), last()]).toEqual([true, undefined]);
+  pick(new File([], "empty.png"));
+  await send();
+  expect([text().includes(en["error.file_empty"]), last()]).toEqual([true, undefined]);
   pick(new File(["made up"], "scene.png", { type: "image/png" }));
   await set("#evidence-task", "t-ANPR");
   await send();
@@ -140,6 +238,10 @@ it("closing needs all seven answers; a closed incident shows them and can no lon
   for (const x of ["by: Supervisor", "Was the risk score right? No", "Too high"]) expect(text()).toContain(x);
   expect([button(en["pack.again"]), box.querySelector("#evidence-file"), box.querySelector("[id^='q-']")]).toEqual([undefined, null, null]);
   expect(button("Accept: Get the recording of Cam 1").disabled).toBe(true);
+  setLanguage("te");
+  await show();
+  expect(text()).toContain(`${te["close.q.score"]} కాదు`);
+  expect(te["close.a.NO_DID"]).toBe("లేదు");
 });
 it("offline nothing can be sent; when the incident is no longer the officer's, the page is told", async () => {
   await show();

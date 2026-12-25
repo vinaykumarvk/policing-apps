@@ -5,7 +5,7 @@ import { writeAudit } from "../audit";
 import type { Caller, VisibleIncident } from "../incidents";
 import { addEvidence, MOST_BYTES, openEvidence, readEvidence } from "./evidence";
 import { ANSWERS, closeIncident, QUESTIONS, readClosed, type Feedback } from "./feedback";
-import { readPack, requestPack } from "./pack";
+import { packAbout, readPack, readSubject, requestPack } from "./pack";
 import { changeTask, PRIORITIES, readTasks, type TaskChange, type TaskState } from "./tasks";
 
 interface Shared {
@@ -26,7 +26,7 @@ const refuse = (reply: FastifyReply, code: string) => reply.code(code === "TASK_
 
 export function registerInvestigationRoutes(app: FastifyInstance, d: Shared): void {
   const roleOf = (i: VisibleIncident) => i.via.find((r) => INVESTIGATION_ROLES.includes(r))!;
-  /** The incident, when the caller may work on it and it is still open. */
+  /** The incident, when the caller may work on it and it is still open. Each change looks again once it holds the incident. */
   const toWork = async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply, action: string) => {
     const w = await d.toChange(request, reply, action, INVESTIGATION_ROLES);
     if (!w || !(await readClosed(d.pool, w.i.incidentId))) return w;
@@ -39,9 +39,10 @@ export function registerInvestigationRoutes(app: FastifyInstance, d: Shared): vo
     const w = await d.toChange(request, reply, "INVESTIGATION_VIEW", INVESTIGATION_ROLES);
     if (!w) return reply;
     const id = w.i.incidentId;
-    const [{ pack, making }, tasks, evidence, closed] = await Promise.all([readPack(d.pool, id), readTasks(d.pool, id), readEvidence(d.pool, id), readClosed(d.pool, id)]);
+    const [{ pack, making }, tasks, evidence, closed, now] = await Promise.all([readPack(d.pool, id), readTasks(d.pool, id), readEvidence(d.pool, id), readClosed(d.pool, id), readSubject(d.pool, id)]);
     await writeAudit(d.pool, { actorId: w.c.userId, roles: w.c.roles, action: "INVESTIGATION_VIEW", entityType: "incident", entityId: id, outcome: "ALLOWED", detail: { pack: pack?.packId ?? null, tasks: tasks.length, evidence: evidence.length } });
-    return { pack, making, tasks, evidence, closed, userId: w.c.userId, asOf: w.i.changedAt };
+    // stale: more or something else is known than when the pack was made
+    return { pack: pack && { ...pack, stale: !!now && pack.content?.about !== packAbout(now) }, making, tasks, evidence, closed, userId: w.c.userId, asOf: w.i.changedAt };
   });
 
   app.post<{ Params: { id: string } }>("/api/v1/incidents/:id/pack", { schema: { params: d.idParams, body: EMPTY } }, async (request, reply) => {

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { askSources, type SourceConfigs, type SourceData, type SourceRecord, type SourceStatus } from "@puda/api-integrations";
 import { isKnownCategory, named, recordsOf } from "../geo/nearby";
 import { dateOf, DAY, metresBetween } from "../geo/repeats";
-import { categoryOf, methodKinds, methods, pointOf, standing, VEHICLE_TYPES, vehicleKind, type Subject } from "../risk/findings";
+import { categoryOf, methodKinds, methods, pointOf, RECENT_RELEASE_DAYS, standing, VEHICLE_TYPES, vehicleKind, type Subject } from "../risk/findings";
 import { WEAPONS } from "../understanding/lexicon";
 import { says } from "../understanding/rules";
 import type { Category } from "../understanding/vocabulary";
@@ -55,6 +55,8 @@ export interface Leads {
   leads: Lead[];
   /** all that match, listed or not */
   total: number;
+  /** of all of them, released in the last 30 days */
+  released: number;
   /** would match, but the record has them in custody now, or they were released after the call */
   inCustody: number;
 }
@@ -136,7 +138,7 @@ function leadFrom(r: Rec, latest: Rec["data"], b: Basis, s: Subject, now: number
 
 export async function findSuspects(cfgs: SourceConfigs, s: Subject, now = Date.now()): Promise<Leads> {
   const { methods: how, ...basis } = basisOf(s);
-  const none = { about: leadsAbout(s), basis, askedM: ASKED_M, source: null, leads: [], total: 0, inCustody: 0 };
+  const none = { about: leadsAbout(s), basis, askedM: ASKED_M, source: null, leads: [], total: 0, released: 0, inCustody: 0 };
   if (!enough(TRAITS.filter((t) => basis[t]), how)) return { state: "TOO_LITTLE", ...none };
   const at = pointOf(s);
   if (!at) return { state: "NO_PLACE", ...none };
@@ -158,5 +160,5 @@ export async function findSuspects(cfgs: SourceConfigs, s: Subject, now = Date.n
   const called = dateOf(s.receivedAt);
   const inside = (l: Lead) => l.context.custody === "custody" || of.get(l.personRef)!.some((r) => (r.data.releasedOn ?? "") > called);
   const free = people.filter((l) => !inside(l));
-  return { ...none, state: "OK", source, leads: free.slice(0, LISTED), total: free.length, inCustody: people.length - free.length };
+  return { ...none, state: "OK", source, leads: free.slice(0, LISTED), total: free.length, released: free.filter((l) => l.context.daysSinceRelease !== null && l.context.daysSinceRelease <= RECENT_RELEASE_DAYS).length, inCustody: people.length - free.length };
 }

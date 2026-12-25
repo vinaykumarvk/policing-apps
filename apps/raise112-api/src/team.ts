@@ -44,7 +44,7 @@ export async function officersFor(db: Pick<Pool, "query">, areaPath: string, rol
 }
 
 /** The caller must have checked their right to the incident and to this role. */
-export async function assign(pool: Pool, who: Caller, by: RaiseRole, i: { incidentId: string; areaPath: string }, userId: string, role: AssignedRole, on: boolean): Promise<"OK" | "OFFICER_UNKNOWN" | "ASSIGNED" | "NOT_ASSIGNED"> {
+export async function assign(pool: Pool, who: Caller, by: RaiseRole, i: { incidentId: string; areaPath: string }, userId: string, role: AssignedRole, on: boolean): Promise<"OK" | "OFFICER_UNKNOWN" | "ASSIGNED" | "NOT_ASSIGNED" | "HAS_TASKS"> {
   return inTransaction(pool, async (c) => {
     await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [i.incidentId]);
     let username: string | null = (await c.query("SELECT username FROM raise112.officer WHERE user_id = $1", [userId])).rows[0]?.username ?? null;
@@ -54,6 +54,8 @@ export async function assign(pool: Pool, who: Caller, by: RaiseRole, i: { incide
       username = officer.username;
       const r = await c.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [i.incidentId, userId, role, who.userId]);
       if (!r.rowCount) return "ASSIGNED";
+    } else if (role === "investigating_officer" && (await c.query("SELECT 1 FROM raise112.investigation_task WHERE incident_id = $1 AND owner_id = $2 AND state = 'ACCEPTED' LIMIT 1", [i.incidentId, userId])).rowCount) {
+      return "HAS_TASKS"; // nobody could finish them
     } else if (!(await c.query("DELETE FROM raise112.incident_assignment WHERE incident_id = $1 AND user_id = $2 AND role_key = $3", [i.incidentId, userId, role])).rowCount) return "NOT_ASSIGNED";
     await addUpdate(c, i.incidentId, "ASSIGN", { action: on ? "ADD" : "REMOVE", role, officer: username }, { userId: who.userId, role: by });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: on ? "OFFICER_ASSIGNED" : "OFFICER_REMOVED", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED", detail: { officer: userId, role } });

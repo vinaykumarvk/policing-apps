@@ -10,11 +10,11 @@ import { RAISE_ROLES } from "../access";
 import { buildRaiseApp } from "../app";
 import { inTransaction } from "../db";
 import { saveIncident } from "../incidents";
-import { mediaTypeOf } from "../investigation/evidence";
-import { QUESTIONS } from "../investigation/feedback";
-import { makePacks, type PackContent } from "../investigation/pack";
-import { tasksFrom } from "../investigation/tasks";
-import { rescore } from "../risk/store";
+import { addEvidence, mediaTypeOf } from "../investigation/evidence";
+import { closeIncident, QUESTIONS } from "../investigation/feedback";
+import { makePacks, requestPack, type PackContent } from "../investigation/pack";
+import { changeTask, tasksFrom } from "../investigation/tasks";
+import { overrideColour, readScores, rescore } from "../risk/store";
 
 const AREA = "ts.com_demo.zon_1";
 const SCENE = { latitude: 17.44, longitude: 78.45 };
@@ -22,6 +22,7 @@ const DAY = 86_400_000;
 let pool: pg.Pool;
 let app: FastifyInstance;
 let down: Set<string>;
+let extra: Record<string, unknown[]>; // more records from a source
 const at = (m: number) => offset(SCENE, m, 90);
 const rec = (id: string, data: object, ago = 0) => ({ id, recordTime: new Date(Date.now() - ago).toISOString(), confidence: 0.9, data });
 const records = (): Record<string, unknown[]> => ({
@@ -32,7 +33,7 @@ const records = (): Record<string, unknown[]> => ({
 });
 const cfgs: SourceConfigs = Object.fromEntries(SOURCE_IDS.map((id) => [id, {
   baseUrl: "http://localhost", key: "k".repeat(40), mode: "simulator" as const, timeoutMs: 500,
-  fetchImpl: (async () => (down.has(id) ? new Response("", { status: 503 }) : new Response(JSON.stringify({ source: id, records: records()[id] ?? [] })))) as typeof fetch,
+  fetchImpl: (async (_url: string, init: RequestInit) => (down.has(id) || (down.has("far cameras") && id === "cameras" && JSON.parse(String(init.body)).location.radiusM > 1000) ? new Response("", { status: 503 }) : new Response(JSON.stringify({ source: id, records: [...(records()[id] ?? []), ...(extra[id] ?? [])] })))) as typeof fetch,
 }]));
 const call = async (path: string, body: object, role: string, sub = `user-${role}`) => {
   const token = await mintTestAccessToken({ audience: "raise112", sub, username: `name-${sub}`, roles: [role], tenant: "telangana-police", nodes: [AREA] });
@@ -41,9 +42,9 @@ const call = async (path: string, body: object, role: string, sub = `user-${role
 };
 let refs = 0;
 const FACTS = { weapon_used: "yes", offender_count: "2", vehicle_type: "motorcycle", vehicle_colour: "black", vehicle_number: "4587" };
-const incident = async (o: { facts?: Record<string, string>; place?: object | null } = {}) => {
-  const { incidentId } = await saveIncident(pool, { source: "112", sourceRef: `I-${++refs}`, sourceVersion: 1, areaPath: AREA, receivedAt: new Date(Date.now() - 60_000).toISOString(), data: o.place === null ? {} : { place: { text: "Demo Market", ...SCENE, accuracyM: 40, ...o.place } } }, async (c, id) => {
-    await c.query("INSERT INTO raise112.incident_category (incident_id, source_version, category, origin) VALUES ($1, 1, 'chain_snatching', 'RULES')", [id]);
+const incident = async (o: { facts?: Record<string, string>; place?: object | null; category?: string | null; ago?: number } = {}) => {
+  const { incidentId } = await saveIncident(pool, { source: "112", sourceRef: `I-${++refs}`, sourceVersion: 1, areaPath: AREA, receivedAt: new Date(Date.now() - (o.ago ?? 60_000)).toISOString(), data: o.place === null ? {} : { place: { text: "Demo Market", ...SCENE, accuracyM: 40, ...o.place } } }, async (c, id) => {
+    if (o.category !== null) await c.query("INSERT INTO raise112.incident_category (incident_id, source_version, category, origin) VALUES ($1, 1, $2, 'RULES')", [id, o.category ?? "chain_snatching"]);
     for (const [name, value] of Object.entries(o.facts ?? FACTS)) await c.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, $2, $3, 'x', 'RULES')", [id, name, value]);
   });
   await inTransaction(pool, (c) => rescore(c, incidentId, "CALL"));
@@ -61,7 +62,7 @@ beforeAll(async () => {
   app = await buildRaiseApp({ pool, sources: cfgs, logger: false });
 });
 afterAll(async () => { await app.close(); await pool.end(); });
-beforeEach(() => void (down = new Set()));
+beforeEach(() => { down = new Set(); extra = {}; });
 
 describe("the pack", () => {
   it("is made by itself for a Red incident, once, and tells how many leads there are but no names (AC-PACK-1, AC-07-5)", async () => {
@@ -110,6 +111,95 @@ describe("the pack", () => {
     const b: PackContent = (await look(bare)).pack.content;
     expect(b.missing.map((m) => `${m.part} ${m.why}`).sort()).toEqual(["cameras NO_PLACE", "leads NO_PLACE", "routes NO_PLACE", "similar NO_PLACE", "vehicles NO_NUMBER"].map((x) => (x.startsWith("leads") ? "leads TOO_LITTLE" : x)).sort());
   });
+  it("records that cannot be read, and too many vehicles, are said too", async () => {
+    extra = { cctns: [{ id: "bad" }], cameras: [{ id: "bad" }], vehicles: Array.from({ length: 25 }, (_, n) => rec(`W${n}`, { registration: `TS10AA${1000 + n}`, type: "motorcycle", colour: "black", linkedToCrime: false })) };
+    extra.vehicles = extra.vehicles.map((v, n) => rec(`W${n}`, { ...(v as { data: object }).data, registration: `TS${10 + n}AA4587` }));
+    const id = await incident();
+    await make();
+    const c: PackContent = (await look(id)).pack.content;
+    expect(c.missing.map((m) => `${m.part} ${m.why} ${m.source}`).sort()).toEqual(["cameras PARTLY cameras", "routes NO_MAP null", "similar PARTLY cctns", "vehicles TOO_MANY null"]);
+  });
+  it("the cameras on the way out are missing when only that question failed", async () => {
+    down = new Set(["far cameras"]);
+    const id = await incident({ facts: { ...FACTS, direction: "north" } });
+    await make();
+    const c: PackContent = (await look(id)).pack.content;
+    expect([c.cameras!.total, c.missing.filter((m) => m.part === "cameras").map((m) => m.why)]).toEqual([5, ["PARTLY"]]);
+  });
+  it("without a kind of crime no crime counts as similar", async () => {
+    for (const category of [null, "other"]) {
+      const id = await incident({ category });
+      await make();
+      const { pack, tasks } = await look(id);
+      expect([pack.content.similar, pack.content.missing.some((m: { part: string; why: string }) => m.part === "similar" && m.why === "TOO_LITTLE"), tasks.some((t: Task) => t.kind === "NEIGHBOURS")]).toEqual([null, true, false]);
+    }
+  });
+  it("counts everyone released lately, not only those on the list", async () => {
+    const person = (n: number, releasedOn?: string) => rec(`Q${n}`, { ...at(10 + n), personRef: `Q${n}`, name: `Somebody ${n}`, categories: ["chain_snatching"], mo: ["two on a motorcycle"], vehicleTypes: ["motorcycle"], custody: "free", ...(releasedOn ? { releasedOn } : {}) });
+    const day = (n: number) => new Date(Date.now() - n * DAY).toISOString().slice(0, 10);
+    extra = { offenders: [...Array.from({ length: 12 }, (_, n) => person(n)), ...Array.from({ length: 6 }, (_, n) => person(100 + n, day(5))), person(200, day(90))] };
+    const id = await incident();
+    await make();
+    expect((await look(id)).pack.content.leads).toMatchObject({ total: 20, released: 7 });
+  });
+  it("waits for the AI to read the call, but not for long; an officer's request does not wait", async () => {
+    const id = await incident();
+    await pool.query("UPDATE raise112.incident SET ai_state = 'RUNNING' WHERE incident_id = $1", [id]);
+    await make();
+    expect(await look(id)).toMatchObject({ pack: null, making: true });
+    await pool.query("UPDATE raise112.investigation_pack SET asked_at = asked_at - interval '9 seconds' WHERE incident_id = $1", [id]);
+    await make();
+    expect((await look(id)).pack).not.toBeNull();
+    await call(`incidents/${id}/pack`, {}, "supervisor");
+    await make();
+    expect((await look(id)).pack.auto).toBe(false);
+  });
+  it("what an officer asked for and the newest calls come first", async () => {
+    await make();
+    const calm = await incident({ facts: { vehicle_type: "motorcycle" }, ago: 3_600_000 });
+    const [old, fresh] = [await incident({ ago: 600_000 }), await incident()];
+    await call(`incidents/${calm}/pack`, {}, "supervisor");
+    const order: string[] = [];
+    for (let n = 0; n < 3; n++) {
+      await makePacks(pool, cfgs, null, 1);
+      for (const id of [calm, old, fresh]) if (!order.includes(id) && (await audits(id, "PACK_MADE")).length) order.push(id);
+    }
+    expect(order).toEqual([calm, fresh, old]);
+  });
+  it("says when more is known than when it was made, and not merely because it was saved", async () => {
+    const id = await incident();
+    await make();
+    expect((await look(id)).pack.stale).toBe(false);
+    await pool.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, 'offender_description', 'red shirt', 'x', 'RULES')", [id]);
+    expect((await look(id)).pack.stale).toBe(true);
+    await call(`incidents/${id}/pack`, {}, "supervisor");
+    await make();
+    expect((await look(id)).pack.stale).toBe(false);
+  });
+  it("also when an officer sets Red, and for an old call that turns Red; not for an old call because of new rules", async () => {
+    const calm = await incident({ facts: { vehicle_type: "motorcycle" } });
+    const { risk } = (await call(`incidents/${calm}/view`, {}, "supervisor")).body.data;
+    const now = (await readScores(pool, [calm])).get(calm)!;
+    expect(risk).toBeTruthy();
+    expect(await overrideColour(pool, { userId: "s", roles: ["supervisor"], scope: [AREA] } as never, "supervisor", calm, "RED", "Known gang here", { band: now.band, inUse: now.inUse, safety: now.safety })).toBe("OK");
+    expect((await look(calm)).making).toBe(true);
+    const old = await incident({ ago: 3 * DAY });
+    expect((await look(old)).making).toBe(true);
+    await pool.query("DELETE FROM raise112.investigation_pack WHERE incident_id = $1", [old]);
+    await inTransaction(pool, (c) => rescore(c, old, "RULES"));
+    expect((await look(old)).making).toBe(false);
+  });
+  it("asking for one while the incident turns Red blocks neither", async () => {
+    const failed: string[] = [];
+    for (let n = 0; n < 12; n++) {
+      const id = await incident({ facts: { vehicle_type: "motorcycle" } });
+      await pool.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, 'weapon_used', 'yes', 'x', 'RULES')", [id]);
+      const [asked, red] = await Promise.allSettled([call(`incidents/${id}/pack`, {}, "supervisor"), inTransaction(pool, (c) => rescore(c, id, "FACT"))]);
+      if (asked.status !== "fulfilled" || ![202, 409].includes(asked.value.status)) failed.push("asked");
+      if (red.status !== "fulfilled") failed.push("red");
+    }
+    expect(failed).toEqual([]);
+  });
   it("two servers make one pack once", async () => {
     const id = await incident();
     await Promise.all([makePacks(pool, cfgs, null), makePacks(pool, cfgs, null)]);
@@ -137,6 +227,14 @@ describe("the pack", () => {
     await make();
     const seen = async (role: string) => { const v = (await call(`incidents/${id}/view`, {}, role)).body; return [v.can.investigate, v.data.timeline.some((x: { kind: string }) => x.kind === "PACK")]; };
     expect([await seen("supervisor"), await seen("dispatcher")]).toEqual([[true, true], [false, false]]);
+    const { evidenceId } = (await call(`incidents/${id}/evidence`, { name: "a.pdf", base64: Buffer.from("%PDF-1.7 made up").toString("base64") }, "supervisor")).body;
+    const t = (await look(id)).tasks[0];
+    await call(`incidents/${id}/tasks/${t.taskId}`, { action: "ACCEPT", seen: "SUGGESTED" }, "supervisor");
+    for (const role of ["supervisor", "dispatcher", "call_taker", "command_centre"]) {
+      const lines = (await call(`incidents/${id}/view`, {}, role)).body.data.timeline.filter((x: { kind: string }) => ["PACK", "TASK", "EVIDENCE"].includes(x.kind)).length;
+      const got = await Promise.all([[`evidence/${evidenceId}/open`, {}], ["evidence", { name: "x", base64: "AAAA" }], [`tasks/${t.taskId}`, { action: "DONE", seen: "ACCEPTED" }]].map(async ([p, b]) => (await call(`incidents/${id}/${p}`, b as object, role)).status));
+      expect([role, lines, got]).toEqual([role, role === "supervisor" ? 3 : 0, role === "supervisor" ? [200, 400, 200] : [403, 403, 403]]);
+    }
   });
 });
 
@@ -172,6 +270,24 @@ describe("tasks", () => {
     expect((await change(await one("CAMERA"), { action: "DONE" })).body.error.code).toBe("TASK_CHANGED"); // nobody accepted it
     expect((await audits(id, "TASK_ACCEPT"))[0].detail).toMatchObject({ owner: "io-1", before: "SUGGESTED" });
     expect(JSON.stringify(await audits(id, "TASK_NOTE"))).not.toContain("control room");
+  });
+  it("accepted after its suggested time, the hours count from then", async () => {
+    const { id, one, change } = await ready();
+    await pool.query("UPDATE raise112.investigation_task SET due_at = clock_timestamp() - interval '1 hour' WHERE incident_id = $1", [id]);
+    await change(await one("ANPR"), { action: "ACCEPT" });
+    expect(Math.round((Date.parse((await one("ANPR")).dueAt) - Date.now()) / 60_000)).toBe(120);
+    await change(await one("ANPR"), { action: "NOTE", note: "On it" });
+    await pool.query("UPDATE raise112.investigation_task SET due_at = clock_timestamp() - interval '1 hour' WHERE incident_id = $1", [id]);
+    await change(await one("ANPR"), { action: "DONE" });
+    expect(Date.parse((await one("ANPR")).dueAt)).toBeLessThan(Date.now()); // only accepting sets it
+  });
+  it("an officer with accepted tasks stays on the incident until they are done", async () => {
+    const { id, one, change } = await ready();
+    await change(await one("ANPR"), { action: "ACCEPT", ownerId: "io-1" });
+    const leave = () => call(`incidents/${id}/assignments`, { userId: "io-1", role: "investigating_officer", on: false }, "supervisor");
+    expect((await leave()).body.error.code).toBe("HAS_TASKS");
+    await change(await one("ANPR"), { action: "DONE" });
+    expect((await leave()).status).toBe(200);
   });
   it("a rejected suggestion does not come back with the next pack", async () => {
     const { id, one, change, tasks } = await ready();
@@ -217,11 +333,52 @@ describe("evidence", () => {
     expect(await code(add(id, Buffer.concat([PNG, Buffer.from("2")]), { taskId: "00000000-0000-4000-8000-000000000009" }))).toBe("TASK_UNKNOWN");
     const big = Buffer.concat([PNG, Buffer.alloc(7 * 1024 * 1024)]);
     expect([400, 413]).toContain((await add(id, big)).status);
+    for (const brand of ["qt  ", "M4A ", "heic", "hevc", "avif"]) expect([brand, mediaTypeOf(Buffer.from(`\0\0\0\x18ftyp${brand}`, "latin1"))]).toEqual([brand, null]);
     expect([mediaTypeOf(Buffer.from("%PDF-1.7")), mediaTypeOf(Buffer.from("\0\0\0\x18ftypisom", "latin1")), mediaTypeOf(Buffer.from("\xff\xd8\xff\xe0", "latin1"))]).toEqual(["application/pdf", "video/mp4", "image/jpeg"]);
   });
 });
 
+describe("evidence, the limits", () => {
+  it("a file of exactly 7 MB comes back the same; no more than 50 files", async () => {
+    const id = await incident();
+    const most = Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(7 * 1024 * 1024 - 5, 1)]);
+    const { status, body } = await call(`incidents/${id}/evidence`, { name: "most.pdf", base64: most.toString("base64") }, "supervisor");
+    expect(status).toBe(201);
+    expect((await call(`incidents/${id}/evidence/${body.evidenceId}/open`, {}, "supervisor")).raw.equals(most)).toBe(true);
+    await pool.query("INSERT INTO raise112.investigation_evidence (incident_id, name, media_type, size_bytes, sha256, content, user_id) SELECT $1, 'x', 'image/png', 1, 'sum' || n, 'x', 'u' FROM generate_series(1, 49) n", [id]);
+    expect((await call(`incidents/${id}/evidence`, { name: "a.pdf", base64: Buffer.from("%PDF-1").toString("base64") }, "supervisor")).body.error.code).toBe("TOO_MANY_FILES");
+  });
+});
+
 describe("closing", () => {
+  it("what waits behind a closing, or comes later, changes nothing", async () => {
+    const id = await incident();
+    await make();
+    const t: Task = (await look(id)).tasks[0];
+    const who = { userId: "s", roles: ["supervisor"], scope: [AREA] } as never;
+    const c = await pool.connect();
+    await c.query("BEGIN");
+    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [id]);
+    await c.query("INSERT INTO raise112.incident_feedback (incident_id, answers, user_id, role_key) VALUES ($1, '{}', 's', 'supervisor')", [id]);
+    const late = Promise.all([changeTask(pool, who, "supervisor", id, t.taskId, "SUGGESTED", { action: "ACCEPT" }), addEvidence(pool, who, "supervisor", id, { name: "a", base64: Buffer.from("%PDF-1").toString("base64") }), requestPack(pool, who, id), closeIncident(pool, who, "supervisor", id, answers as never)]);
+    await new Promise((ok) => setTimeout(ok, 200)); // all four wait by now
+    await c.query("COMMIT");
+    c.release();
+    expect(await late).toEqual(["CLOSED", "CLOSED", "CLOSED", "CLOSED"]);
+    await inTransaction(pool, (db) => rescore(db, id, "FACT"));
+    expect((await look(id)).making).toBe(false);
+    // closed while its pack was being made: the pack is kept, but no tasks that nobody could decide on
+    const second = await incident();
+    await pool.query("INSERT INTO raise112.incident_feedback (incident_id, answers, user_id, role_key) VALUES ($1, '{}', 's', 'supervisor')", [second]);
+    await make();
+    const seen = await look(second);
+    expect([seen.pack !== null, seen.tasks]).toEqual([true, []]);
+    const third = await incident({ facts: { vehicle_type: "motorcycle" } });
+    await pool.query("INSERT INTO raise112.incident_feedback (incident_id, answers, user_id, role_key) VALUES ($1, '{}', 's', 'supervisor')", [third]);
+    await pool.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, 'weapon_used', 'yes', 'x', 'RULES')", [third]);
+    await inTransaction(pool, (db) => rescore(db, third, "FACT"));
+    expect((await look(third)).making).toBe(false);
+  });
   const answers = Object.fromEntries(QUESTIONS.map((q) => [q, q === "drone" ? "NOT_USED" : "YES"]));
   it("asks all seven questions, waits for accepted tasks, and then nothing more is changed (AC-FB-1)", async () => {
     const id = await incident();
