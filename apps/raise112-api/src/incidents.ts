@@ -63,9 +63,9 @@ export interface VisibleIncident {
 
 /**
  * Incidents the caller may open: inside their area, and either through an area role or through an assignment in a role
- * they still hold. `incidentId` narrows it to one.
+ * they still hold. `incidentId` narrows it to one, `incidentIds` to some.
  */
-export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; limit?: number; urgentFirst?: boolean; withoutData?: boolean } = {}): Promise<VisibleIncident[]> {
+export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; incidentIds?: readonly string[]; limit?: number; urgentFirst?: boolean; withoutData?: boolean } = {}): Promise<VisibleIncident[]> {
   const area = c.roles.filter((r) => AREA_ROLES.includes(r));
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
@@ -79,10 +79,10 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
       WHERE (${inArea})
         ${area.length ? "" : "AND i.incident_id IN (SELECT incident_id FROM raise112.incident_assignment WHERE user_id = $1 AND role_key = ANY($2::text[]))"}
-        AND ($3::uuid IS NULL OR i.incident_id = $3::uuid)
+        AND ($3::uuid[] IS NULL OR i.incident_id = ANY($3::uuid[]))
         ${when}
       ORDER BY ${order} i.received_at DESC, i.incident_id LIMIT $4`,
-    [c.userId, assigned, o.incidentId ?? null, limit, ...c.scope],
+    [c.userId, assigned, o.incidentIds ?? (o.incidentId ? [o.incidentId] : null), limit, ...c.scope],
   )).rows;
   const limit = o.limit ?? 50;
   let rows;

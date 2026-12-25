@@ -6,6 +6,8 @@ import type { CategoryView, FactView, TimelineEntry } from "./understanding/stor
 export const RAISE_ROLES = ["call_taker", "dispatcher", "first_responder", "investigating_officer", "supervisor", "command_centre", "administrator"] as const;
 export type RaiseRole = (typeof RAISE_ROLES)[number];
 
+export interface Meet { callSign: string; roads: string[]; soonest: string; at: string; /** the call has changed since it was chosen */ changed: boolean }
+
 /** `data` of an incident. Every key must have a row in FIELD_ROLES. */
 export interface IncidentData {
   category?: string;
@@ -16,6 +18,10 @@ export interface IncidentData {
   description?: string;
   vehicle?: string;
   weapon?: string;
+  /** which way they went, in the words of the call */
+  direction?: string;
+  /** where the dispatcher chose to have a unit wait: the interception a first responder needs to know of */
+  meet?: Meet;
   /** names of the safety facts now standing */
   safetyWarning?: string[];
   /** where the category comes from, the second choice, and what a correction replaced */
@@ -42,6 +48,8 @@ export const FIELD_ROLES: Readonly<Record<keyof IncidentData, readonly RaiseRole
   description: EVERYONE,
   vehicle: EVERYONE,
   weapon: EVERYONE,
+  direction: EVERYONE,
+  meet: ["first_responder"], // the desk sees the decisions themselves
   safetyWarning: EVERYONE,
   classification: DESK,
   facts: DESK,
@@ -72,8 +80,15 @@ export const DISPATCH_ROLES: readonly RaiseRole[] = ["dispatcher"];
 /** Who may search vehicles, see watched ones, and who may put a watch on one. */
 export const VEHICLE_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 export const WATCH_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor"];
+/** Who gets insight cards. The call taker sees the score and its reasons; the first responder never sees history. */
+export const INSIGHT_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
+/** Who sees which officers are on an incident. */
+export const TEAM_ROLES: readonly RaiseRole[] = INSIGHT_ROLES;
+export type AssignedRole = "first_responder" | "investigating_officer";
+/** Who may put an officer on an incident, by the role the officer gets there. */
+export const ASSIGN_ROLES: Readonly<Record<AssignedRole, readonly RaiseRole[]>> = { first_responder: ["dispatcher", "supervisor"], investigating_officer: ["supervisor"] };
 /** Timeline lines that not everyone who sees the timeline may read. */
-export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES };
+export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES, ASSIGN: TEAM_ROLES };
 
 export function knownRoles(roles: readonly string[] | undefined): RaiseRole[] {
   return RAISE_ROLES.filter((r) => roles?.includes(r));

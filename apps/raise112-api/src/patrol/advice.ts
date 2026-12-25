@@ -6,6 +6,7 @@ import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import { recordsOf, UNIT_FRESH_MS } from "../geo/nearby";
 import { metresBetween } from "../geo/repeats";
+import type { Meet } from "../access";
 import type { Caller } from "../incidents";
 import type { Direction } from "../leads/direction";
 import { categoryOf, pointOf, standing, type Subject } from "../risk/findings";
@@ -148,9 +149,12 @@ export async function advise(cfgs: SourceConfigs, map: RoadMap | null, s: Subjec
   };
 }
 
-/** What stands on every incident: the newest choice for each place. Rejecting a later suggestion does not undo it. */
-const STANDING = `SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, d.at FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
-  WHERE d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour' ORDER BY a.incident_id, d.slot, d.at DESC`;
+/** The unit of this decision (alias d, advice a) was chosen for another incident later, so it is no longer coming here. */
+const MOVED_ON = `EXISTS (SELECT 1 FROM raise112.patrol_decision e JOIN raise112.patrol_advice b USING (advice_id) WHERE e.chosen_unit = d.chosen_unit AND e.at > d.at AND b.incident_id <> a.incident_id)`;
+/** What stands on every incident: the newest choice for each place, while its unit is still coming. Rejecting a later suggestion does not undo it. */
+const STANDING = `SELECT incident_id, slot, chosen_unit, at FROM (SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, d.at, ${MOVED_ON} AS moved_on
+  FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
+  WHERE d.chosen_unit IS NOT NULL AND d.at > clock_timestamp() - interval '1 hour' ORDER BY a.incident_id, d.slot, d.at DESC) n WHERE NOT moved_on`;
 /** Units chosen for other incidents within the hour, and the time of this look by the database's clock. */
 export async function takenElsewhere(db: Pool, incidentId: string): Promise<{ taken: Set<string>; at: string }> {
   const at = (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at; // first: what is decided from here on, the advice does not know
@@ -165,23 +169,53 @@ export async function saveAdvice(pool: Pool, who: Caller, incidentId: string, ad
 
 export type Decision = { slot: Slot; action: "ACCEPT" | "REJECT" | "CHANGE"; unitId?: string; reason?: string };
 export type Refusal = "ADVICE_CHANGED" | "ADVICE_UNKNOWN" | "ADVICE_OLD" | "ALREADY_DECIDED" | "UNIT_TAKEN" | "UNIT_UNKNOWN" | "NOTHING_TO_ACCEPT";
-export interface DecisionView { adviceId: string; slot: Slot; action: Decision["action"]; at: string; unitId: string | null; callSign: string | null; suggested: string | null }
+export interface DecisionView { adviceId: string; slot: Slot; action: Decision["action"]; at: string; unitId: string | null; callSign: string | null; suggested: string | null; /** the unit was chosen for another incident later */ movedOn: boolean }
 /** What was decided on this incident, newest first. */
 export async function readDecisions(pool: Pool, incidentId: string): Promise<DecisionView[]> {
   const r = await pool.query(
-    `SELECT d.advice_id, d.slot, d.action, d.at, d.chosen_unit,
+    `SELECT d.advice_id, d.slot, d.action, d.at, d.chosen_unit, ${MOVED_ON} AS moved_on,
             (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign,
             CASE d.slot WHEN 'MAIN' THEN a.advice->'main'->>'callSign' WHEN 'BACKUP' THEN a.advice->'backup'->>'callSign' ELSE a.advice->'intercept'->'unit'->>'callSign' END AS suggested
        FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = $1 ORDER BY d.at DESC LIMIT 20`,
     [incidentId],
   );
-  return r.rows.map((x) => ({ adviceId: x.advice_id, slot: x.slot, action: x.action, at: x.at.toISOString(), unitId: x.chosen_unit, callSign: x.call_sign, suggested: x.suggested }));
+  return r.rows.map((x) => ({ adviceId: x.advice_id, slot: x.slot, action: x.action, at: x.at.toISOString(), unitId: x.chosen_unit, callSign: x.call_sign, suggested: x.suggested, movedOn: x.moved_on }));
+}
+
+/** The unit chosen to go to each incident, for lists: whether anybody is on it yet. */
+export async function chosenUnits(pool: Pool, ids: string[]): Promise<Map<string, { callSign: string | null; at: string }>> {
+  if (!ids.length) return new Map();
+  const r = await pool.query(
+    `SELECT DISTINCT ON (a.incident_id) a.incident_id, d.at, ${MOVED_ON} AS moved_on, (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign
+       FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = ANY($1::uuid[]) AND d.slot = 'MAIN' AND d.chosen_unit IS NOT NULL ORDER BY a.incident_id, d.at DESC`,
+    [ids],
+  );
+  return new Map(r.rows.filter((x) => !x.moved_on).map((x) => [x.incident_id, { callSign: x.call_sign, at: x.at.toISOString() }]));
+}
+/** Where a unit was last chosen to wait, for the officers on their way. */
+export async function readMeet(pool: Pool, incidentId: string, about: string): Promise<Meet | undefined> {
+  const x = (await pool.query(
+    `SELECT d.at, ${MOVED_ON} AS moved_on, a.advice->>'about' AS about, a.advice->'intercept'->'at' AS stop, (SELECT u->>'callSign' FROM jsonb_array_elements(a.advice->'units') u WHERE u->>'id' = d.chosen_unit LIMIT 1) AS call_sign
+       FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id) WHERE a.incident_id = $1 AND d.slot = 'INTERCEPT' AND d.chosen_unit IS NOT NULL ORDER BY d.at DESC LIMIT 1`,
+    [incidentId],
+  )).rows[0];
+  return x?.stop && x.call_sign && !x.moved_on ? { callSign: x.call_sign, roads: x.stop.roads, soonest: x.stop.soonest, at: x.at.toISOString(), changed: x.about !== about } : undefined;
 }
 
 /** Records what the dispatcher decided about one place of the advice. The caller must have checked their right to the incident. */
 export async function decide(pool: Pool, who: Caller, incidentId: string, adviceId: string, about: string, d: Decision): Promise<"OK" | Refusal> {
   return inTransaction(pool, async (c) => {
-    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [incidentId]);
+    // the unit first and then all its incidents in one order, so that two decisions never wait for each other
+    const wanted = d.action === "REJECT" ? null : (d.unitId ?? (await c.query("SELECT CASE $2 WHEN 'MAIN' THEN advice->'main'->>'id' WHEN 'BACKUP' THEN advice->'backup'->>'id' ELSE advice->'intercept'->'unit'->>'id' END AS id FROM raise112.patrol_advice WHERE advice_id = $1", [adviceId, d.slot])).rows[0]?.id ?? null);
+    let leaves: { incident_id: string; slot: Slot }[] = [];
+    if (wanted) {
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended('raise112 unit ' || $1, 0))", [wanted]); // two incidents may want it at the same moment
+      leaves = (await c.query(
+        `SELECT incident_id, slot FROM (SELECT DISTINCT ON (a.incident_id, d.slot) a.incident_id, d.slot, d.chosen_unit, ${MOVED_ON} AS moved_on FROM raise112.patrol_decision d JOIN raise112.patrol_advice a USING (advice_id)
+           WHERE d.chosen_unit IS NOT NULL AND a.incident_id IN (SELECT b.incident_id FROM raise112.patrol_decision e JOIN raise112.patrol_advice b USING (advice_id) WHERE e.chosen_unit = $1 AND b.incident_id <> $2)
+           ORDER BY a.incident_id, d.slot, d.at DESC) s WHERE chosen_unit = $1 AND NOT moved_on`, [wanted, incidentId])).rows;
+    }
+    await c.query("SELECT 1 FROM raise112.incident WHERE incident_id = ANY($1::uuid[]) ORDER BY incident_id FOR UPDATE", [[incidentId, ...leaves.map((x) => x.incident_id)]]);
     const row = (await c.query("SELECT advice, at::text AS at, at < clock_timestamp() - $3 * interval '1 millisecond' AS old FROM raise112.patrol_advice WHERE advice_id = $1 AND incident_id = $2", [adviceId, incidentId, UNIT_FRESH_MS])).rows[0];
     if (!row) return "ADVICE_UNKNOWN";
     const advice = row.advice as Advice;
@@ -196,7 +230,6 @@ export async function decide(pool: Pool, who: Caller, incidentId: string, advice
     if (d.action === "CHANGE" && (!chosen || chosen.id === suggested?.id)) return "UNIT_UNKNOWN";
     if (chosen && made.some((m) => m.chosen_unit === chosen.id)) return "UNIT_TAKEN";
     if (chosen) {
-      await c.query("SELECT pg_advisory_xact_lock(hashtextextended('raise112 unit ' || $1, 0))", [chosen.id]); // two incidents may want it at the same moment
       const standing = (await c.query(`SELECT incident_id, slot, chosen_unit, at > $1 AS since FROM (${STANDING}) s`, [row.at])).rows;
       const here = standing.filter((x) => x.incident_id === incidentId);
       if (here.some((x) => x.slot === d.slot && x.since)) return "ALREADY_DECIDED"; // by someone else, after this advice was made: their unit is not to be doubled
@@ -206,6 +239,8 @@ export async function decide(pool: Pool, who: Caller, incidentId: string, advice
     }
     await c.query("INSERT INTO raise112.patrol_decision (advice_id, slot, action, suggested_unit, chosen_unit, reason, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7)", [adviceId, d.slot, d.action, suggested?.id ?? null, chosen?.id ?? null, d.reason ?? null, who.userId]);
     await addUpdate(c, incidentId, "PATROL", { slot: d.slot, action: d.action, unit: chosen?.callSign ?? null, suggested: suggested?.callSign ?? null, reason: d.reason ?? null }, { userId: who.userId, role: "dispatcher" });
+    // their officers must learn that it is not coming; to which incident it went is not theirs to know
+    for (const x of leaves) await addUpdate(c, x.incident_id, "PATROL", { slot: x.slot, action: "MOVED", unit: chosen?.callSign ?? null }, { userId: who.userId, role: "dispatcher" });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "PATROL_DECIDED", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { slot: d.slot, action: d.action, suggested: suggested?.id ?? null, chosen: chosen?.id ?? null } });
     return "OK";
   });

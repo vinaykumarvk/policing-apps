@@ -115,6 +115,41 @@ it("units: the record is what counts: lost answers, other dispatchers and earlie
   expect(button("Accept: Unit to wait on a route, DEMO 3").disabled).toBe(true);
   expect(text()).toContain("Already chosen as: Main unit");
 });
+it("units: one that went to another incident is not shown as accepted, nor offered again", async () => {
+  replies.patrol = [200, advice];
+  await units();
+  await press(en["patrol.show"]);
+  await press("Accept: Main unit, DEMO 1");
+  const gone = "DEMO 1 was chosen for another incident since. Ask for units again.";
+  const options = () => Array.from(box.querySelectorAll("#other-BACKUP option")).map((o) => (o as HTMLOptionElement).value);
+  made = [{ ...decided("MAIN", "ACCEPT", "1"), movedOn: true }];
+  await units();
+  expect(text()).toContain(gone);
+  for (const x of ["Suggestion accepted", "DEMO 1 (car)"]) expect(text()).not.toContain(x);
+  expect(button("Accept: Main unit, DEMO 1")).toBeUndefined(); // the server takes no second decision on this advice
+  expect(options()).toEqual(["", "3", "4"]);
+  // another dispatcher has chosen a unit for the place meanwhile
+  const later = "2026-12-24T10:00:09.000Z";
+  made = [{ ...decided("MAIN", "ACCEPT", "4", "newer"), at: later }, ...made];
+  await units();
+  expect(text()).toContain("Decided on other advice meanwhile: DEMO 4");
+  expect(text()).not.toContain(gone);
+  // chosen on other advice and gone: this place is open again, but not for that unit
+  made = [{ ...decided("MAIN", "ACCEPT", "1", "newer"), at: later, movedOn: true }];
+  replies.patrol = [200, { ...advice, adviceId: "adv2" }];
+  await units();
+  await press(en["patrol.show"]);
+  expect(button("Accept: Main unit, DEMO 1").disabled).toBe(true);
+  expect(text()).toContain(en["patrol.moved_on"]);
+  expect(text()).not.toContain("Decided on other advice");
+  expect(options()).toEqual(["", "3", "4"]);
+  // chosen here once more: it is coming
+  made = [{ ...decided("BACKUP", "ACCEPT", "1", "newest"), at: later }, ...made];
+  await units();
+  expect(text()).toContain("Already chosen as: Backup unit");
+  const place = Array.from(box.querySelectorAll("h3")).find((h) => h.textContent === "Main unit")!.closest("li")!;
+  expect(place.textContent).not.toContain(en["patrol.moved_on"]);
+});
 it("units: another unit to wait does not inherit the promise made for the first", async () => {
   replies.patrol = [200, { ...advice, intercept: { ...advice.intercept!, ahead: true } }];
   await units();

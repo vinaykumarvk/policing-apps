@@ -97,7 +97,7 @@ export function LeadsView({ found }: { found: Leads }) {
   );
 }
 
-export function Panel({ title, busy, error, loading, changed, form, children, summary }: { title: string; busy: boolean; error: string | null; loading: string; changed: boolean; form: ReactNode; children: ReactNode; summary: string }) {
+export function Panel({ title, busy, error, loading, changed, form, children, summary, quiet = false }: { title: string; busy: boolean; error: string | null; loading: string; changed: boolean; form: ReactNode; children: ReactNode; summary: string; /** nobody pressed anything, so the focus stays where it is */ quiet?: boolean }) {
   const { t } = useTranslation();
   const head = useId();
   const answer = useRef<HTMLDivElement>(null);
@@ -105,7 +105,7 @@ export function Panel({ title, busy, error, loading, changed, form, children, su
   useEffect(() => {
     // the button that was pressed is switched off while busy: browsers then drop the focus, or leave it there for nothing
     const at = document.activeElement;
-    if (wasBusy.current && !busy && (!at || at.matches("body, main, button:disabled"))) answer.current?.focus({ preventScroll: true });
+    if (wasBusy.current && !busy && !quiet && (!at || at.matches("body, main, button:disabled"))) answer.current?.focus({ preventScroll: true });
     wasBusy.current = busy;
   }, [busy]);
   return (

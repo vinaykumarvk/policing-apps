@@ -3,6 +3,7 @@ import type { IncidentData, IncidentView } from "./api";
 import { when } from "./i18n";
 import { ScoreCard } from "./Score";
 import { Notes, Understanding, type Change } from "./Understanding";
+import type { ScreenName } from "./views/Screen";
 
 const ORDER: readonly (keyof IncidentData)[] = ["place", "description", "vehicle", "weapon", "callerPhone", "callTakerNotes", "transcript"];
 
@@ -23,18 +24,22 @@ export function placeText(p: IncidentData["place"], accuracy: (m: number) => str
 }
 
 /** Shows only what the server sent. A field withheld from this role is not mentioned; a missing one says "not known". */
-export function IncidentDetail({ incident, busy, onChange }: { incident: IncidentView; busy: boolean; onChange: (c: Change) => Promise<boolean> }) {
+/** `under`: it stands under the head of that screen, which already says what, how serious and which danger. */
+export function IncidentDetail({ incident, busy, onChange, under }: { incident: IncidentView; busy: boolean; onChange: (c: Change) => Promise<boolean>; under?: ScreenName }) {
   const { t } = useTranslation();
   const category = useCategoryLabel();
   const { data, withheld } = incident;
   const words = useWords();
   const text = (f: keyof IncidentData) =>
     f === "place" ? placeText(data.place, (metres) => t("field.accuracy", { metres })) : (f === "vehicle" || f === "weapon" ? (data[f] ? words(data[f]) : null) : ((data[f] as string | undefined) ?? null));
+  const score = <ScoreCard key="score" incident={incident} busy={busy} onChange={onChange} />;
+  const understood = <Understanding key="understood" incident={incident} busy={busy} onChange={onChange} />;
   return (
     <article className="r-card r-detail">
-      <h2>{category(data.category)}</h2>
-      <ScoreCard incident={incident} busy={busy} onChange={onChange} />
-      {!!data.safetyWarning?.length && (
+      <h2>{under ? t("call.title") : category(data.category)}</h2>
+      {/* a call taker's work is to check what was understood while the caller is on the line */}
+      {under === "call_taker" ? understood : score}
+      {!under && !!data.safetyWarning?.length && (
         <p className="r-warning" role="note">
           <strong>{t("field.safetyWarning")}:</strong> {data.safetyWarning.map((f) => t(`fact.${f}`)).join(", ")}
         </p>
@@ -51,7 +56,7 @@ export function IncidentDetail({ incident, busy, onChange }: { incident: Inciden
           </div>
         ))}
       </dl>
-      <Understanding incident={incident} busy={busy} onChange={onChange} />
+      {under === "call_taker" ? score : understood}
       <Notes incident={incident} busy={busy} onChange={onChange} />
     </article>
   );

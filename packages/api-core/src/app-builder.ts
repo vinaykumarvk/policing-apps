@@ -222,7 +222,8 @@ export async function createApp(config: AppBuilderConfig, logger = true): Promis
   app.addHook("onResponse", async (request, reply) => {
     setLogContext({ requestId: request.id });
     const duration = reply.elapsedTime;
-    if (duration > 1000) {
+    const stays = (request.routeOptions?.config as { staysOpen?: boolean } | undefined)?.staysOpen; // a stream is meant to last
+    if (duration > 1000 && !stays) {
       logWarnFn("SLOW_REQUEST", { method: request.method, url: request.url, statusCode: reply.statusCode, durationMs: Math.round(duration) });
     }
   });

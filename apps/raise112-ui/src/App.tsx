@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
+import { flushSync } from "react-dom";
+import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type PanelName, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
 import { useSteadyTaps } from "./still";
 import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
@@ -10,6 +11,14 @@ import { ScoreLine, RiskLine } from "./Score";
 import { ScoreRules } from "./ScoreRules";
 import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
+import { useLive, type Live } from "./live";
+import { Cards } from "./views/Cards";
+import { Head } from "./views/Head";
+import { fits, ListTools, UnitLine, watchesOver, type Show } from "./views/ListTools";
+import { Responder } from "./views/Responder";
+import { goTo, Screen, screenOf, type Parts } from "./views/Screen";
+import { Team } from "./views/Team";
+import { useWatch } from "./watch";
 
 const idFromHash = () => /^#\/incident\/([0-9a-f-]{36})$/.exec(window.location.hash)?.[1] ?? null;
 
@@ -28,51 +37,8 @@ function useOnline(): boolean {
 }
 
 const EVERY_MS = 3000;
-const HIDDEN_MS = 15_000;
-/**
- * Asks every few seconds whether something changed, more slowly in a hidden tab. True when answers stop coming: then the
- * page may be out of date.
- */
-function useWatch(on: boolean, everyMs: number, look: () => Promise<void>): boolean {
-  const [lost, setLost] = useState(false);
-  const latest = useRef(look);
-  latest.current = look;
-  useEffect(() => {
-    if (!on) return;
-    let [failed, started, next, running] = [0, 0, 0, false];
-    const step = () => {
-      const now = Date.now();
-      if (running) {
-        if (now - started > 6000) setLost(true); // still waiting for an answer
-        return;
-      }
-      if (now < next) return;
-      [running, started] = [true, now];
-      let pause = 0;
-      latest.current()
-        .then(() => (failed = 0), (e) => {
-          failed++;
-          if (e instanceof ApiError && e.status === 429) pause = 20_000;
-        })
-        .finally(() => {
-          running = false;
-          next = Date.now() + pause + (document.hidden ? Math.max(HIDDEN_MS, everyMs) : everyMs);
-          setLost((was) => failed >= 2 || pause > 0 || (was && failed > 0)); // once said, it stands until an answer comes
-        });
-    };
-    const shown = () => {
-      if (!document.hidden) next = 0;
-      step();
-    };
-    const timer = setInterval(step, 500);
-    document.addEventListener("visibilitychange", shown);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", shown);
-    };
-  }, [on, everyMs]);
-  return lost;
-}
+/** between two looks when messages come in a row. The list costs two requests: two open windows must stay below 100 a minute, and a first score must show within 5 seconds */
+const GAP_MS = { list: 3000, incident: 1000 };
 
 const colourOf = (i: Incident) => i.data.risk?.band ?? i.data.score?.inUse;
 const rankOf = (i: Incident) => { const b = colourOf(i); return b ? BANDS.length - BANDS.indexOf(b) : 0; };
@@ -88,14 +54,14 @@ interface Incidents {
   /** the last such change, for the banner and the screen reader */
   urgent: Incident[];
   load: () => Promise<void>;
-  /** the Refresh button: the officer has looked at the list, so its "new" marks go */
-  refresh: () => void;
+  /** the Refresh button: the officer has looked at the list, so its "new" marks go; not those of incidents the filter hides */
+  refresh: (hidden: string[]) => void;
   seen: (id: string) => void;
   /** the officer has this incident open with this colour, so it is no news */
   known: (i: Incident) => void;
 }
 /** The list lives above the pages, so that a new Red also reaches an officer who has another incident open. */
-function useIncidents(on: boolean, everyMs: number): Incidents {
+function useIncidents(on: boolean, everyMs: number, live: Live): Incidents {
   const [rows, setRows] = useState<Incident[] | null>(null);
   const [at, setAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +94,7 @@ function useIncidents(on: boolean, everyMs: number): Incidents {
   useEffect(() => {
     if (on) void load();
   }, [on, load]);
-  const lost = useWatch(on, everyMs, async () => {
+  const lost = useWatch({ on, everyMs, gapMs: Math.max(GAP_MS.list, everyMs - 1000), live }, async () => {
     const m = await fetchChanges();
     if (m !== mark.current) await read(m);
     setAt(new Date());
@@ -136,7 +102,7 @@ function useIncidents(on: boolean, everyMs: number): Incidents {
   });
   const seen = useCallback((id: string) => setFresh((f) => (f.has(id) ? new Set([...f].filter((x) => x !== id)) : f)), []);
   const known = useCallback((i: Incident) => void before.current?.set(i.incidentId, rankOf(i)), []);
-  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: () => { setFresh(new Set()); void load(); }, seen, known };
+  return { rows, at, error, busy, lost, fresh, urgent: rows?.filter((i) => fresh.has(i.incidentId)) ?? [], load, refresh: (hidden) => { setFresh((f) => new Set(hidden.filter((id) => f.has(id)))); void load(); }, seen, known };
 }
 
 function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
@@ -150,10 +116,14 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
 }
 
 const STILL_MS = 600;
-function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
+/** from here on the server names no units: the place is too rough (TOO_ROUGH_M there) */
+const ROUGH_M = 3000;
+function IncidentList({ online, list, show, onShow }: { online: boolean; list: Incidents; show: Show; onShow: (s: Show) => void }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const { rows, at, error, busy, lost, fresh, load, refresh } = list;
+  const over = watchesOver(rows);
+  const shown = over ? rows?.filter(fits(show)) : rows;
   // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
   const moved = useRef(0);
   const box = useRef<HTMLUListElement>(null);
@@ -167,15 +137,17 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
     <>
       <div className="r-bar">
         <h1>{t("incidents.title")}</h1>
-        <button type="button" className="r-btn" onClick={refresh} disabled={busy || !online}>{t("incidents.refresh")}</button>
+        <button type="button" className="r-btn" onClick={() => refresh(rows?.filter((i) => !shown!.includes(i)).map((i) => i.incidentId) ?? [])} disabled={busy || !online}>{t("incidents.refresh")}</button>
       </div>
       {at && <p className="r-muted">{t("incidents.updated", { time: when(at) })}. {t("incidents.order")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={() => void load()} />}
       {!rows && !error && <p role="status">{t("app.loading")}</p>}
       {rows?.length === 0 && <p className="r-card">{t("incidents.empty")}</p>}
+      {over && <ListTools rows={rows!} show={show} onShow={onShow} />}
+      {!!rows?.length && shown?.length === 0 && <p className="r-card">{t("list.empty")}</p>}
       <ul ref={box} className="r-list">
-        {rows?.map((i) => (
+        {shown?.map((i) => (
           <li key={i.incidentId} data-id={i.incidentId}>
             <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) e.preventDefault(); }}>
               {fresh.has(i.incidentId) && <span className="r-new">{t("incidents.new")}</span>}
@@ -184,6 +156,7 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
               <span>{placeText(i.data.place, (metres) => t("field.accuracy", { metres })) ?? t("field.not_known")}</span>
               <span className="r-muted">{when(i.receivedAt)}</span>
               {i.seen && <span className="r-tag">{t("watch.seen", { registration: i.seen.registration, time: when(i.seen.seenAt) })}</span>}
+              <UnitLine incident={i} />
               {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i18n.exists(`value.${i.data.weapon}`) ? t(`value.${i.data.weapon}`) : i.data.weapon}</span>}
             </a>
           </li>
@@ -198,7 +171,7 @@ const newestSightings = (v: IncidentView) =>
   (v.watches ?? []).flatMap((w) => (w.sightings[0] && !w.ended ? [{ ...w.sightings[0], registration: w.registration, key: `${w.watchId} ${w.sightings[0].seenAt}` }] : [])).sort((a, b) => (a.seenAt < b.seenAt ? 1 : -1));
 const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
-function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online: boolean; say: (text: string) => void; onTitle: (mark: string) => void; onSeen: (i: Incident) => void }) {
+function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; online: boolean; live: Live; say: (text: string) => void; onTitle: (mark: string) => void; onSeen: (i: Incident) => void }) {
   const { t } = useTranslation();
   const [view, setView] = useState<IncidentView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -214,6 +187,8 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
     };
   }, []);
   const panels = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<PanelName | "call">("call");
+  const checked = useRef(new Date()); // when the page was last known to be right
   const [ignored, setIgnored] = useState(0);
   const steady = useSteadyTaps(panels, !!view, () => {
     setIgnored(Date.now());
@@ -228,6 +203,7 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
   const colour = useRef<string | undefined>(undefined);
   const hit = useRef(new Set<string>());
   const openedAt = useRef(0);
+  const failed = useRef(false); // the last opening
   const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
     const mine = ++turn.current;
@@ -236,6 +212,8 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
       const v = await openIncident(id);
       if (mine !== turn.current || !here.current) return; // a later opening has newer facts
       setView(v);
+      failed.current = false;
+      checked.current = new Date();
       onSeen(v);
       setError(null);
       const hits = newestSightings(v);
@@ -247,6 +225,7 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
       colour.current = band;
     } catch (e) {
       if (mine !== turn.current) return;
+      failed.current = true;
       setError(errorKey(e));
       if (gone(e)) setView(null);
       if (quiet) throw e;
@@ -256,19 +235,26 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
   }, [id, say, onSeen, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
   // a watched vehicle must show within 5 seconds (AC-VEH-1)
-  const lost = useWatch(online && !!view, view?.watches?.some((w) => !w.ended) ? 1500 : EVERY_MS, async () => {
+  const lost = useWatch({ on: online && !!view, everyMs: view?.watches?.some((w) => !w.ended) ? 1500 : EVERY_MS, gapMs: GAP_MS.incident, live, about: (ids) => ids.includes(id) }, async () => {
     let seenNow = false;
     try {
       const { changedAt, sightings } = await fetchState(id);
       seenNow = (sightings ?? 0) > (view?.sightings ?? 0);
-      if (changedAt === view?.changedAt) return setError(null);
+      if (changedAt === view?.changedAt) {
+        checked.current = new Date();
+        return setError(null);
+      }
     } catch (e) {
       if (!gone(e)) throw e;
       setView(null); // no longer this officer's work: nothing of it may stay on screen
       return setError("error.not_found");
     }
     // every opening is recorded and counts against the request limit
-    if (Date.now() - openedAt.current < (seenNow ? 2000 : 6000)) return;
+    const early = openedAt.current + (seenNow ? 2000 : 6000) - Date.now();
+    if (early > 0) {
+      if (failed.current) throw new Error("out of date"); // it has changed and cannot be read: that is no answer
+      return early;
+    }
     await open(true);
   });
   // the message is shown here, because the panel it belongs to goes when the page no longer allows it
@@ -313,6 +299,25 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
     onTitle(title);
     return () => onTitle("");
   }, [title, onTitle]);
+  const screen = screenOf(view?.via);
+  const again = () => void open(true).catch(() => undefined);
+  const parts = (v: IncidentView): Parts => {
+    const p = { id, online, onRefused: refusedBy };
+    const now = (about: string | undefined) => ({ about, changedAt: v.changedAt });
+    if (screen === "responder") return { responder: <Responder incident={v} busy={busy || !online} onChange={change} /> };
+    return {
+      head: <Head incident={v} />,
+      cards: v.insights && <Cards found={v.insights} onOpen={(to) => { flushSync(() => setTab(to)); goTo(to); }} />,
+      call: <IncidentDetail incident={v} busy={busy || !online} onChange={change} under={screen} />,
+      team: v.team && <Team id={id} incident={v} online={online} onChanged={again} />,
+      leads: v.can?.leads && <SuspectLeads {...p} now={now(v.about?.leads)} />,
+      patrol: v.can?.routes && <PatrolUnits {...p} now={now(v.about?.patrol)} mayDecide={!!v.can.dispatch} auto={screen === "dispatcher" && v.data.place?.latitude !== undefined && (v.data.place.accuracyM ?? 0) < ROUGH_M} decisions={v.decisions ?? []} onChanged={again} />,
+      routes: v.can?.routes && <LikelyRoutes {...p} now={now(v.about?.routes)} />,
+      vehicles: v.can?.vehicles && <VehicleSearch {...p} incident={v} onChanged={again} say={say} />,
+      cameras: v.can?.cameras && <CameraLeads {...p} now={now(v.about?.cameras)} />,
+      nearby: nearbyKey(v) && <Nearby key={nearbyKey(v)} id={id} online={online} />,
+    };
+  };
   return (
     <>
       <div className="r-bar">
@@ -323,17 +328,11 @@ function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online
       <p className="r-muted">{t("incidents.view_logged")}</p>
       {notSaved && <p className="r-warning" role="alert">{notSaved !== "error.score_changed" && notSaved !== "error.maybe_saved" && `${t("error.not_saved")} `}{t(notSaved)}</p>}
       {refused && <p className="r-warning" role="alert">{t("error.forbidden")}</p>}
-      {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
+      {lost && <p className="r-warning" role="alert">{t("app.lost")} {t("app.last_right", { time: when(checked.current) })}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
-      {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
       <div ref={panels} className="r-panels" onClickCapture={steady}>
-      {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={refusedBy} />}
-      {view?.can?.routes && <PatrolUnits id={id} online={online} now={{ about: view.about?.patrol, changedAt: view.changedAt }} onRefused={refusedBy} mayDecide={!!view.can.dispatch} decisions={view.decisions ?? []} onChanged={() => void open(true).catch(() => undefined)} />}
-      {view?.can?.routes && <LikelyRoutes id={id} online={online} now={{ about: view.about?.routes, changedAt: view.changedAt }} onRefused={refusedBy} />}
-      {view?.can?.vehicles && <VehicleSearch id={id} online={online} incident={view} onRefused={refusedBy} onChanged={() => void open(true).catch(() => undefined)} say={say} />}
-      {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={refusedBy} />}
-      {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
+        {view && <Screen name={screen} parts={parts(view)} open={tab} onTab={setTab} />}
       </div>
       {/* at the bottom edge, so that it is seen wherever the officer is on the page and moves nothing */}
       {(ignored > 0 || (hits.length > 0 && closed !== hitsKey)) && (
@@ -377,7 +376,9 @@ export default function App() {
     return () => window.removeEventListener("hashchange", f);
   }, []);
   const onlyAdmin = session?.roles.length === 1 && session.roles[0] === "administrator";
-  const list = useIncidents(online && !!session?.roles.length && !onlyAdmin, incident || rulesPage ? 10_000 : EVERY_MS);
+  const works = online && !!session?.roles.length && !onlyAdmin;
+  const live = useLive(works);
+  const list = useIncidents(works, incident || rulesPage ? 10_000 : EVERY_MS, live);
   const [said, setSaid] = useState("");
   const [mark, setMark] = useState(""); // of the open incident, for the title of a page in the background; no number in it
   // emptied first: the same words twice are otherwise no change, and a screen reader stays silent
@@ -392,6 +393,7 @@ export default function App() {
   const { fresh, urgent, seen } = list;
   const brief = (i: Incident) => [t(`band.${colourOf(i)}`), category(i.data.category), i.data.place?.text].filter(Boolean).join(", ");
   const urgentText = (some: Incident[]) => t("incidents.urgent", { what: some.slice(0, 2).map(brief).join("; ") }) + (some.length > 2 ? ` ${t("incidents.more", { n: some.length - 2 })}` : "");
+  const [show, setShow] = useState<Show>("ALL");
   const news = urgent.filter((i) => i.incidentId !== incident);
   const newsText = news.length ? urgentText(news) : "";
   const newsKey = news.map((i) => `${i.incidentId}:${rankOf(i)}`).join();
@@ -425,15 +427,15 @@ export default function App() {
       <p className="r-demo">{t("app.demo_banner")}</p>
       {!online && <p className="r-warning" role="status">{t("app.offline")}</p>}
       <p className="r-sr" role="status">{said}</p>
-      {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => window.scrollTo(0, 0)}>{t("incidents.show_urgent")}</a></p>}
+      {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => { setShow("ALL"); window.scrollTo(0, 0); }}>{t("incidents.show_urgent")}</a></p>}
       {list.lost && (incident || rulesPage) && <p className="r-warning" role="alert">{t("app.lost_news")}</p>}
       <main ref={main} tabIndex={-1}>
         {error ? <Problem k={error} onRetry={load} />
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
-          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} onTitle={setMark} onSeen={list.known} />
-          : <IncidentList online={online} list={list} />}
+          : incident ? <IncidentPage key={incident} id={incident} online={online} live={live} say={say} onTitle={setMark} onSeen={list.known} />
+          : <IncidentList online={online} list={list} show={show} onShow={setShow} />}
       </main>
     </>
   );
