@@ -17,6 +17,8 @@ export interface Rec {
   id: string;
   ageMs: number;
   confidence: number;
+  /** a vehicle read again by a camera, epoch ms */
+  seenMs?: number;
   /** an FIR is registered this long after the crime */
   afterMs?: number;
   data: Record<string, unknown> & { latitude?: number; longitude?: number };
@@ -84,6 +86,6 @@ export function buildCity(seed = 112): Record<string, Rec[]> {
       ...many(150, (i) => ({ id: `VEH-${no(i)}`, ageMs: rnd() * DAY, confidence: conf(), data: { ...near(9000), registration: `TS${String(1 + Math.floor(rnd() * 38)).padStart(2, "0")}XX${String(Math.floor(rnd() * 10000)).padStart(4, "0")}`, type: pick(["motorcycle", "car", "auto"]), colour: pick(COLOURS), linkedToCrime: rnd() < 0.05 } })),
     ],
     // every sixth position is over 5 minutes old, which must not be recommended (AC-PAT-2)
-    units: many(24, (i) => ({ id: `UNIT-${no(i)}`, ageMs: i % 6 === 0 ? 8 * MIN : rnd() * MIN, confidence: 1, data: { ...near(6000), callSign: `DEMO ${i}`, type: i % 3 === 0 ? "motorcycle" : "car", status: i % 4 === 0 ? "busy" : "free", capabilities: i % 5 === 0 ? ["women_help"] : [] } })),
+    units: many(24, (i) => ({ id: `UNIT-${no(i)}`, ageMs: i % 6 === 0 ? 8 * MIN : rnd() * MIN, confidence: 1, data: { ...near(6000), callSign: `DEMO ${i}`, type: i % 3 === 0 ? "motorcycle" : "car", status: i % 4 === 0 ? "busy" : "free", capabilities: [...(i % 5 === 0 ? ["women_help"] : []), ...(i % 4 === 1 ? ["armed"] : [])] } })),
   };
 }

@@ -27,7 +27,7 @@ export async function saveUnderstanding(db: Db, incidentId: string, version: num
   }
 }
 
-export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT" | "SCORE" | "OVERRIDE", body: object, by?: { userId: string; role: string }): Promise<void> {
+export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT" | "SCORE" | "OVERRIDE" | "PATROL" | "VEHICLE", body: object, by?: { userId: string; role: string }): Promise<void> {
   await db.query("INSERT INTO raise112.incident_update (incident_id, kind, user_id, role_key, body) VALUES ($1, $2, $3, $4, $5)", [incidentId, kind, by?.userId ?? null, by?.role ?? null, JSON.stringify(body)]);
   await db.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId]); // open screens look for this
 }
@@ -83,8 +83,15 @@ export async function readKnown(db: Db, ids: string[]): Promise<Map<string, Know
   return out;
 }
 
-export async function readTimeline(db: Db, incidentId: string): Promise<TimelineEntry[]> {
-  const r = await db.query("SELECT at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 ORDER BY update_id DESC LIMIT 200", [incidentId]);
+/** The newest lines, without the kinds this reader may not see. Sightings are many and have their own, smaller share, so that they push nothing else out. */
+export async function readTimeline(db: Db, incidentId: string, hidden: string[] = []): Promise<TimelineEntry[]> {
+  const r = await db.query(
+    `(SELECT update_id, at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 AND kind <> ALL($2::text[]) AND NOT (kind = 'VEHICLE' AND body->>'action' = 'SEEN') ORDER BY update_id DESC LIMIT 200)
+     UNION ALL
+     (SELECT update_id, at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 AND kind <> ALL($2::text[]) AND kind = 'VEHICLE' AND body->>'action' = 'SEEN' ORDER BY update_id DESC LIMIT 30)
+     ORDER BY update_id DESC`,
+    [incidentId, hidden],
+  );
   return r.rows.map((x) => ({ at: x.at.toISOString(), kind: x.kind, role: x.role_key, body: x.body }));
 }
 

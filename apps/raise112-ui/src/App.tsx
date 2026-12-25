@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
+import { useSteadyTaps } from "./still";
+import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
 import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
@@ -181,6 +183,7 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
               {i.data.score ? <ScoreLine score={i.data.score} /> : i.data.risk && <RiskLine risk={i.data.risk} />}
               <span>{placeText(i.data.place, (metres) => t("field.accuracy", { metres })) ?? t("field.not_known")}</span>
               <span className="r-muted">{when(i.receivedAt)}</span>
+              {i.seen && <span className="r-tag">{t("watch.seen", { registration: i.seen.registration, time: when(i.seen.seenAt) })}</span>}
               {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i18n.exists(`value.${i.data.weapon}`) ? t(`value.${i.data.weapon}`) : i.data.weapon}</span>}
             </a>
           </li>
@@ -190,9 +193,12 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
   );
 }
 
+/** The last sighting of each watched vehicle. */
+const newestSightings = (v: IncidentView) =>
+  (v.watches ?? []).flatMap((w) => (w.sightings[0] && !w.ended ? [{ ...w.sightings[0], registration: w.registration, key: `${w.watchId} ${w.sightings[0].seenAt}` }] : [])).sort((a, b) => (a.seenAt < b.seenAt ? 1 : -1));
 const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
-function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean; say: (text: string) => void; onSeen: (i: Incident) => void }) {
+function IncidentPage({ id, online, say, onTitle, onSeen }: { id: string; online: boolean; say: (text: string) => void; onTitle: (mark: string) => void; onSeen: (i: Incident) => void }) {
   const { t } = useTranslation();
   const [view, setView] = useState<IncidentView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -207,7 +213,20 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       here.current = false;
     };
   }, []);
+  const panels = useRef<HTMLDivElement>(null);
+  const [ignored, setIgnored] = useState(0);
+  const steady = useSteadyTaps(panels, !!view, () => {
+    setIgnored(Date.now());
+    say(t("app.tap_ignored"));
+  });
+  useEffect(() => {
+    if (!ignored) return;
+    const timer = setTimeout(() => setIgnored(0), 4000);
+    return () => clearTimeout(timer);
+  }, [ignored]);
+  const [closed, setClosed] = useState(""); // the sightings whose strip the officer has closed
   const colour = useRef<string | undefined>(undefined);
+  const hit = useRef(new Set<string>());
   const openedAt = useRef(0);
   const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
@@ -219,6 +238,10 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       setView(v);
       onSeen(v);
       setError(null);
+      const hits = newestSightings(v);
+      const fresh = hits.filter((h) => !hit.current.has(h.key));
+      hit.current = new Set(hits.map((h) => h.key));
+      if (fresh.length) say(fresh.map((h) => t("watch.seen", { registration: h.registration, time: when(h.seenAt) })).join(" "));
       const band = colourOf(v);
       if (band && colour.current && band !== colour.current) say(t("incidents.risk_now", { band: t(`band.${band}`) }));
       colour.current = band;
@@ -232,9 +255,12 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     }
   }, [id, say, onSeen, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
-  const lost = useWatch(online && !!view && !busy, EVERY_MS, async () => {
+  // a watched vehicle must show within 5 seconds (AC-VEH-1)
+  const lost = useWatch(online && !!view, view?.watches?.some((w) => !w.ended) ? 1500 : EVERY_MS, async () => {
+    let seenNow = false;
     try {
-      const { changedAt } = await fetchState(id);
+      const { changedAt, sightings } = await fetchState(id);
+      seenNow = (sightings ?? 0) > (view?.sightings ?? 0);
       if (changedAt === view?.changedAt) return setError(null);
     } catch (e) {
       if (!gone(e)) throw e;
@@ -242,7 +268,8 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       return setError("error.not_found");
     }
     // every opening is recorded and counts against the request limit
-    if (Date.now() - openedAt.current >= 6000) await open(true);
+    if (Date.now() - openedAt.current < (seenNow ? 2000 : 6000)) return;
+    await open(true);
   });
   // the message is shown here, because the panel it belongs to goes when the page no longer allows it
   const [refused, setRefused] = useState(false);
@@ -279,6 +306,13 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     opened.current = id;
     void open();
   }, [id, open]);
+  const hits = view ? newestSightings(view) : [];
+  const hitsKey = hits.map((h) => h.key).join();
+  const title = hits.length > 0 && closed !== hitsKey ? t("watch.title_mark") : "";
+  useEffect(() => {
+    onTitle(title);
+    return () => onTitle("");
+  }, [title, onTitle]);
   return (
     <>
       <div className="r-bar">
@@ -293,9 +327,29 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
+      <div ref={panels} className="r-panels" onClickCapture={steady}>
       {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={refusedBy} />}
+      {view?.can?.routes && <PatrolUnits id={id} online={online} now={{ about: view.about?.patrol, changedAt: view.changedAt }} onRefused={refusedBy} mayDecide={!!view.can.dispatch} decisions={view.decisions ?? []} onChanged={() => void open(true).catch(() => undefined)} />}
+      {view?.can?.routes && <LikelyRoutes id={id} online={online} now={{ about: view.about?.routes, changedAt: view.changedAt }} onRefused={refusedBy} />}
+      {view?.can?.vehicles && <VehicleSearch id={id} online={online} incident={view} onRefused={refusedBy} onChanged={() => void open(true).catch(() => undefined)} say={say} />}
       {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={refusedBy} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
+      </div>
+      {/* at the bottom edge, so that it is seen wherever the officer is on the page and moves nothing */}
+      {(ignored > 0 || (hits.length > 0 && closed !== hitsKey)) && (
+        <div className="r-seen">
+          {ignored > 0 && <p><strong>{t("app.tap_ignored")}</strong></p>}
+          {hits.length > 0 && closed !== hitsKey && (
+            <div className="r-seen__row">
+              <div>
+                {hits.slice(0, 2).map((h) => <p key={h.key} className="r-line"><strong>{t("watch.strip", { registration: h.registration, time: when(h.seenAt) })}</strong>{h.from && ` ${t("watch.strip_where", { km: (h.from.distanceM / 1000).toFixed(1), direction: t(`dir.${h.from.direction}`) })}`}</p>)}
+                {hits.length > 2 && <p className="r-line">{t("incidents.more", { n: hits.length - 2 })}</p>}
+              </div>
+              <button type="button" className="r-btn" aria-label={t("watch.close")} onClick={() => setClosed(hitsKey)}>×</button>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -325,10 +379,14 @@ export default function App() {
   const onlyAdmin = session?.roles.length === 1 && session.roles[0] === "administrator";
   const list = useIncidents(online && !!session?.roles.length && !onlyAdmin, incident || rulesPage ? 10_000 : EVERY_MS);
   const [said, setSaid] = useState("");
+  const [mark, setMark] = useState(""); // of the open incident, for the title of a page in the background; no number in it
   // emptied first: the same words twice are otherwise no change, and a screen reader stays silent
+  // messages of the same moment are read together: none may push another out
+  const waiting = useRef<string[]>([]);
   const say = useCallback((text: string) => {
     setSaid("");
-    setTimeout(() => setSaid(text), 150);
+    if (waiting.current.push(text) > 1) return;
+    setTimeout(() => setSaid(waiting.current.splice(0).join(" ")), 150);
   }, []);
   const category = useCategoryLabel();
   const { fresh, urgent, seen } = list;
@@ -347,8 +405,8 @@ export default function App() {
     if (incident) seen(incident);
   }, [incident, fresh, seen]);
   useEffect(() => {
-    document.title = news.length ? `(${news.length}) RAISE-112` : "RAISE-112";
-  }, [news.length]);
+    document.title = `${mark}${news.length ? `(${news.length}) ` : ""}RAISE-112`;
+  }, [news.length, mark]);
   return (
     <>
       {/* a button, not #main: the hash is the page address */}
@@ -374,7 +432,7 @@ export default function App() {
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
           : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
-          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} onSeen={list.known} />
+          : incident ? <IncidentPage key={incident} id={incident} online={online} say={say} onTitle={setMark} onSeen={list.known} />
           : <IncidentList online={online} list={list} />}
       </main>
     </>

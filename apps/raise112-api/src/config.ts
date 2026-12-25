@@ -1,3 +1,4 @@
+import path from "node:path";
 import { checkSourceConfig, resolveConnectorMode, type SourceConfig, type SourceConfigs, SOURCE_IDS } from "@puda/api-integrations";
 
 export interface RaiseConfig {
@@ -7,6 +8,8 @@ export interface RaiseConfig {
   intake: { feed: SourceConfig; area: string } | null;
   /** empty: no source is connected, and everything they would tell is "not known" */
   sources: SourceConfigs;
+  /** the road map file */
+  roadsFile: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): RaiseConfig {
@@ -14,7 +17,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RaiseConfig {
   if (!databaseUrl) throw new Error("FATAL: RAISE112_DATABASE_URL is required");
   const port = Number((env.PORT ?? "").trim() || "8080");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("FATAL: PORT must be a TCP port number");
-  return { port, databaseUrl, intake: intakeConfig(env), sources: sourcesConfig(env) };
+  return { port, databaseUrl, intake: intakeConfig(env), sources: sourcesConfig(env), roadsFile: (env.RAISE112_ROADS_FILE ?? "").trim() || path.resolve(__dirname, "..", "data", "roads-hyderabad.json.gz") };
 }
 
 function intakeConfig(env: NodeJS.ProcessEnv): RaiseConfig["intake"] {

@@ -10,7 +10,8 @@ import { RAISE_ROLES } from "../access";
 import { writeAudit } from "../audit";
 import { buildRaiseApp } from "../app";
 import { saveIncident } from "../incidents";
-import { bearing, directionOf, findCameras, type Cameras } from "../leads/cameras";
+import { findCameras, type Cameras } from "../leads/cameras";
+import { bearing, directionOf } from "../leads/direction";
 import { findSuspects, LEAD_NOTICE, type Leads } from "../leads/suspects";
 import type { Subject } from "../risk/findings";
 
@@ -223,7 +224,7 @@ describe("cameras (FR-08, FR-09)", () => {
     expect(c.cameras.map((x) => [x.id, x.points, x.where])).toEqual([["sees", 95, "100"], ["way", 53, "500"], ["scene", 50, "SCENE"], ["way-far", 45, "WAY"], ["away", 35, "100"], ["old", 25, "250"], ["broken", 80, "100"]]);
     expect(c.cameras.at(-1)!.working).toBe(false);
     expect(c.rings).toEqual([{ radiusM: 100, cameras: 4, working: 3 }, { radiusM: 250, cameras: 5, working: 4 }, { radiusM: 500, cameras: 6, working: 5 }]);
-    expect(asked[0].body.location.radiusM).toBe(2000);
+    expect(asked.map((a) => a.body.location.radiusM)).toEqual([500, 2000]); // asked apart
     expect(await lastAudit()).toMatchObject({ action: "CAMERAS_VIEW", detail: { direction: "E", cameras: 7 } });
   });
 
@@ -391,7 +392,7 @@ it("the page's mark changes with what a search rests on, and only then", async (
   const id = await incident({ ...BIKE, weapon_type: "knife", direction: "east" });
   const marks = async () => (await app.inject({ method: "POST", url: `/api/v1/incidents/${id}/view`, headers: { authorization: `Bearer ${await mintTestAccessToken({ audience: "raise112", sub: "user-supervisor", username: "s", roles: ["supervisor"], tenant: "telangana-police", nodes: [AREA] })}` }, payload: {} })).json().about;
   const first = await marks();
-  expect(first).toEqual({ leads: (await leads(id)).about, cameras: (await cameras(id)).about });
+  expect(first).toMatchObject({ leads: (await leads(id)).about, cameras: (await cameras(id)).about });
   await pool.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, 'landmark', 'temple', 'x', 'RULES')", [id]);
   expect(await marks()).toEqual(first);
   await pool.query("UPDATE raise112.incident_fact SET value = 'west' WHERE incident_id = $1 AND name = 'direction'", [id]);

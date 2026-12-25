@@ -55,6 +55,7 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
   if (o.key.length < 32) throw new Error("FATAL: RAISE112_SIM_KEY must have at least 32 characters");
   const now = o.now ?? (() => new Date());
   const city = buildCity(o.seed);
+  const started = now().getTime(); // a vehicle was seen at one moment, and that moment does not move on
   const faults = new Map<string, { fault: Fault; delayMs: number }>();
   // A restart empties the feed. A reader that sees a new epoch starts again from 0.
   const epoch = randomUUID();
@@ -79,7 +80,7 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
     const data = { ...r.data };
     // "@21" = 21 days ago, as a date in India
     if (typeof data.releasedOn === "string") data.releasedOn = new Date(now().getTime() + 5.5 * 3_600_000 - Number(data.releasedOn.slice(1)) * 86_400_000).toISOString().slice(0, 10);
-    const recordTime = new Date(now().getTime() - r.ageMs).toISOString();
+    const recordTime = new Date(r.id.startsWith("VEH") ? (r.seenMs ?? started - r.ageMs) : now().getTime() - r.ageMs).toISOString();
     if (r.afterMs !== undefined) data.occurredAt = new Date(now().getTime() - r.ageMs - r.afterMs).toISOString();
     return { id: r.id, recordTime, confidence: r.confidence, data: r.id.startsWith("VEH") ? { ...data, seenAt: recordTime } : data };
   };
@@ -124,6 +125,19 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
         place: { text: "Demo Market, gate 2", ...SCENE, accuracyM: 40 }, stationPath: "ts.com_demo.zon_1.sdv_11.ps_01",
       }),
     ),
+  );
+
+  // A camera reads a number plate: the vehicle's record moves there, seen now.
+  app.post<{ Body: { registration: string; latitude: number; longitude: number } }>(
+    "/scenarios/sighting",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["registration", "latitude", "longitude"], properties: { registration: str(20), latitude: { type: "number" }, longitude: { type: "number" } } } } },
+    async (req, reply) => {
+      const v = city.vehicles.find((x) => x.data.registration === req.body.registration);
+      if (!v) return reply.code(404).send({ error: "UNKNOWN_VEHICLE" });
+      Object.assign(v.data, { latitude: req.body.latitude, longitude: req.body.longitude });
+      v.seenMs = now().getTime();
+      return reply.code(201).send({ registration: req.body.registration, seenAt: new Date(v.seenMs).toISOString() });
+    },
   );
 
   app.put<{ Params: { source: string }; Body: { fault: Fault; delayMs: number } }>(

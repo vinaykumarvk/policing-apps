@@ -4,8 +4,10 @@ import { canRewriteAudit } from "./audit";
 import { loadConfig } from "./config";
 import { pollFeed, repeat } from "./intake/intake";
 import { askPending, rescoreOutdated } from "./risk/store";
+import { readRoads } from "./routing/roads";
 import { createRaiseLlm, understandPending } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
+import { startWatches } from "./vehicle/watch";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -15,7 +17,9 @@ async function main(): Promise<void> {
   if (process.env.NODE_ENV === "production" && (await canRewriteAudit(pool))) {
     throw new Error("RAISE112_DATABASE_URL can rewrite the audit trail; serve with a login that is only a member of raise112_runtime, and migrate with RAISE112_MIGRATOR_DATABASE_URL");
   }
-  const app = await buildRaiseApp({ pool, sources: config.sources });
+  const roads = readRoads(config.roadsFile); // without its map the service does not start: routes and units would silently be missing
+  logInfo("road map read", { as_of: roads.asOf });
+  const app = await buildRaiseApp({ pool, sources: config.sources, roads });
   if (Object.keys(config.sources).length === 0) logWarn("RAISE112_SOURCES_BASE_URL is not set: nearby crime is not known");
   await app.listen({ port: config.port, host: "0.0.0.0" });
   logInfo("raise112-api started", { port: config.port });
@@ -32,6 +36,8 @@ async function main(): Promise<void> {
     if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
+  const watching = new Set<Promise<void>>();
+  stops.push(repeat("watched vehicles", async () => (await startWatches(pool, config.sources, watching), { status: "ok", more: false }), 300, 1000));
   stops.push(repeat("new score rules", async () => ({ status: "ok", more: (await rescoreOutdated(pool)) > 0 }), 5000, 5000));
   let closing = false;
   const stop = async () => {
@@ -39,6 +45,7 @@ async function main(): Promise<void> {
     closing = true;
     await app.close().catch(() => undefined);
     await Promise.all(stops.map((s) => s())).catch(() => undefined);
+    await Promise.all(watching);
     await pool.end().catch(() => undefined);
     process.exit(0);
   };
