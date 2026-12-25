@@ -322,7 +322,7 @@ describe("the call taker's word is final", () => {
     await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm", value: "sword" });
     expect(await weapon()).toMatchObject({ value: "sword", quote: null, origin: "CALL_TAKER", status: "CONFIRMED" });
     const state = (nodes: string[]) => mint("dispatcher", nodes).then((t) => app.inject({ method: "GET", url: `/api/v1/incidents/${id}/state`, headers: { authorization: `Bearer ${t}` } }));
-    expect((await state([AREA])).json()).toEqual({ aiState: "PENDING", changedAt: expect.any(String) });
+    expect((await state([AREA])).json()).toEqual({ aiState: "PENDING", changedAt: expect.any(String), sightings: 0 });
     expect((await state(["ts.com_demo.zon_2"])).statusCode).toBe(404);
   });
 

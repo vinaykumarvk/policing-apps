@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
+import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
 import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
@@ -190,6 +191,8 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
   );
 }
 
+/** The last sighting of each watched vehicle. */
+const newestSightings = (v: IncidentView) => (v.watches ?? []).flatMap((w) => (w.sightings[0] ? [{ ...w.sightings[0], registration: w.registration, key: `${w.watchId} ${w.sightings[0].seenAt}` }] : []));
 const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
 function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean; say: (text: string) => void; onSeen: (i: Incident) => void }) {
@@ -208,6 +211,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     };
   }, []);
   const colour = useRef<string | undefined>(undefined);
+  const hit = useRef<Set<string> | null>(null);
   const openedAt = useRef(0);
   const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
@@ -219,6 +223,10 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       setView(v);
       onSeen(v);
       setError(null);
+      const hits = newestSightings(v);
+      const fresh = hits.filter((h) => hit.current !== null && !hit.current.has(h.key));
+      hit.current = new Set(hits.map((h) => h.key));
+      if (fresh.length) say(fresh.map((h) => t("watch.seen", { registration: h.registration, time: when(h.seenAt) })).join(" "));
       const band = colourOf(v);
       if (band && colour.current && band !== colour.current) say(t("incidents.risk_now", { band: t(`band.${band}`) }));
       colour.current = band;
@@ -232,9 +240,12 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
     }
   }, [id, say, onSeen, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
-  const lost = useWatch(online && !!view && !busy, EVERY_MS, async () => {
+  // a watched vehicle must show within 5 seconds (AC-VEH-1)
+  const lost = useWatch(online && !!view && !busy, view?.watches?.length ? 1500 : EVERY_MS, async () => {
+    let seenNow = false;
     try {
-      const { changedAt } = await fetchState(id);
+      const { changedAt, sightings } = await fetchState(id);
+      seenNow = (sightings ?? 0) > (view?.sightings ?? 0);
       if (changedAt === view?.changedAt) return setError(null);
     } catch (e) {
       if (!gone(e)) throw e;
@@ -242,7 +253,8 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       return setError("error.not_found");
     }
     // every opening is recorded and counts against the request limit
-    if (Date.now() - openedAt.current >= 6000) await open(true);
+    if (Date.now() - openedAt.current < (seenNow ? 2000 : 6000)) return;
+    await open(true);
   });
   // the message is shown here, because the panel it belongs to goes when the page no longer allows it
   const [refused, setRefused] = useState(false);
@@ -291,9 +303,13 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       {refused && <p className="r-warning" role="alert">{t("error.forbidden")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
+      {view && newestSightings(view).map((h) => <p key={h.key} className="r-warning"><strong>{t("watch.seen", { registration: h.registration, time: when(h.seenAt) })}</strong>{h.from && ` ${t("watch.where", { km: (h.from.distanceM / 1000).toFixed(1), direction: t(`dir.${h.from.direction}`) })}`}</p>)}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
       {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={refusedBy} />}
+      {view?.can?.routes && <PatrolUnits id={id} online={online} now={{ about: view.about?.patrol, changedAt: view.changedAt }} onRefused={refusedBy} mayDecide={!!view.can.dispatch} />}
+      {view?.can?.routes && <LikelyRoutes id={id} online={online} now={{ about: view.about?.routes, changedAt: view.changedAt }} onRefused={refusedBy} />}
+      {view?.can?.vehicles && <VehicleSearch id={id} online={online} incident={view} onRefused={refusedBy} onChanged={() => void open(true).catch(() => undefined)} />}
       {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={refusedBy} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
     </>

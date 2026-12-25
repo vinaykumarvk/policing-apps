@@ -11,13 +11,13 @@ export interface Now {
   changedAt: string | undefined;
 }
 /** Only a page newer than the answer can tell that the call has changed since. */
-export const isOutdated = (answer: { about: string; asOf: string }, now: Now): boolean => (now.changedAt ?? "") > answer.asOf && now.about !== answer.about;
+export const isOutdated = (answer: { about?: string; asOf?: string }, now: Now): boolean => answer.asOf !== undefined && (now.changedAt ?? "") > answer.asOf && now.about !== answer.about;
 
 /** The page takes over: with the right goes this panel, and with it any message in it. */
-type OnRefused = (status: 403 | 404) => void;
+export type OnRefused = (status: 403 | 404) => void;
 
 /** Asks only when the officer says so, because every look is recorded. */
-function useAsk<T extends { about: string; asOf: string }>(now: Now, onRefused: OnRefused) {
+export function useAsk<T extends { about?: string; asOf?: string }>(now: Now, onRefused: OnRefused) {
   const [found, setFound] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,7 +97,7 @@ export function LeadsView({ found }: { found: Leads }) {
   );
 }
 
-function Panel({ title, busy, error, loading, changed, form, children, summary }: { title: string; busy: boolean; error: string | null; loading: string; changed: boolean; form: ReactNode; children: ReactNode; summary: string }) {
+export function Panel({ title, busy, error, loading, changed, form, children, summary }: { title: string; busy: boolean; error: string | null; loading: string; changed: boolean; form: ReactNode; children: ReactNode; summary: string }) {
   const { t } = useTranslation();
   const head = useId();
   const answer = useRef<HTMLDivElement>(null);
@@ -122,7 +122,7 @@ function Panel({ title, busy, error, loading, changed, form, children, summary }
   );
 }
 
-const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5;
+export const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5;
 
 export function SuspectLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: OnRefused }) {
   const { t } = useTranslation();
@@ -150,11 +150,11 @@ export function CamerasView({ found }: { found: Cameras }) {
   if (found.state !== "OK") return <p className="r-warning">{t(found.state === "ROUGH" ? "cameras.rough" : "nearby.no_place")}</p>;
   if (found.source?.status !== "ok") return <p className="r-warning">{t("cameras.source_down")}</p>;
   const why = (checkedAt: string) => (r: Cameras["cameras"][number]["reasons"][number]) =>
-    r.part === "view" ? t(`cameras.view.${r.value}`) : r.part === "way" ? t("cameras.on_way") : r.part === "kind" ? t(`cameras.kind.${r.value}`) : r.part === "checked" && r.value === "old" ? t("cameras.checked.old", { time: when(checkedAt) }) : null;
+    r.part === "view" ? t(`cameras.view.${r.value}`) : r.part === "way" ? t("cameras.on_way") : r.part === "route" ? t(`cameras.route.${r.value}`) : r.part === "kind" ? t(`cameras.kind.${r.value}`) : r.part === "checked" && r.value === "old" ? t("cameras.checked.old", { time: when(checkedAt) }) : null;
   return (
     <>
       <p><strong>{t("cameras.footage", { from: when(found.footage.from), to: when(found.footage.to) })}</strong></p>
-      <p>{found.direction ? t("cameras.way", { direction: t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>
+      <p>{found.way ? t(found.way === "ROADS" ? (found.direction ? "cameras.roads" : "cameras.roads_guess") : "cameras.way", { direction: found.direction && t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>
       {found.source.rejected > 0 && <p className="r-warning">{t("cameras.partial", { n: found.source.rejected })}</p>}
       <p className="r-muted">{t("leads.as_of", { time: when(found.source.retrievedAt) })}</p>
       {(found.accuracyM ?? 0) > 100 && <p className="r-warning">{t("cameras.inexact", { m: found.accuracyM })}</p>}
@@ -174,22 +174,33 @@ export function CamerasView({ found }: { found: Cameras }) {
   );
 }
 
+/** "SAID": as the caller said; "": not known */
+export function DirectionChoice({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <label htmlFor={id}>{t("cameras.direction")}</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="SAID">{t("cameras.said")}</option>
+        <option value="">{t("cameras.unknown")}</option>
+        {DIRECTIONS.map((d) => <option key={d} value={d}>{t(`dir.${d}`)}</option>)}
+      </select>
+    </>
+  );
+}
+export const chosen = (direction: string): string | null | undefined => (direction === "SAID" ? undefined : direction || null);
+
 export function CameraLeads({ id, online, now, onRefused }: { id: string; online: boolean; now: Now; onRefused: OnRefused }) {
   const { t } = useTranslation();
   const [direction, setDirection] = useState("SAID");
   const { found, changed, error, busy, ask } = useAsk<Cameras>(now, onRefused);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void ask(fetchCameras(id, direction === "SAID" ? undefined : direction || null));
+    void ask(fetchCameras(id, chosen(direction)));
   };
   const form = (
     <form onSubmit={submit} className="r-form">
-      <label htmlFor="direction">{t("cameras.direction")}</label>
-      <select id="direction" value={direction} onChange={(e) => setDirection(e.target.value)}>
-        <option value="SAID">{t("cameras.said")}</option>
-        <option value="">{t("cameras.unknown")}</option>
-        {DIRECTIONS.map((d) => <option key={d} value={d}>{t(`dir.${d}`)}</option>)}
-      </select>
+      <DirectionChoice id="direction" value={direction} onChange={setDirection} />
       <button type="submit" className="r-btn r-btn--primary" disabled={busy || !online}>{t("cameras.show")}</button>
     </form>
   );

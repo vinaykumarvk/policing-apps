@@ -65,6 +65,16 @@ export const LEAD_ROLES: readonly RaiseRole[] = ["investigating_officer", "super
 /** Who may ask which cameras to look at. */
 export const CAMERA_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 
+/** Who may ask for likely routes and for units near by. The call taker sees neither. */
+export const ROUTE_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
+/** Who decides which unit goes (AC-PAT-3). */
+export const DISPATCH_ROLES: readonly RaiseRole[] = ["dispatcher"];
+/** Who may search vehicles, see watched ones, and who may put a watch on one. */
+export const VEHICLE_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
+export const WATCH_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor"];
+/** Timeline lines that not everyone who sees the timeline may read. */
+export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES };
+
 export function knownRoles(roles: readonly string[] | undefined): RaiseRole[] {
   return RAISE_ROLES.filter((r) => roles?.includes(r));
 }

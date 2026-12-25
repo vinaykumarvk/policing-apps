@@ -27,7 +27,7 @@ export async function saveUnderstanding(db: Db, incidentId: string, version: num
   }
 }
 
-export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT" | "SCORE" | "OVERRIDE", body: object, by?: { userId: string; role: string }): Promise<void> {
+export async function addUpdate(db: Db, incidentId: string, kind: "CALL" | "NOTE" | "CATEGORY" | "FACT" | "SCORE" | "OVERRIDE" | "PATROL" | "VEHICLE", body: object, by?: { userId: string; role: string }): Promise<void> {
   await db.query("INSERT INTO raise112.incident_update (incident_id, kind, user_id, role_key, body) VALUES ($1, $2, $3, $4, $5)", [incidentId, kind, by?.userId ?? null, by?.role ?? null, JSON.stringify(body)]);
   await db.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId]); // open screens look for this
 }

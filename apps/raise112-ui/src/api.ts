@@ -84,9 +84,24 @@ export interface Incident {
 
 export interface IncidentView extends Incident {
   withheld: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean };
   /** marks of what a search for leads and cameras rests on now */
-  about?: { leads: string; cameras: string };
+  about?: { leads: string; cameras: string; routes?: string; patrol?: string };
+  watches?: Watch[];
+  /** how many sightings there were when this was read */
+  sightings?: number;
+}
+/** from the scene */
+export type FromScene = { distanceM: number; direction: string } | null;
+export interface Watch {
+  watchId: string;
+  registration: string;
+  reason: string;
+  role: string;
+  since: string;
+  until: string;
+  failing: boolean;
+  sightings: { seenAt: string; confidence: number; from: FromScene }[];
 }
 
 /** status 0: no answer from the network */
@@ -187,12 +202,67 @@ export interface Cameras {
   state: "OK" | "NO_PLACE" | "ROUGH";
   accuracyM: number | null;
   direction: string | null;
+  way: "ROADS" | "STRAIGHT" | null;
   footage: { from: string; to: string };
   source: Asked | null;
   rings: { radiusM: number; cameras: number | null; working: number | null }[];
   cameras: Camera[];
   total: number;
 }
+export interface Routes {
+  about: string;
+  asOf: string;
+  state: "OK" | "NO_PLACE" | "ROUGH" | "NO_MAP";
+  direction: string | null;
+  confidence: "LOW" | "MEDIUM";
+  because: string[];
+  outM: number;
+  routes: { rank: string; towards: string; distanceM: number; minutes: number; roads: { name: string; metres: number }[]; stops: { roads: string[]; distanceM: number; soonest: string }[] }[];
+  map: { source: string; asOf: string } | null;
+}
+export interface Unit {
+  id: string;
+  callSign: string;
+  type: string;
+  status: string;
+  minutes: number;
+  has: string[];
+  lacks: string[];
+  positionAt: string;
+}
+export interface Patrol {
+  about: string;
+  asOf: string;
+  adviceId: string;
+  state: "OK" | "NO_PLACE" | "ROUGH" | "NO_MAP";
+  inexact: boolean;
+  accuracyM: number | null;
+  source: Asked | null;
+  main: Unit | null;
+  backup: Unit | null;
+  intercept: { unit: Unit; route: string; at: { roads: string[]; distanceM: number; soonest: string }; ahead: boolean } | null;
+  units: Unit[];
+  total: number;
+  outOfDate: number;
+  noWay: number;
+  routes: { direction: string | null; confidence: string };
+}
+export type Slot = "MAIN" | "BACKUP" | "INTERCEPT";
+export interface VehicleAsk { plate?: string; last4?: string; colour?: string; type?: string }
+export interface Vehicles {
+  state: "OK" | "TOO_MANY";
+  source: Asked;
+  total: number;
+  vehicles: { id: string; registration: string; type: string | null; colour: string | null; linkedToCrime: boolean | null; seenAt: string | null; recordTime: string; confidence: number; from: FromScene }[];
+}
+const of = (id: string, what: string) => `/v1/incidents/${encodeURIComponent(id)}/${what}`;
+const way = (direction?: string | null) => (direction === undefined ? {} : { direction });
+export const fetchRoutes = (id: string, direction?: string | null) => request<Routes>(of(id, "routes"), way(direction));
+export const fetchPatrol = (id: string, direction?: string | null) => request<Patrol>(of(id, "patrol"), way(direction));
+export const decidePatrol = (id: string, body: { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; unitId?: string }) => request(of(id, "patrol/decisions"), body);
+export const fetchVehicles = (id: string, ask: VehicleAsk) => request<Vehicles>(of(id, "vehicles"), ask);
+export const startWatch = (id: string, registration: string, reason: string) => request(of(id, "watches"), { registration, reason });
+export const endWatch = (id: string, watchId: string) => request(of(id, `watches/${encodeURIComponent(watchId)}/end`), {});
 export const fetchLeads = (id: string, purpose: string) => request<Leads>(`/v1/incidents/${encodeURIComponent(id)}/leads`, { purpose });
 /** direction: null when nobody knows; left out, the server uses what the caller said */
 export const fetchCameras = (id: string, direction?: string | null) => request<Cameras>(`/v1/incidents/${encodeURIComponent(id)}/cameras`, direction === undefined ? {} : { direction });
@@ -200,7 +270,7 @@ export const setCategory = (id: string, category: string) => request(`/v1/incide
 export const setFact = (id: string, name: string, action: "confirm" | "remove", value?: string) =>
   request(`/v1/incidents/${encodeURIComponent(id)}/facts`, { name, action, ...(value ? { value } : {}) });
 export const addNote = (id: string, text: string) => request(`/v1/incidents/${encodeURIComponent(id)}/notes`, { text });
-export const fetchState = (id: string) => request<{ aiState: string; changedAt: string }>(`/v1/incidents/${encodeURIComponent(id)}/state`);
+export const fetchState = (id: string) => request<{ aiState: string; changedAt: string; sightings?: number }>(`/v1/incidents/${encodeURIComponent(id)}/state`);
 export const fetchChanges = async () => (await request<{ mark: string }>("/v1/changes")).mark;
 export interface Seen {
   band: Band;
@@ -257,7 +327,9 @@ export interface NearbyAsk {
 }
 export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/incidents/${encodeURIComponent(id)}/nearby`, ask);
 
+const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched" };
 export function errorKey(e: unknown): string {
+  if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";

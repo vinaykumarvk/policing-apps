@@ -59,6 +59,8 @@ COPY --from=build /app/packages/api-integrations/dist/ packages/api-integrations
 # Migrations and grants (tsc does not copy .sql into dist)
 COPY apps/raise112-api/migrations/ apps/raise112-api/migrations/
 COPY apps/raise112-api/migrations-grants/ apps/raise112-api/migrations-grants/
+# Road map (OpenStreetMap contributors, ODbL)
+COPY apps/raise112-api/data/ apps/raise112-api/data/
 
 USER appuser
 

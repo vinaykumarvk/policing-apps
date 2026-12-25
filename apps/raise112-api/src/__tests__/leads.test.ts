@@ -10,7 +10,8 @@ import { RAISE_ROLES } from "../access";
 import { writeAudit } from "../audit";
 import { buildRaiseApp } from "../app";
 import { saveIncident } from "../incidents";
-import { bearing, directionOf, findCameras, type Cameras } from "../leads/cameras";
+import { findCameras, type Cameras } from "../leads/cameras";
+import { bearing, directionOf } from "../leads/direction";
 import { findSuspects, LEAD_NOTICE, type Leads } from "../leads/suspects";
 import type { Subject } from "../risk/findings";
 
@@ -391,7 +392,7 @@ it("the page's mark changes with what a search rests on, and only then", async (
   const id = await incident({ ...BIKE, weapon_type: "knife", direction: "east" });
   const marks = async () => (await app.inject({ method: "POST", url: `/api/v1/incidents/${id}/view`, headers: { authorization: `Bearer ${await mintTestAccessToken({ audience: "raise112", sub: "user-supervisor", username: "s", roles: ["supervisor"], tenant: "telangana-police", nodes: [AREA] })}` }, payload: {} })).json().about;
   const first = await marks();
-  expect(first).toEqual({ leads: (await leads(id)).about, cameras: (await cameras(id)).about });
+  expect(first).toMatchObject({ leads: (await leads(id)).about, cameras: (await cameras(id)).about });
   await pool.query("INSERT INTO raise112.incident_fact (incident_id, name, value, quote, origin) VALUES ($1, 'landmark', 'temple', 'x', 'RULES')", [id]);
   expect(await marks()).toEqual(first);
   await pool.query("UPDATE raise112.incident_fact SET value = 'west' WHERE incident_id = $1 AND name = 'direction'", [id]);

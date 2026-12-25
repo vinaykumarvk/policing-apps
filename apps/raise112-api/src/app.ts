@@ -4,10 +4,11 @@ import type { JwksResolver } from "@policing-platform/authz";
 import { createApp, createPlatformTokenAuth, logWarn, platformJwksFromEnv, type AuditLogger } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
 import { registerRaiseRoutes } from "./routes";
+import type { RoadMap } from "./routing/roads";
 
 export const RAISE_AUDIENCE = "raise112";
 
-export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; jwks?: JwksResolver | null; logger?: boolean }): Promise<FastifyInstance> {
+export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; roads?: RoadMap | null; jwks?: JwksResolver | null; logger?: boolean }): Promise<FastifyInstance> {
   const ping = () => o.pool.query("SELECT 1");
   const auth = createPlatformTokenAuth({
     audience: RAISE_AUDIENCE,
@@ -30,7 +31,7 @@ export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; jw
       },
       compression: false,
       swaggerUi: false,
-      domainRoutes: async (app) => registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {} }),
+      domainRoutes: async (app) => registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {}, roads: o.roads ?? null }),
     },
     o.logger ?? true,
   );
