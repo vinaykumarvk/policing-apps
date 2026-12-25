@@ -79,6 +79,8 @@ export interface Incident {
   changedAt?: string;
   isDemo: boolean;
   aiState?: string;
+  /** lists only: the newest sighting of a watched vehicle */
+  seen?: { registration: string; seenAt: string };
   data: IncidentData;
 }
 
@@ -90,7 +92,10 @@ export interface IncidentView extends Incident {
   watches?: Watch[];
   /** how many sightings there were when this was read */
   sightings?: number;
+  /** what dispatchers decided about units, newest first */
+  decisions?: Decision[];
 }
+export interface Decision { adviceId: string; slot: Slot; action: "ACCEPT" | "CHANGE" | "REJECT"; at: string; unitId: string | null; callSign: string | null }
 /** from the scene */
 export type FromScene = { distanceM: number; direction: string } | null;
 export interface Watch {
@@ -101,6 +106,10 @@ export interface Watch {
   since: string;
   until: string;
   failing: boolean;
+  /** it is over; kept because of its sightings */
+  ended: boolean;
+  /** the source has answered at least once */
+  checked: boolean;
   sightings: { seenAt: string; confidence: number; from: FromScene }[];
 }
 
@@ -205,6 +214,8 @@ export interface Cameras {
   way: "ROADS" | "STRAIGHT" | null;
   footage: { from: string; to: string };
   source: Asked | null;
+  /** the wider question, for cameras on the way out; null: not asked */
+  wayStatus: string | null;
   rings: { radiusM: number; cameras: number | null; working: number | null }[];
   cameras: Camera[];
   total: number;
@@ -245,12 +256,13 @@ export interface Patrol {
   total: number;
   outOfDate: number;
   noWay: number;
-  routes: { direction: string | null; confidence: string };
+  routes: { direction: string | null; confidence: string; because: string[] };
 }
 export type Slot = "MAIN" | "BACKUP" | "INTERCEPT";
 export interface VehicleAsk { plate?: string; last4?: string; colour?: string; type?: string }
 export interface Vehicles {
   state: "OK" | "TOO_MANY";
+  asked: VehicleAsk;
   source: Asked;
   total: number;
   vehicles: { id: string; registration: string; type: string | null; colour: string | null; linkedToCrime: boolean | null; seenAt: string | null; recordTime: string; confidence: number; from: FromScene }[];
@@ -327,7 +339,7 @@ export interface NearbyAsk {
 }
 export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/incidents/${encodeURIComponent(id)}/nearby`, ask);
 
-const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched" };
+const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched" };
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";

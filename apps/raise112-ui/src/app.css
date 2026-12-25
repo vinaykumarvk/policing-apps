@@ -50,6 +50,15 @@ main:focus { outline: none; }
 /* two lines at most: the list has the rest, and a control that gets the focus must not end up behind it */
 html:has(.r-news) { scroll-padding-top: 9rem; }
 .r-news > span { flex: 1 1 12rem; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* Incident panels, and the strip with the last sighting: fixed, with room below so that it never covers the last button. */
+.r-panels { display: grid; gap: var(--space-3); width: 100%; min-width: 0; }
+.r-panels:empty { display: none; }
+.r-panels > * { min-width: 0; }
+.r-seen { position: fixed; inset: auto 0 0; z-index: 2; display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-4); padding-bottom: max(var(--space-2), env(safe-area-inset-bottom)); border-top: 2px solid var(--color-danger); background: var(--color-surface); box-shadow: var(--shadow-md); overflow-wrap: anywhere; }
+.r-seen p { margin: 0; }
+main:has(.r-seen) { padding-bottom: 12rem; }
+html:has(.r-seen) { scroll-padding-bottom: 12rem; }
+.r-result:focus { outline: none; }
 .r-news { position: sticky; top: 0; z-index: 1; align-items: center; padding-top: max(var(--space-2), env(safe-area-inset-top)); border-bottom: 1px solid var(--color-border-strong); }
 .r-tag { justify-self: start; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-danger-soft); color: var(--color-danger); }
 .r-detail .r-warning { border-radius: var(--radius-sm); }

@@ -83,8 +83,15 @@ export async function readKnown(db: Db, ids: string[]): Promise<Map<string, Know
   return out;
 }
 
-export async function readTimeline(db: Db, incidentId: string): Promise<TimelineEntry[]> {
-  const r = await db.query("SELECT at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 ORDER BY update_id DESC LIMIT 200", [incidentId]);
+/** The newest lines, without the kinds this reader may not see. Sightings are many and have their own, smaller share, so that they push nothing else out. */
+export async function readTimeline(db: Db, incidentId: string, hidden: string[] = []): Promise<TimelineEntry[]> {
+  const r = await db.query(
+    `(SELECT update_id, at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 AND kind <> ALL($2::text[]) AND NOT (kind = 'VEHICLE' AND body->>'action' = 'SEEN') ORDER BY update_id DESC LIMIT 200)
+     UNION ALL
+     (SELECT update_id, at, kind, role_key, body FROM raise112.incident_update WHERE incident_id = $1 AND kind <> ALL($2::text[]) AND kind = 'VEHICLE' AND body->>'action' = 'SEEN' ORDER BY update_id DESC LIMIT 30)
+     ORDER BY update_id DESC`,
+    [incidentId, hidden],
+  );
   return r.rows.map((x) => ({ at: x.at.toISOString(), kind: x.kind, role: x.role_key, body: x.body }));
 }
 

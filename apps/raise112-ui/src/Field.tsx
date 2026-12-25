@@ -1,7 +1,7 @@
 // What a dispatcher needs in the field: units that could go, likely roads out, and vehicles. Advice only: an officer decides.
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, decidePatrol, endWatch, errorKey, fetchPatrol, fetchRoutes, fetchVehicles, startWatch, type IncidentView, type Patrol, type Routes, type Slot, type Unit, type Vehicles, type Watch } from "./api";
+import { ApiError, decidePatrol, endWatch, errorKey, fetchPatrol, fetchRoutes, fetchVehicles, startWatch, type Decision, type IncidentView, type Patrol, type Routes, type Slot, type Unit, type Vehicles, type Watch } from "./api";
 import { when } from "./i18n";
 import { useWords } from "./IncidentDetail";
 import { chosen, DirectionChoice, isReason, Panel, useAsk, type Now, type OnRefused } from "./Leads";
@@ -18,6 +18,7 @@ export function RoutesView({ found }: { found: Routes }) {
   if (found.state !== "OK") return <p className="r-warning">{t(NO_ANSWER[found.state])}</p>;
   return (
     <>
+      {found.direction && <p>{t("routes.asked", { direction: t(`dir.${found.direction}`) })}</p>}
       <p className={found.confidence === "LOW" ? "r-warning" : undefined}><strong>{t(`routes.${found.confidence}`)}</strong> {found.because.map((b) => t(`routes.because.${b}`)).join(" ")}</p>
       <p>{t("routes.what")}</p>
       {found.routes.length === 0 && <p>{t("routes.none")}</p>}
@@ -68,75 +69,112 @@ function UnitLine({ unit }: { unit: Unit }) {
   );
 }
 
-type Done = { action: "ACCEPT" | "CHANGE" | "REJECT"; unit?: string };
-/** One place of the advice, with the dispatcher's decision. */
-function Place({ slot, unit, found, id, disabled, taken, onDone }: { slot: Slot; unit: Unit | null; found: Patrol; id: string; disabled: boolean; taken: string[]; onDone: (unitId: string | null) => void }) {
+type Action = "ACCEPT" | "CHANGE" | "REJECT";
+/** Where and when to wait, and how sure that is. */
+function Wait({ found, unit }: { found: Patrol; unit: "SUGGESTED" | "OTHER" }) {
   const { t } = useTranslation();
-  const [done, setDone] = useState<Done | null>(null);
+  const w = found.intercept!;
+  const { confidence, because, direction } = found.routes;
+  return (
+    <>
+      <span>{t("patrol.wait", { where: roadsAt(w.at.roads, t), time: when(w.at.soonest) })} {t(`routes.rank.${w.route}`)}{direction && `, ${t("patrol.direction", { direction: t(`dir.${direction}`) })}`}.</span>
+      <span className={confidence === "LOW" ? "r-warning" : undefined}>{t(`patrol.guess.${confidence}`)} {because.map((b) => t(`routes.because.${b}`)).join(" ")}</span>
+      <strong>{t(unit === "OTHER" ? "patrol.other_unit" : w.ahead ? "patrol.ahead" : "patrol.not_ahead")}</strong>
+    </>
+  );
+}
+
+/** One place of the advice, with the dispatcher's decision. */
+function Place({ slot, unit, found, id, stop, taken, made, onBusy, onChanged }: { slot: Slot; unit: Unit | null; found: Patrol; id: string; stop: string | null; taken: Map<string, Slot>; made: Decision | undefined; onBusy: (by: 1 | -1) => void; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const words = useWords();
+  const [saved, setSaved] = useState<{ action: Action; callSign: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [other, setOther] = useState("");
-  const words = useWords();
+  const result = useRef<HTMLParagraphElement>(null);
+  const acted = useRef(false);
+  const done = made ?? saved; // the record is what counts, also when another dispatcher made it
   const name = t(`slot.${slot}`);
-  const others = found.units.filter((u) => u.id !== unit?.id && !taken.includes(u.id));
-  const decide = async (action: Done["action"], u?: Unit) => {
+  const others = found.units.filter((u) => u.id !== unit?.id && !taken.has(u.id));
+  const elsewhere = unit && taken.get(unit.id);
+  useEffect(() => {
+    if (acted.current && (done || error)) result.current?.focus({ preventScroll: true });
+  }, [done?.action, error]);
+  const decide = async (action: Action, u?: Unit) => {
+    if (busy) return;
+    acted.current = true;
     setBusy(true);
+    onBusy(1);
     setError(null);
     try {
       await decidePatrol(id, { adviceId: found.adviceId, slot, action, ...(action === "CHANGE" ? { unitId: u!.id } : {}) });
-      setDone({ action, unit: u?.callSign });
-      onDone(u?.id ?? null);
+      setSaved({ action, callSign: u?.callSign ?? null });
     } catch (e) {
-      setError(e instanceof ApiError && [0, 502, 504].includes(e.status) ? "error.maybe_saved" : errorKey(e));
+      setError(maybe(e));
     } finally {
       setBusy(false);
+      onBusy(-1);
+      onChanged(); // the page then holds what was really recorded
     }
   };
-  const off = disabled || busy;
   return (
     <li>
       <h3>{name}</h3>
-      {unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}
-      {slot === "INTERCEPT" && found.intercept && (
-        <span>{t("patrol.wait", { where: roadsAt(found.intercept.at.roads, t), time: when(found.intercept.at.soonest) })} <strong>{t(found.intercept.ahead ? "patrol.ahead" : "patrol.not_ahead")}</strong></span>
-      )}
-      <span role="status">{done && <strong>{t(`patrol.done.${done.action}`, { unit: done.unit })}</strong>}</span>
-      {error && <p className="r-warning" role="alert">{t(error)}</p>}
+      {done?.action === "CHANGE" ? null : unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}
+      {slot === "INTERCEPT" && found.intercept && done?.action !== "REJECT" && <Wait found={found} unit={done?.action === "CHANGE" ? "OTHER" : "SUGGESTED"} />}
+      <p ref={result} tabIndex={-1} role="status" className="r-result">{done && <strong>{t(`patrol.done.${done.action}`, { unit: done.callSign })}</strong>}</p>
+      {error && !done && <p className="r-warning" role="alert">{t(error)}</p>}
+      {!done && stop && <p className="r-warning">{t(stop)}</p>}
+      {!done && elsewhere && <span className="r-muted">{t("patrol.elsewhere", { slot: t(`slot.${elsewhere}`) })}</span>}
       {!done && unit && (
         <span className="r-actions">
-          <button type="button" className="r-btn" disabled={off || taken.includes(unit.id)} aria-label={`${t("patrol.accept")}: ${name}, ${unit.callSign}`} onClick={() => void decide("ACCEPT", unit)}>{t("patrol.accept")}</button>
-          <button type="button" className="r-btn" disabled={off} aria-label={`${t("patrol.reject")}: ${name}, ${unit.callSign}`} onClick={() => void decide("REJECT")}>{t("patrol.reject")}</button>
+          <button type="button" className="r-btn" disabled={busy || !!stop || !!elsewhere} aria-label={`${t("patrol.accept")}: ${name}, ${unit.callSign}`} onClick={() => void decide("ACCEPT", unit)}>{t("patrol.accept")}</button>
+          <button type="button" className="r-btn" disabled={busy || stop === "app.offline"} aria-label={`${t("patrol.reject")}: ${name}, ${unit.callSign}`} onClick={() => void decide("REJECT")}>{t("patrol.reject")}</button>
         </span>
       )}
-      {!done && others.length > 0 && (
+      {!done && !stop && others.length > 0 && (
         <form className="r-form" onSubmit={(e) => { e.preventDefault(); const u = others.find((x) => x.id === other); if (u) void decide("CHANGE", u); }}>
           <label htmlFor={`other-${slot}`}>{t("patrol.other")} ({name})</label>
           <select id={`other-${slot}`} value={other} onChange={(e) => setOther(e.target.value)}>
             <option value="">{t("patrol.pick")}</option>
-            {others.map((u) => <option key={u.id} value={u.id}>{t("patrol.unit", { callSign: u.callSign, type: words(u.type), minutes: u.minutes })}, {t(u.status === "busy" ? "patrol.busy" : "patrol.free")}</option>)}
+            {others.map((u) => <option key={u.id} value={u.id}>{t("patrol.to_scene", { callSign: u.callSign, type: words(u.type), minutes: u.minutes })}, {t(u.status === "busy" ? "patrol.busy" : "patrol.free")}</option>)}
           </select>
-          <button type="submit" className="r-btn" disabled={off || !others.some((u) => u.id === other)}>{t("patrol.change")}</button>
+          {found.total > found.units.length && <p className="r-muted">{t("patrol.listed", { n: found.units.length, of: found.total })}</p>}
+          <button type="submit" className="r-btn" aria-label={`${t("patrol.change")}: ${name}`} disabled={busy || !others.some((u) => u.id === other)}>{t("patrol.change")}</button>
         </form>
       )}
     </li>
   );
 }
+/** Sent, but no readable answer: it may have been saved. */
+const maybe = (e: unknown) => (e instanceof ApiError && [0, 502, 504].includes(e.status) ? "error.maybe_saved" : errorKey(e));
 
-export function PatrolView({ found, id, mayDecide, online }: { found: Patrol; id: string; mayDecide: boolean; online: boolean }) {
+const OLD_MS = 5 * 60_000;
+const NEAR_KM = 10;
+export function PatrolView({ found, id, mayDecide, online, changed = false, decisions = [], onBusy = () => undefined, onChanged = () => undefined }: { found: Patrol; id: string; mayDecide: boolean; online: boolean; changed?: boolean; decisions?: Decision[]; onBusy?: (by: 1 | -1) => void; onChanged?: () => void }) {
   const { t } = useTranslation();
-  const [taken, setTaken] = useState<string[]>([]);
+  const [old, setOld] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setOld(true), OLD_MS); // from its arrival, so a wrong clock on this device does not matter
+    return () => clearTimeout(timer);
+  }, []);
   if (found.state !== "OK") return <p className="r-warning">{t(NO_ANSWER[found.state])}</p>;
   if (found.source?.status !== "ok") return <p className="r-warning">{t("patrol.source_down")}</p>;
   const places: [Slot, Unit | null][] = [["MAIN", found.main], ["BACKUP", found.backup], ["INTERCEPT", found.intercept?.unit ?? null]];
+  const mine = decisions.filter((d) => d.adviceId === found.adviceId);
+  const taken = new Map(mine.flatMap((d) => (d.unitId ? [[d.unitId, d.slot] as const] : [])));
+  const stop = !online ? "app.offline" : changed ? "patrol.changed" : old ? "error.advice_old" : null;
   return (
     <>
       <p className="r-warning">{t("patrol.notice")}</p>
       {found.inexact && <p className="r-warning">{t("patrol.inexact")}</p>}
       {found.source.rejected > 0 && <p className="r-warning">{t("patrol.partial", { n: found.source.rejected })}</p>}
-      {found.total === 0 ? <p>{t("patrol.none")}</p> : mayDecide ? (
-        <ol className="r-lines">{places.map(([slot, unit]) => <Place key={slot} slot={slot} unit={unit} found={found} id={id} disabled={!online} taken={taken} onDone={(u) => u && setTaken((x) => [...x, u])} />)}</ol>
-      ) : (
-        <ol className="r-lines">{places.map(([slot, unit]) => <li key={slot}><h3>{t(`slot.${slot}`)}</h3>{unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}</li>)}</ol>
+      {found.total === 0 ? <p>{t(found.source.rejected ? "patrol.none_read" : "patrol.none", { km: NEAR_KM })}</p> : (
+        <ol className="r-lines">
+          {places.map(([slot, unit]) => mayDecide ? <Place key={slot} slot={slot} unit={unit} found={found} id={id} stop={stop} taken={taken} made={mine.find((d) => d.slot === slot)} onBusy={onBusy} onChanged={onChanged} />
+            : <li key={slot}><h3>{t(`slot.${slot}`)}</h3>{unit ? <UnitLine unit={unit} /> : <span>{t("patrol.nobody")}</span>}{slot === "INTERCEPT" && found.intercept && <Wait found={found} unit="SUGGESTED" />}</li>)}
+        </ol>
       )}
       {found.outOfDate > 0 && <p className="r-muted">{t("patrol.out_of_date", { n: found.outOfDate })}</p>}
       {found.noWay > 0 && <p className="r-muted">{t("patrol.no_way", { n: found.noWay })}</p>}
@@ -145,18 +183,28 @@ export function PatrolView({ found, id, mayDecide, online }: { found: Patrol; id
   );
 }
 
-export function PatrolUnits({ id, online, now, onRefused, mayDecide }: PanelProps & { mayDecide: boolean }) {
+export function PatrolUnits({ id, online, now, onRefused, mayDecide, decisions = [], onChanged }: PanelProps & { mayDecide: boolean; decisions?: Decision[]; onChanged?: () => void }) {
   const { t } = useTranslation();
   const [direction, setDirection] = useState("SAID");
+  const [saving, setSaving] = useState(0);
   const { found, changed, error, busy, ask } = useAsk<Patrol>(now, onRefused);
+  const before = decisions.filter((d) => d.adviceId !== found?.adviceId);
   const form = (
-    <form className="r-form" onSubmit={(e) => { e.preventDefault(); void ask(fetchPatrol(id, chosen(direction))); }}>
-      <DirectionChoice id="patrol-direction" value={direction} onChange={setDirection} />
-      <button type="submit" className="r-btn r-btn--primary" disabled={busy || !online}>{t("patrol.show")}</button>
-    </form>
+    <>
+      {before.length > 0 && (
+        <section className="r-form">
+          <h3>{t("patrol.before")}</h3>
+          <ul className="r-lines">{before.map((d) => <li key={`${d.adviceId} ${d.slot}`}><span>{t(`slot.${d.slot}`)}: {t(`patrol.done.${d.action}`, { unit: d.callSign })}</span><span className="r-muted">{when(d.at)}</span></li>)}</ul>
+        </section>
+      )}
+      <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (!saving) void ask(fetchPatrol(id, chosen(direction))); }}>
+        <DirectionChoice id="patrol-direction" value={direction} onChange={setDirection} />
+        <button type="submit" className="r-btn r-btn--primary" disabled={busy || saving > 0 || !online}>{t("patrol.show")}</button>
+      </form>
+    </>
   );
-  const summary = !found ? "" : found.state !== "OK" ? t(NO_ANSWER[found.state]) : found.source?.status !== "ok" ? t("patrol.source_down") : t(found.total ? "patrol.found" : "patrol.none", { n: found.total });
-  return <Panel title={t("patrol.title")} busy={busy} error={error} loading={t("patrol.loading")} changed={changed} form={form} summary={summary}>{found && <PatrolView key={found.adviceId} found={found} id={id} mayDecide={mayDecide} online={online} />}</Panel>;
+  const summary = !found ? "" : found.state !== "OK" ? t(NO_ANSWER[found.state]) : found.source?.status !== "ok" ? t("patrol.source_down") : `${t(found.total ? "patrol.found" : found.source.rejected ? "patrol.none_read" : "patrol.none", { n: found.total, km: NEAR_KM })} ${found.source.rejected ? t("patrol.partial", { n: found.source.rejected }) : ""}`;
+  return <Panel title={t("patrol.title")} busy={busy} error={error} loading={t("patrol.loading")} changed={changed} form={form} summary={summary}>{found && <PatrolView key={found.adviceId} found={found} id={id} mayDecide={mayDecide} online={online} changed={changed} decisions={decisions} onBusy={(by) => setSaving((n) => n + by)} onChanged={onChanged} />}</Panel>;
 }
 
 const COLOURS = ["black", "white", "red", "blue", "green", "yellow", "grey", "silver", "brown"];
@@ -179,8 +227,10 @@ export function VehiclesView({ found, watched, onWatch }: { found: Vehicles; wat
   const words = useWords();
   const from = useFrom();
   if (found.source.status !== "ok") return <p className="r-warning">{t("vehicles.source_down")}</p>;
+  const { plate, last4, colour, type } = found.asked;
   return (
     <>
+      <p>{t("vehicles.asked", { what: [plate ?? t("vehicles.ends", { last4 }), ...[colour, type].filter(Boolean).map((x) => words(x!))].join(", ") })}</p>
       {found.source.rejected > 0 && <p className="r-warning">{t("vehicles.partial", { n: found.source.rejected })}</p>}
       {found.state === "TOO_MANY" ? <p className="r-warning">{t("vehicles.too_many", { n: found.total })}</p> : found.vehicles.length === 0 ? <p>{t(found.source.rejected ? "vehicles.none_read" : "vehicles.none")}</p> : (
         <>
@@ -190,7 +240,8 @@ export function VehiclesView({ found, watched, onWatch }: { found: Vehicles; wat
             {found.vehicles.map((v) => (
               <li key={v.id}>
                 <span><strong>{v.registration}</strong> {[v.colour, v.type].filter(Boolean).map((x) => words(x!)).join(" ")}</span>
-                {v.linkedToCrime && <strong className="r-tag">{t("vehicles.linked")}</strong>}
+                {([["colour", v.colour], ["type", v.type]] as const).filter(([k, x]) => !x && found.asked[k]).map(([k]) => <span key={k} className="r-muted">{t(`vehicles.no_${k}`)}</span>)}
+                {v.linkedToCrime ? <strong className="r-tag">{t("vehicles.linked")}</strong> : <span className="r-muted">{t(v.linkedToCrime === null ? "vehicles.link_unknown" : "vehicles.not_linked")}</span>}
                 <span>{v.seenAt ? t("vehicles.seen", { time: when(v.seenAt) }) : t("vehicles.not_seen")}{v.from && `, ${from(v.from)}`}</span>
                 <span className="r-muted">{t("vehicles.record", { time: when(v.recordTime), n: Math.round(v.confidence * 100) })}</span>
                 {onWatch && !watched.includes(v.registration) && <button type="button" className="r-btn" aria-label={`${t("watch.watch")}: ${v.registration}`} onClick={() => onWatch(v.registration)}>{t("watch.watch")}</button>}
@@ -215,10 +266,10 @@ function Watches({ watches, may, disabled, onEnd }: { watches: Watch[]; may: boo
         {watches.map((w) => (
           <li key={w.watchId}>
             <strong>{w.registration}</strong>
-            <span className="r-muted">{t("watch.until", { time: when(w.until), reason: w.reason })}</span>
+            <span className="r-muted">{t(w.ended ? "watch.ended" : "watch.until", { time: when(w.until), reason: w.reason })}</span>
             {w.failing && <p className="r-warning" role="alert">{t("watch.failing")}</p>}
-            {w.sightings.length === 0 ? <span>{t("watch.none")}</span> : <ul>{w.sightings.map((s) => <li key={s.seenAt}>{t("vehicles.seen", { time: when(s.seenAt) })}{s.from && `, ${from(s.from)}`}</li>)}</ul>}
-            {may && <button type="button" className="r-btn" disabled={disabled} aria-label={`${t("watch.end")}: ${w.registration}`} onClick={() => onEnd(w)}>{t("watch.end")}</button>}
+            {w.sightings.length === 0 ? !w.failing && <span>{t(w.checked ? "watch.none" : "watch.not_yet")}</span> : <ul>{w.sightings.map((s, n) => <li key={s.seenAt}>{t(n ? "watch.earlier" : "vehicles.seen", { time: when(s.seenAt) })}{s.from && `, ${from(s.from)}`}</li>)}</ul>}
+            {may && !w.ended && <button type="button" className="r-btn" disabled={disabled} aria-label={`${t("watch.end")}: ${w.registration}`} onClick={() => onEnd(w)}>{t("watch.end")}</button>}
           </li>
         ))}
       </ul>
@@ -226,7 +277,7 @@ function Watches({ watches, may, disabled, onEnd }: { watches: Watch[]; may: boo
   );
 }
 
-export function VehicleSearch({ id, online, incident, onRefused, onChanged }: { id: string; online: boolean; incident: IncidentView; onRefused: OnRefused; onChanged: () => void }) {
+export function VehicleSearch({ id, online, incident, onRefused, onChanged, say }: { id: string; online: boolean; incident: IncidentView; onRefused: OnRefused; onChanged: () => void; say: (text: string) => void }) {
   const { t } = useTranslation();
   const fact = (name: string) => incident.data.facts?.find((f) => f.name === name && f.status !== "REMOVED")?.value.toLowerCase() ?? "";
   const known = (name: string, all: string[]) => (all.includes(fact(name)) ? fact(name) : "");
@@ -241,15 +292,28 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged }: { 
   const [notSaved, setNotSaved] = useState<string | null>(null);
   const may = !!incident.can?.watch;
   const wanted = askFrom(number);
-  const save = async (p: Promise<unknown>) => {
+  const reasonBox = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const watch = (registration: string | null) => {
+    if (registration !== watching) setReason(""); // a reason belongs to one vehicle
+    setNotSaved(null);
+    setWatching(registration);
+  };
+  useEffect(() => {
+    if (!watching) return;
+    reasonBox.current?.focus();
+    reasonBox.current?.scrollIntoView({ block: "center" });
+  }, [watching]);
+  const save = async (p: Promise<unknown>, registration: string, saved: string) => {
     setSaving(true);
     setNotSaved(null);
     try {
       await p;
-      setWatching(null);
-      setReason("");
+      setWatching((w) => (w === registration ? null : w));
+      say(saved);
+      list.current?.focus({ preventScroll: true });
     } catch (e) {
-      setNotSaved(errorKey(e));
+      setNotSaved(maybe(e));
       if (e instanceof ApiError && (e.status === 403 || e.status === 404)) onRefused(e.status);
     } finally {
       setSaving(false);
@@ -262,7 +326,7 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged }: { 
   };
   const form = (
     <>
-      <Watches watches={incident.watches ?? []} may={may} disabled={saving || !online} onEnd={(w) => void save(endWatch(id, w.watchId))} />
+      <div ref={list} tabIndex={-1} className="r-result"><Watches watches={incident.watches ?? []} may={may} disabled={saving || !online} onEnd={(w) => void save(endWatch(id, w.watchId), "", t("timeline.VEHICLE_UNWATCH", { registration: w.registration }))} /></div>
       {notSaved && <p className="r-warning" role="alert">{t(notSaved)}</p>}
       <form className="r-form" onSubmit={submit}>
         <label htmlFor="vehicle-number">{t("vehicles.number")}</label>
@@ -281,11 +345,12 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged }: { 
         <button type="submit" className="r-btn r-btn--primary" disabled={busy || !online || !wanted}>{t("vehicles.show")}</button>
       </form>
       {watching && (
-        <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (isReason(reason)) void save(startWatch(id, watching, reason.trim())); }}>
+        <form className="r-form" onSubmit={(e) => { e.preventDefault(); if (isReason(reason)) void save(startWatch(id, watching, reason.trim()), watching, t("timeline.VEHICLE_WATCH", { registration: watching })); }}>
           <label htmlFor="watch-reason">{t("watch.reason", { registration: watching })}</label>
-          <textarea id="watch-reason" rows={2} maxLength={300} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="watch-hint" />
+          <textarea id="watch-reason" rows={2} maxLength={300} ref={reasonBox} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="watch-hint" />
           <p id="watch-hint" className="r-muted">{t("watch.hint")}</p>
           <button type="submit" className="r-btn r-btn--primary" disabled={saving || !online || !isReason(reason)}>{t("watch.start")}</button>
+          <button type="button" className="r-btn" onClick={() => watch(null)}>{t("watch.cancel")}</button>
         </form>
       )}
     </>
@@ -293,7 +358,7 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged }: { 
   const summary = !found ? "" : found.source.status !== "ok" ? t("vehicles.source_down") : found.state === "TOO_MANY" ? t("vehicles.too_many", { n: found.total }) : t(found.vehicles.length ? "vehicles.found" : found.source.rejected ? "vehicles.none_read" : "vehicles.none", { n: found.total });
   return (
     <Panel title={t("vehicles.title")} busy={busy} error={error} loading={t("vehicles.loading")} changed={false} form={form} summary={summary}>
-      {found && <VehiclesView found={found} watched={(incident.watches ?? []).map((w) => w.registration)} onWatch={may ? setWatching : undefined} />}
+      {found && <VehiclesView found={found} watched={(incident.watches ?? []).filter((w) => !w.ended).map((w) => w.registration)} onWatch={may && !saving ? watch : undefined} />}
     </Panel>
   );
 }

@@ -167,7 +167,7 @@ describe("leads and cameras", () => {
     }],
   };
   const cams: Cameras = {
-    state: "OK", about: "k", asOf: "1", way: "ROADS", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
+    state: "OK", about: "k", asOf: "1", way: "ROADS", wayStatus: "ok", accuracyM: 150, direction: "NE", footage: { from: "2026-12-24T09:30:00Z", to: "2026-12-24T10:15:00Z" }, source, total: 2, rings: [{ radiusM: 100, cameras: null, working: null }, { radiusM: 250, cameras: 2, working: 1 }],
     cameras: [
       { id: "1", name: "Cam 1", distanceM: 90, where: "SCENE", working: true, points: 70, owner: "private", checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 25, max: 25, value: "yes" }, { part: "way", points: 25, max: 25, value: "NE" }, { part: "kind", points: 10, max: 10, value: "anpr" }, { part: "checked", points: 0, max: 10, value: "old" }] },
       { id: "2", name: "Cam 2", distanceM: 200, where: "250", working: false, points: 90, owner: null, checkedAt: "2026-12-24T10:00:00Z", reasons: [{ part: "view", points: 0, max: 25, value: "no" }] },
@@ -192,6 +192,8 @@ describe("leads and cameras", () => {
     const out = c();
     for (const x of ["points at the scene", "lies in the direction they went", "reads number plates", "state last recorded", "Likely roads out towards the north-east", "Within 100 m: not known", "Within 250 m: cameras 2, recorded as working 1", "only exact to 150 m", "Not working", "Ask for recordings from"]) expect(out).toContain(x);
     expect(out).not.toContain("90 of 100");
+    expect(out).not.toContain(en["cameras.way_down"]);
+    expect(c({ wayStatus: "malformed" })).toContain(en["cameras.way_down"]);
     expect(c({ source: { ...source, status: "timeout" }, cameras: [] })).toContain(en["cameras.source_down"]);
     const unread = c({ source: { ...source, rejected: 9 }, cameras: [] });
     expect(unread).toContain(en["cameras.none_read"]);

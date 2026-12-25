@@ -37,7 +37,7 @@ def simplify(pts, tol=6.0):
 def main(src, out, box):
     data = json.load(open(src, encoding="utf8"))
     where = {e["id"]: (round(e["lat"] * 1e5), round(e["lon"] * 1e5)) for e in data["elements"] if e["type"] == "node"}
-    ways = [e for e in data["elements"] if e["type"] == "way" and not {e["tags"].get(k) for k in ("access", "vehicle", "motor_vehicle")} & CLOSED]
+    ways = [e for e in data["elements"] if e["type"] == "way" and next((e["tags"][k] for k in ("motor_vehicle", "vehicle", "access") if k in e["tags"]), None) not in CLOSED and e["tags"].get("oneway") not in ("reversible", "alternating")]  # the most specific rule counts
     used = collections.Counter(n for w in ways for n in w["nodes"])
     for w in ways:
         used[w["nodes"][0]] += 1

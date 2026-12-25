@@ -18,7 +18,7 @@ import type { Subject } from "../risk/findings";
 import { metresToLine, readRoads, RoadMap, type RoadFile } from "../routing/roads";
 import { findRoutes, type EscapeRoutes } from "../routing/routes";
 import { plateOf, type Vehicles } from "../vehicle/search";
-import { askWatches } from "../vehicle/watch";
+import { askWatches, startWatches } from "../vehicle/watch";
 
 const AREA = "ts.com_demo";
 const SCENE = { latitude: 17.44, longitude: 78.45 };
@@ -122,6 +122,20 @@ describe("travel times on the drawn map", () => {
     near(time([-1000, 0], [0, 0]), 2);
     expect(map.snap(at(3000, 3000))).toBeNull();
   });
+  it("at a junction one may start on, or come in by, any of its roads", () => {
+    // the scene lies on the end of the one-way East Road: a unit just south is there at once, and leaving north does not go round
+    near(time([0, -300], [0, 0]), 0.3);
+    near(time([0, 0], [0, 300]), 0.3);
+    near(time([0, -300], [10, 0]), 0.33); // ten metres up the one-way road: nobody drives round the block for that
+    const j = map.at(map.snap(at(0, -1500))!.spots.flatMap((x) => map.ends({ ...x, spots: [x] }, "from")).find((e) => e.seconds < 2)!.node);
+    near(map.secondsTo(map.snap(at(0, -1000))!, j, map.reach(j, "to")), 0.5);
+  });
+  it("the way between a place and its road takes time too, and link roads are slower", () => {
+    expect(time([500, 100], [500, 0]) - time([500, 0], [500, 0])).toBeCloseTo(36, 0);
+    const link = draw({ o: [0, 0], a: [1000, 0], b: [0, 1000] }, [["o", "a", PRIMARY, "A"], ["o", "b", PRIMARY + 10, "B"]]);
+    const run = (p: [number, number]) => { const t = link.snap(at(...p))!; return link.secondsTo(link.snap(at(0, 0))!, t, link.reach(t, "to")); };
+    expect(run([0, 900]) / run([900, 0])).toBeCloseTo(1.25, 2);
+  });
   it("a corner that no way leads back from is not used", () => {
     const trap = draw({ o: [0, 0], a: [1000, 0], b: [0, 1000], t: [100, 100] }, [["o", "a", PRIMARY, "A"], ["a", "b", PRIMARY, "B"], ["b", "o", PRIMARY, "C"], ["o", "t", SMALL, "Trap", 1]]);
     expect(trap.leg(trap.snap(at(90, 90))!.edge * 2).name).not.toBe("Trap");
@@ -154,6 +168,14 @@ describe("likely routes (FR-ROUTE)", () => {
   it("nobody leaves an area by a lane", () => {
     expect(findRoutes(map, subject(), "W").routes).toEqual([]);
   });
+  it("an exit is where a road crosses the ring, and none that takes over twice the quickest counts", () => {
+    // the northern road goes on beyond the ring; the southern one is a small, slow road up to a main one
+    const long = draw({ o: [0, 0], a: [0, 5100], b: [0, 6300], s: [0, -4500], t: [0, -5600] }, [["o", "a", PRIMARY, "A"], ["a", "b", PRIMARY, "B"], ["o", "s", 7, "Slow"], ["s", "t", PRIMARY, "T"]]);
+    expect(findRoutes(long, subject(), null).routes.map((r) => [r.towards, r.distanceM > 5200])).toEqual([["N", false]]);
+    // a fast road on from there leads elsewhere, but they had left the area already
+    const on = draw({ o: [0, 0], a: [0, 5100], b: [7000, 5100], s: [0, -300] }, [["o", "a", PRIMARY, "A"], ["a", "b", 0, "B"], ["o", "s", PRIMARY, "S"]]);
+    expect(findRoutes(on, subject(), null).routes.map((r) => r.towards)).toEqual(["N"]);
+  });
   it("two ways that share most of their road are one route", () => {
     const fork = draw({ o: [0, 0], a: [0, 4000], b: [500, 5400], c: [-500, 5400], s: [0, -300] }, [["o", "a", PRIMARY, "A"], ["a", "b", PRIMARY, "B"], ["a", "c", PRIMARY, "C"], ["o", "s", PRIMARY, "S"]]);
     expect(findRoutes(fork, subject(), null).routes).toHaveLength(1);
@@ -175,8 +197,17 @@ describe("cameras on likely routes (AC-08-1, AC-09-1)", () => {
   const run = (direction: "E" | null) => { data.cameras = [cam("north", 30, 3000), cam("east", 3000, 30), cam("back", 1000, -1470), cam("away", 3000, 300), cam("near", 200, 200)]; return findCameras(cfgs, subject(), direction, map); };
   it("lists those along the roads out, the better route first; as the crow flies counts for nothing", async () => {
     const c = await run("E");
-    expect([c.way, asked[0].body.location!.radiusM]).toEqual(["ROADS", 5000]);
+    expect([c.way, asked.map((a) => a.body.location!.radiusM), c.wayStatus]).toEqual(["ROADS", [500, 5000], "ok"]);
     expect(c.cameras.map((x) => [x.id, x.where, x.reasons.find((r) => r.part === "route")?.points ?? null])).toEqual([["back", "ROUTE", 25], ["east", "ROUTE", 25], ["near", "500", null]].sort((a, b) => 0));
+  });
+  it("the wide answer failing leaves the cameras at the scene, and says so; route cameras never push those out", async () => {
+    const wideDown: SourceConfigs = { cameras: { ...cfgs.cameras!, fetchImpl: ((u: string, i: RequestInit) => (JSON.parse(String(i.body)).location.radiusM > 500 ? Promise.resolve(new Response("", { status: 503 })) : cfgs.cameras!.fetchImpl!(u, i))) as typeof fetch } };
+    data.cameras = [cam("near", 200, 200)];
+    const c = await findCameras(wideDown, subject(), "E", map);
+    expect([c.source!.status, c.wayStatus, c.cameras.map((x) => x.id)]).toEqual(["ok", "unavailable", ["near"]]);
+    data.cameras = [...Array.from({ length: 45 }, (_, i) => { const x = cam(`r${i}`, 5, -600 - i * 10); return { ...x, data: { ...x.data, kind: "junction" } }; }), { ...cam("scene", 300, 300), recordTime: new Date(Date.now() - 86_400_000).toISOString() }];
+    const many = await findCameras(cfgs, subject(), "S", map);
+    expect([many.cameras.length, many.cameras.some((x) => x.id === "scene")]).toEqual([40, true]);
   });
   it("with no direction every route is a guess, and worth less", async () => {
     const c = await run(null);
@@ -195,6 +226,7 @@ describe("patrol units (FR-PATROL)", () => {
   it("a unit whose position is over 5 minutes old is not recommended (AC-PAT-2)", async () => {
     const a = await go([unit("old", 100, 0, {}, 5 * 60_000 + 2000), unit("fresh", 0, -1200, {}, 4 * 60_000)]);
     expect([a.units.map((u) => u.id), a.outOfDate, a.backup]).toEqual([["fresh"], 1, null]);
+    expect((await go([unit("ahead", 100, 0, {}, -90_000), unit("clock", 0, -1200, {}, -30_000)])).units.map((u) => u.id)).toEqual(["clock"]); // a time to come hides how old it is
   });
   it("a unit on another task counts as ten minutes later, one without what the call needs as three", async () => {
     const units = [unit("busy", 100, 0, { status: "busy", capabilities: ["Armed"] }), unit("plain", 0, 1000), unit("armed", 0, 2000, { capabilities: ["armed"] })];
@@ -212,6 +244,15 @@ describe("patrol units (FR-PATROL)", () => {
     expect((await go([...near, unit("c", 2000, -1000)], {}, { direction: "E", receivedAt: Date.now() - 40 * 60_000 })).intercept!.ahead).toBe(false);
     expect((await go(near)).intercept).toBeNull();
     expect((await go([...near, unit("c", 2000, -1000)], {}, { accuracyM: 600 }))).toMatchObject({ state: "OK", inexact: true, intercept: null, main: { id: "m" } });
+  });
+  it("who waits: ahead of them before anyone free, then free before busy; and nobody when the place is not exact", async () => {
+    const near = [unit("m", 100, 0), unit("b", 0, 200)];
+    const who = async (units: Row[], x: object = {}) => (await go([...near, ...units], {}, { direction: "E", ...x })).intercept?.unit.id;
+    expect(await who([unit("busy", 2000, -1300, { status: "busy" }), unit("free", 2000, -900)])).toBe("free");
+    // free but far beyond the ring road: too late everywhere. Busy, and next to the junction: ahead
+    expect(await who([unit("busy", 2000, -1400, { status: "busy" }), unit("free", -5400, 0)])).toBe("busy");
+    expect(await who([unit("c", 2000, -1000)], { accuracyM: 100 })).toBe("c");
+    expect(await who([unit("c", 2000, -1000)], { accuracyM: 101 })).toBeUndefined();
   });
   it("without units, with the source down, off the roads or without a place it says so", async () => {
     expect(await go([unit("lost", 3000, 3000)])).toMatchObject({ state: "OK", main: null, total: 0, noWay: 1 });
@@ -257,6 +298,39 @@ describe("patrol units (FR-PATROL)", () => {
     expect([first.patrol, first.routes, first.cameras]).toEqual([await about("patrol"), await about("routes"), await about("cameras")]);
     await pool.query("UPDATE raise112.incident_fact SET status = 'REMOVED', decided_by = 'test' WHERE incident_id = $1 AND name = 'weapon_seen'", [id]);
     expect(await marks()).toMatchObject({ routes: first.routes, patrol: expect.not.stringMatching(new RegExp(`^${first.patrol}$`)) });
+  });
+  it("does not accept advice the call has moved on from, and the page lists what was decided", async () => {
+    data.units = units();
+    const id = await incident({ weapon_seen: "yes" });
+    const { adviceId, routes: r } = await advice(id);
+    expect(r).toEqual({ direction: null, confidence: "LOW", because: ["NO_DIRECTION"] }); // the officer who waits on a guess must know it
+    await post(id, "patrol/decisions", { adviceId, slot: "MAIN", action: "ACCEPT" });
+    await pool.query("UPDATE raise112.incident_fact SET status = 'REMOVED', decided_by = 'test' WHERE incident_id = $1 AND name = 'weapon_seen'", [id]);
+    for (const x of [{ action: "ACCEPT" }, { action: "CHANGE", unitId: "c" }]) expect((await post(id, "patrol/decisions", { adviceId, slot: "BACKUP", ...x })).body.error.code).toBe("ADVICE_CHANGED");
+    expect((await post(id, "patrol/decisions", { adviceId, slot: "BACKUP", action: "REJECT" })).status).toBe(201);
+    const decisions = async (role?: string) => (await post(id, "view", {}, role)).body.decisions;
+    expect(await decisions()).toMatchObject([{ adviceId, slot: "BACKUP", action: "REJECT", unitId: null, callSign: null }, { slot: "MAIN", action: "ACCEPT", unitId: "m", callSign: "Call m" }]);
+    expect(await decisions("call_taker")).toBeUndefined();
+  });
+  it("two dispatchers with their own advice do not both send a main unit; asking again allows a new choice", async () => {
+    data.units = units();
+    const id = await incident();
+    const [one, two] = [(await advice(id)).adviceId, (await advice(id)).adviceId];
+    const say = async (adviceId: string, x: object = {}, i = id) => { const r = await post(i, "patrol/decisions", { adviceId, slot: "MAIN", action: "ACCEPT", ...x }); return r.body.error?.code ?? r.status; };
+    expect((await Promise.all([say(one), say(two, { action: "CHANGE", unitId: "b" })])).sort()).toEqual([201, "ALREADY_DECIDED"]);
+    expect(await say((await advice(id)).adviceId)).toBe(201);
+    expect(await say((await advice(id)).adviceId, { unitId: "b" })).toBe("UNIT_UNKNOWN"); // accepts something else than what was suggested
+  });
+  it("a unit accepted for one incident is on a task for the others", async () => {
+    data.units = units();
+    const [x, y] = [await incident(), await incident()];
+    const [forX, forY] = [await advice(x), await advice(y)];
+    expect((await post(x, "patrol/decisions", { adviceId: forX.adviceId, slot: "MAIN", action: "ACCEPT" })).status).toBe(201);
+    expect((await post(y, "patrol/decisions", { adviceId: forY.adviceId, slot: "MAIN", action: "ACCEPT" })).body.error.code).toBe("UNIT_TAKEN");
+    const again = await advice(y);
+    expect([again.main!.id, again.units.find((u) => u.id === "m")!.status]).toEqual(["b", "busy"]);
+    expect((await advice(x)).units.find((u) => u.id === "m")!.status).toBe("free");
+    expect((await post(y, "patrol/decisions", { adviceId: again.adviceId, slot: "MAIN", action: "CHANGE", unitId: "m" })).status).toBe(201); // knowingly
   });
   it("refuses a second decision, one unit twice, a unit that was not offered, and old advice", async () => {
     data.units = units();
@@ -358,11 +432,110 @@ describe("watched vehicles (AC-VEH-1)", () => {
   it("says when the source stops answering, and when it is back", async () => {
     const id = await incident();
     await post(id, "watches", WATCH);
+    expect((await watches(id))[0].checked).toBe(false); // "not seen" would claim too much
     const failing = async () => { await round(); return (await watches(id))[0].failing; };
     data.vehicles = "down";
     expect(await failing()).toBe(true);
+    const changed = async () => (await call("GET", id, "state", undefined)).body.changedAt;
+    const before = await changed();
+    expect([await failing(), await changed(), (await watches(id))[0].checked]).toEqual([true, before, false]); // still down is no news
     data.vehicles = [];
     expect(await failing()).toBe(false);
+    expect((await watches(id))[0].checked).toBe(true);
+  });
+  const seen = (id: string, agoMs: number, east = 500, x: object = {}) => ({ ...vehicle(id, "TS09XX4587", { seenAt: new Date(Date.now() - agoMs).toISOString(), ...x }), data: { registration: "TS09XX4587", ...at(east, 0), seenAt: new Date(Date.now() - agoMs).toISOString(), ...x } });
+  const times = async (id: string) => (await watches(id))[0].sightings.length;
+  it("a vehicle that stands before a camera is one sighting, not one a second; when it moves that is a new one", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    for (const [ago, east, n] of [[50_000, 500, 1], [40_000, 520, 1], [30_000, 900, 2], [20_000, 500, 3]] as const) {
+      data.vehicles = [seen("v", ago, east)];
+      await round();
+      expect(await times(id)).toBe(n);
+    }
+    await pool.query("UPDATE raise112.vehicle_sighting SET seen_at = seen_at - interval '10 minutes', sighting = sighting || jsonb_build_object('seenAt', to_char((seen_at - interval '10 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'))");
+    data.vehicles = [seen("v", 5000)];
+    await round();
+    expect(await times(id)).toBe(4); // still there ten minutes later
+  });
+  it("many sightings neither fill the table nor push the officers' own lines out", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    await post(id, "notes", { text: "The officer's note" }, "call_taker");
+    data.vehicles = Array.from({ length: 300 }, (_, i) => seen(`v${i}`, 50_000 - i * 100, 500 + i * 300));
+    await round();
+    expect((await pool.query("SELECT count(*)::int AS n FROM raise112.vehicle_sighting")).rows[0].n).toBe(5);
+    await pool.query("INSERT INTO raise112.incident_update (incident_id, kind, body) SELECT $1, 'VEHICLE', '{\"action\":\"SEEN\"}' FROM generate_series(1, 300)", [id]);
+    const lines = async (role: string) => (await post(id, "view", {}, role)).body.data.timeline.map((x: { kind: string }) => x.kind);
+    expect((await lines("dispatcher")).filter((k: string) => k === "VEHICLE")).toHaveLength(31); // 30 sightings and the start of the watch
+    for (const role of ["dispatcher", "call_taker"]) expect(await lines(role)).toContain("NOTE");
+  });
+  it("a sighting still to come, or without a place, does no harm", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    const place = { latitude: undefined, longitude: undefined };
+    data.vehicles = [seen("f1", 0, 500, { seenAt: "2094-01-01T00:00:00Z" }), seen("f2", 0, 500, { seenAt: "9999-12-31T23:59:59-10:00" }), seen("now", 20_000, 500, place)];
+    const { seenAt } = data.vehicles[2].data;
+    await round();
+    expect((await watches(id))[0].sightings).toMatchObject([{ seenAt, latitude: null, from: null }]);
+    data.vehicles = [seen("now", 0, 500, { seenAt })]; // the same moment, now with its place
+    await round();
+    expect((await watches(id))[0].sightings).toMatchObject([{ seenAt, latitude: expect.any(Number) }]);
+  });
+  it("an answer that could not be read in full may have been about this vehicle", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    data.vehicles = [vehicle("other", "TS09XX0001"), { ...vehicle("v", "TS09XX4587"), confidence: 7 }];
+    await round();
+    expect((await watches(id))[0].failing).toBe(true);
+  });
+  it("one locked incident or slow answer holds up no other watch, and none is asked twice at a time", async () => {
+    const [a, b] = [await incident(), await incident()];
+    await post(a, "watches", WATCH);
+    await post(b, "watches", { ...WATCH, registration: "TS09XX0002" });
+    data.vehicles = [seen("v", 1000), { ...seen("w", 1000), data: { ...seen("w", 1000).data, registration: "TS09XX0002" } }];
+    const holder = await pool.connect();
+    const running = new Set<Promise<void>>();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM raise112.incident WHERE incident_id = $1 FOR UPDATE", [a]);
+      const from = Date.now();
+      expect(await startWatches(pool, cfgs, running)).toBe(2);
+      while ((await watches(b))[0].sightings.length === 0 && Date.now() - from < 3000) await new Promise((r) => setTimeout(r, 20));
+      expect(Date.now() - from).toBeLessThan(800);
+      expect([await startWatches(pool, cfgs, running), await startWatches(pool, cfgs, running)]).toEqual([0, 0]); // on lease, or not due yet
+      await Promise.all(running);
+      expect(Date.now() - from).toBeLessThan(2500); // it gives up and tries again
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    await round();
+    expect(await times(a)).toBe(1);
+  });
+  it("is asked again a second later, not at once", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    expect([await askWatches(pool, cfgs), await askWatches(pool, cfgs)]).toEqual([1, 0]);
+    await new Promise((r) => setTimeout(r, 1050));
+    expect(await askWatches(pool, cfgs)).toBe(1);
+  });
+  it("a watch ended while its answer is under way gets no sighting; one with sightings stays readable, and the look is on record", async () => {
+    const id = await incident();
+    await post(id, "watches", WATCH);
+    const { watchId } = (await watches(id))[0];
+    data.vehicles = [seen("v", 1000)];
+    const late: SourceConfigs = { vehicles: { ...cfgs.vehicles!, fetchImpl: (async (u: string, i: RequestInit) => { await post(id, `watches/${watchId}/end`); return cfgs.vehicles!.fetchImpl!(u, i); }) as typeof fetch } };
+    await askWatches(pool, late);
+    expect((await pool.query("SELECT 1 FROM raise112.vehicle_sighting")).rowCount).toBe(0);
+    expect(await watches(id)).toEqual([]);
+    await post(id, "watches", WATCH);
+    await round();
+    const open = (await watches(id))[0];
+    await post(id, `watches/${open.watchId}/end`);
+    expect(await watches(id)).toMatchObject([{ watchId: open.watchId, ended: true, sightings: [{ from: { direction: "E" } }] }]);
+    expect((await lastAudit()).detail.watches).toEqual([open.watchId]);
+    expect((await post(id, "watches", WATCH)).status).toBe(201); // and may be watched again
   });
   it("needs a whole number and a reason, no vehicle twice, five at most; it ends by hand or by itself", async () => {
     const id = await incident();
@@ -437,4 +610,25 @@ describe("the real road map of the demo city", () => {
     expect([a.main !== null, a.backup !== null, a.intercept !== null, a.total + a.noWay]).toEqual([true, true, true, 24]);
     expect(a.total).toBeGreaterThan(18); // some stand on the airfield or in the lake
   });
+  it("50 officers at once on 50 incidents: 95% inside 3 seconds, no source given up, and the service keeps answering (NFR-3)", async () => {
+    const units = Array.from({ length: 24 }, (_, i) => ({ ...unit(`u${i}`, 0, 0), data: { ...offset(S, 500 + i * 230, i * 47), callSign: `C${i}`, type: "car", status: "free" } }));
+    const slow: SourceConfigs = { units: { ...cfgs.units!, timeoutMs: 2000, fetchImpl: (async () => { await new Promise((r) => setTimeout(r, 50)); return new Response(JSON.stringify({ source: "units", records: units })); }) as typeof fetch } };
+    const places = Array.from({ length: 80 }, (_, i) => offset(S, 40 * i, i * 31)).filter((p) => roads.snap(p)).slice(0, 50);
+    expect(places).toHaveLength(50);
+    let [worst, last] = [0, performance.now()];
+    const beat = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 5);
+    const from = performance.now();
+    const took = await Promise.all(places.map(async (p) => {
+      const s = subject();
+      s.place = { text: "x", ...p, accuracyM: 40 };
+      const a = await advise(slow, roads, s, null);
+      expect(a.source!.status).toBe("ok");
+      return performance.now() - from;
+    }));
+    clearInterval(beat);
+    took.sort((x, y) => x - y);
+    console.log(`50 at once: 95% within ${Math.round(took[47])} ms, longest pause ${Math.round(worst)} ms`);
+    expect(took[47]).toBeLessThan(3000);
+    expect(worst).toBeLessThan(400);
+  }, 20_000);
 });

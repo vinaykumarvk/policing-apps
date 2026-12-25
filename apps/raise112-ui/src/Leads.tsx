@@ -69,7 +69,7 @@ export const leadsSummary = (f: Leads, t: T): string =>
   f.state === "NO_PLACE" ? t("leads.no_place") : f.state === "ROUGH" ? t("leads.rough") : f.state === "TOO_LITTLE" ? t("leads.too_little") : f.source?.status !== "ok" ? t("leads.source_down")
     : f.leads.length ? t("leads.found", { n: f.total, shown: f.leads.length }) : t(f.source.rejected ? "leads.none_read" : f.inCustody ? "leads.none_free" : "leads.none", { km: f.askedM / 1000 });
 export const camerasSummary = (f: Cameras, t: T): string =>
-  f.state !== "OK" ? t(f.state === "ROUGH" ? "cameras.rough" : "nearby.no_place") : f.source?.status !== "ok" ? t("cameras.source_down") : t(f.cameras.length || !f.source.rejected ? "cameras.listed" : "cameras.none_read", { n: f.cameras.length });
+  f.state !== "OK" ? t(f.state === "ROUGH" ? "cameras.rough" : "nearby.no_place") : f.source?.status !== "ok" ? t("cameras.source_down") : `${t(f.cameras.length || !f.source.rejected ? "cameras.listed" : "cameras.none_read", { n: f.cameras.length })}${f.wayStatus !== null && f.wayStatus !== "ok" ? ` ${t("cameras.way_down")}` : ""}`;
 
 export function LeadsView({ found }: { found: Leads }) {
   const { t } = useTranslation();
@@ -156,6 +156,7 @@ export function CamerasView({ found }: { found: Cameras }) {
       <p><strong>{t("cameras.footage", { from: when(found.footage.from), to: when(found.footage.to) })}</strong></p>
       <p>{found.way ? t(found.way === "ROADS" ? (found.direction ? "cameras.roads" : "cameras.roads_guess") : "cameras.way", { direction: found.direction && t(`dir.${found.direction}`) }) : t("cameras.no_way")}</p>
       {found.source.rejected > 0 && <p className="r-warning">{t("cameras.partial", { n: found.source.rejected })}</p>}
+      {found.wayStatus !== null && found.wayStatus !== "ok" && <p className="r-warning">{t("cameras.way_down")}</p>}
       <p className="r-muted">{t("leads.as_of", { time: when(found.source.retrievedAt) })}</p>
       {(found.accuracyM ?? 0) > 100 && <p className="r-warning">{t("cameras.inexact", { m: found.accuracyM })}</p>}
       <ul>{found.rings.map((r) => <li key={r.radiusM}>{r.cameras === null ? t("cameras.ring_unknown", { m: r.radiusM, accuracy: found.accuracyM }) : t(found.source!.rejected ? "cameras.ring_least" : "cameras.ring", { m: r.radiusM, n: r.cameras, working: r.working })}</li>)}</ul>

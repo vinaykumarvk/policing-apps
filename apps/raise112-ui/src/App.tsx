@@ -182,6 +182,7 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
               {i.data.score ? <ScoreLine score={i.data.score} /> : i.data.risk && <RiskLine risk={i.data.risk} />}
               <span>{placeText(i.data.place, (metres) => t("field.accuracy", { metres })) ?? t("field.not_known")}</span>
               <span className="r-muted">{when(i.receivedAt)}</span>
+              {i.seen && <span className="r-tag">{t("watch.seen", { registration: i.seen.registration, time: when(i.seen.seenAt) })}</span>}
               {i.data.weapon && <span className="r-tag">{t("field.weapon")}: {i18n.exists(`value.${i.data.weapon}`) ? t(`value.${i.data.weapon}`) : i.data.weapon}</span>}
             </a>
           </li>
@@ -192,7 +193,8 @@ function IncidentList({ online, list }: { online: boolean; list: Incidents }) {
 }
 
 /** The last sighting of each watched vehicle. */
-const newestSightings = (v: IncidentView) => (v.watches ?? []).flatMap((w) => (w.sightings[0] ? [{ ...w.sightings[0], registration: w.registration, key: `${w.watchId} ${w.sightings[0].seenAt}` }] : []));
+const newestSightings = (v: IncidentView) =>
+  (v.watches ?? []).flatMap((w) => (w.sightings[0] && !w.ended ? [{ ...w.sightings[0], registration: w.registration, key: `${w.watchId} ${w.sightings[0].seenAt}` }] : [])).sort((a, b) => (a.seenAt < b.seenAt ? 1 : -1));
 const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
 function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean; say: (text: string) => void; onSeen: (i: Incident) => void }) {
@@ -210,8 +212,17 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       here.current = false;
     };
   }, []);
+  // a tap just after something above has grown was meant for what stood there before
+  const panels = useRef<HTMLDivElement>(null);
+  const moved = useRef(0);
+  const place = useRef(0);
+  useLayoutEffect(() => {
+    const top = panels.current?.offsetTop ?? 0;
+    if (place.current && top !== place.current) moved.current = Date.now(); // not when the page has only just come up
+    place.current = top;
+  });
   const colour = useRef<string | undefined>(undefined);
-  const hit = useRef<Set<string> | null>(null);
+  const hit = useRef(new Set<string>());
   const openedAt = useRef(0);
   const open = useCallback(async (quiet = false) => {
     openedAt.current = Date.now();
@@ -224,7 +235,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       onSeen(v);
       setError(null);
       const hits = newestSightings(v);
-      const fresh = hits.filter((h) => hit.current !== null && !hit.current.has(h.key));
+      const fresh = hits.filter((h) => !hit.current.has(h.key));
       hit.current = new Set(hits.map((h) => h.key));
       if (fresh.length) say(fresh.map((h) => t("watch.seen", { registration: h.registration, time: when(h.seenAt) })).join(" "));
       const band = colourOf(v);
@@ -241,7 +252,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
   }, [id, say, onSeen, t]);
   // the AI, the sources and other officers change an incident while it is open: open it again when that happens
   // a watched vehicle must show within 5 seconds (AC-VEH-1)
-  const lost = useWatch(online && !!view && !busy, view?.watches?.length ? 1500 : EVERY_MS, async () => {
+  const lost = useWatch(online && !!view, view?.watches?.some((w) => !w.ended) ? 1500 : EVERY_MS, async () => {
     let seenNow = false;
     try {
       const { changedAt, sightings } = await fetchState(id);
@@ -253,6 +264,7 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       return setError("error.not_found");
     }
     // every opening is recorded and counts against the request limit
+    if (busy && !seenNow) return; // a save is under way and opens the incident itself; a sighting does not wait for it
     if (Date.now() - openedAt.current < (seenNow ? 2000 : 6000)) return;
     await open(true);
   });
@@ -303,15 +315,20 @@ function IncidentPage({ id, online, say, onSeen }: { id: string; online: boolean
       {refused && <p className="r-warning" role="alert">{t("error.forbidden")}</p>}
       {lost && <p className="r-warning" role="alert">{t("app.lost")}</p>}
       {error && <Problem k={error} onRetry={error === "error.not_found" ? undefined : () => void open()} />}
-      {view && newestSightings(view).map((h) => <p key={h.key} className="r-warning"><strong>{t("watch.seen", { registration: h.registration, time: when(h.seenAt) })}</strong>{h.from && ` ${t("watch.where", { km: (h.from.distanceM / 1000).toFixed(1), direction: t(`dir.${h.from.direction}`) })}`}</p>)}
       {!view && !error && <p role="status">{t("app.loading")}</p>}
       {view && <IncidentDetail incident={view} busy={busy || !online} onChange={change} />}
+      <div ref={panels} className="r-panels" onClickCapture={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) { e.preventDefault(); e.stopPropagation(); } }}>
       {view?.can?.leads && <SuspectLeads id={id} online={online} now={{ about: view.about?.leads, changedAt: view.changedAt }} onRefused={refusedBy} />}
-      {view?.can?.routes && <PatrolUnits id={id} online={online} now={{ about: view.about?.patrol, changedAt: view.changedAt }} onRefused={refusedBy} mayDecide={!!view.can.dispatch} />}
+      {view?.can?.routes && <PatrolUnits id={id} online={online} now={{ about: view.about?.patrol, changedAt: view.changedAt }} onRefused={refusedBy} mayDecide={!!view.can.dispatch} decisions={view.decisions ?? []} onChanged={() => void open(true).catch(() => undefined)} />}
       {view?.can?.routes && <LikelyRoutes id={id} online={online} now={{ about: view.about?.routes, changedAt: view.changedAt }} onRefused={refusedBy} />}
-      {view?.can?.vehicles && <VehicleSearch id={id} online={online} incident={view} onRefused={refusedBy} onChanged={() => void open(true).catch(() => undefined)} />}
+      {view?.can?.vehicles && <VehicleSearch id={id} online={online} incident={view} onRefused={refusedBy} onChanged={() => void open(true).catch(() => undefined)} say={say} />}
       {view?.can?.cameras && <CameraLeads id={id} online={online} now={{ about: view.about?.cameras, changedAt: view.changedAt }} onRefused={refusedBy} />}
       {view && nearbyKey(view) && <Nearby key={nearbyKey(view)} id={id} online={online} />}
+      </div>
+      {/* at the bottom edge, so that it is seen wherever the officer is on the page and moves nothing */}
+      {view && newestSightings(view).length > 0 && (
+        <div className="r-seen">{newestSightings(view).slice(0, 2).map((h) => <p key={h.key}><strong>{t("watch.seen", { registration: h.registration, time: when(h.seenAt) })}</strong>{h.from && ` ${t("watch.where", { km: (h.from.distanceM / 1000).toFixed(1), direction: t(`dir.${h.from.direction}`) })}`}</p>)}</div>
+      )}
     </>
   );
 }
@@ -342,9 +359,12 @@ export default function App() {
   const list = useIncidents(online && !!session?.roles.length && !onlyAdmin, incident || rulesPage ? 10_000 : EVERY_MS);
   const [said, setSaid] = useState("");
   // emptied first: the same words twice are otherwise no change, and a screen reader stays silent
+  // messages of the same moment are read together: none may push another out
+  const waiting = useRef<string[]>([]);
   const say = useCallback((text: string) => {
     setSaid("");
-    setTimeout(() => setSaid(text), 150);
+    if (waiting.current.push(text) > 1) return;
+    setTimeout(() => setSaid(waiting.current.splice(0).join(" ")), 150);
   }, []);
   const category = useCategoryLabel();
   const { fresh, urgent, seen } = list;

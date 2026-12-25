@@ -224,7 +224,7 @@ describe("cameras (FR-08, FR-09)", () => {
     expect(c.cameras.map((x) => [x.id, x.points, x.where])).toEqual([["sees", 95, "100"], ["way", 53, "500"], ["scene", 50, "SCENE"], ["way-far", 45, "WAY"], ["away", 35, "100"], ["old", 25, "250"], ["broken", 80, "100"]]);
     expect(c.cameras.at(-1)!.working).toBe(false);
     expect(c.rings).toEqual([{ radiusM: 100, cameras: 4, working: 3 }, { radiusM: 250, cameras: 5, working: 4 }, { radiusM: 500, cameras: 6, working: 5 }]);
-    expect(asked[0].body.location.radiusM).toBe(2000);
+    expect(asked.map((a) => a.body.location.radiusM)).toEqual([500, 2000]); // asked apart
     expect(await lastAudit()).toMatchObject({ action: "CAMERAS_VIEW", detail: { direction: "E", cameras: 7 } });
   });
 

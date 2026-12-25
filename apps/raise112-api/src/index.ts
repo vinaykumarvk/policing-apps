@@ -7,7 +7,7 @@ import { askPending, rescoreOutdated } from "./risk/store";
 import { readRoads } from "./routing/roads";
 import { createRaiseLlm, understandPending } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
-import { askWatches } from "./vehicle/watch";
+import { startWatches } from "./vehicle/watch";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -36,7 +36,8 @@ async function main(): Promise<void> {
     if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
-  stops.push(repeat("watched vehicles", async () => ({ status: "ok", more: (await askWatches(pool, config.sources)) >= 20 }), 300, 5000));
+  const watching = new Set<Promise<void>>();
+  stops.push(repeat("watched vehicles", async () => (await startWatches(pool, config.sources, watching), { status: "ok", more: false }), 300, 1000));
   stops.push(repeat("new score rules", async () => ({ status: "ok", more: (await rescoreOutdated(pool)) > 0 }), 5000, 5000));
   let closing = false;
   const stop = async () => {
@@ -44,6 +45,7 @@ async function main(): Promise<void> {
     closing = true;
     await app.close().catch(() => undefined);
     await Promise.all(stops.map((s) => s())).catch(() => undefined);
+    await Promise.all(watching);
     await pool.end().catch(() => undefined);
     process.exit(0);
   };

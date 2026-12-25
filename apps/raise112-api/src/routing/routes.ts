@@ -20,6 +20,8 @@ const STOP_EVERY_M = 1200;
 const STOPS = 3;
 
 export interface StopPoint extends Point {
+  /** the junction in the road map */
+  node: number;
   roads: string[];
   distanceM: number;
   /** the soonest they could be there, had they left when the call came in */
@@ -54,7 +56,21 @@ export const routesAbout = (s: Subject): string => createHash("sha256").update(J
 
 const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
+/** Routes, units and cameras of one incident rest on the same search, and officers ask again and again. */
+const kept = new WeakMap<RoadMap, Map<string, EscapeRoutes>>();
+const KEPT = 200;
 export function findRoutes(map: RoadMap | null, s: Subject, chosen: Direction | null | undefined): EscapeRoutes {
+  if (!map) return search(map, s, chosen);
+  const mine = kept.get(map) ?? kept.set(map, new Map()).get(map)!;
+  const key = `${routesAbout(s)} ${chosen === undefined ? "SAID" : chosen} ${s.receivedAt}`;
+  const old = mine.get(key);
+  if (old) return old;
+  const found = search(map, s, chosen);
+  if (mine.size >= KEPT) mine.delete(mine.keys().next().value!);
+  mine.set(key, found);
+  return found;
+}
+function search(map: RoadMap | null, s: Subject, chosen: Direction | null | undefined): EscapeRoutes {
   const scene = pointOf(s);
   const accuracy = s.place?.accuracyM;
   const direction = chosen !== undefined ? chosen : directionOf(standing(s.known).get("direction"));
@@ -66,23 +82,21 @@ export function findRoutes(map: RoadMap | null, s: Subject, chosen: Direction | 
   const from = outM >= LEAST_M ? map!.snap(scene) : null;
   if (!map || !from) return { state: "NO_MAP", ...none };
 
-  const r = map.reach(from, "from");
+  // junctions come nearest first, so the search ends with the first exit that is too slow; who has left the area has left it
   const exits: { node: number; seconds: number; deg: number }[] = [];
-  r.seconds.forEach((seconds, node) => {
-    if (seconds === Infinity) return;
-    const at = map.node(node);
-    if (metresBetween(scene, at) < outM) return;
-    const { cls, line } = map.path(r, node, 1)[0];
-    if (cls > MAIN || metresBetween(scene, line[0]) >= outM) return; // only where the ring is crossed
-    const deg = bearing(scene, at);
-    if (!direction || apart(deg, DIRECTIONS.indexOf(direction) * 45) <= WAY_DEG) exits.push({ node, seconds, deg });
+  const outside = map.farFrom(scene, outM);
+  const r = map.reach(from, "from", Infinity, (node, seconds, so) => {
+    if (exits.length && seconds > exits[0].seconds * SLOWEST) return "END";
+    if (!outside(node)) return;
+    const deg = bearing(scene, map.node(node));
+    if (map.cameBy(so, node) <= MAIN && (!direction || apart(deg, DIRECTIONS.indexOf(direction) * 45) <= WAY_DEG)) exits.push({ node, seconds, deg });
+    return "NO_FURTHER";
   });
-  exits.sort((a, b) => a.seconds - b.seconds || a.node - b.node);
 
   const taken: Set<number>[] = [];
   const routes: EscapeRoute[] = [];
   for (const e of exits) {
-    if (routes.length === 3 || e.seconds > exits[0].seconds * SLOWEST) break;
+    if (routes.length === 3) break;
     const parts = map.path(r, e.node).filter((p) => p.metres > 0); // at a junction, the road the scene was put on may not be used at all
     const total = parts.reduce((n, p) => n + p.metres, 0);
     if (taken.some((t) => parts.reduce((n, p) => n + (t.has(p.arc >> 1) ? p.metres : 0), 0) >= total * SHARED)) continue;
@@ -95,7 +109,7 @@ export function findRoutes(map: RoadMap | null, s: Subject, chosen: Direction | 
       const meeting = map.meeting(p.to).filter((x) => x.cls <= MAIN && x.name);
       if (meeting.length < 2 && (i < parts.length - 1 || stops.length)) return; // where two named main roads meet; for want of one, the end
       last = metres;
-      stops.push({ ...map.node(p.to), roads: meeting.map((x) => x.name).slice(0, 2), distanceM: Math.round(metres), soonest: new Date(s.receivedAt + p.seconds * 1000).toISOString() });
+      stops.push({ node: p.to, ...map.node(p.to), roads: meeting.map((x) => x.name).slice(0, 2), distanceM: Math.round(metres), soonest: new Date(s.receivedAt + p.seconds * 1000).toISOString() });
     });
     const roads: { name: string; metres: number }[] = [];
     for (const p of parts) {

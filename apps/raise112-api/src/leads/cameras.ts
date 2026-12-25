@@ -5,7 +5,7 @@ import { askSources, type SourceConfigs, type SourceData, type SourceStatus } fr
 import { recordsOf } from "../geo/nearby";
 import { metresBetween } from "../geo/repeats";
 import { pointOf, standing, type Subject } from "../risk/findings";
-import type { RoadMap } from "../routing/roads";
+import { myTurn, type RoadMap } from "../routing/roads";
 import { findRoutes, routeAt } from "../routing/routes";
 import { bearing, directionOf, DIRECTIONS, type Direction } from "./direction";
 
@@ -52,6 +52,8 @@ export interface Cameras {
   /** the recordings to ask for */
   footage: { from: string; to: string };
   source: { status: SourceStatus; rejected: number; retrievedAt: string } | null;
+  /** the wider question, for cameras on the way out. null: not asked. When it fails, those at the scene still stand */
+  wayStatus: SourceStatus | null;
   /** null: not known. working: as last recorded */
   rings: { radiusM: number; cameras: number | null; working: number | null }[];
   cameras: CameraLead[];
@@ -68,14 +70,18 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
   const accuracy = s.place?.accuracyM;
   const direction = chosen !== undefined ? chosen : directionOf(standing(s.known).get("direction"));
   const footage = { from: new Date(s.receivedAt - BEFORE_MS).toISOString(), to: new Date(s.receivedAt + AFTER_MS).toISOString() };
-  const none = { about: camerasAbout(s), accuracyM: accuracy ?? null, direction, way: null, footage, source: null, rings: CAMERA_RINGS_M.map((radiusM) => ({ radiusM, cameras: null, working: null })), cameras: [], total: 0 };
+  const none = { about: camerasAbout(s), accuracyM: accuracy ?? null, direction, way: null, footage, source: null, wayStatus: null, rings: CAMERA_RINGS_M.map((radiusM) => ({ radiusM, cameras: null, working: null })), cameras: [], total: 0 };
   if (!scene) return { state: "NO_PLACE", ...none };
   if (accuracy === undefined || accuracy >= NEAR_M) return { state: "ROUGH", ...none };
 
+  await myTurn();
   const out = findRoutes(map, s, direction);
   const way = out.routes.length ? "ROADS" : direction ? "STRAIGHT" : null;
-  const [a] = await askSources(cfgs, ["cameras"], { incidentId: s.incidentId, at: new Date(s.receivedAt).toISOString(), category: null, location: { ...scene, radiusM: way === "ROADS" ? out.outM : way ? WAY_M : NEAR_M } });
-  const rows = recordsOf([a], "cameras");
+  const ask = async (radiusM: number) => (await askSources(cfgs, ["cameras"], { incidentId: s.incidentId, at: new Date(s.receivedAt).toISOString(), category: null, location: { ...scene, radiusM } }))[0];
+  // asked apart: in a dense part of the city the wide answer can be too long to read, and must not take the scene's cameras with it
+  const [a, wide] = await Promise.all([ask(NEAR_M), way ? ask(way === "ROADS" ? out.outM : WAY_M) : null]);
+  const near = recordsOf([a], "cameras");
+  const rows = near && [...new Map([...(wide ? (recordsOf([wide], "cameras") ?? []) : []), ...near].map((r) => [r.id, r])).values()];
   const found = (rows ?? []).flatMap(({ id, recordTime, data: d }): CameraLead[] => {
     const m = Math.round(metresBetween(scene, d));
     // closer than the place is exact, nobody can say on which side of the scene the camera stands
@@ -103,10 +109,12 @@ export async function findCameras(cfgs: SourceConfigs, s: Subject, chosen: Direc
   // faulty ones last, whatever their points (AC-09-2)
   found.sort((x, y) => Number(y.working) - Number(x.working) || y.points - x.points || x.distanceM - y.distanceM || (x.id < y.id ? -1 : 1));
   const faulty = found.filter((c) => !c.working); // listed after the others, never cut off by them
+  const works = found.filter((c) => c.working);
+  const first = new Set([...works].sort((x, y) => Number(y.distanceM <= NEAR_M) - Number(x.distanceM <= NEAR_M)).slice(0, LISTED)); // those around the scene are never cut off by the roads
   const within = (r: number) => found.filter((c) => c.distanceM <= r);
   return {
-    state: "OK", about: none.about, accuracyM: accuracy, direction, way, footage, source: { status: a.status, rejected: a.rejected, retrievedAt: a.retrievedAt },
+    state: "OK", about: none.about, accuracyM: accuracy, direction, way, footage, source: { status: a.status, rejected: Math.max(a.rejected, wide?.rejected ?? 0), retrievedAt: a.retrievedAt }, wayStatus: wide?.status ?? null,
     rings: CAMERA_RINGS_M.map((radiusM) => (rows && accuracy < radiusM ? { radiusM, cameras: within(radiusM).length, working: within(radiusM).filter((c) => c.working).length } : { radiusM, cameras: null, working: null })),
-    cameras: [...found.filter((c) => c.working).slice(0, LISTED), ...faulty.slice(0, FAULTY_LISTED)], total: found.length,
+    cameras: [...works.filter((c) => first.has(c)), ...faulty.slice(0, FAULTY_LISTED)], total: found.length,
   };
 }
