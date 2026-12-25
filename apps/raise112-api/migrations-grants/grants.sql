@@ -14,6 +14,8 @@ BEGIN
     GRANT SELECT, INSERT ON raise112.patrol_advice, raise112.patrol_decision, raise112.vehicle_sighting TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.officer TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.vehicle_watch TO raise112_runtime;
+    GRANT SELECT, INSERT, UPDATE ON raise112.investigation_pack, raise112.investigation_task TO raise112_runtime;
+    GRANT SELECT, INSERT ON raise112.investigation_evidence, raise112.incident_feedback TO raise112_runtime;
     GRANT SELECT ON raise112.llm_system_prompt TO raise112_runtime;
     GRANT INSERT ON raise112.model_prediction_log TO raise112_runtime;
   END IF;

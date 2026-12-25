@@ -3,6 +3,7 @@ import { buildRaiseApp } from "./app";
 import { canRewriteAudit } from "./audit";
 import { loadConfig } from "./config";
 import { pollFeed, repeat } from "./intake/intake";
+import { makePacks } from "./investigation/pack";
 import { askPending, rescoreOutdated } from "./risk/store";
 import { readRoads } from "./routing/roads";
 import { createRaiseLlm, understandPending } from "./understanding/ai";
@@ -36,6 +37,7 @@ async function main(): Promise<void> {
     if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
+  stops.push(repeat("investigation packs", async () => ({ status: "ok", more: (await makePacks(pool, config.sources, roads)) > 0 }), 1000, 5000));
   const watching = new Set<Promise<void>>();
   stops.push(repeat("watched vehicles", async () => (await startWatches(pool, config.sources, watching), { status: "ok", more: false }), 300, 1000));
   stops.push(repeat("new score rules", async () => ({ status: "ok", more: (await rescoreOutdated(pool)) > 0 }), 5000, 5000));

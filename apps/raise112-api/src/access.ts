@@ -87,8 +87,10 @@ export const TEAM_ROLES: readonly RaiseRole[] = INSIGHT_ROLES;
 export type AssignedRole = "first_responder" | "investigating_officer";
 /** Who may put an officer on an incident, by the role the officer gets there. */
 export const ASSIGN_ROLES: Readonly<Record<AssignedRole, readonly RaiseRole[]>> = { first_responder: ["dispatcher", "supervisor"], investigating_officer: ["supervisor"] };
+/** Who reads the investigation pack, decides about its tasks and adds evidence. */
+export const INVESTIGATION_ROLES: readonly RaiseRole[] = ["investigating_officer", "supervisor"];
 /** Timeline lines that not everyone who sees the timeline may read. */
-export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES, ASSIGN: TEAM_ROLES };
+export const LINE_ROLES: Readonly<Record<string, readonly RaiseRole[]>> = { PATROL: ROUTE_ROLES, VEHICLE: VEHICLE_ROLES, ASSIGN: TEAM_ROLES, PACK: INVESTIGATION_ROLES, TASK: INVESTIGATION_ROLES, EVIDENCE: INVESTIGATION_ROLES };
 
 export function knownRoles(roles: readonly string[] | undefined): RaiseRole[] {
   return RAISE_ROLES.filter((r) => roles?.includes(r));

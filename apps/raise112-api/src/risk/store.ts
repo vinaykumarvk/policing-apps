@@ -5,6 +5,7 @@ import type { SourceConfigs } from "@puda/api-integrations";
 import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
 import type { Caller } from "../incidents";
+import { askForPack } from "../investigation/ask";
 import { addUpdate, readKnown } from "../understanding/store";
 import { askForScore, inputsFrom, questions, stillAbout, UNITS_VALID_MS, type Answers, type Asked, type Subject } from "./findings";
 import { changeRules, colourInUse, mayNotLower, PARTS, rankOf, scoreOf, type Band, type OverrideFacts, type RuleChange, type Rules, type ScoreResult } from "./score";
@@ -81,6 +82,7 @@ export async function rescore(c: PoolClient, incidentId: string, cause: Cause): 
     `UPDATE raise112.incident SET risk_rank = $2, risk_rule_version = $3${different || ask ? ", changed_at = clock_timestamp()" : ""}${ask ? ", ask_at = clock_timestamp(), ask_attempts = 0, asking = true" : ""} WHERE incident_id = $1`,
     [incidentId, rankOf(colour.band), version],
   );
+  if (colour.band === "RED" && Date.now() - s.receivedAt < DAY_MS) await askForPack(c, incidentId, null);
 }
 
 const QUICK_ASKS = 4;
@@ -189,6 +191,7 @@ export async function overrideColour(pool: Pool, who: Caller, role: string, inci
     await addUpdate(c, incidentId, "OVERRIDE", { before: now.inUse, after, calculated: now.band, reason }, { userId: who.userId, role });
     await writeAudit(c, { actorId: who.userId, roles: who.roles, action: "COLOUR_SET", entityType: "incident", entityId: incidentId, outcome: "ALLOWED", detail: { before: now.inUse, after, calculated: now.band, score: now.score } });
     await c.query("UPDATE raise112.incident SET risk_rank = $2, changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId, rankOf(after)]);
+    if (after === "RED") await askForPack(c, incidentId, null);
     return "OK";
   });
 }

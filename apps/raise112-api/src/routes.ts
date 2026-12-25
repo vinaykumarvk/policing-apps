@@ -3,12 +3,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
 import type { SourceConfigs } from "@puda/api-integrations";
-import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
+import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, INVESTIGATION_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
 import { visibleIncidents, type Caller, type VisibleIncident } from "./incidents";
 import { insights } from "./insights";
+import { registerInvestigationRoutes } from "./investigation/routes";
 import { tokenEnd, type LiveUpdates } from "./live";
 import { camerasAbout, findCameras } from "./leads/cameras";
 import { DIRECTIONS, type Direction } from "./leads/direction";
@@ -152,7 +153,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
         detail: { via: i.via, fields: Object.keys(view.data).sort(), ...(cards ? { cards: cards.cards.map((x) => x.kind) } : {}), ...(watches?.length ? { watches: watches.map((w) => w.watchId) } : {}) },
       });
-      return { ...head(i), ...view, via: i.via, insights: cards, team, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES), assign: mayAssign(i.via) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
+      return { ...head(i), ...view, via: i.via, insights: cards, team, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES), assign: mayAssign(i.via), investigate: may(i, INVESTIGATION_ROLES) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
     },
   );
 
@@ -414,6 +415,8 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       return { ok: true };
     },
   );
+
+  registerInvestigationRoutes(app, { pool: d.pool, uuid: UUID, idParams: ID_PARAMS, plain: (x) => !CONTROL.test(x), toChange });
 
   const adminOnly = async (request: FastifyRequest, reply: FastifyReply, action: string): Promise<Caller | null> => {
     const c = caller(request);
