@@ -90,7 +90,7 @@ export interface Incident {
 
 export interface IncidentView extends Incident {
   withheld: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean; assign?: Officer["role"][] };
+  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean; assign?: Officer["role"][]; investigate?: boolean };
   /** the roles that make this incident visible: they decide which screen it is */
   via?: string[];
   insights?: Insights;
@@ -159,11 +159,11 @@ function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promis
   return Promise.race([run(stop.signal), late]).finally(() => clearTimeout(timer));
 }
 
-async function request<T>(path: string, body?: object): Promise<T> {
+async function request<T>(path: string, body?: object, limitMs = body ? LIMIT_MS.write : LIMIT_MS.read): Promise<T> {
   let res: Response;
   let json: (T & { error?: { code?: string } }) | null;
   try {
-    [res, json] = await within(body ? LIMIT_MS.write : LIMIT_MS.read, async (signal) => {
+    [res, json] = await within(limitMs, async (signal) => {
       const r = await fetch(`${API_BASE}${path}`, {
         credentials: "same-origin",
         signal,
@@ -247,7 +247,7 @@ export interface Routes {
   confidence: "LOW" | "MEDIUM";
   because: string[];
   outM: number;
-  routes: { rank: string; towards: string; distanceM: number; minutes: number; roads: { name: string; metres: number }[]; stops: { roads: string[]; distanceM: number; soonest: string }[] }[];
+  routes: { rank: string; towards: string; distanceM: number; minutes: number; roads: { name: string; metres: number }[]; stops: { roads: string[]; distanceM: number; soonest: string }[]; line?: { latitude: number; longitude: number }[] }[];
   map: { source: string; asOf: string } | null;
 }
 export interface Unit {
@@ -361,7 +361,59 @@ export interface NearbyAsk {
 }
 export const fetchNearby = (id: string, ask: NearbyAsk) => request<Nearby>(`/v1/incidents/${encodeURIComponent(id)}/nearby`, ask);
 
-const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned" };
+export type TaskAction = "ACCEPT" | "REJECT" | "DONE" | "REOPEN" | "NOTE";
+export interface Task {
+  taskId: string;
+  kind: "CAMERA" | "VEHICLE" | "ANPR" | "RELEASED" | "DESCRIPTION" | "NEIGHBOURS";
+  detail: Record<string, unknown>;
+  priority: "HIGH" | "MEDIUM" | "LOW";
+  dueAt: string;
+  state: "SUGGESTED" | "ACCEPTED" | "REJECTED" | "DONE";
+  owner: { userId: string; username: string | null } | null;
+  notes: { at: string; role: string | null; text: string }[];
+}
+/** What the sources said when it was made. No names of suspects: only how many match. */
+export interface Pack {
+  asOf: string;
+  summary: { category: string | null; receivedAt: string; place: NonNullable<IncidentData["place"]> | null; facts: { name: string; value: string; status: string }[]; methods: string[]; risk: { score: number; band: Band; inUse: Band; confidenceBand: string } | null };
+  similar: { items: Nearby["items"]; itemsTotal: number | null } | null;
+  leads: { total: number; released: number } | null;
+  cameras: { listed: Camera[]; total: number; footage: { from: string; to: string } } | null;
+  routes: Pick<Routes, "routes" | "confidence" | "because" | "map"> | null;
+  vehicles: Pick<Vehicles, "asked" | "total" | "vehicles"> | null;
+  watches: Watch[];
+  missing: { part: string; source: string | null; why: string }[];
+}
+export const QUESTIONS = ["classification", "score", "leads", "cameras", "vehicle", "drone", "detected"] as const;
+export type Question = (typeof QUESTIONS)[number];
+export const ANSWERS = ["YES", "PARTLY", "NO", "NOT_USED"] as const;
+export type Answer = (typeof ANSWERS)[number];
+export interface Investigation {
+  pack: { packId: string; auto: boolean; madeAt: string; content: Pack } | null;
+  making: boolean;
+  tasks: Task[];
+  evidence: { evidenceId: string; taskId: string | null; name: string; mediaType: string; sizeBytes: number; sha256: string; at: string; by: string | null }[];
+  closed: { at: string; role: string; answers: Record<Question, Answer>; note: string | null } | null;
+  userId: string;
+}
+export const fetchInvestigation = (id: string) => request<Investigation>(of(id, "investigation"), {});
+export const askPack = (id: string) => request(of(id, "pack"), {});
+export const changeTask = (id: string, taskId: string, body: { action: TaskAction; seen: Task["state"]; ownerId?: string; note?: string }) => request(of(id, `tasks/${encodeURIComponent(taskId)}`), body);
+/** a photo over a slow line takes its time */
+const UPLOAD_MS = 120_000;
+export const sendEvidence = (id: string, body: { name: string; base64: string; taskId?: string }) => request(of(id, "evidence"), body, UPLOAD_MS);
+export const closeIncident = (id: string, answers: Record<Question, Answer>, note: string) => request(of(id, "close"), { answers, ...(note ? { note } : {}) });
+/** The file itself. Each opening is recorded. */
+export async function openEvidence(id: string, evidenceId: string): Promise<Blob> {
+  const [res, file] = await within(UPLOAD_MS, async (signal) => {
+    const r = await fetch(`${API_BASE}${of(id, `evidence/${encodeURIComponent(evidenceId)}/open`)}`, { method: "POST", credentials: "same-origin", signal, headers: { "content-type": "application/json" }, body: "{}" });
+    return [r, await r.blob()] as const;
+  }).catch(() => { throw new ApiError(0, "NETWORK_ERROR"); });
+  if (!res.ok) throw new ApiError(res.status, "INTERNAL_ERROR");
+  return file;
+}
+
+const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned", MAKING: "pack.making", TASK_CHANGED: "error.assigned", TASK_UNKNOWN: "error.assigned", OWNER_UNKNOWN: "error.officer", FILE_INVALID: "error.file_broken", FILE_TOO_BIG: "error.file_big", FILE_TYPE: "error.file_type", FILE_KNOWN: "error.file_known", TOO_MANY_FILES: "error.file_many", CLOSED: "error.closed", TASKS_OPEN: "error.tasks_open" };
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";

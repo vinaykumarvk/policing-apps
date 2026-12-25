@@ -115,6 +115,18 @@ describe("the pack", () => {
     await Promise.all([makePacks(pool, cfgs, null), makePacks(pool, cfgs, null)]);
     expect(await audits(id, "PACK_MADE")).toHaveLength(1);
   });
+  it("a server so slow that another took over does not save a second time", async () => {
+    const id = await incident();
+    const slow = Object.fromEntries(Object.entries(cfgs).map(([k, v]) => [k, { ...v, timeoutMs: 5000, fetchImpl: (async (...a: Parameters<typeof fetch>) => { await new Promise((ok) => setTimeout(ok, 600)); return v!.fetchImpl!(...a); }) as typeof fetch }])) as SourceConfigs;
+    const first = makePacks(pool, slow, null, 20);
+    const taken = async () => (await pool.query("SELECT attempts FROM raise112.investigation_pack WHERE incident_id = $1", [id])).rows[0].attempts > 0;
+    while (!(await taken())) await new Promise((ok) => setTimeout(ok, 10));
+    await pool.query("UPDATE raise112.investigation_pack SET make_at = clock_timestamp() WHERE incident_id = $1", [id]); // its time is over
+    await makePacks(pool, cfgs, null, 20);
+    expect(await audits(id, "PACK_MADE")).toHaveLength(1);
+    await first;
+    expect(await audits(id, "PACK_MADE")).toHaveLength(1);
+  });
   it("only investigating officers on the incident and supervisors", async () => {
     const id = await incident();
     for (const r of RAISE_ROLES) {
@@ -122,8 +134,9 @@ describe("the pack", () => {
       const area = ["call_taker", "dispatcher", "command_centre"].includes(r);
       expect([r, got]).toEqual([r, r === "supervisor" ? [200, 409] : area ? [403, 403] : [404, 404]]); // 409: one is being made
     }
-    const v = (await call(`incidents/${id}/view`, {}, "dispatcher")).body;
-    expect([v.can.investigate, v.data.timeline.some((x: { kind: string }) => x.kind === "PACK")]).toEqual([false, false]);
+    await make();
+    const seen = async (role: string) => { const v = (await call(`incidents/${id}/view`, {}, role)).body; return [v.can.investigate, v.data.timeline.some((x: { kind: string }) => x.kind === "PACK")]; };
+    expect([await seen("supervisor"), await seen("dispatcher")]).toEqual([[true, true], [false, false]]);
   });
 });
 
@@ -172,6 +185,8 @@ describe("tasks", () => {
     const cars = (n: number, linked: number) => Array.from({ length: n }, (_, i) => ({ registration: `R${i}`, linkedToCrime: i < linked }));
     const p = (vehicles: object[]) => ({ summary: { facts: [] }, vehicles: { vehicles } }) as unknown as PackContent;
     expect([cars(3, 0), cars(9, 0), cars(9, 2), cars(9, 9)].map((v) => tasksFrom(p(v)).filter((t) => t.kind === "VEHICLE").length)).toEqual([3, 0, 2, 3]);
+    const cams = [false, true, true, true, true].map((working, n) => ({ id: `C${n}`, name: `Cam ${n}`, distanceM: 50, working }));
+    expect(tasksFrom({ summary: { facts: [] }, cameras: { listed: cams, footage: {} } } as unknown as PackContent).filter((t) => t.kind === "CAMERA").map((t) => t.subject)).toEqual(["C1", "C2", "C3"]); // C0 does not work
     const [a, b] = [await ready(), await ready()];
     const t = await a.one("ANPR");
     expect((await call(`incidents/${b.id}/tasks/${t.taskId}`, { action: "REJECT", seen: "SUGGESTED" }, "supervisor")).status).toBe(404);

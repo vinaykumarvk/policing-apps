@@ -139,7 +139,12 @@ export function Notes({ incident, busy, onChange }: Props) {
       : kind === "VEHICLE" ? `${t(`timeline.VEHICLE_${String(b.action)}`, { registration: b.registration, time: b.seenAt ? when(String(b.seenAt)) : "" })} ${b.reason ? String(b.reason) : ""}`
       : kind === "ASSIGN" ? t(b.action === "ADD" ? "team.added" : "team.removed", { name: b.officer ?? t("team.unnamed"), role: t(`role.${String(b.role)}`) })
       : kind === "CATEGORY" ? t("timeline.CATEGORY", { before: known("category", b.before), after: known("category", b.after) })
-      : t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) });
+      : kind === "FACT" ? t(`timeline.FACT_${(b.after as { status: string }).status}`, { fact: known("fact", b.name) })
+      : kind === "PACK" ? t("timeline.PACK", { n: b.tasks })
+      : kind === "TASK" ? `${t(`timeline.TASK_${String(b.action)}`, { task: t(`task.kind.${String(b.kind)}`) })} ${b.note ? String(b.note) : ""}`
+      : kind === "EVIDENCE" ? t("timeline.EVIDENCE")
+      : kind === "CLOSED" ? t("timeline.CLOSED")
+      : t("timeline.other"); // a newer server may know kinds that this page does not
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (text.trim() && (await onChange({ kind: "note", text: text.trim() }))) setText("");

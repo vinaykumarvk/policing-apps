@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
-import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type PanelName, type Session } from "./api";
+import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
 import { useSteadyTaps } from "./still";
 import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
@@ -16,7 +16,8 @@ import { Cards } from "./views/Cards";
 import { Head } from "./views/Head";
 import { fits, ListTools, UnitLine, watchesOver, type Show } from "./views/ListTools";
 import { Responder } from "./views/Responder";
-import { goTo, Screen, screenOf, type Parts } from "./views/Screen";
+import { Investigation } from "./views/Investigation";
+import { goTo, Screen, screenOf, type Parts, type Tab } from "./views/Screen";
 import { Team } from "./views/Team";
 import { useWatch } from "./watch";
 
@@ -187,7 +188,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
     };
   }, []);
   const panels = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<PanelName | "call">("call");
+  const [tab, setTab] = useState<Tab>("call");
   const checked = useRef(new Date()); // when the page was last known to be right
   const [ignored, setIgnored] = useState(0);
   const steady = useSteadyTaps(panels, !!view, () => {
@@ -315,6 +316,7 @@ function IncidentPage({ id, online, live, say, onTitle, onSeen }: { id: string; 
       routes: v.can?.routes && <LikelyRoutes {...p} now={now(v.about?.routes)} />,
       vehicles: v.can?.vehicles && <VehicleSearch {...p} incident={v} onChanged={again} say={say} />,
       cameras: v.can?.cameras && <CameraLeads {...p} now={now(v.about?.cameras)} />,
+      investigation: v.can?.investigate && <Investigation {...p} incident={v} active={screen !== "workspace" || tab === "investigation"} onChanged={again} />,
       nearby: nearbyKey(v) && <Nearby key={nearbyKey(v)} id={id} online={online} />,
     };
   };
