@@ -70,6 +70,10 @@ export const YES_WORDS: Partial<Record<FactName, string>> = {
   victim_vulnerable:
     "old lady|old man|old woman|elderly|grandfather|grandmother|years old child|small son|small boy|small girl|little girl|little boy|handicapped|disabled|blind|pregnant|seventy|eighty|ముసలా|ముసలి|వృద్ధ|అమ్మమ్మ|నాయనమ్మ|తాతయ్య|పాపని|పిల్లాడి|గర్భిణి|డెబ్బై|ఎనభై|वृद्ध|बुज़ुर्ग|बुजुर्ग|दादी|नानी|दादा जी|बच्चे को|बच्ची|गर्भवती|विकलांग|देख नहीं सकता|साल की हैं|ammamma|nanamma|thatha*|musal*|budhe|buddhi|buzurg|dadi|nani|bachche ko|bacchi|pregnant",
 };
+/** People who cannot get out, in a call that also speaks of fire, smoke, gas or water: a life in danger. */
+export const TRAPPED = "trapped|stuck inside|stuck upstairs|cannot come out|can't come out|cannot get out|can't get out|unable to come out|చిక్కుకు|ఇరుక్కు|బయటికి రాలే|బయటకు రాలే|फँसे|फँसा|फँसी|फंसे|फंसा|फंसी|निकल नहीं पा|chikkuku*|irukku*|bayataki raale*|phanse*|phansa|phansi|fanse*|fansa|fansi|nikal nahi pa*";
+export const FIRE_OR_WATER = "fire|flames|smoke|gas|flood*|water|మంట|నిప్పు|పొగ|గ్యాస్|వరద|నీళ్ళ|నీళ్ల|నీటి|आग|धुआँ|धुआं|धुएँ|गैस|बाढ़|पानी|mantal*|nippu|poga|aag|dhuan|dhua|baadh|paani";
+
 /** Just ran or rode away: a leaving word, and a "just now" word in the same call. */
 export const FLED = "ran away|ran out|ran off|ran towards|they ran|he ran|drove off|drove away|rode off|went towards|escaped|fled|left five minutes|took my chain|పారిపోయా|పోయారు|పోయాడు|వెళ్ళిపోయా|వెళ్లిపోయా|పరిగెత్తా|తీసుకుపోయా|లాగేశ|భాగ|भाग|निकल गए|निकल गया|उतर कर|bhaag*|bhag*|nikal gay*|nikla hai|paripoy*|parigeth*|vellipoy*|velipoy*|laages*|lages*";
 export const JUST_NOW = "just now|just|one minute back|two minutes back|minutes ago|minute ago|minutes back|right now|ఇప్పుడే|ఇప్పుడిప్పుడే|నిమిషాలు కూడా|అప్పుడే|अभी|अभी अभी|भाग रहा|ippude|ippudu|ippudey|abhi|abhi abhi|just abhi";

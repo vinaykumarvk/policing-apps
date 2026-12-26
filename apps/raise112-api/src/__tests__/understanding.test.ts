@@ -397,10 +397,10 @@ describe("the word rules, without any AI", () => {
     for (const t of ["He had a knife.", "కత్తి ఉంది", "उसके पास चाकू है", "kathi undi"]) expect(names(t), t).toContain("weapon_seen");
   });
   it("a life in danger without an offender is found: drowning, or about to jump", () => {
-    for (const s of ["A boy is drowning in the lake near the temple.", "A man is standing on the bridge, he is going to jump.", "చెరువులో బాబు మునిగిపోతున్నాడు.", "పుల్ మీద ఒకడు దూకేస్తానంటున్నాడు.", "नहर में एक लड़का डूब रहा है।", "छत पर एक आदमी कूदने वाला है।", "Ek ladka talab mein doob raha hai.", "Cheruvu lo babu munigipothunnadu."]) {
+    for (const s of ["A boy is drowning in the lake near the temple.", "A man is standing on the bridge, he is going to jump.", "చెరువులో బాబు మునిగిపోతున్నాడు.", "పుల్ మీద ఒకడు దూకేస్తానంటున్నాడు.", "नहर में एक लड़का डूब रहा है।", "छत पर एक आदमी कूदने वाला है।", "Ek ladka talab mein doob raha hai.", "Cheruvu lo babu munigipothunnadu.", "There is a fire in the flat above. Two people are trapped.", "घर में आग लग गई है, तीन लोग ऊपर फँसे हुए हैं।", "ఇంట్లో మంటలు వస్తున్నాయి. ముగ్గురు పైన చిక్కుకున్నారు.", "Ghar mein aag lagi hai, teen log phanse hue hain."]) {
       expect(understand(s).facts.map((f) => f.name), s).toContain("serious_injury");
     }
-    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane."]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
+    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane.", "I am trapped in traffic near the flyover.", "There was a small fire, nobody is trapped."]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
   });
 
   const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));

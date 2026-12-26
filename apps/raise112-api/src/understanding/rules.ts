@@ -66,6 +66,8 @@ export function understand(text: string): Understanding {
     const s = name === "person_held" ? held : first(list);
     if (s) add(name, "yes", s);
   }
+  const trapped = first(L.TRAPPED);
+  if (trapped && has(whole, L.FIRE_OR_WATER)) add("serious_injury", "yes", trapped);
   if (facts.has("child_in_danger")) add("attack_in_progress", "yes", facts.get("child_in_danger")!.quote);
   const fled = first(L.FLED);
   if (fled && has(whole, L.JUST_NOW)) add("offender_fled_recently", "yes", fled);
