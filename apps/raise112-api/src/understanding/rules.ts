@@ -3,7 +3,7 @@
 import * as L from "./lexicon";
 import { sentences, type Category, type FactName, type StatedFact, type Understanding } from "./vocabulary";
 
-export const RULES_VERSION = "rules-5";
+export const RULES_VERSION = "rules-6";
 
 const LATIN = /^[\x20-\x7e]+$/;
 const START = "(?<![\\p{L}\\p{M}\\p{N}])";

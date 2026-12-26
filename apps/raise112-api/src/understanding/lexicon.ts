@@ -75,7 +75,7 @@ export const PEOPLE_INSIDE = "still inside|people are inside|people inside|child
 export const BURNS_OR_SINKS = "on fire|is burning|flames|caught fire|fell into|sinking|కాలువలో పడ|చెరువులో పడ|నదిలో పడ|మునిగి|తగలబడు|మంటలు|కాలిపోతు|जल रहा|जल रही|आग लग|नहर में गिर|तालाब में गिर|नदी में गिर|डूब|jal raha|jal rahi|aag lag*|mantalu|tagalabad*";
 /** People who cannot get out, in a call that also speaks of fire, smoke, gas or water: a life in danger. */
 export const TRAPPED = "trapped|stuck inside|stuck upstairs|cannot come out|can't come out|cannot get out|can't get out|unable to come out|చిక్కుకు|ఇరుక్కు|బయటికి రాలే|బయటకు రాలే|फँसे|फँसा|फँसी|फंसे|फंसा|फंसी|निकल नहीं पा|chikkuku*|irukku*|bayataki raale*|phanse*|phansa|phansi|fanse*|fansa|fansi|nikal nahi pa*|nahi nikal pa*";
-export const FIRE_OR_WATER = "fell into|sinking|fire|flames|smoke|gas|flood*|water|మంట|నిప్పు|పొగ|గ్యాస్|వరద|నీళ్ళ|నీళ్ల|నీటి|आग|धुआँ|धुआं|धुएँ|गैस|बाढ़|पानी|mantal*|nippu|poga|aag|dhuan|dhua|baadh|paani";
+export const FIRE_OR_WATER = "కాలువలో పడ|చెరువులో పడ|నదిలో పడ|नहर में गिर|तालाब में गिर|नदी में गिर|fell into|sinking|fire|flames|smoke|gas|flood*|water|మంట|నిప్పు|పొగ|గ్యాస్|వరద|నీళ్ళ|నీళ్ల|నీటి|आग|धुआँ|धुआं|धुएँ|गैस|बाढ़|पानी|mantal*|nippu|poga|aag|dhuan|dhua|baadh|paani";
 
 /** Just ran or rode away: a leaving word, and a "just now" word in the same call. */
 export const FLED = "ran away|ran out|ran off|ran towards|they ran|he ran|drove off|drove away|rode off|went towards|escaped|fled|left five minutes|took my chain|పారిపోయా|పోయారు|పోయాడు|వెళ్ళిపోయా|వెళ్లిపోయా|పరిగెత్తా|తీసుకుపోయా|లాగేశ|భాగ|भाग|निकल गए|निकल गया|उतर कर|bhaag*|bhag*|nikal gay*|nikla hai|paripoy*|parigeth*|vellipoy*|velipoy*|laages*|lages*";
@@ -110,7 +110,7 @@ export const MAYBE_REAL = /look(?:s|ed) (?:like|real)|\breal\b|\bfired\b|లా�
  */
 export const LOCK = /తాళం వేసి/gu;
 export const OWNERS_LOCK = /దొంగ|చోరీ|పెళ్[ళ్]*ికి|వెళ్[ళ్]*ా(?:ను|ం|మ)|పెట్టా(?:ను|ం)|తాళం వేసిన ఇ(?:ంటి|ళ్[ళ్]*) (?:ముందు|వైపు|దగ్గర|బయట)/u;
-export const SOMEONE_THERE = /రాలే|రానివ్వ|కేకలు|లో(?:నే)? ఉన్నా|కార్మిక|మనుషుల|కూతురు|కోడలు|నన్ను|మమ్మల్ని|(?:లో|లోపల) (?:పెట్టి|ఉంచి)|లోపల|ఒక్క(?:తే|డే|ర)|ఒంటరి|పలక|ఏడుస్|అరుస్|పిల్ల|పాప|బాబు|అమ్మ|నాన్న|తాత|అబ్బాయి|ముసల|మనిషి|భార్య|చెల్లి|అక్క|తమ్ము|అన్న(?:ని|ను)/u;
+export const SOMEONE_THERE = /వాళ్[ళ్]*ని|ఆవిడ|కొడుకు|వాచ్.?మ[ాె]?న్|గదిలో|అత్త|మామ|రాలే|రానివ్వ|కేకలు|లో(?:నే)? ఉన్నా|కార్మిక|మనుషుల|కూతురు|కోడలు|నన్ను|మమ్మల్ని|(?:లో|లోపల) (?:పెట్టి|ఉంచి)|లోపల|ఒక్క(?:తే|డే|ర)|ఒంటరి|పలక|ఏడుస్|అరుస్|పిల్ల|పాప|బాబు|అమ్మ|నాన్న|తాత|అబ్బాయి|ముసల|మనిషి|భార్య|చెల్లి|అక్క|తమ్ము|అన్న(?:ని|ను)/u;
 
 export const VEHICLES: Record<"motorcycle" | "car" | "auto" | "other", string> = {
   motorcycle: "bike|bikes|motorcycle|motorbike|scooter|scooty|scooties|two wheeler|bullet|activa|బైక్|స్కూటీ|స్కూటర్|మోటర్|మోటార్|बाइक|मोटरसाइकिल|स्कूटी|स्कूटर",
