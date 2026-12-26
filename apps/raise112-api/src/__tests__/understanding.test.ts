@@ -400,7 +400,7 @@ describe("the word rules, without any AI", () => {
     for (const s of ["A boy is drowning in the lake near the temple.", "A man is standing on the bridge, he is going to jump.", "చెరువులో బాబు మునిగిపోతున్నాడు.", "పుల్ మీద ఒకడు దూకేస్తానంటున్నాడు.", "नहर में एक लड़का डूब रहा है।", "छत पर एक आदमी कूदने वाला है।", "Ek ladka talab mein doob raha hai.", "Cheruvu lo babu munigipothunnadu.", "There is a fire in the flat above. Two people are trapped.", "घर में आग लग गई है, तीन लोग ऊपर फँसे हुए हैं।", "ఇంట్లో మంటలు వస్తున్నాయి. ముగ్గురు పైన చిక్కుకున్నారు.", "Ghar mein aag lagi hai, teen log phanse hue hain."]) {
       expect(understand(s).facts.map((f) => f.name), s).toContain("serious_injury");
     }
-    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane.", "I am trapped in traffic near the flyover.", "There was a small fire, nobody is trapped."]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
+    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane.", "I am trapped in traffic near the flyover.", "There was a small fire, nobody is trapped.", "Our house is near the river and children are inside sleeping, there is loud music.", "చెరువు దగ్గర ట్రాఫిక్ లో ఇరుక్కున్నాం"]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
   });
 
   const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
@@ -425,6 +425,19 @@ describe("the word rules, without any AI", () => {
     ["తాళం వేసిన ఇంట్లో పాప ఏడుస్తోంది", "person_held"],
     ["నేను ఇంటికి తాళం వేసి వెళ్ళాను వాళ్ళు మా అమ్మాయిని కిడ్నాప్ చేశారు", "person_held"],
     ["ఇంటికి తాళం వేసి వెళ్ళాను తిరిగి వస్తే మా నాన్నని బంధించి కొట్టారు", "person_held"],
+    ["తాళం వేసిన ఇంట్లో మనుషులు కేకలు వేస్తున్నారు", "person_held"],
+    ["తాళం వేసిన షాపులో కార్మికులు ఉన్నారు", "person_held"],
+    ["అత్తగారు ఇంటికి తాళం వేసి ఊరికి వెళ్ళారు, నేను ఇంట్లోనే ఉన్నాను", "person_held"],
+    ["మా ఆయన గదికి తాళం వేసి వెళ్ళి పోయాడు, బయటికి రాలేను", "person_held"],
+    ["బయట తాళం వేసి ఉంది, మేము బయటికి రాలేము", "person_held"],
+    ["తాళం వేసి ఉన్న రూములో నేను ఉన్నాను, బయటికి రాలేకపోతున్నాను", "person_held"],
+    ["తాళం వేసిన ఇంట్లో నా కూతురు ఉంది", "person_held"],
+    ["తాళం వేసిన రూమ్ లో మా కోడలు ఉంది", "person_held"],
+    ["తాళం వేసిన గోడౌన్ లో ఒకాయన ఉండిపోయాడు", "person_held"],
+    ["It looked like a toy gun but he fired", "weapon_seen"],
+    ["He showed a toy gun but it looked real and he threatened us", "weapon_seen"],
+    ["Aag lagi hai, nahi nikal pa rahe hain", "serious_injury"],
+    ["కారు కాలువలో పడింది లోపల మనుషులు ఉన్నారు", "serious_injury"],
     ["He came out of jail last month he stabbed my father and ran away", "weapon_used"],
     ["पिछले महीने जेल से छूटा उसने मेरे भाई को चाकू मार दिया", "weapon_used"],
     ["పోయిన సంవత్సరం గొడవ అయ్యింది మా తమ్ముడిని కత్తితో పొడిచాడు రక్తం కారుతోంది", "serious_injury"],

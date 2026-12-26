@@ -3,7 +3,7 @@
 import * as L from "./lexicon";
 import { sentences, type Category, type FactName, type StatedFact, type Understanding } from "./vocabulary";
 
-export const RULES_VERSION = "rules-4";
+export const RULES_VERSION = "rules-5";
 
 const LATIN = /^[\x20-\x7e]+$/;
 const START = "(?<![\\p{L}\\p{M}\\p{N}])";
@@ -45,7 +45,7 @@ function stated(sentence: string, list: string): boolean {
 function names(sentence: string, list: string): boolean {
   const s = norm(sentence);
   if (!has(s, L.TOY)) return stated(sentence, list);
-  const denied = !stated(sentence, L.TOY) || new RegExp(`(?:${pattern(L.TOY).source})[\\p{L}\\p{M}]*\\s+(?:కాదు|kaadu|kadu)`, "u").test(s);
+  const denied = L.MAYBE_REAL.test(s) || !stated(sentence, L.TOY) || new RegExp(`(?:${pattern(L.TOY).source})[\\p{L}\\p{M}]*\\s+(?:కాదు|kaadu|kadu)`, "u").test(s);
   return denied ? has(s, list) : stated(s.replace(pattern(L.TOY), " "), list);
 }
 
@@ -59,7 +59,7 @@ export function understand(text: string): Understanding {
   // Nothing is left out because of a date: words cannot tell an old crime from a fresh one beside an old quarrel. The AI judges that
   const first = (list: string) => said.find((s) => stated(s, list));
   // the owner's lock is taken out of the sentence, and what remains is looked at
-  const held = said.find((s) => stated(L.SOMEONE_THERE.test(norm(s)) ? s : norm(s).replace(L.LOCKED_BY_OWNER, " "), L.YES_WORDS.person_held!));
+  const held = said.find((s) => stated(L.OWNERS_LOCK.test(norm(s)) && !L.SOMEONE_THERE.test(norm(s)) ? norm(s).replace(L.LOCK, " ") : s, L.YES_WORDS.person_held!));
 
   for (const [name, list] of Object.entries(L.YES_WORDS) as [FactName, string][]) {
     const s = name === "person_held" ? held : first(list);

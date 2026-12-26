@@ -72,10 +72,10 @@ export const YES_WORDS: Partial<Record<FactName, string>> = {
 };
 /** People inside something that burns or sinks. "Gas smell inside" is none of these. */
 export const PEOPLE_INSIDE = "still inside|people are inside|people inside|children are inside|children inside|child is inside|mother is inside|father is inside|family is inside|లోపల పిల్లలు|లోపల ఉన్నా|లోపల మనుషులు|లోపల మా|లోపలే ఉన్నా|अंदर बच्चे|अंदर लोग|अंदर हैं|अंदर ही|अंदर मेरी|अंदर मेरे|lopala pillalu|lopala unna*|lopala manushulu|andar bachche|andar log|andar hain|andar hi";
-export const BURNS_OR_SINKS = "on fire|is burning|flames|caught fire|fell into|sinking|canal|lake|river|తగలబడు|మంటలు|కాలిపోతు|కాలువ|చెరువు|నది|जल रहा|जल रही|आग लग|नहर|तालाब|नदी|jal raha|jal rahi|aag lag*|mantalu|tagalabad*";
+export const BURNS_OR_SINKS = "on fire|is burning|flames|caught fire|fell into|sinking|కాలువలో పడ|చెరువులో పడ|నదిలో పడ|మునిగి|తగలబడు|మంటలు|కాలిపోతు|जल रहा|जल रही|आग लग|नहर में गिर|तालाब में गिर|नदी में गिर|डूब|jal raha|jal rahi|aag lag*|mantalu|tagalabad*";
 /** People who cannot get out, in a call that also speaks of fire, smoke, gas or water: a life in danger. */
-export const TRAPPED = "trapped|stuck inside|stuck upstairs|cannot come out|can't come out|cannot get out|can't get out|unable to come out|చిక్కుకు|ఇరుక్కు|బయటికి రాలే|బయటకు రాలే|फँसे|फँसा|फँसी|फंसे|फंसा|फंसी|निकल नहीं पा|chikkuku*|irukku*|bayataki raale*|phanse*|phansa|phansi|fanse*|fansa|fansi|nikal nahi pa*";
-export const FIRE_OR_WATER = "canal|lake|river|కాలువ|చెరువు|నది|नहर|तालाब|नदी|fire|flames|smoke|gas|flood*|water|మంట|నిప్పు|పొగ|గ్యాస్|వరద|నీళ్ళ|నీళ్ల|నీటి|आग|धुआँ|धुआं|धुएँ|गैस|बाढ़|पानी|mantal*|nippu|poga|aag|dhuan|dhua|baadh|paani";
+export const TRAPPED = "trapped|stuck inside|stuck upstairs|cannot come out|can't come out|cannot get out|can't get out|unable to come out|చిక్కుకు|ఇరుక్కు|బయటికి రాలే|బయటకు రాలే|फँसे|फँसा|फँसी|फंसे|फंसा|फंसी|निकल नहीं पा|chikkuku*|irukku*|bayataki raale*|phanse*|phansa|phansi|fanse*|fansa|fansi|nikal nahi pa*|nahi nikal pa*";
+export const FIRE_OR_WATER = "fell into|sinking|fire|flames|smoke|gas|flood*|water|మంట|నిప్పు|పొగ|గ్యాస్|వరద|నీళ్ళ|నీళ్ల|నీటి|आग|धुआँ|धुआं|धुएँ|गैस|बाढ़|पानी|mantal*|nippu|poga|aag|dhuan|dhua|baadh|paani";
 
 /** Just ran or rode away: a leaving word, and a "just now" word in the same call. */
 export const FLED = "ran away|ran out|ran off|ran towards|they ran|he ran|drove off|drove away|rode off|went towards|escaped|fled|left five minutes|took my chain|పారిపోయా|పోయారు|పోయాడు|వెళ్ళిపోయా|వెళ్లిపోయా|పరిగెత్తా|తీసుకుపోయా|లాగేశ|భాగ|भाग|निकल गए|निकल गया|उतर कर|bhaag*|bhag*|nikal gay*|nikla hai|paripoy*|parigeth*|vellipoy*|velipoy*|laages*|lages*";
@@ -102,9 +102,15 @@ export const HIT = "hit|hitting|beat|beating|beaten|struck|కొట్ట|క�
 export const WEAPON_AS_GOODS = "knife set|kitchen knife|vegetable knife|knives box|కత్తులు పెట్టె|కూరగాయల కత్తు|cricket bat|चाकू का सेट";
 /** The toy and the weapon in one name. "A gun at the toy shop" is a gun. */
 export const TOY = "toy gun|toy pistol|toy rifle|toy knife|toy sword|plastic gun|plastic pistol|plastic knife|plastic sword|water gun|బొమ్మ తుపాకి|బొమ్మ తుపాకీ|బొమ్మ గన్|బొమ్మ పిస్తోల్|బొమ్మ కత్తి|खिलौने वाली बंदूक|खिलौने की बंदूक|खिलौने वाली पिस्तौल|खिलौने की पिस्तौल|खिलौना बंदूक|bomma gun|bomma tupaki|bomma katthi|khilone wali bandook|khilone wali gun|khilona bandook|khilona gun";
-/** The owner's own lock on a house or a vehicle holds nobody, unless the sentence speaks of someone who is there. */
-export const LOCKED_BY_OWNER = /తాళం వేసి(?:న (?:ఇ|షా|రూమ్)| పెట్టాను| పెట్టాం| ఊరికి| పెళ్[ళ్]*ికి| ఉండగా| ఉన్న| ఉంది| వెళ్[ళ్]*(?:ా(?:ను|ం|మ)|ే|ి ))/gu;
-export const SOMEONE_THERE = /నన్ను|మమ్మల్ని|(?:లో|లోపల) (?:పెట్టి|ఉంచి)|లోపల|ఒక్క(?:తే|డే|ర)|ఒంటరి|పలక|ఏడుస్|అరుస్|పిల్ల|పాప|బాబు|అమ్మ|నాన్న|తాత|అబ్బాయి|ముసల|మనిషి|భార్య|చెల్లి|అక్క|తమ్ము|అన్న(?:ని|ను)/u;
+/** "It looked like a toy gun", "he fired": then it may well be a real one. */
+export const MAYBE_REAL = /look(?:s|ed) (?:like|real)|\breal\b|\bfired\b|లాంటి|నిజమైన|కాల్చ|जैस|असली|चलाई|\basli\b/u;
+/**
+ * "Locked" is somebody locked in, unless the sentence clearly tells of a theft, of the owner's own errand ("I", "we") or of what
+ * is outside a locked house, and of nobody who is there. In doubt it stays a danger.
+ */
+export const LOCK = /తాళం వేసి/gu;
+export const OWNERS_LOCK = /దొంగ|చోరీ|పెళ్[ళ్]*ికి|వెళ్[ళ్]*ా(?:ను|ం|మ)|పెట్టా(?:ను|ం)|తాళం వేసిన ఇ(?:ంటి|ళ్[ళ్]*) (?:ముందు|వైపు|దగ్గర|బయట)/u;
+export const SOMEONE_THERE = /రాలే|రానివ్వ|కేకలు|లో(?:నే)? ఉన్నా|కార్మిక|మనుషుల|కూతురు|కోడలు|నన్ను|మమ్మల్ని|(?:లో|లోపల) (?:పెట్టి|ఉంచి)|లోపల|ఒక్క(?:తే|డే|ర)|ఒంటరి|పలక|ఏడుస్|అరుస్|పిల్ల|పాప|బాబు|అమ్మ|నాన్న|తాత|అబ్బాయి|ముసల|మనిషి|భార్య|చెల్లి|అక్క|తమ్ము|అన్న(?:ని|ను)/u;
 
 export const VEHICLES: Record<"motorcycle" | "car" | "auto" | "other", string> = {
   motorcycle: "bike|bikes|motorcycle|motorbike|scooter|scooty|scooties|two wheeler|bullet|activa|బైక్|స్కూటీ|స్కూటర్|మోటర్|మోటార్|बाइक|मोटरसाइकिल|स्कूटी|स्कूटर",
