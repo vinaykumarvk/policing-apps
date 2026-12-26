@@ -320,6 +320,31 @@ describe("when things go wrong or come at a bad moment", () => {
     expect(text()).toContain("Far");
     expect(text()).not.toContain("outside this view");
   });
+  it("when a list has become empty, the next incident comes into view", async () => {
+    const run = await clock();
+    [map, mark] = [{ incidents: [], around: null }, "2"];
+    await run(21_000);
+    await press("Show all incidents");
+    [map, mark] = [{ incidents: [call(1, { place: { text: "Far", latitude: 17.98, longitude: 79.6 } })] }, "3"];
+    await run(21_000);
+    expect(text()).toContain("Far");
+    expect(text()).not.toContain("outside this view");
+  });
+  it("each Try again after a refusal brings back everything", async () => {
+    const run = await clock();
+    for (const which of [0, 1]) {
+      [forbidden, mark] = ["command/", `r${which}`];
+      await run(21_000);
+      const again = Array.from(box.querySelectorAll("button")).filter((b) => b.textContent === en["app.retry"]);
+      expect(again).toHaveLength(2);
+      forbidden = "";
+      await act(async () => again[which].click());
+      await run(6_000);
+      expect(text()).toContain("Place 1");
+      expect(text()).toContain("Demo Road");
+      expect(text()).not.toContain(en["error.forbidden"]);
+    }
+  });
   it("an answer still on its way does not undo a refusal, and the hotspots say what is wrong until access is back", async () => {
     const run = await clock();
     let answer = () => undefined as void;

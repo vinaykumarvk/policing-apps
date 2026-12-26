@@ -131,6 +131,27 @@ it("the pack keeps what another watch, or another incident, still holds", async 
   for (const id of [a, b]) expect((await owner.query("SELECT content->'vehicles' AS v FROM raise112.investigation_pack WHERE incident_id = $1", [id])).rows[0].v).toEqual(vehicles);
 });
 
+it("two servers that delete at the same moment leave no copy behind", async () => {
+  const id = await incident();
+  const { times } = await watch(id, 100, [101]);
+  const second = await watch(id, 95, []);
+  await owner.query("INSERT INTO raise112.vehicle_sighting (watch_id, seen_at, sighting) VALUES ($1, $2, '{}')", [second.w, times[0]]);
+  await close(id);
+  const [c, d] = [await owner.connect(), await owner.connect()];
+  try {
+    await c.query("BEGIN");
+    expect((await c.query("SELECT sightings FROM raise112.apply_retention(1)")).rows[0].sightings).toBe(1);
+    await d.query("BEGIN");
+    const other = d.query("SELECT sightings FROM raise112.apply_retention(1)");
+    await new Promise((r) => setTimeout(r, 200));
+    await c.query("COMMIT");
+    expect((await other).rows[0].sightings).toBe(1);
+    await d.query("COMMIT");
+  } finally { c.release(); d.release(); }
+  expect(await sightings()).toEqual([]);
+  expect((await owner.query("SELECT 1 FROM raise112.incident_update WHERE incident_id = $1 AND kind = 'VEHICLE'", [id])).rowCount).toBe(0);
+});
+
 it("many kept sightings do not slow the deletion down", async () => {
   await owner.query(`WITH i AS (INSERT INTO raise112.incident (incident_id, source, source_ref, source_version, area_path, received_at, data) SELECT gen_random_uuid(), '112', 'S-' || g, 1, '${AREA}', clock_timestamp(), '{}' FROM generate_series(1, 200) g RETURNING incident_id),
       f AS (INSERT INTO raise112.incident_feedback (incident_id, answers, user_id, role_key) SELECT incident_id, '{}', 's', 'supervisor' FROM i),
@@ -138,9 +159,14 @@ it("many kept sightings do not slow the deletion down", async () => {
       p AS (INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) SELECT incident_id, 'u', NULL, clock_timestamp(), jsonb_build_object('timeline', '[]'::jsonb, 'watches', jsonb_build_array(jsonb_build_object('watchId', watch_id, 'sightings', '[{"seenAt":"2026-01-01T00:00:00Z"},{"seenAt":"2026-01-02T00:00:00Z"}]'::jsonb))) FROM w)
       INSERT INTO raise112.vehicle_sighting (watch_id, seen_at, sighting, used_by, used_at) SELECT w.watch_id, clock_timestamp() - g * interval '1 minute', '{}', CASE WHEN g > 1 THEN 'u' END, CASE WHEN g > 1 THEN clock_timestamp() END FROM w, generate_series(1, 300) g`);
   await owner.query("ANALYZE raise112.vehicle_sighting");
-  const start = performance.now();
-  expect(await applyRetention(pool, 500)).toBe(200);
-  expect(performance.now() - start).toBeLessThan(1500); // 60,000 are kept
+  // counted, not timed: a busy machine is slow with the right search too
+  const [gone, read] = await inTransaction(pool, async (c) => [
+    (await c.query("SELECT sightings FROM raise112.apply_retention(500)")).rows[0].sightings,
+    Number((await c.query("SELECT seq_tup_read + idx_tup_fetch AS n FROM pg_stat_xact_user_tables WHERE relname = 'vehicle_sighting'")).rows[0].n),
+  ]);
+  expect(gone).toBe(200);
+  expect(read).toBeGreaterThan(200);
+  expect(read).toBeLessThan(600_000); // 60,000 are kept: a few looks through them, not one for each pack
 }, 30_000);
 
 it("a decision saved while the deletion waits keeps its suggestion", async () => {

@@ -92,8 +92,8 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
     setChosen([]);
     return true;
   };
-  /** The officer has moved the map: from now on it stays there. */
-  const turnTo = (v: MapView | null) => { if (v) viewFor.current = key; setView(v); };
+  /** The officer has moved the map: from now on it stays there. Where there was nothing to show, the next incident is. */
+  const turnTo = (v: MapView | null) => { viewFor.current = v ? key : ""; setView(v); };
   /** Only the last question asked may answer. True when this was it. */
   const read = async (known?: string): Promise<CommandMap | null> => {
     const [mine, q] = [++turn.current, now.current];
@@ -297,7 +297,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
           <p className="r-muted">{t("command.no_drones")}</p>
         </section>
       )}
-      <Spots found={spots} error={spotsError} online={online} areaName={filter.area ? areaName(filter.area) : t("command.all_mine")} onRetry={() => void readSpots()} onShow={map ? (h) => go(h, [spotKey(h)]) : undefined} />
+      <Spots found={spots} error={spotsError} online={online} areaName={filter.area ? areaName(filter.area) : t("command.all_mine")} onRetry={() => { if (refused) void ask(); void readSpots(); }} onShow={map ? (h) => go(h, [spotKey(h)]) : undefined} />
       {map && (
         <section className="r-card">
           <h2>{t("command.list")}</h2>
@@ -308,7 +308,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
         </section>
       )}
       {/* at the bottom edge, so that it is seen wherever the officer is on the page and moves nothing */}
-      {ignored > 0 && <div className="r-seen"><p><strong>{t("app.tap_ignored")}</strong></p></div>}
+      {ignored > 0 && <div className="r-seen r-seen--line"><p><strong>{t("app.tap_ignored")}</strong></p></div>}
     </>
   );
 }

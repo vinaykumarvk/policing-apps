@@ -7,7 +7,7 @@ import { makePacks } from "./investigation/pack";
 import { askPending, rescoreOutdated } from "./risk/store";
 import { applyRetention } from "./retention";
 import { readRoads } from "./routing/roads";
-import { createRaiseLlm, understandPending } from "./understanding/ai";
+import { createRaiseLlm, startReading } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
 import { startWatches } from "./vehicle/watch";
 
@@ -21,11 +21,12 @@ async function main(): Promise<void> {
   }
   const roads = readRoads(config.roadsFile); // without its map the service does not start: routes and units would silently be missing
   logInfo("road map read", { as_of: roads.asOf });
-  const app = await buildRaiseApp({ pool, sources: config.sources, roads, live: true });
+  const app = await buildRaiseApp({ pool, sources: config.sources, demo: config.intake?.demo ? config.intake.feed : undefined, roads, live: true });
   if (Object.keys(config.sources).length === 0) logWarn("RAISE112_SOURCES_BASE_URL is not set: nearby crime is not known");
   await app.listen({ port: config.port, host: "0.0.0.0" });
   logInfo("raise112-api started", { port: config.port });
   const stops: (() => Promise<void>)[] = [];
+  const reading = new Set<Promise<void>>();
   if (config.intake) {
     const llm = createRaiseLlm(pool);
     const ai = await llm.isLlmAvailable();
@@ -35,7 +36,7 @@ async function main(): Promise<void> {
       const r = await pollFeed(pool, intake);
       return { status: r.status, more: r.taken > 0 };
     }, 500, 5000)); // with the AI's 1 s or so, a reading is on screen within 3 s (AC-03-1)
-    if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await understandPending(pool, llm)) > 0 }), 200, 5000));
+    if (ai) stops.push(repeat("call understanding", async () => ({ status: "ok", more: (await startReading(pool, llm, reading)) > 0 }), 200, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
   stops.push(repeat("investigation packs", async () => ({ status: "ok", more: (await makePacks(pool, config.sources, roads)) > 0 }), 1000, 5000));
@@ -49,7 +50,7 @@ async function main(): Promise<void> {
     closing = true;
     await app.close().catch(() => undefined);
     await Promise.all(stops.map((s) => s())).catch(() => undefined);
-    await Promise.all(watching);
+    await Promise.all([...watching, ...reading]);
     await pool.end().catch(() => undefined);
     process.exit(0);
   };

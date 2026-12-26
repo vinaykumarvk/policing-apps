@@ -30,6 +30,9 @@
 - service: platform-api
   path: service-annotations.run.googleapis.com/ingress
   reason: "D-P7-5: ingress internal for every service except platform-web; reached only through the edge's VPC egress, other internal callers, Pub/Sub push and Cloud Scheduler. Flipped per service by the runbook (R-P7-2)."
+- service: platform-api
+  path: env.PLATFORM_SEED_TS_DEMO
+  reason: "RAISE-112 demo: creates the made-up Telangana areas its officers are posted to; without it every start switches them off."
 - service: dopams-api
   path: env.OTEL_EXPORTER_OTLP_ENDPOINT
   reason: "D-P7-1/D-P7-4: spans are exported over OTLP/HTTP to the otel-collector Cloud Run service (googlecloud exporter -> Cloud Trace); new in P7."

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
-import type { SourceConfigs } from "@puda/api-integrations";
+import { startDemo, type SourceConfig, type SourceConfigs } from "@puda/api-integrations";
 import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, INVESTIGATION_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
@@ -45,6 +45,8 @@ const deny = (reply: FastifyReply) => reply.code(403).send({ error: { code: "FOR
 const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.areaPath, receivedAt: i.receivedAt, updatedAt: i.updatedAt, changedAt: i.changedAt, isDemo: i.isDemo, aiState: i.aiState });
 const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known });
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
+/** The motorcycle of the made-up call, read by a camera north of the scene. */
+const DEMO_SIGHTING = { registration: "TS09XX4587", latitude: 17.4531, longitude: 78.4603 };
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
 /** 30 February has the form of a time but is none, and the database knows no year 0 */
 const isTime = (s: string) => { const d = new Date(s); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() > 0 && d.toISOString() === s; };
@@ -71,7 +73,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
 
-export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; roads: RoadMap | null; live: LiveUpdates | null }): void {
+export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; demo?: SourceConfig; roads: RoadMap | null; live: LiveUpdates | null }): void {
   app.addHook("preHandler", async (request, reply) => {
     if (!request.routeOptions.url?.startsWith("/api/")) return; // /health and /ready have no user
     reply.header("cache-control", "no-store");
@@ -487,6 +489,23 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       if (!isReason(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 letters or digits" } });
       const r = await saveRetention(d.pool, c, basedOn, { adviceDays, sightingDays }, reason);
       return r === "STALE" ? reply.code(409).send({ error: { code: r, message: "Someone changed the periods meanwhile. Look at them again" } }) : reply.code(201).send(r);
+    },
+  );
+
+  // the demo's calls: there is a way to start them only while the simulator stands in for 112
+  const simulator = d.demo?.mode === "simulator" ? d.demo : null;
+  app.get("/api/v1/demo", async (request, reply) => ((await adminOnly(request, reply, "DEMO_VIEW", "demo")) ? { available: !!simulator } : reply));
+  app.post<{ Body: { start: "call" | "sighting" } }>(
+    "/api/v1/demo",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["start"], properties: { start: { enum: ["call", "sighting"] } } } } },
+    async (request, reply) => {
+      const c = await adminOnly(request, reply, "DEMO_START", "demo");
+      if (!c) return reply;
+      if (!simulator) return reply.code(404).send({ error: { code: "NO_DEMO", message: "Real calls arrive here. No demo can be started" } });
+      const { start } = request.body;
+      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "DEMO_START", entityType: "demo", outcome: "ALLOWED", detail: { start } });
+      const status = start === "call" ? await startDemo(simulator, "chain-snatching") : await startDemo(simulator, "sighting", DEMO_SIGHTING);
+      return status === "ok" ? reply.code(201).send({ started: start }) : reply.code(503).send({ error: { code: "DEMO_NOT_STARTED", message: "The simulator did not answer" } });
     },
   );
 

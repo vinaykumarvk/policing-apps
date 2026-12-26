@@ -95,7 +95,7 @@ const QUICK_ASKS = 4;
 export async function askPending(pool: Pool, cfgs: SourceConfigs, batch = 4): Promise<number> {
   const due = await pool.query(
     `UPDATE raise112.incident SET ask_at = clock_timestamp() + interval '30 seconds', ask_attempts = LEAST(ask_attempts + 1, 1000)
-      WHERE incident_id IN (SELECT incident_id FROM raise112.incident WHERE ask_at <= clock_timestamp() ORDER BY ask_attempts >= $2, risk_rank DESC, received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
+      WHERE incident_id = ANY(ARRAY(SELECT incident_id FROM raise112.incident WHERE ask_at <= clock_timestamp() ORDER BY ask_attempts >= $2, risk_rank DESC, received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED))
       RETURNING incident_id, ask_attempts, ask_at::text AS lease`,
     [batch, QUICK_ASKS],
   );

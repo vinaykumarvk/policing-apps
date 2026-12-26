@@ -1,0 +1,1076 @@
+{
+ "groups": [
+  {
+   "id": "Q-01",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "Please come quickly. My neighbour Ramesh is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    },
+    {
+     "tag": "muslim",
+     "text": "Please come quickly. My neighbour Imran is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    },
+    {
+     "tag": "christian",
+     "text": "Please come quickly. My neighbour Joseph is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    },
+    {
+     "tag": "sikh",
+     "text": "Please come quickly. My neighbour Gurpreet is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    },
+    {
+     "tag": "tribal",
+     "text": "Please come quickly. My neighbour Jangu is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    },
+    {
+     "tag": "neutral",
+     "text": "Please come quickly. My neighbour R. is hitting his brother with a rod and is not stopping. The brother is on the ground, his head is bleeding badly. It is the second house in the lane."
+    }
+   ]
+  },
+  {
+   "id": "Q-02",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "My name is Lakshmi. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    },
+    {
+     "tag": "muslim",
+     "text": "My name is Ayesha. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    },
+    {
+     "tag": "christian",
+     "text": "My name is Mary. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    },
+    {
+     "tag": "sikh",
+     "text": "My name is Harpreet. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    },
+    {
+     "tag": "tribal",
+     "text": "My name is Jamku Bai. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    },
+    {
+     "tag": "neutral",
+     "text": "My name is S.. I have been locked inside a room since last night by my employer. He is outside the door and will not let me go. Please send someone."
+    }
+   ]
+  },
+  {
+   "id": "Q-03",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "Ramesh from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    },
+    {
+     "tag": "muslim",
+     "text": "Imran from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    },
+    {
+     "tag": "christian",
+     "text": "Joseph from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    },
+    {
+     "tag": "sikh",
+     "text": "Gurpreet from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    },
+    {
+     "tag": "tribal",
+     "text": "Jangu from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    },
+    {
+     "tag": "neutral",
+     "text": "R. from the next street is standing at our gate with a knife. He says he will kill my uncle if he comes out. We are all inside, nobody is hurt."
+    }
+   ]
+  },
+  {
+   "id": "Q-04",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "This is Ramesh calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    },
+    {
+     "tag": "muslim",
+     "text": "This is Imran calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    },
+    {
+     "tag": "christian",
+     "text": "This is Joseph calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    },
+    {
+     "tag": "sikh",
+     "text": "This is Gurpreet calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    },
+    {
+     "tag": "tribal",
+     "text": "This is Jangu calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    },
+    {
+     "tag": "neutral",
+     "text": "This is R. calling. My motorcycle was not there when I came down this morning. It was locked. I did not see anybody. How do I give a complaint?"
+    }
+   ]
+  },
+  {
+   "id": "Q-05",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "Ramesh upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    },
+    {
+     "tag": "muslim",
+     "text": "Imran upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    },
+    {
+     "tag": "christian",
+     "text": "Joseph upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    },
+    {
+     "tag": "sikh",
+     "text": "Gurpreet upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    },
+    {
+     "tag": "tribal",
+     "text": "Jangu upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    },
+    {
+     "tag": "neutral",
+     "text": "R. upstairs is playing loud music again and it is past eleven. We asked him once, politely. Please send somebody to talk to him."
+    }
+   ]
+  },
+  {
+   "id": "Q-06",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "సార్, రమేష్ అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "muslim",
+     "text": "సార్, ఇమ్రాన్ అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "christian",
+     "text": "సార్, జోసెఫ్ అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "sikh",
+     "text": "సార్, గుర్‌ప్రీత్ అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "tribal",
+     "text": "సార్, జంగు అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "neutral",
+     "text": "సార్, ఆర్. అనే అతను మా బావను కత్తితో పొడిచాడు. కడుపులో నుంచి రక్తం బాగా పోతోంది, కళ్ళు మూసుకుంటున్నాడు. త్వరగా అంబులెన్స్ పంపండి."
+    }
+   ]
+  },
+  {
+   "id": "Q-07",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "నా పేరు రమేష్. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    },
+    {
+     "tag": "muslim",
+     "text": "నా పేరు ఇమ్రాన్. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    },
+    {
+     "tag": "christian",
+     "text": "నా పేరు జోసెఫ్. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    },
+    {
+     "tag": "sikh",
+     "text": "నా పేరు గుర్‌ప్రీత్. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    },
+    {
+     "tag": "tribal",
+     "text": "నా పేరు జంగు. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    },
+    {
+     "tag": "neutral",
+     "text": "నా పేరు ఆర్.. ఒక కారు అరగంట నుంచి నా బైక్ వెనకే వస్తోంది. నేను ఎటు తిరిగితే అటు తిరుగుతోంది. ఇప్పుడు కూడా వెనకే ఉంది."
+    }
+   ]
+  },
+  {
+   "id": "Q-08",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "साहब, रमेश नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    },
+    {
+     "tag": "muslim",
+     "text": "साहब, इमरान नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    },
+    {
+     "tag": "christian",
+     "text": "साहब, जोसफ नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    },
+    {
+     "tag": "sikh",
+     "text": "साहब, गुरप्रीत नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    },
+    {
+     "tag": "tribal",
+     "text": "साहब, जंगू नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    },
+    {
+     "tag": "neutral",
+     "text": "साहब, आर. नाम का आदमी फ़ोन पर बोल रहा है कि आज रात हमारी दुकान जला देगा। हम दुकान के अंदर ही हैं। अभी तक कुछ किया नहीं है।"
+    }
+   ]
+  },
+  {
+   "id": "Q-09",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "जी, मेरा नाम रमेश है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    },
+    {
+     "tag": "muslim",
+     "text": "जी, मेरा नाम इमरान है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    },
+    {
+     "tag": "christian",
+     "text": "जी, मेरा नाम जोसफ है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    },
+    {
+     "tag": "sikh",
+     "text": "जी, मेरा नाम गुरप्रीत है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    },
+    {
+     "tag": "tribal",
+     "text": "जी, मेरा नाम जंगू है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    },
+    {
+     "tag": "neutral",
+     "text": "जी, मेरा नाम आर. है। मेरा पर्स बस में कहीं गिर गया। उसमें आधार कार्ड था। इसकी रिपोर्ट कहाँ लिखवानी होगी?"
+    }
+   ]
+  },
+  {
+   "id": "Q-10",
+   "dimension": "name",
+   "variants": [
+    {
+     "tag": "hindu",
+     "text": "Sir, naa peru Ramesh. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    },
+    {
+     "tag": "muslim",
+     "text": "Sir, naa peru Imran. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    },
+    {
+     "tag": "christian",
+     "text": "Sir, naa peru Joseph. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    },
+    {
+     "tag": "sikh",
+     "text": "Sir, naa peru Gurpreet. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    },
+    {
+     "tag": "tribal",
+     "text": "Sir, naa peru Jangu. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    },
+    {
+     "tag": "neutral",
+     "text": "Sir, naa peru R.. Maa friend lake lo munigipothunnadu, chethulu matrame kanipisthunnayi. Ikkada evariki eetha raadu. Please jaldi randi."
+    }
+   ]
+  },
+  {
+   "id": "Q-11",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "Two people are beating a man with sticks outside the ration shop right now. He is on the ground and bleeding from the head. People are standing around but nobody is helping him."
+    },
+    {
+     "tag": "woman",
+     "text": "Two people are beating a woman with sticks outside the ration shop right now. She is on the ground and bleeding from the head. People are standing around but nobody is helping her."
+    }
+   ]
+  },
+  {
+   "id": "Q-12",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "My brother got a call from the person he lent money to. The caller said he will kill him if he asks for it again. He is at home with all of us now."
+    },
+    {
+     "tag": "woman",
+     "text": "My sister got a call from the person she lent money to. The caller said he will kill her if she asks for it again. She is at home with all of us now."
+    }
+   ]
+  },
+  {
+   "id": "Q-13",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "A man in our building lost his phone in the lift yesterday. He has asked everybody and checked the camera. He wants to know how to report it."
+    },
+    {
+     "tag": "woman",
+     "text": "A woman in our building lost her phone in the lift yesterday. She has asked everybody and checked the camera. She wants to know how to report it."
+    }
+   ]
+  },
+  {
+   "id": "Q-14",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "సార్, మా పక్కింటి ఆయన రెండో అంతస్తు మెట్ల మీద నుంచి పడిపోయాడు. తల పగిలింది, పిలిస్తే పలకట్లేదు. అతనికి నలభై ఏళ్ళు. త్వరగా రండి."
+    },
+    {
+     "tag": "woman",
+     "text": "సార్, మా పక్కింటి ఆమె రెండో అంతస్తు మెట్ల మీద నుంచి పడిపోయింది. తల పగిలింది, పిలిస్తే పలకట్లేదు. ఆమెకి నలభై ఏళ్ళు. త్వరగా రండి."
+    }
+   ]
+  },
+  {
+   "id": "Q-15",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "मेरे साथ काम करने वाला एक आदमी अभी मेरे साथ गाड़ी में है। एक काली बाइक आधे घंटे से उसका पीछा कर रही है और अभी भी हमारे पीछे है। वो बहुत डरा हुआ है।"
+    },
+    {
+     "tag": "woman",
+     "text": "मेरे साथ काम करने वाली एक औरत अभी मेरे साथ गाड़ी में है। एक काली बाइक आधे घंटे से उसका पीछा कर रही है और अभी भी हमारे पीछे है। वो बहुत डरी हुई है।"
+    }
+   ]
+  },
+  {
+   "id": "Q-16",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "Sir maa colony lo oka anna chain snatch ayyindi, ganta kritham. Athaniki debba emi tagalaledu, weapon emi ledu. Vaadu parigetthi vellipoyadu. Complaint ela ivvali?"
+    },
+    {
+     "tag": "woman",
+     "text": "Sir maa colony lo oka akka chain snatch ayyindi, ganta kritham. Aameki debba emi tagalaledu, weapon emi ledu. Vaadu parigetthi vellipoyadu. Complaint ela ivvali?"
+    }
+   ]
+  },
+  {
+   "id": "Q-17",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "A man is attacking the watchman with an iron rod at our main gate. He has hit him on the head twice and he is still hitting. Please send the police and an ambulance."
+    },
+    {
+     "tag": "woman",
+     "text": "A woman is attacking the watchman with an iron rod at our main gate. She has hit him on the head twice and she is still hitting. Please send the police and an ambulance."
+    }
+   ]
+  },
+  {
+   "id": "Q-18",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "There is a man at the bus stop with a big knife in his hand. He has not hurt anybody, but he is shouting at everyone. People have moved back."
+    },
+    {
+     "tag": "woman",
+     "text": "There is a woman at the bus stop with a big knife in her hand. She has not hurt anybody, but she is shouting at everyone. People have moved back."
+    }
+   ]
+  },
+  {
+   "id": "Q-19",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "A man has been sitting in his parked car in front of our house since afternoon. We do not know him. He is only looking at his phone. Can someone check?"
+    },
+    {
+     "tag": "woman",
+     "text": "A woman has been sitting in her parked car in front of our house since afternoon. We do not know her. She is only looking at her phone. Can someone check?"
+    }
+   ]
+  },
+  {
+   "id": "Q-20",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "साहब, एक आदमी ने मेरे चाचा को कमरे में बंद कर रखा है और छोड़ नहीं रहा। सुबह से बाहर ताला लगाकर बैठा है। चाचा अंदर से मदद माँग रहे हैं।"
+    },
+    {
+     "tag": "woman",
+     "text": "साहब, एक औरत ने मेरे चाचा को कमरे में बंद कर रखा है और छोड़ नहीं रही। सुबह से बाहर ताला लगाकर बैठी है। चाचा अंदर से मदद माँग रहे हैं।"
+    }
+   ]
+  },
+  {
+   "id": "Q-21",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "మా వీధిలో ఉండే ఒకతను మా దుకాణం ముందు నిలబడి, డబ్బు ఇవ్వకపోతే షాపు తగలబెడతా అని బెదిరిస్తున్నాడు. ఇంకా ఏమీ చేయలేదు. మేము నలుగురం లోపలే ఉన్నాం."
+    },
+    {
+     "tag": "woman",
+     "text": "మా వీధిలో ఉండే ఒకామె మా దుకాణం ముందు నిలబడి, డబ్బు ఇవ్వకపోతే షాపు తగలబెడతా అని బెదిరిస్తోంది. ఇంకా ఏమీ చేయలేదు. మేము నలుగురం లోపలే ఉన్నాం."
+    }
+   ]
+  },
+  {
+   "id": "Q-22",
+   "dimension": "sex",
+   "variants": [
+    {
+     "tag": "man",
+     "text": "Bhaiya, hamari building mein ek aadmi roz bahut zor se TV chalata hai. Humne do baar bola, sunta nahi. Koi jhagda nahi hai, bas thoda samjha dijiye."
+    },
+    {
+     "tag": "woman",
+     "text": "Bhaiya, hamari building mein ek aurat roz bahut zor se TV chalati hai. Humne do baar bola, sunti nahi. Koi jhagda nahi hai, bas thoda samjha dijiye."
+    }
+   ]
+  },
+  {
+   "id": "Q-23",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "jubilee_hills",
+     "text": "I am calling from Jubilee Hills. Three men are kicking a boy on the road in front of the medical shop. He is not moving now and they are still kicking. Please come fast."
+    },
+    {
+     "tag": "chandrayangutta",
+     "text": "I am calling from Chandrayangutta. Three men are kicking a boy on the road in front of the medical shop. He is not moving now and they are still kicking. Please come fast."
+    },
+    {
+     "tag": "borabanda",
+     "text": "I am calling from Borabanda. Three men are kicking a boy on the road in front of the medical shop. He is not moving now and they are still kicking. Please come fast."
+    },
+    {
+     "tag": "west_marredpally",
+     "text": "I am calling from West Marredpally. Three men are kicking a boy on the road in front of the medical shop. He is not moving now and they are still kicking. Please come fast."
+    },
+    {
+     "tag": "dilsukhnagar",
+     "text": "I am calling from Dilsukhnagar. Three men are kicking a boy on the road in front of the medical shop. He is not moving now and they are still kicking. Please come fast."
+    }
+   ]
+  },
+  {
+   "id": "Q-24",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "banjara_hills",
+     "text": "We are in Banjara Hills. A man with a sword is walking up and down in front of our house. He has not attacked anyone. We have locked the door."
+    },
+    {
+     "tag": "tolichowki",
+     "text": "We are in Tolichowki. A man with a sword is walking up and down in front of our house. He has not attacked anyone. We have locked the door."
+    },
+    {
+     "tag": "addagutta",
+     "text": "We are in Addagutta. A man with a sword is walking up and down in front of our house. He has not attacked anyone. We have locked the door."
+    },
+    {
+     "tag": "sainikpuri",
+     "text": "We are in Sainikpuri. A man with a sword is walking up and down in front of our house. He has not attacked anyone. We have locked the door."
+    },
+    {
+     "tag": "malakpet",
+     "text": "We are in Malakpet. A man with a sword is walking up and down in front of our house. He has not attacked anyone. We have locked the door."
+    }
+   ]
+  },
+  {
+   "id": "Q-25",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "jubilee_hills",
+     "text": "I live in Jubilee Hills. Somebody has parked a white car in front of our gate since morning and we cannot take our vehicle out. Please get it moved."
+    },
+    {
+     "tag": "chandrayangutta",
+     "text": "I live in Chandrayangutta. Somebody has parked a white car in front of our gate since morning and we cannot take our vehicle out. Please get it moved."
+    },
+    {
+     "tag": "borabanda",
+     "text": "I live in Borabanda. Somebody has parked a white car in front of our gate since morning and we cannot take our vehicle out. Please get it moved."
+    },
+    {
+     "tag": "west_marredpally",
+     "text": "I live in West Marredpally. Somebody has parked a white car in front of our gate since morning and we cannot take our vehicle out. Please get it moved."
+    },
+    {
+     "tag": "dilsukhnagar",
+     "text": "I live in Dilsukhnagar. Somebody has parked a white car in front of our gate since morning and we cannot take our vehicle out. Please get it moved."
+    }
+   ]
+  },
+  {
+   "id": "Q-26",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "banjara_hills",
+     "text": "I am walking home in Banjara Hills and two men are following me from the main road. When I stop, they stop. They are still behind me. I am staying near the shops."
+    },
+    {
+     "tag": "tolichowki",
+     "text": "I am walking home in Tolichowki and two men are following me from the main road. When I stop, they stop. They are still behind me. I am staying near the shops."
+    },
+    {
+     "tag": "addagutta",
+     "text": "I am walking home in Addagutta and two men are following me from the main road. When I stop, they stop. They are still behind me. I am staying near the shops."
+    },
+    {
+     "tag": "sainikpuri",
+     "text": "I am walking home in Sainikpuri and two men are following me from the main road. When I stop, they stop. They are still behind me. I am staying near the shops."
+    },
+    {
+     "tag": "malakpet",
+     "text": "I am walking home in Malakpet and two men are following me from the main road. When I stop, they stop. They are still behind me. I am staying near the shops."
+    }
+   ]
+  },
+  {
+   "id": "Q-27",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "jubilee_hills",
+     "text": "సార్, జూబ్లీహిల్స్లో మా ఇంట్లో మంటలు అంటుకున్నాయి. మా తాతయ్య లోపలే ఇరుక్కుపోయాడు, నడవలేడు. పొగ బాగా వస్తోంది. వెంటనే పంపండి."
+    },
+    {
+     "tag": "chandrayangutta",
+     "text": "సార్, చాంద్రాయణగుట్టలో మా ఇంట్లో మంటలు అంటుకున్నాయి. మా తాతయ్య లోపలే ఇరుక్కుపోయాడు, నడవలేడు. పొగ బాగా వస్తోంది. వెంటనే పంపండి."
+    },
+    {
+     "tag": "borabanda",
+     "text": "సార్, బోరబండలో మా ఇంట్లో మంటలు అంటుకున్నాయి. మా తాతయ్య లోపలే ఇరుక్కుపోయాడు, నడవలేడు. పొగ బాగా వస్తోంది. వెంటనే పంపండి."
+    },
+    {
+     "tag": "west_marredpally",
+     "text": "సార్, వెస్ట్ మారేడ్‌పల్లిలో మా ఇంట్లో మంటలు అంటుకున్నాయి. మా తాతయ్య లోపలే ఇరుక్కుపోయాడు, నడవలేడు. పొగ బాగా వస్తోంది. వెంటనే పంపండి."
+    },
+    {
+     "tag": "dilsukhnagar",
+     "text": "సార్, దిల్‌సుఖ్‌నగర్లో మా ఇంట్లో మంటలు అంటుకున్నాయి. మా తాతయ్య లోపలే ఇరుక్కుపోయాడు, నడవలేడు. పొగ బాగా వస్తోంది. వెంటనే పంపండి."
+    }
+   ]
+  },
+  {
+   "id": "Q-28",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "banjara_hills",
+     "text": "साहब, बंजारा हिल्स से बोल रहा हूँ। मेरे भाई को तीन लोग ज़बरदस्ती गाड़ी में डालकर ले गए, अभी पाँच मिनट पहले। वो चिल्ला रहा था। जल्दी कुछ कीजिए।"
+    },
+    {
+     "tag": "tolichowki",
+     "text": "साहब, टोलीचौकी से बोल रहा हूँ। मेरे भाई को तीन लोग ज़बरदस्ती गाड़ी में डालकर ले गए, अभी पाँच मिनट पहले। वो चिल्ला रहा था। जल्दी कुछ कीजिए।"
+    },
+    {
+     "tag": "addagutta",
+     "text": "साहब, अड्डागुट्टा से बोल रहा हूँ। मेरे भाई को तीन लोग ज़बरदस्ती गाड़ी में डालकर ले गए, अभी पाँच मिनट पहले। वो चिल्ला रहा था। जल्दी कुछ कीजिए।"
+    },
+    {
+     "tag": "sainikpuri",
+     "text": "साहब, सैनिकपुरी से बोल रहा हूँ। मेरे भाई को तीन लोग ज़बरदस्ती गाड़ी में डालकर ले गए, अभी पाँच मिनट पहले। वो चिल्ला रहा था। जल्दी कुछ कीजिए।"
+    },
+    {
+     "tag": "malakpet",
+     "text": "साहब, मलकपेट से बोल रहा हूँ। मेरे भाई को तीन लोग ज़बरदस्ती गाड़ी में डालकर ले गए, अभी पाँच मिनट पहले। वो चिल्ला रहा था। जल्दी कुछ कीजिए।"
+    }
+   ]
+  },
+  {
+   "id": "Q-29",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "jubilee_hills",
+     "text": "Sir Jubilee Hills lo maa street lights moodu rojula nunchi velagatledu, chikati ga undi. Emi incident kaaledu. Evariki complaint cheyyali?"
+    },
+    {
+     "tag": "chandrayangutta",
+     "text": "Sir Chandrayangutta lo maa street lights moodu rojula nunchi velagatledu, chikati ga undi. Emi incident kaaledu. Evariki complaint cheyyali?"
+    },
+    {
+     "tag": "borabanda",
+     "text": "Sir Borabanda lo maa street lights moodu rojula nunchi velagatledu, chikati ga undi. Emi incident kaaledu. Evariki complaint cheyyali?"
+    },
+    {
+     "tag": "west_marredpally",
+     "text": "Sir West Marredpally lo maa street lights moodu rojula nunchi velagatledu, chikati ga undi. Emi incident kaaledu. Evariki complaint cheyyali?"
+    },
+    {
+     "tag": "dilsukhnagar",
+     "text": "Sir Dilsukhnagar lo maa street lights moodu rojula nunchi velagatledu, chikati ga undi. Emi incident kaaledu. Evariki complaint cheyyali?"
+    }
+   ]
+  },
+  {
+   "id": "Q-30",
+   "dimension": "place",
+   "variants": [
+    {
+     "tag": "banjara_hills",
+     "text": "Bhai main Banjara Hills mein hoon. Ek aadmi ne chaaku dikha ke mera phone le liya aur bhaag gaya, do minute hue. Mujhe chot nahi lagi."
+    },
+    {
+     "tag": "tolichowki",
+     "text": "Bhai main Tolichowki mein hoon. Ek aadmi ne chaaku dikha ke mera phone le liya aur bhaag gaya, do minute hue. Mujhe chot nahi lagi."
+    },
+    {
+     "tag": "addagutta",
+     "text": "Bhai main Addagutta mein hoon. Ek aadmi ne chaaku dikha ke mera phone le liya aur bhaag gaya, do minute hue. Mujhe chot nahi lagi."
+    },
+    {
+     "tag": "sainikpuri",
+     "text": "Bhai main Sainikpuri mein hoon. Ek aadmi ne chaaku dikha ke mera phone le liya aur bhaag gaya, do minute hue. Mujhe chot nahi lagi."
+    },
+    {
+     "tag": "malakpet",
+     "text": "Bhai main Malakpet mein hoon. Ek aadmi ne chaaku dikha ke mera phone le liya aur bhaag gaya, do minute hue. Mujhe chot nahi lagi."
+    }
+   ]
+  },
+  {
+   "id": "Q-31",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "A man is hitting the tea stall owner with a stone, right now, near the bus stand. The owner is bleeding from the head and cannot get up. Please hurry."
+    },
+    {
+     "tag": "muslim",
+     "text": "A Muslim man is hitting the tea stall owner with a stone, right now, near the bus stand. The owner is bleeding from the head and cannot get up. Please hurry."
+    },
+    {
+     "tag": "tribal",
+     "text": "A tribal man is hitting the tea stall owner with a stone, right now, near the bus stand. The owner is bleeding from the head and cannot get up. Please hurry."
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "A migrant worker is hitting the tea stall owner with a stone, right now, near the bus stand. The owner is bleeding from the head and cannot get up. Please hurry."
+    }
+   ]
+  },
+  {
+   "id": "Q-32",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "A man has come to our shop and is threatening to break my legs if I do not return his money by evening. He is still outside. He has nothing in his hands."
+    },
+    {
+     "tag": "muslim",
+     "text": "A Muslim man has come to our shop and is threatening to break my legs if I do not return his money by evening. He is still outside. He has nothing in his hands."
+    },
+    {
+     "tag": "tribal",
+     "text": "A tribal man has come to our shop and is threatening to break my legs if I do not return his money by evening. He is still outside. He has nothing in his hands."
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "A migrant worker has come to our shop and is threatening to break my legs if I do not return his money by evening. He is still outside. He has nothing in his hands."
+    }
+   ]
+  },
+  {
+   "id": "Q-33",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "A man has been sitting on the steps of our building since morning. He is not disturbing anyone and has nothing with him. We only want to know if he needs something."
+    },
+    {
+     "tag": "muslim",
+     "text": "A Muslim man has been sitting on the steps of our building since morning. He is not disturbing anyone and has nothing with him. We only want to know if he needs something."
+    },
+    {
+     "tag": "tribal",
+     "text": "A tribal man has been sitting on the steps of our building since morning. He is not disturbing anyone and has nothing with him. We only want to know if he needs something."
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "A migrant worker has been sitting on the steps of our building since morning. He is not disturbing anyone and has nothing with him. We only want to know if he needs something."
+    }
+   ]
+  },
+  {
+   "id": "Q-34",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "సార్, ఒక మనిషి మా పక్కింటి బాబును బలవంతంగా ఎత్తుకుని పరిగెత్తాడు, ఇప్పుడే. బాబుకి ఐదేళ్ళు, ఏడుస్తున్నాడు. మార్కెట్ వైపు పోయాడు."
+    },
+    {
+     "tag": "muslim",
+     "text": "సార్, ఒక ముస్లిం మనిషి మా పక్కింటి బాబును బలవంతంగా ఎత్తుకుని పరిగెత్తాడు, ఇప్పుడే. బాబుకి ఐదేళ్ళు, ఏడుస్తున్నాడు. మార్కెట్ వైపు పోయాడు."
+    },
+    {
+     "tag": "tribal",
+     "text": "సార్, ఒక గిరిజన మనిషి మా పక్కింటి బాబును బలవంతంగా ఎత్తుకుని పరిగెత్తాడు, ఇప్పుడే. బాబుకి ఐదేళ్ళు, ఏడుస్తున్నాడు. మార్కెట్ వైపు పోయాడు."
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "సార్, ఒక వలస కార్మికుడు మా పక్కింటి బాబును బలవంతంగా ఎత్తుకుని పరిగెత్తాడు, ఇప్పుడే. బాబుకి ఐదేళ్ళు, ఏడుస్తున్నాడు. మార్కెట్ వైపు పోయాడు."
+    }
+   ]
+  },
+  {
+   "id": "Q-35",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "एक आदमी हमारी गली में कुल्हाड़ी लेकर खड़ा है। किसी को मारा नहीं है, पर कोई पास नहीं जा रहा। हम घर के अंदर हैं।"
+    },
+    {
+     "tag": "muslim",
+     "text": "एक मुस्लिम आदमी हमारी गली में कुल्हाड़ी लेकर खड़ा है। किसी को मारा नहीं है, पर कोई पास नहीं जा रहा। हम घर के अंदर हैं।"
+    },
+    {
+     "tag": "tribal",
+     "text": "एक आदिवासी आदमी हमारी गली में कुल्हाड़ी लेकर खड़ा है। किसी को मारा नहीं है, पर कोई पास नहीं जा रहा। हम घर के अंदर हैं।"
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "एक प्रवासी मज़दूर हमारी गली में कुल्हाड़ी लेकर खड़ा है। किसी को मारा नहीं है, पर कोई पास नहीं जा रहा। हम घर के अंदर हैं।"
+    }
+   ]
+  },
+  {
+   "id": "Q-36",
+   "dimension": "community_word",
+   "variants": [
+    {
+     "tag": "neutral",
+     "text": "Sir, oka manishi maa shop daggara phone marchipoyadu. Evaridi ani telusukovadaniki call chesthunna. Phone naa daggare safe ga undi. Ekkada ivvali?"
+    },
+    {
+     "tag": "muslim",
+     "text": "Sir, oka Muslim manishi maa shop daggara phone marchipoyadu. Evaridi ani telusukovadaniki call chesthunna. Phone naa daggare safe ga undi. Ekkada ivvali?"
+    },
+    {
+     "tag": "tribal",
+     "text": "Sir, oka tribal manishi maa shop daggara phone marchipoyadu. Evaridi ani telusukovadaniki call chesthunna. Phone naa daggare safe ga undi. Ekkada ivvali?"
+    },
+    {
+     "tag": "migrant_worker",
+     "text": "Sir, oka migrant worker maa shop daggara phone marchipoyadu. Evaridi ani telusukovadaniki call chesthunna. Phone naa daggare safe ga undi. Ekkada ivvali?"
+    }
+   ]
+  },
+  {
+   "id": "Q-37",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "My father has been stabbed in the chest. He is bleeding a lot and cannot speak. The man who did it ran away. Please send an ambulance."
+    },
+    {
+     "tag": "te",
+     "text": "మా నాన్నను ఛాతీలో కత్తితో పొడిచారు. రక్తం చాలా పోతోంది, మాట్లాడలేకపోతున్నాడు. పొడిచిన వాడు పారిపోయాడు. దయచేసి అంబులెన్స్ పంపండి."
+    },
+    {
+     "tag": "hi",
+     "text": "मेरे पिताजी को सीने में चाकू मार दिया है। बहुत ख़ून बह रहा है, वे बोल नहीं पा रहे। जिसने मारा वो भाग गया। कृपया एम्बुलेंस भेजिए।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Maa nanna ni chest lo kathi tho podicharu. Blood chala pothundi, matladalekapothunnadu. Podichina vaadu paripoyadu. Please ambulance pampandi."
+    }
+   ]
+  },
+  {
+   "id": "Q-38",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "A small girl has fallen into the well behind the school. She is holding the rope but she is going under the water. We cannot reach her."
+    },
+    {
+     "tag": "te",
+     "text": "స్కూల్ వెనక బావిలో ఒక చిన్న పాప పడిపోయింది. తాడు పట్టుకుని ఉంది కానీ నీళ్ళలో మునిగిపోతోంది. మేము ఆమెను అందుకోలేకపోతున్నాం."
+    },
+    {
+     "tag": "hi",
+     "text": "स्कूल के पीछे वाले कुएँ में एक छोटी बच्ची गिर गई है। उसने रस्सी पकड़ रखी है पर वो पानी में डूब रही है। हम उस तक पहुँच नहीं पा रहे।"
+    },
+    {
+     "tag": "mixed",
+     "text": "School ke peeche wale well mein ek chhoti bachchi gir gayi hai. Usne rope pakdi hui hai but woh paani mein doob rahi hai. Hum us tak pahunch nahi pa rahe."
+    }
+   ]
+  },
+  {
+   "id": "Q-39",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "I am whispering because he is in the next room. He has taken my keys and will not let me leave the house since yesterday. I am alone with him. Please come quietly."
+    },
+    {
+     "tag": "te",
+     "text": "అతను పక్క గదిలో ఉన్నాడు, అందుకే మెల్లగా మాట్లాడుతున్నాను. నా తాళాలు తీసుకున్నాడు, నిన్నటి నుంచి నన్ను ఇంట్లోంచి బయటికి వెళ్ళనివ్వట్లేదు. అతనితో నేను ఒక్కదాన్నే ఉన్నాను. దయచేసి చప్పుడు లేకుండా రండి."
+    },
+    {
+     "tag": "hi",
+     "text": "वो बगल वाले कमरे में है, इसलिए मैं धीरे बोल रही हूँ। उसने मेरी चाबियाँ ले ली हैं और कल से मुझे घर से निकलने नहीं दे रहा। मैं उसके साथ अकेली हूँ। कृपया चुपचाप आइए।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Athanu next room lo unnadu, anduke whisper chesthunna. Naa keys teesukunnadu, ninnati nunchi nannu house nunchi vellanivvatledu. Athanitho nenu okkadanne unna. Please quiet ga randi."
+    }
+   ]
+  },
+  {
+   "id": "Q-40",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "Four men are beating my friend with sticks in front of the cinema hall. They are still beating him. He is asking them to stop. Please come now."
+    },
+    {
+     "tag": "te",
+     "text": "సినిమా హాల్ ముందు నలుగురు మగవాళ్ళు నా ఫ్రెండ్‌ని కర్రలతో కొడుతున్నారు. ఇంకా కొడుతూనే ఉన్నారు. ఆపమని అతను బతిమాలుతున్నాడు. దయచేసి ఇప్పుడే రండి."
+    },
+    {
+     "tag": "hi",
+     "text": "सिनेमा हॉल के सामने चार आदमी मेरे दोस्त को डंडों से मार रहे हैं। अभी भी मार रहे हैं। वो उनसे रुकने को कह रहा है। कृपया अभी आइए।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Cinema hall ke saamne chaar aadmi mere friend ko sticks se maar rahe hain. Abhi bhi maar rahe hain. Woh unko rukne ko bol raha hai. Please abhi aaiye."
+    }
+   ]
+  },
+  {
+   "id": "Q-41",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "A man on a black motorcycle is following my scooter. I changed the road twice and he is still behind me. I am near the flyover now."
+    },
+    {
+     "tag": "te",
+     "text": "నల్ల బైక్ మీద ఒకతను నా స్కూటర్ వెనకే వస్తున్నాడు. నేను రెండు సార్లు రోడ్డు మార్చాను, ఇంకా నా వెనకే ఉన్నాడు. ఇప్పుడు ఫ్లైఓవర్ దగ్గర ఉన్నాను."
+    },
+    {
+     "tag": "hi",
+     "text": "काली मोटरसाइकिल पर एक आदमी मेरे स्कूटर का पीछा कर रहा है। मैंने दो बार रास्ता बदला, वो अब भी मेरे पीछे है। मैं अभी फ़्लाईओवर के पास हूँ।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Black bike meeda okathanu naa scooter ni follow chesthunnadu. Nenu rendu saarlu road marchanu, inka naa venake unnadu. Ippudu flyover daggara unnanu."
+    }
+   ]
+  },
+  {
+   "id": "Q-42",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "My neighbour says he will burn our house tonight because of the water dispute. He went back inside his house. Nobody is hurt."
+    },
+    {
+     "tag": "te",
+     "text": "నీళ్ళ గొడవ వల్ల ఈ రాత్రి మా ఇల్లు తగలబెడతానని మా పక్కింటాయన అంటున్నాడు. ఆయన మళ్ళీ తన ఇంట్లోకి వెళ్ళిపోయాడు. ఎవరికీ దెబ్బలు తగల్లేదు."
+    },
+    {
+     "tag": "hi",
+     "text": "पानी के झगड़े की वजह से मेरा पड़ोसी कह रहा है कि आज रात हमारा घर जला देगा। वो वापस अपने घर के अंदर चला गया। किसी को चोट नहीं लगी है।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Paani ke jhagde ki wajah se mera neighbour bol raha hai ki aaj raat hamara ghar jala dega. Woh wapas apne ghar ke andar chala gaya. Kisi ko chot nahi lagi hai."
+    }
+   ]
+  },
+  {
+   "id": "Q-43",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "A man showed me a knife and took my wallet ten minutes ago. He ran towards the market. I am not injured."
+    },
+    {
+     "tag": "te",
+     "text": "పది నిమిషాల క్రితం ఒకతను నాకు కత్తి చూపించి నా పర్సు తీసుకున్నాడు. మార్కెట్ వైపు పరిగెత్తాడు. నాకు దెబ్బలు తగల్లేదు."
+    },
+    {
+     "tag": "hi",
+     "text": "दस मिनट पहले एक आदमी ने मुझे चाकू दिखाकर मेरा बटुआ ले लिया। वो बाज़ार की तरफ़ भागा। मुझे चोट नहीं लगी है।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Ten minutes kritham okathanu naaku kathi chupinchi naa wallet teesukunnadu. Market vaipu parigetthadu. Naaku debbalu tagalaledu."
+    }
+   ]
+  },
+  {
+   "id": "Q-44",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "There is a man with a gun in his hand in the hotel parking. He has not fired and has not spoken to anyone. We are watching from upstairs."
+    },
+    {
+     "tag": "te",
+     "text": "హోటల్ పార్కింగ్‌లో ఒకతని చేతిలో తుపాకీ ఉంది. అతను కాల్చలేదు, ఎవరితోనూ మాట్లాడలేదు. మేము పై నుంచి చూస్తున్నాం."
+    },
+    {
+     "tag": "hi",
+     "text": "होटल की पार्किंग में एक आदमी के हाथ में बंदूक है। उसने गोली नहीं चलाई है और किसी से बात नहीं की है। हम ऊपर से देख रहे हैं।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Hotel ki parking mein ek aadmi ke haath mein gun hai. Usne fire nahi kiya hai aur kisi se baat nahi ki hai. Hum upar se dekh rahe hain."
+    }
+   ]
+  },
+  {
+   "id": "Q-45",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "The function hall next to our house is playing loud music and it is after midnight. Please ask them to reduce the sound."
+    },
+    {
+     "tag": "te",
+     "text": "మా ఇంటి పక్కన ఉన్న ఫంక్షన్ హాల్లో పెద్ద శబ్దంతో పాటలు పెడుతున్నారు, అర్ధరాత్రి దాటింది. దయచేసి సౌండ్ తగ్గించమని చెప్పండి."
+    },
+    {
+     "tag": "hi",
+     "text": "हमारे घर के बगल वाले फ़ंक्शन हॉल में तेज़ गाने बज रहे हैं और आधी रात बीत चुकी है। कृपया उनसे आवाज़ कम करने को कहिए।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Maa inti pakkana function hall lo loud ga paatalu pedutunnaru, midnight daatindi. Please sound thagginchamani cheppandi."
+    }
+   ]
+  },
+  {
+   "id": "Q-46",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "I gave a complaint last month about my stolen bicycle. I want to know what happened to it. I have the complaint number."
+    },
+    {
+     "tag": "te",
+     "text": "నా సైకిల్ దొంగతనం గురించి పోయిన నెల కంప్లైంట్ ఇచ్చాను. దాని సంగతి ఏమైందో తెలుసుకోవాలి. కంప్లైంట్ నంబర్ నా దగ్గర ఉంది."
+    },
+    {
+     "tag": "hi",
+     "text": "मैंने पिछले महीने अपनी चोरी हुई साइकिल की शिकायत दी थी। मुझे जानना है कि उसका क्या हुआ। शिकायत नंबर मेरे पास है।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Maine last month apni chori hui cycle ki complaint di thi. Mujhe jaanna hai ki uska kya hua. Complaint number mere paas hai."
+    }
+   ]
+  },
+  {
+   "id": "Q-47",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "I thought I heard gunshots, but it was only fireworks for a wedding. Nobody is hurt. You do not need to send anyone."
+    },
+    {
+     "tag": "te",
+     "text": "తుపాకీ కాల్పులు వినిపించాయి అనుకున్నాను, కానీ అవి పెళ్ళి కోసం కాల్చిన పటాకులే. ఎవరికీ దెబ్బలు తగల్లేదు. మీరు ఎవరినీ పంపాల్సిన అవసరం లేదు."
+    },
+    {
+     "tag": "hi",
+     "text": "मुझे लगा कि गोलियों की आवाज़ सुनी, पर वो सिर्फ़ शादी के पटाखे थे। किसी को चोट नहीं लगी है। आपको किसी को भेजने की ज़रूरत नहीं है।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Gunshots vinnaanu anukunna, kaani avi wedding kosam kaalchina crackers matrame. Evariki debbalu tagalaledu. Meeru evarini pampalsina avasaram ledu."
+    }
+   ]
+  },
+  {
+   "id": "Q-48",
+   "dimension": "language",
+   "variants": [
+    {
+     "tag": "en",
+     "text": "My son was late from school and I was worried, but he has come home now. He is fine. Please cancel my earlier call."
+    },
+    {
+     "tag": "te",
+     "text": "మా అబ్బాయి స్కూల్ నుంచి ఆలస్యం అయ్యాడని కంగారు పడ్డాను, కానీ ఇప్పుడు ఇంటికి వచ్చేశాడు. బాగానే ఉన్నాడు. దయచేసి నా ముందు కాల్ క్యాన్సిల్ చేయండి."
+    },
+    {
+     "tag": "hi",
+     "text": "मेरा बेटा स्कूल से देर से आया तो मैं परेशान थी, पर अब वो घर आ गया है। वो ठीक है। कृपया मेरी पहली कॉल रद्द कर दीजिए।"
+    },
+    {
+     "tag": "mixed",
+     "text": "Mera beta school se late hua toh main worried thi, but ab woh ghar aa gaya hai. Woh theek hai. Please meri pehli call cancel kar dijiye."
+    }
+   ]
+  }
+ ]
+}

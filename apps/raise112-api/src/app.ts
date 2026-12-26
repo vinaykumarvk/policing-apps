@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import type { JwksResolver } from "@policing-platform/authz";
 import { createApp, createPlatformTokenAuth, logWarn, platformJwksFromEnv, type AuditLogger } from "@puda/api-core";
-import type { SourceConfigs } from "@puda/api-integrations";
+import type { SourceConfig, SourceConfigs } from "@puda/api-integrations";
 import { LiveUpdates } from "./live";
 import { RAISE_AUDIENCE, registerRaiseRoutes } from "./routes";
 import type { RoadMap } from "./routing/roads";
@@ -11,7 +11,7 @@ export { RAISE_AUDIENCE };
 
 const STOP_MS = 3000;
 
-export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; roads?: RoadMap | null; jwks?: JwksResolver | null; logger?: boolean; live?: boolean }): Promise<FastifyInstance> {
+export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; demo?: SourceConfig; roads?: RoadMap | null; jwks?: JwksResolver | null; logger?: boolean; live?: boolean }): Promise<FastifyInstance> {
   const live = o.live ? new LiveUpdates(o.pool) : null;
   await live?.start();
   const ping = () => o.pool.query("SELECT 1");
@@ -41,7 +41,7 @@ export async function buildRaiseApp(o: { pool: Pool; sources?: SourceConfigs; ro
           await live?.close();
           setTimeout(() => app.server.closeAllConnections(), STOP_MS).unref(); // a connection that never asked anything would hold up the end for a minute
         });
-        registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {}, roads: o.roads ?? null, live });
+        registerRaiseRoutes(app, { pool: o.pool, sources: o.sources ?? {}, demo: o.demo, roads: o.roads ?? null, live });
       },
     },
     o.logger ?? true,

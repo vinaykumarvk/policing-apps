@@ -8,6 +8,7 @@ import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
 import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
+import { Demo } from "./Demo";
 import { Retention } from "./Retention";
 import { ScoreRules } from "./ScoreRules";
 import type { Change } from "./Understanding";
@@ -436,7 +437,7 @@ export default function App() {
         {error ? <Problem k={error} onRetry={load} />
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
-          : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <><ScoreRules online={online} /><Retention online={online} /></>
+          : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <><Demo online={online} /><ScoreRules online={online} /><Retention online={online} /></>
           : incident ? <IncidentPage key={incident} id={incident} online={online} live={live} say={say} onTitle={setMark} onSeen={list.known} />
           : command ? <CommandCentre scope={session.scope} online={online} live={live} say={say} />
           : <IncidentList online={online} list={list} show={show} onShow={setShow} />}

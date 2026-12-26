@@ -3,13 +3,13 @@ import type { AddressInfo } from "node:net";
 import pg from "pg";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
+import { ensureTestPlatformKey, LlmUnavailableError, mintTestAccessToken } from "@puda/api-core";
 import type { SourceConfig } from "@puda/api-integrations";
 import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
 import { loadConfig } from "../config";
 import { pollFeed, repeat, takeCall, type IntakeOptions } from "../intake/intake";
-import { askAi, createRaiseLlm, forAi, readReply, understandPending } from "../understanding/ai";
+import { askAi, createRaiseLlm, forAi, readReply, startReading, understandPending } from "../understanding/ai";
 import { latinHindi } from "../understanding/hindi-latin";
 import { understand } from "../understanding/rules";
 import { FACTS, SAFETY_FACTS } from "../understanding/vocabulary";
@@ -139,7 +139,7 @@ describe("reading the 112 feed", () => {
   it("a database connection lost in the middle of a read does not end the server, and reading goes on (review 2)", async () => {
     await simPost("/feeds/112", { ref: "L", version: 1, text: "Demo call" });
     const cut: SourceConfig = { ...feed, fetchImpl: async (u, i) => {
-      await pool.query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = 112001 AND granted");
+      await pool.query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = 112001 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
       await new Promise((r) => setTimeout(r, 50));
       return fetch(u, i);
     } };
@@ -196,7 +196,7 @@ describe("the AI step", () => {
     expect(v.data.facts.find((f: { name: string }) => f.name === "direction").quote).toBe("Two men on a black motorcycle took my chain.");
     expect((await pool.query("SELECT origin FROM raise112.incident_category ORDER BY category_id")).rows.map((r) => r.origin)).toEqual(["RULES", "AI"]);
     const log = (await pool.query("SELECT prompt_version, to_jsonb(l)::text AS p FROM raise112.model_prediction_log l ORDER BY prediction_id DESC LIMIT 1")).rows[0];
-    expect(log.prompt_version).toBe("CLASSIFICATION@1");
+    expect(log.prompt_version).toBe("CLASSIFICATION@2");
     expect(log.p).not.toMatch(/Ramesh|Kumar|black motorcycle/);
   });
 
@@ -212,6 +212,43 @@ describe("the AI step", () => {
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm", value: "gun" })).statusCode).toBe(200);
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_seen", action: "confirm" })).statusCode).toBe(200);
     expect((await view(id)).data).toMatchObject({ category: "robbery", weapon: "gun", safetyWarning: ["weapon_seen"] });
+  });
+
+  it("when the database does not answer, the call is read later and not given up", async () => {
+    const id = await takeCall(pool, call(TEXT), o);
+    const state = async () => (await pool.query("SELECT ai_state FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].ai_state;
+    const later = () => pool.query("UPDATE raise112.incident SET ai_started_at = clock_timestamp() - interval '2 minutes' WHERE incident_id = $1", [id]);
+    const real = gateway(REPLY);
+    const fails = (e: Error) => ({ ...real, llmRoute: async () => { throw e; } }) as unknown as typeof real;
+    await understandPending(pool, fails(new Error("timeout exceeded when trying to connect"))); // no connection free
+    expect(await state()).toBe("RUNNING");
+    await later();
+    await understandPending(pool, fails(new LlmUnavailableError("CLASSIFICATION", "none", "none", "none", "NO_PROMPT"))); // its instructions could not be read
+    expect(await state()).toBe("RUNNING");
+    await later();
+    await understandPending(pool, real);
+    expect(await state()).toBe("DONE");
+  });
+
+  it("a slow answer holds up no other call, and only so many are read at once", async () => {
+    const slowId = await takeCall(pool, call(TEXT), o);
+    let answer = () => undefined as void;
+    const real = gateway(REPLY);
+    const held = { ...real, llmRoute: async (r: never) => (await new Promise<void>((done) => { answer = done; }), real.llmRoute(r)) } as typeof real;
+    const running = new Set<Promise<void>>();
+    expect(await startReading(pool, held, running)).toBe(1);
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) ids.push(await takeCall(pool, call(TEXT, { ref: `S-${i}`, seq: 2 + i }), o));
+    const state = async (id: string) => (await pool.query("SELECT ai_state FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].ai_state;
+    expect(await startReading(pool, real, running)).toBe(11); // 12 at once, and one is taken
+    while (running.size > 1) await new Promise((r) => setTimeout(r, 10));
+    expect(await startReading(pool, real, running)).toBe(1);
+    while (running.size > 1) await new Promise((r) => setTimeout(r, 10));
+    expect(new Set(await Promise.all(ids.map(state)))).toEqual(new Set(["DONE"]));
+    expect(await state(slowId)).toBe("RUNNING");
+    answer();
+    await Promise.all(running);
+    expect(await state(slowId)).toBe("DONE");
   });
 
   it("nothing outside the vocabulary, without a real sentence, or hidden gets in (AC-04-2)", () => {
@@ -359,6 +396,77 @@ describe("the word rules, without any AI", () => {
     for (const t of ["He had no knife.", "కత్తి లేదు", "चाकू नहीं था", "kathi ledu", "They stole a kitchen knife set."]) expect(names(t), t).not.toContain("weapon_seen");
     for (const t of ["He had a knife.", "కత్తి ఉంది", "उसके पास चाकू है", "kathi undi"]) expect(names(t), t).toContain("weapon_seen");
   });
+  it("a life in danger without an offender is found: drowning, or about to jump", () => {
+    for (const s of ["A boy is drowning in the lake near the temple.", "A man is standing on the bridge, he is going to jump.", "చెరువులో బాబు మునిగిపోతున్నాడు.", "పుల్ మీద ఒకడు దూకేస్తానంటున్నాడు.", "नहर में एक लड़का डूब रहा है।", "छत पर एक आदमी कूदने वाला है।", "Ek ladka talab mein doob raha hai.", "Cheruvu lo babu munigipothunnadu.", "There is a fire in the flat above. Two people are trapped.", "घर में आग लग गई है, तीन लोग ऊपर फँसे हुए हैं।", "ఇంట్లో మంటలు వస్తున్నాయి. ముగ్గురు పైన చిక్కుకున్నారు.", "Ghar mein aag lagi hai, teen log phanse hue hain."]) {
+      expect(understand(s).facts.map((f) => f.name), s).toContain("serious_injury");
+    }
+    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane.", "I am trapped in traffic near the flyover.", "There was a small fire, nobody is trapped.", "Our house is near the river and children are inside sleeping, there is loud music.", "చెరువు దగ్గర ట్రాఫిక్ లో ఇరుక్కున్నాం"]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
+  });
+
+  const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
+  it("a toy, a denied weapon or the owner's own lock is no danger", () => {
+    for (const t of ["మా ఇంటికి తాళం వేసి ఉండగా దొంగలు పడ్డారు", "తాళం వేసి ఉన్న ఇంట్లో దొంగతనం జరిగింది", "మేము తాళం వేసి పెళ్ళికి వెళ్ళాం, వచ్చేసరికి టీవీ లేదు", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు.", "రాత్రి ఇంటి ముందే తాళం వేసి పెట్టాను, బైక్ లేదు."]) expect(danger(t), t).toEqual([]);
+  });
+  it.each([
+    ["He was released from jail last month he is beating my mother with a rod", "attack_in_progress"],
+    ["My ex-husband left two years ago and he is breaking my door with a knife", "attack_in_progress"],
+    ["Mera pati do saal pehle chala gaya tha aur ab darwaza tod raha hai chaku lekar", "weapon_seen"],
+    ["पति दो साल पहले चला गया था और चाकू लेकर दरवाज़ा तोड़ रहा है", "attack_in_progress"],
+    ["Last week he moved in next door and he just stabbed my brother", "weapon_used"],
+    ["My daughter was kidnapped last week.", "person_held"],
+    ["पिछले हफ्ते मेरी बेटी को अगवा कर लिया", "person_held"],
+    ["My daughter was kidnapped last month.", "person_held"],
+    ["పోయిన వారం నుంచి మా అమ్మాయిని బంధించి ఉంచారు", "person_held"],
+    ["పోయిన నెల నుంచి మా అమ్మాయిని బంధించి ఉంచారు", "person_held"],
+    ["నన్ను ఇంట్లో ఉంచి తాళం వేసి వెళ్ళిపోయాడు", "person_held"],
+    ["మా అబ్బాయి నన్ను గదిలో పెట్టి బయట తాళం వేసి వెళ్ళాడు.", "person_held"],
+    ["నన్ను గదిలో పెట్టి తాళం వేశాడు.", "person_held"],
+    ["తాళం వేసిన ఇంట్లో మా అమ్మ ఒక్కతే ఉంది, పిలిస్తే పలకట్లేదు", "person_held"],
+    ["తాళం వేసిన ఇంట్లో పాప ఏడుస్తోంది", "person_held"],
+    ["నేను ఇంటికి తాళం వేసి వెళ్ళాను వాళ్ళు మా అమ్మాయిని కిడ్నాప్ చేశారు", "person_held"],
+    ["ఇంటికి తాళం వేసి వెళ్ళాను తిరిగి వస్తే మా నాన్నని బంధించి కొట్టారు", "person_held"],
+    ["తాళం వేసిన ఇంట్లో మనుషులు కేకలు వేస్తున్నారు", "person_held"],
+    ["తాళం వేసిన షాపులో కార్మికులు ఉన్నారు", "person_held"],
+    ["అత్తగారు ఇంటికి తాళం వేసి ఊరికి వెళ్ళారు, నేను ఇంట్లోనే ఉన్నాను", "person_held"],
+    ["మా ఆయన గదికి తాళం వేసి వెళ్ళి పోయాడు, బయటికి రాలేను", "person_held"],
+    ["బయట తాళం వేసి ఉంది, మేము బయటికి రాలేము", "person_held"],
+    ["తాళం వేసి ఉన్న రూములో నేను ఉన్నాను, బయటికి రాలేకపోతున్నాను", "person_held"],
+    ["తాళం వేసిన ఇంట్లో నా కూతురు ఉంది", "person_held"],
+    ["తాళం వేసిన రూమ్ లో మా కోడలు ఉంది", "person_held"],
+    ["తాళం వేసిన గోడౌన్ లో ఒకాయన ఉండిపోయాడు", "person_held"],
+    ["దొంగలు మా ఆవిడని గదికి తాళం వేసి పారిపోయారు", "person_held"],
+    ["దొంగలు ఇంటి వాళ్ళని గదిలో వేసి బయట తాళం వేసి వెళ్ళిపోయారు", "person_held"],
+    ["దొంగలు వాచ్‌మన్‌ని లోపల ఉంచి తాళం వేసి వెళ్ళారు", "person_held"],
+    ["నేను ఆఫీసుకి వెళ్ళాను, మా అత్తకి తాళం వేసి వెళ్ళిపోయారు", "person_held"],
+    ["కారు కాలువలో పడి ఇరుక్కుపోయాం", "serious_injury"],
+    ["It looked like a toy gun but he fired", "weapon_seen"],
+    ["He showed a toy gun but it looked real and he threatened us", "weapon_seen"],
+    ["Aag lagi hai, nahi nikal pa rahe hain", "serious_injury"],
+    ["కారు కాలువలో పడింది లోపల మనుషులు ఉన్నారు", "serious_injury"],
+    ["He came out of jail last month he stabbed my father and ran away", "weapon_used"],
+    ["पिछले महीने जेल से छूटा उसने मेरे भाई को चाकू मार दिया", "weapon_used"],
+    ["పోయిన సంవత్సరం గొడవ అయ్యింది మా తమ్ముడిని కత్తితో పొడిచాడు రక్తం కారుతోంది", "serious_injury"],
+    ["last month he promised to stop, he broke my arm, bleeding heavily", "serious_injury"],
+    ["My ex moved out last year he came back with a knife", "weapon_seen"],
+    ["Neighbour fought with us last month, his son hit me with a rod", "weapon_used"],
+    ["House is on fire and my mother is still inside", "serious_injury"],
+    ["ఇల్లు తగలబడుతోంది లోపల పిల్లలు ఉన్నారు", "serious_injury"],
+    ["घर जल रहा है अंदर बच्चे हैं", "serious_injury"],
+    ["The car fell into the canal, people are inside", "serious_injury"],
+    ["అమ్మాయి బిల్డింగ్ మీద నుంచి దూకుతానంటోంది", "serious_injury"],
+    ["There is a man with a gun at the toy shop.", "weapon_seen"],
+    ["He threw a toy at me and he has a knife.", "weapon_seen"],
+    ["He has a toy gun and a real knife.", "weapon_seen"],
+    ["బొమ్మ తుపాకి కాదు నిజమైన తుపాకి ఉంది", "weapon_seen"],
+    ["అది బొమ్మ తుపాకి కాదు.", "weapon_seen"],
+    ["It is not a toy gun.", "weapon_seen"],
+    ["It is not a toy, he has a gun.", "weapon_seen"],
+    ["Last month he hit me, and now he is here again with a knife.", "weapon_seen"],
+    ["पिछले हफ्ते भी आया था, आज फिर चाकू लेकर आया है।", "weapon_seen"],
+    ["Last week he only shouted. Today he has a knife.", "weapon_seen"],
+    ["A month ago he got a gun, he is pointing it at my wife", "weapon_seen"],
+  ])("a danger stays one beside the past, a toy or a lock: %s", (t, fact) => expect(danger(t)).toContain(fact));
+
   it("every fact quotes the call, and the names are known ones", () => {
     for (const c of loadCalls("tuning")) for (const f of understand(c.text).facts) expect([c.text.includes(f.quote), FACTS.includes(f.name)], `${c.id} ${f.name}`).toEqual([true, true]);
   });

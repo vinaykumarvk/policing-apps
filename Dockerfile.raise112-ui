@@ -28,6 +28,11 @@ RUN npm --workspace apps/raise112-ui run build
 # --- Stage 2: Serve with nginx (unprivileged — runs as non-root out of the box) ---
 FROM nginxinc/nginx-unprivileged:1.30-alpine AS production
 
+# security fixes that are newer than the base image
+USER root
+RUN apk upgrade --no-cache
+USER 101
+
 # The bundle lives under its mount, matching the vite base
 COPY --from=build /app/apps/raise112-ui/dist/ /usr/share/nginx/html/raise112/
 

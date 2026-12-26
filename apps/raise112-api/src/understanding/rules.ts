@@ -3,7 +3,7 @@
 import * as L from "./lexicon";
 import { sentences, type Category, type FactName, type StatedFact, type Understanding } from "./vocabulary";
 
-export const RULES_VERSION = "rules-1";
+export const RULES_VERSION = "rules-6";
 
 const LATIN = /^[\x20-\x7e]+$/;
 const START = "(?<![\\p{L}\\p{M}\\p{N}])";
@@ -27,7 +27,7 @@ function pattern(list: string): RegExp {
 
 const has = (text: string, list: string) => pattern(list).test(text);
 export const says = (text: string, list: string): boolean => has(norm(text), list);
-const NEGATED_AFTER = new RegExp(`^[\\p{L}\\p{M}]*(?:[\\s]+[\\p{L}\\p{M}]+){0,2}?[\\s]+${pattern(L.NOT_AFTER).source}`, "u");
+const NEGATED_AFTER = new RegExp(`^[\\p{L}\\p{M}]*(?:-[\\p{L}\\p{M}]+)?(?:[\\s]+[\\p{L}\\p{M}]+){0,2}?[\\s]+${pattern(L.NOT_AFTER).source}`, "u");
 const NEGATED_BEFORE = new RegExp(`${pattern(L.NOT_BEFORE).source}(?:\\s+[\\p{L}\\p{M}']+){0,2}\\s+$`, "u");
 
 /** Matches that are not denied ("no knife", "కత్తి లేదు", "चोट नहीं"). Only words of the same clause can deny. */
@@ -41,6 +41,14 @@ function stated(sentence: string, list: string): boolean {
   return false;
 }
 
+/** The weapon is named, and it is a real one: "toy gun" is taken out first, unless the caller says that it is no toy. */
+function names(sentence: string, list: string): boolean {
+  const s = norm(sentence);
+  if (!has(s, L.TOY)) return stated(sentence, list);
+  const denied = L.MAYBE_REAL.test(s) || !stated(sentence, L.TOY) || new RegExp(`(?:${pattern(L.TOY).source})[\\p{L}\\p{M}]*\\s+(?:కాదు|kaadu|kadu)`, "u").test(s);
+  return denied ? has(s, list) : stated(s.replace(pattern(L.TOY), " "), list);
+}
+
 const DIGITS = /(?<![\p{L}\p{N}])(?:([a-z]{2}\s?\d{1,2}\s?[a-z]{0,3})\s?)?(\d{4}|\d{2})(?![\p{N}])/gu;
 
 export function understand(text: string): Understanding {
@@ -48,18 +56,25 @@ export function understand(text: string): Understanding {
   const whole = norm(text);
   const facts = new Map<FactName, StatedFact>();
   const add = (name: FactName, value: string, quote: string) => void (facts.has(name) || facts.set(name, { name, value, quote }));
+  // Nothing is left out because of a date: words cannot tell an old crime from a fresh one beside an old quarrel. The AI judges that
   const first = (list: string) => said.find((s) => stated(s, list));
+  // the owner's lock is taken out of the sentence, and what remains is looked at
+  const held = said.find((s) => stated(L.OWNERS_LOCK.test(norm(s)) && !L.SOMEONE_THERE.test(norm(s)) ? norm(s).replace(L.LOCK, " ") : s, L.YES_WORDS.person_held!));
 
   for (const [name, list] of Object.entries(L.YES_WORDS) as [FactName, string][]) {
-    const s = first(list);
+    const s = name === "person_held" ? held : first(list);
     if (s) add(name, "yes", s);
   }
+  const trapped = first(L.TRAPPED);
+  if (trapped && has(whole, L.FIRE_OR_WATER)) add("serious_injury", "yes", trapped);
+  const inside = first(L.PEOPLE_INSIDE);
+  if (inside && has(whole, L.BURNS_OR_SINKS)) add("serious_injury", "yes", inside);
   if (facts.has("child_in_danger")) add("attack_in_progress", "yes", facts.get("child_in_danger")!.quote);
   const fled = first(L.FLED);
   if (fled && has(whole, L.JUST_NOW)) add("offender_fled_recently", "yes", fled);
 
   for (const [weapon, list] of Object.entries(L.WEAPONS)) {
-    const s = said.find((x) => stated(x, list) && !has(norm(x), L.WEAPON_AS_GOODS));
+    const s = said.find((x) => names(x, list) && !has(norm(x), L.WEAPON_AS_GOODS));
     if (!s) continue;
     add("weapon_seen", "yes", s);
     add("weapon_type", weapon, s);

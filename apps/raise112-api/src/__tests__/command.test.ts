@@ -115,6 +115,19 @@ describe("which places are flagged", () => {
     expect(only(some(6, 0, { category: "stalking", mo: ["two on a motorcycle"] }))[0].suggest).toEqual(["PATROL", "CAMERAS", "VEHICLE_CHECK"]);
     expect(only(some(6, 0, { category: "chain_snatching" }))[0].suggest).toContain("VEHICLE_CHECK");
   });
+  it("what a later caller knew of the same event is not lost", () => {
+    // five events; each is rung in first without a kind, two minutes later with one
+    const two = (category: string, first = "other", mo: string[] = []) => only(Array.from({ length: 5 }, (_, i) => [ev(2 + i, { category: first }), ev(2 + i - 2 / 1440, { m: 5, category, mo })]).flat())[0];
+    const h = two("chain_snatching", "other", ["two on a motorcycle"]);
+    expect(h.categories).toEqual([{ category: "chain_snatching", calls: 5, firs: 0 }]);
+    expect([h.calls!.recent, h.suggest]).toEqual([5, ["PATROL", "CAMERAS", "VEHICLE_CHECK"]]);
+    expect(two("stalking").categories).toEqual([{ category: "stalking", calls: 5, firs: 0 }]);
+    // of two known kinds the first counts, and vehicles are still checked for the second
+    const both = two("robbery", "stalking");
+    expect([both.categories, both.suggest.includes("VEHICLE_CHECK")]).toEqual([[{ category: "stalking", calls: 5, firs: 0 }], true]);
+    // callers of one kind: the method told by the second counts too
+    expect(two("stalking", "stalking", ["two on a motorcycle"]).signals.some((s) => s.kind === "MO" && s.recent === 5)).toBe(true);
+  });
 });
 
 const KEY = "s".repeat(40);

@@ -100,18 +100,26 @@ export async function askAi(llm: LlmProvider, incidentId: string, text: string, 
 
 const MAX_ATTEMPTS = 3;
 /** The database was away, as against refusing the data: worth another try. */
-const databaseAway = (e: unknown) => /^(08|53|57|40)|^E[A-Z]+$/.test((e as { code?: string }).code ?? "") || /connection/i.test((e as Error).message ?? "");
+const databaseAway = (e: unknown) => /^(08|53|57|40)|^E[A-Z]+$/.test((e as { code?: string }).code ?? "") || /connect/i.test((e as Error).message ?? "");
 
-/** Takes waiting incidents, newest first. A row left RUNNING by a stopped server is taken again after a minute, three times at most. */
-export async function understandPending(pool: Pool, llm: LlmProvider, batch = 4): Promise<number> {
+/** Calls read at the same moment: at about a second each, ten new calls a second are kept up with. */
+const AT_ONCE = 12;
+
+/**
+ * Starts reading waiting incidents, newest first, and does not wait: one slow answer holds up no other call. A row left RUNNING
+ * by a stopped server is taken again after a minute, three times at most.
+ */
+export async function startReading(pool: Pool, llm: LlmProvider, running: Set<Promise<void>>): Promise<number> {
+  const room = AT_ONCE - running.size;
+  if (room <= 0) return 0;
   await pool.query("UPDATE raise112.incident SET ai_state = 'FAILED' WHERE ai_state = 'RUNNING' AND ai_attempts >= $1 AND ai_started_at < clock_timestamp() - interval '1 minute'", [MAX_ATTEMPTS]);
   const r = await pool.query(
     `UPDATE raise112.incident SET ai_state = 'RUNNING', ai_started_at = clock_timestamp(), ai_attempts = ai_attempts + 1
-      WHERE incident_id IN (SELECT incident_id FROM raise112.incident
+      WHERE incident_id = ANY(ARRAY(SELECT incident_id FROM raise112.incident
                              WHERE ai_state = 'PENDING' OR (ai_state = 'RUNNING' AND ai_started_at < clock_timestamp() - interval '1 minute')
-                             ORDER BY received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
+                             ORDER BY received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED))
       RETURNING incident_id, source_version, data->>'transcript' AS text`,
-    [batch],
+    [room],
   );
   // Written only while the call is still at the version the AI read: a late answer never overwrites a newer call.
   const finish = (x: { incident_id: string; source_version: string }, state: "DONE" | "FAILED", save?: (c: PoolClient) => Promise<void>) =>
@@ -124,17 +132,29 @@ export async function understandPending(pool: Pool, llm: LlmProvider, batch = 4)
       }
       await c.query("UPDATE raise112.incident SET ai_state = $2, changed_at = clock_timestamp() WHERE incident_id = $1", [x.incident_id, state]);
     });
-  await Promise.all(
-    r.rows.map(async (x) => {
-      try {
-        const { said, madeWith } = await askAi(llm, x.incident_id, x.text ?? "");
-        await finish(x, "DONE", (c) => saveUnderstanding(c, x.incident_id, Number(x.source_version), "AI", said, madeWith));
-      } catch (e) {
-        if (databaseAway(e) && !isLlmUnavailableError(e) && !isLlmCallAbortedError(e)) throw e;
-        if (!isLlmUnavailableError(e) && !isLlmCallAbortedError(e)) logWarn("call understanding failed", { incident_id: x.incident_id, error: (e as { code?: string }).code ?? (e as Error).name });
-        await finish(x, "FAILED");
-      }
-    }),
-  );
+  const read = async (x: { incident_id: string; source_version: string; text: string | null }) => {
+    try {
+      const { said, madeWith } = await askAi(llm, x.incident_id, x.text ?? "");
+      await finish(x, "DONE", (c) => saveUnderstanding(c, x.incident_id, Number(x.source_version), "AI", said, madeWith));
+    } catch (e) {
+      const ofAi = isLlmUnavailableError(e) || isLlmCallAbortedError(e);
+      if (!ofAi) logWarn("call understanding failed", { incident_id: x.incident_id, error: (e as { code?: string }).code ?? (e as Error).name });
+      const noPrompt = isLlmUnavailableError(e) && e.cause === "NO_PROMPT"; // the gateway says so too when the database did not answer
+      if ((ofAi && !noPrompt) || !databaseAway(e) && !noPrompt) await finish(x, "FAILED"); // else it stays RUNNING and is taken again
+    }
+  };
+  for (const x of r.rows) {
+    const one: Promise<void> = read(x)
+      .catch((e) => logWarn("a call's reading could not be saved", { incident_id: x.incident_id, error: (e as { code?: string }).code ?? (e as Error).name })) // no message: it may quote the call
+      .finally(() => running.delete(one));
+    running.add(one);
+  }
   return r.rows.length;
+}
+/** One whole round. */
+export async function understandPending(pool: Pool, llm: LlmProvider): Promise<number> {
+  const running = new Set<Promise<void>>();
+  const n = await startReading(pool, llm, running);
+  await Promise.all(running);
+  return n;
 }

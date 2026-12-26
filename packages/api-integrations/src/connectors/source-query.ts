@@ -285,6 +285,12 @@ function readCall(raw: unknown): CallItem | null {
   return null;
 }
 
+/** Starts something made up. Only a simulator is ever asked, never a real system. */
+export async function startDemo(cfg: SourceConfig, scenario: "chain-snatching" | "sighting", body: object = {}): Promise<SourceStatus> {
+  if (cfg.mode !== "simulator") return "refused";
+  return (await exchange(cfg, `/scenarios/${scenario}`, body)).status;
+}
+
 export async function readCallFeed(cfg: SourceConfig, after: number, limit = 50): Promise<CallPage> {
   const { status, body } = await exchange(cfg, `/feeds/112?after=${after}&limit=${limit}`);
   const none = { epoch: "", items: [], nextAfter: after, rejected: [] };

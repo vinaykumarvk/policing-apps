@@ -5,7 +5,7 @@ export interface RaiseConfig {
   port: number;
   databaseUrl: string;
   /** null: the 112 feed is not connected */
-  intake: { feed: SourceConfig; area: string } | null;
+  intake: { feed: SourceConfig; area: string; demo: boolean } | null;
   /** empty: no source is connected, and everything they would tell is "not known" */
   sources: SourceConfigs;
   /** the road map file */
@@ -25,7 +25,8 @@ function intakeConfig(env: NodeJS.ProcessEnv): RaiseConfig["intake"] {
   if (!baseUrl) return null;
   const area = (env.RAISE112_INTAKE_AREA ?? "").trim();
   if (!/^[a-z0-9_]+(\.[a-z0-9_]+)*$/.test(area)) throw new Error("FATAL: RAISE112_INTAKE_AREA must be the control room's node path");
-  return { area, feed: checkSourceConfig("RAISE112_FEED", { baseUrl, key: (env.RAISE112_FEED_KEY ?? "").trim(), mode: resolveConnectorMode("DIAL112", env) }) };
+  // said in so many words: an address without a mode could be the real 112
+  return { area, demo: env.CONNECTOR_MODE_DIAL112 === "simulator", feed: checkSourceConfig("RAISE112_FEED", { baseUrl, key: (env.RAISE112_FEED_KEY ?? "").trim(), mode: resolveConnectorMode("DIAL112", env) }) };
 }
 
 /** In the demo one simulator plays every source. Real systems get their own address and key each (P13). */
