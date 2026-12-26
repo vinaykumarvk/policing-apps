@@ -10,7 +10,7 @@ import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { RAISE_ROLES } from "../access";
 import { buildRaiseApp } from "../app";
 import { findHotspots, HotspotFinder, levelOf, type Event, type Records } from "../command/hotspots";
-import { MOST_SHOWN } from "../command/map";
+import { commandMap, MOST_SHOWN } from "../command/map";
 import { inTransaction } from "../db";
 import { DAY } from "../geo/repeats";
 import { saveIncident } from "../incidents";
@@ -188,6 +188,7 @@ describe("the map (AC-CMD-1)", () => {
     expect(await get({ bands: ["RED"], area: `${ZONE}.sdv_12` })).toEqual([c]);
     expect((await call("map", { hours: 720, bands: ["RED"] }, "supervisor")).body.counts).toEqual({ RED: 2, ORANGE: 1, YELLOW: 0, GREEN: 0, NONE: 1 });
     expect((await call("map", { hours: 24, category: "robbery", area: PS1 }, "supervisor", [ZONE, OTHER])).body.counts).toEqual({ RED: 0, ORANGE: 1, YELLOW: 0, GREEN: 0, NONE: 0 });
+    expect((await call("map", { hours: 720, area: `${ZONE}.sdv_12` }, "supervisor")).body.counts).toEqual({ RED: 1, ORANGE: 0, YELLOW: 0, GREEN: 0, NONE: 0 });
     // the officer's correction counts, not what the machine said
     await pool.query("INSERT INTO raise112.incident_category (incident_id, source_version, category, origin, decided_by) VALUES ($1, 1, 'stalking', 'CALL_TAKER', 'ct')", [a]);
     expect([await get({ category: "chain_snatching" }), await get({ category: "stalking" })]).toEqual([[], [a]]);
@@ -226,6 +227,14 @@ describe("the map (AC-CMD-1)", () => {
     expect(asked.every((a) => a.body.location!.radiusM === 9000)).toBe(true);
     for (let i = 2; i <= 9; i++) await incident({ m: i * 20_000 });
     expect((await call("map", { hours: 24 }, "command_centre")).body.around.left).toBe(2); // ten places, eight are asked about
+  });
+  it("when the units around one of several places are not known, no number is given for the whole", async () => {
+    await incident();
+    await incident({ m: 110_000 });
+    const some = { ...cfgs, units: { ...cfgs.units!, fetchImpl: (async (_u: string, i: RequestInit) => (JSON.parse(String(i.body)).location.latitude > 18 ? new Response("", { status: 503 }) : Response.json({ source: "units", records: [rec("U1", 100, { callSign: "Near", type: "car", status: "free" })] }))) as typeof fetch } } as SourceConfigs;
+    const m = await commandMap(pool, some, { userId: "c", roles: ["command_centre"], scope: [ZONE] }, { hours: 24 });
+    expect(m.around!.units).toMatchObject({ status: "unavailable", list: [] });
+    expect(m.around!.cameras.status).toBe("ok");
   });
   it("an incident without a place is listed all the same, and the newest reading of a watched vehicle has its place", async () => {
     const id = await incident({ place: { latitude: 0, longitude: 0 } });
@@ -291,7 +300,7 @@ describe("hotspots over the sources", () => {
     return Response.json({ source: "calls112", records: all.filter((r) => r.recordTime >= since && r.recordTime < until) });
   }) as typeof fetch } }) as SourceConfigs;
   it("a busy area is read in parts, and one with too many records is told apart from silence", async () => {
-    const many = (n: number) => Array.from({ length: n }, (_, i) => rec(`m${i}`, (i * 7919) % 9000, { category: "robbery", stationPath: PS1, mo: ["asks for directions"] }, ((i * 98) / n) * DAY));
+    const many = (n: number) => Array.from({ length: n }, (_, i) => rec(`m${i}`, (i * 7919) % 9000, { category: "robbery", stationPath: PS1, mo: ["asks for directions"], latitude: SPOT.latitude + ((i * 6007) % 9000) / 111_320 }, ((i * 98) / n) * DAY)); // over 9 by 9 km
     const busy = many(40_000);
     let longest = 0;
     let last = performance.now();
@@ -310,6 +319,11 @@ describe("hotspots over the sources", () => {
     const young = [rec("first", 9000, { category: "robbery", stationPath: PS1 }, 45 * DAY), ...recordsAt(6, 1, PS1)];
     expect((await new HotspotFinder(timely(young), null).find([ZONE])).sources[0]).toMatchObject({ status: "ok", pastDays: 31 });
     expect((await new HotspotFinder(timely(young, { failBefore: Date.now() - 99 * DAY }), null).find([ZONE])).sources[0]).toMatchObject({ status: "unavailable", pastDays: 0 });
+  });
+  it("an officer with many postings gets the same answer about how far the records go back", async () => {
+    const posts = Array.from({ length: 12 }, (_, i) => `ts.com_demo.zon_${i + 1}`);
+    const young = [rec("first", 9000, { category: "robbery", stationPath: PS1 }, 45 * DAY), ...recordsAt(6, 1, PS1)];
+    expect((await new HotspotFinder(timely(young), null).find(posts)).sources[0]).toMatchObject({ status: "ok", pastDays: 31 });
   });
   it("a silent source is told, the other still counts, and it is asked again soon", async () => {
     rows = { calls112: [old(PS1), ...recordsAt(6, 1, PS1)] };

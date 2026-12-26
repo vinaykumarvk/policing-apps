@@ -252,6 +252,22 @@ describe("when things go wrong or come at a bad moment", () => {
     expect(asked("command/map").length).toBeGreaterThan(n);
     expect(asked("command/map").slice(n).every((x) => x!.hours === 1)).toBe(true);
   });
+  it("nor does it when the answer for the new filter is still on its way", async () => {
+    const run = await clock();
+    let [go, answer] = [() => undefined as void, () => undefined as void];
+    holdChanges = new Promise((done) => { go = () => done(); });
+    await run(11_000);
+    holdChanges = null;
+    hold = new Promise((done) => { answer = () => done(); });
+    await choose("#c-hours", "1");
+    mark = "2"; // something has changed meanwhile, so the automatic look would want to ask too
+    await act(async () => go());
+    await run(200);
+    await act(async () => { hold = null; answer(); });
+    await run(200);
+    expect(text()).toContain("Place 1");
+    expect(button("Refresh").getAttribute("aria-disabled")).toBe("false");
+  });
   it("a failed Refresh keeps the map and says so; without a map it tries again by itself", async () => {
     const run = await clock();
     down.add("command/map");
@@ -395,6 +411,9 @@ describe("emerging hotspots (AC-HOT-1, AC-HOT-2)", () => {
     await open();
     expect(text()).toContain("Records that could not be read: 4000");
     expect(text()).toContain(en["hot.unknown"]);
+    spots = { at: T, sources: [{ ...src()[0], rejected: 5 }, src()[1]], hotspots: [] };
+    await open();
+    expect(text()).toContain(en["hot.none_part"]);
     spots = { at: T, sources: src("TOO_MANY", "ok"), hotspots: [] };
     await open();
     expect(text()).toContain("This area has too many records.");

@@ -145,7 +145,7 @@ const QUIET_DAYS = 7;
 const KEEP_MS = 5 * 60_000;
 const KEEP_FAILED_MS = 20_000;
 const MOST_KEPT = 200;
-/** One answer holds 2 MB, so the time is asked in parts, and a part that is still too big in halves. */
+/** One answer holds 2 MB, so the time is asked in parts, and a part that is still too big in halves: at least this often, or twice for each part. */
 const PART_DAYS = 14;
 const LEAST_PART_MS = DAY / 4;
 const MOST_ASKED = 80;
@@ -174,11 +174,12 @@ export class HotspotFinder {
   private async read(source: "calls112" | "cctns", areas: string[], from: number, to: number, now: number): Promise<{ status: SourceStatus | "TOO_MANY"; rows: Row[]; rejected: number }> {
     const parts: { area: string; from: number; to: number }[] = [];
     for (const area of areas) for (let end = to; end > from; end -= PART_DAYS * DAY) parts.push({ area, from: Math.max(from, end - PART_DAYS * DAY), to: end });
+    const most = Math.max(MOST_ASKED, 2 * parts.length); // only parts that were too big lead past it
     const rows = new Map<string, Row>();
     let [status, rejected, asked]: [SourceStatus | "TOO_MANY", number, number] = ["ok", 0, 0];
     const work = async () => {
       for (let p; status === "ok" && (p = parts.shift()); ) {
-        if (++asked > Math.max(MOST_ASKED, areas.length * 10)) return void (status = "TOO_MANY");
+        if (++asked > most) return void (status = "TOO_MANY");
         const [a] = await askSources(this.cfgs, [source], { incidentId: "command-centre", at: new Date(now).toISOString(), category: null, location: null, params: { area: p.area, since: new Date(p.from).toISOString(), until: new Date(p.to).toISOString() } });
         if (a.status === "too_big") {
           const middle = (p.from + p.to) / 2;

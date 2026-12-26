@@ -85,6 +85,7 @@ it("sightings go 90 days after the watch ended, also from the timeline and the p
   await watch(id, 89, [91], "TS10YY1111");
   const used = await call("POST", `incidents/${id}/watches/${w}/used`, "supervisor", { seenAt: times[1], used: true });
   expect(used.status).toBe(200);
+  for (const u of [true, false]) expect((await call("POST", `incidents/${id}/watches/${w}/used`, "supervisor", { seenAt: times[0], used: u })).status).toBe(200); // a mark taken back does not keep it
   await inTransaction(pool, (c) => askForPack(c, id, "u"));
   await owner.query("UPDATE raise112.incident SET ai_state = 'DONE' WHERE incident_id = $1", [id]);
   expect(await makePacks(pool, {}, null)).toBe(1);
@@ -125,11 +126,13 @@ it("a decision saved while the deletion waits keeps its suggestion", async () =>
 });
 
 it("a pack that cannot be read holds up nothing", async () => {
-  const id = await incident();
-  await watch(id, 100, [101]);
-  await owner.query("INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) VALUES ($1, 'u', NULL, clock_timestamp(), $2)", [id, JSON.stringify({ watches: null, timeline: "x" })]);
-  await close(id);
-  expect(await all()).toBe(1);
+  for (const content of [() => ({ watches: null, timeline: "x" }), (watchId: string) => ({ watches: [{ watchId, sightings: "x" }], timeline: [] })]) {
+    const id = await incident();
+    const { w } = await watch(id, 100, [101]);
+    await owner.query("INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) VALUES ($1, 'u', NULL, clock_timestamp(), $2)", [id, JSON.stringify(content(w))]);
+    await close(id);
+    expect(await all()).toBe(1);
+  }
 });
 
 it("a mark can be taken back, also after closing; both are on record and only those who may watch can do it", async () => {
@@ -160,6 +163,7 @@ it("only an administrator changes the periods; a longer one counts at once, a sh
   expect((await set({})).body).toEqual({ version: 2 });
   expect((await set({})).status).toBe(409);
   expect((await call("GET", "retention", "administrator")).body.versions).toMatchObject([{ version: 2, adviceDays: 10, by: "u-administrator" }, { version: 1, adviceDays: 30, sightingDays: 90 }]);
+  expect((await owner.query("SELECT count(*)::int AS n FROM raise112.audit_event WHERE action = 'RETENTION_VIEW' AND outcome = 'ALLOWED' AND actor_id = 'u-administrator'")).rows[0].n).toBe(1);
   expect(await all()).toBe(0); // the 30 days still count today
   await owner.query("UPDATE raise112.retention_version SET created_at = clock_timestamp() - interval '25 hours' WHERE version = 2");
   expect((await set({ basedOn: 2, adviceDays: 25 })).status).toBe(201);

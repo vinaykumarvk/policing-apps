@@ -46,9 +46,9 @@ const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.ar
 const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known });
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
-/** Letters and digits, so that a reason of invisible characters is none. */
 /** 30 February has the form of a time but is none, and the database knows no year 0 */
 const isTime = (s: string) => { const d = new Date(s); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() > 0 && d.toISOString() === s; };
+/** Letters and digits, so that a reason of invisible characters is none. */
 const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5 && !CONTROL.test(s);
 
 /** The incident as 112 sent it, plus what was understood from it. A removed fact is no longer shown as true. */
