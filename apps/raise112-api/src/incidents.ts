@@ -67,7 +67,7 @@ export interface VisibleIncident {
 
 /** The areas a posting covers, as SQL: the node itself or anything below it, written as a range so that the area index serves ('/' follows '.'). */
 const areaSql = (scope: readonly string[], first: number) => scope.map((_, n) => `i.area_path = $${n + first} OR (i.area_path ~>=~ ($${n + first}::text || '.') AND i.area_path ~<~ ($${n + first}::text || '/'))`).join(" OR ");
-export interface IncidentFilter { since: Date; area?: string; category?: string; bands?: Band[] }
+export interface IncidentFilter { since: Date; area?: string; category?: string; bands?: Band[]; /** true: only those without a score; false: only those with one */ unscored?: boolean }
 
 /** Areas that have incidents, inside the posting of a caller with an area role. */
 export async function visibleAreas(pool: Pool, c: Caller): Promise<string[]> {
@@ -88,6 +88,14 @@ export async function countBands(pool: Pool, c: Caller, f: Omit<IncidentFilter, 
   for (const x of r.rows) n[x.risk_rank ? BANDS[x.risk_rank - 1] : "NONE"] = x.n;
   return n;
 }
+/** How many in an area have no kind yet: a choice of kind leaves them out. */
+export async function countWithoutKind(pool: Pool, c: Caller, f: { since: Date; area?: string }): Promise<number> {
+  if (!c.scope.length || !c.roles.some((r) => AREA_ROLES.includes(r))) return 0;
+  const v: unknown[] = [...c.scope, f.since];
+  let where = `(${areaSql(c.scope, 1)}) AND i.received_at > $${v.length} AND i.category IS NULL`;
+  if (f.area) where += ` AND (${areaSql([f.area], v.push(f.area))})`;
+  return (await pool.query(`SELECT count(*)::int AS n FROM raise112.incident i WHERE ${where}`, v)).rows[0].n;
+}
 
 /**
  * Incidents the caller may open: inside their area, and either through an area role or through an assignment in a role
@@ -106,7 +114,8 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
     `AND i.received_at > ${add(f.since)}`,
     f.area ? `AND (${areaSql([f.area], 4 + c.scope.length + more.push(f.area))})` : "",
     f.category ? `AND i.category = ${add(f.category)}` : "",
-    f.bands ? `AND i.risk_rank = ANY(${add([0, ...f.bands.map(rankOf)])}::int[])` : "", // 0: not scored yet, which no choice of colours may hide
+    f.unscored === undefined ? "" : f.unscored ? "AND i.risk_rank = 0" : "AND i.risk_rank > 0",
+    f.bands ? `AND i.risk_rank = ANY(${add(f.bands.map(rankOf))}::int[])` : "",
   ].join(" ");
   // the most urgent of the last day, then older ones by date: two reads by index instead of sorting every incident ever taken
   const read = async (when: string, order: string, limit: number) => (await pool.query(

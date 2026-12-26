@@ -17,6 +17,7 @@ import { applyRetention } from "../retention";
 import { askWatches } from "../vehicle/watch";
 
 const AREA = "ts.com_demo";
+const login = `r112_test_${randomBytes(6).toString("hex")}`;
 let owner: pg.Pool;
 let pool: pg.Pool; // raise112_runtime, as in production
 let app: FastifyInstance;
@@ -52,16 +53,16 @@ beforeAll(async () => {
   await ensureTestPlatformKey();
   process.env.RATE_LIMIT_MAX = process.env.RATE_LIMIT_MUTATION_MAX = "100000";
   owner = new pg.Pool({ connectionString: process.env.RAISE112_DATABASE_URL });
-  await owner.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raise112_runtime') THEN CREATE ROLE raise112_runtime NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'r112_serving') THEN CREATE ROLE r112_serving LOGIN IN ROLE raise112_runtime; END IF; END $$");
+  await owner.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raise112_runtime') THEN CREATE ROLE raise112_runtime NOLOGIN; END IF; END $$");
   await owner.query(readFileSync(path.resolve(__dirname, "../../migrations-grants/grants.sql"), "utf8"));
   const once = randomBytes(16).toString("hex"); // for this run only
-  await owner.query(`ALTER ROLE r112_serving PASSWORD '${once}'`);
+  await owner.query(`CREATE ROLE ${login} LOGIN PASSWORD '${once}' IN ROLE raise112_runtime`);
   const url = new URL(process.env.RAISE112_DATABASE_URL!);
-  [url.username, url.password] = ["r112_serving", once];
+  [url.username, url.password] = [login, once];
   pool = new pg.Pool({ connectionString: url.href });
   app = await buildRaiseApp({ pool, sources: cfgs, logger: false });
 });
-afterAll(async () => { await app.close(); await pool.end(); await owner.end(); });
+afterAll(async () => { await app.close(); await pool.end(); await owner.query(`DROP ROLE ${login}`); await owner.end(); });
 beforeEach(async () => {
   await owner.query("DELETE FROM raise112.incident");
   await owner.query("DELETE FROM raise112.retention_version WHERE version > 1");
@@ -92,6 +93,10 @@ it("sightings go 90 days after the watch ended, also from the timeline and the p
   await inTransaction(pool, (c) => askForPack(c, id, "u"));
   await owner.query("UPDATE raise112.incident SET ai_state = 'DONE' WHERE incident_id = $1", [id]);
   expect(await makePacks(pool, {}, null)).toBe(1);
+  // what a search for the number in the call found: the same sightings, written in India time by the source
+  const found = (registration: string, seenAt: string) => ({ id: "V", registration, colour: "white", seenAt, recordTime: seenAt, from: { distanceM: 10, direction: "N" }, confidence: 1 });
+  const inIndia = new Date(Date.parse(times[0]) + 5.5 * 3_600_000).toISOString().replace("Z", "+05:30");
+  await owner.query("UPDATE raise112.investigation_pack SET content = content || $2 WHERE incident_id = $1", [id, JSON.stringify({ vehicles: { total: 3, vehicles: [found("TS09XX4587", inIndia), found("TS09XX4587", times[1]), found("TS77ZZ4587", times[0])] } })]);
   expect(await all()).toBe(0); // open: nothing goes
   await close(id);
   expect(await all()).toBe(2);
@@ -101,6 +106,8 @@ it("sightings go 90 days after the watch ended, also from the timeline and the p
   expect(lines).toEqual(["SEEN TS09XX4587", "SEEN TS10YY1111", "USED TS09XX4587"]);
   const { content } = (await owner.query("SELECT content FROM raise112.investigation_pack WHERE incident_id = $1", [id])).rows[0];
   expect(content.watches.map((x: { registration: string; sightings: { seenAt: string }[] }) => [x.registration, x.sightings.length]).sort()).toEqual([["TS09XX4587", 1], ["TS10YY1111", 1]]);
+  expect(content.vehicles).toEqual({ total: 3, vehicles: [{ ...found("TS09XX4587", inIndia), seenAt: null, recordTime: null, from: null, removed: true }, found("TS09XX4587", times[1]), found("TS77ZZ4587", times[0])] });
+  delete content.vehicles; // another vehicle seen at that time stays
   expect(JSON.stringify(content)).not.toContain(times[0]);
   expect(JSON.stringify(content)).not.toContain(times[2]);
   expect(JSON.stringify(content)).toContain(times[1]);
@@ -129,10 +136,13 @@ it("a decision saved while the deletion waits keeps its suggestion", async () =>
 });
 
 it("a pack that cannot be read holds up nothing", async () => {
-  for (const content of [() => ({ watches: null, timeline: "x" }), (watchId: string) => ({ watches: [{ watchId, sightings: "x" }], timeline: [] })]) {
+  for (const content of [() => ({ watches: null, timeline: "x" }), (watchId: string) => ({ watches: [{ watchId, sightings: "x" }], timeline: [] }),
+    (_: string, kept: string) => ({ watches: [{ watchId: kept, sightings: [{ seenAt: "soon" }] }], timeline: [] }), (_: string, _k: string, seenAt: string) => ({ watches: [{ watchId: "none", sightings: [{ seenAt }] }], timeline: [] }),
+    () => ({ watches: [], timeline: [{ kind: "VEHICLE", body: { action: "SEEN", registration: "TS10YY1111", seenAt: "never" } }], vehicles: { vehicles: [{ registration: "TS09XX4587", seenAt: "5 o'clock-ish" }, "x"] } })]) {
     const id = await incident();
     const { w } = await watch(id, 100, [101]);
-    await owner.query("INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) VALUES ($1, 'u', NULL, clock_timestamp(), $2)", [id, JSON.stringify(content(w))]);
+    const other = await watch(id, 1, [2], "TS10YY1111"); // this one stays, so there is something to compare with
+    await owner.query("INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) VALUES ($1, 'u', NULL, clock_timestamp(), $2)", [id, JSON.stringify(content(w, other.w, other.times[0]))]);
     await close(id);
     expect(await all()).toBe(1);
   }
@@ -180,6 +190,7 @@ it("the service's own login cannot delete these records in any other way", async
   await watch(id, 1, [2]);
   for (const table of ["patrol_advice", "patrol_decision", "vehicle_sighting", "vehicle_watch", "incident_update", "investigation_pack", "retention_version"]) await expect(pool.query(`DELETE FROM raise112.${table}`)).rejects.toThrow(/permission denied/);
   await expect(pool.query("INSERT INTO raise112.retention_version (version, advice_days, sighting_days, reason, created_by, created_at) VALUES (9, 7, 7, 'x', 'x', '2020-01-01')")).rejects.toThrow(/permission denied/);
+  await expect(pool.query("UPDATE raise112.vehicle_watch SET registration = 'X'")).rejects.toThrow(/permission denied/);
   await expect(pool.query("UPDATE raise112.retention_version SET advice_days = 7")).rejects.toThrow(/permission denied/);
 });
 

@@ -20,6 +20,8 @@ const EXACT_M = 500;
 /** a mark that was chosen on the map */
 export type Pick = `${"incident" | "unit" | "camera" | "spot" | "reading"}:${string}`;
 export const readingKey = (x: { incidentId: string; registration: string }): Pick => `reading:${x.incidentId} ${x.registration}`;
+/** by its place: the order changes when another one rises */
+export const spotKey = (h: Place): Pick => `spot:${h.latitude},${h.longitude}`;
 export const zoomed = (v: MapView, by: number): MapView => ({ ...v, r: Math.min(FARTHEST_M, Math.max(NEAREST_M, v.r * by)) });
 /** The smallest view that holds all places; null without any. */
 export function viewOf(places: Place[]): MapView | null {
@@ -163,7 +165,7 @@ export function AreaMap({ map, hotspots, roads, view, layers, chosen, onView, on
       ...near(map.readings.map((q) => ({ key: readingKey(q), at: q }))),
       ...(layers.units ? near(map.around?.units.list.map((u) => ({ key: `unit:${u.id}`, at: u })) ?? []) : []),
       ...(layers.cameras ? near(map.around?.cameras.list.map((c) => ({ key: `camera:${c.id}`, at: c })) ?? []) : []),
-      ...(layers.hotspots ? hotspots.flatMap((h, n) => near([{ key: `spot:${n}`, at: h }], h.radiusM)) : []),
+      ...(layers.hotspots ? hotspots.flatMap((h) => near([{ key: spotKey(h), at: h }], h.radiusM)) : []),
     ];
     onPick(found);
     if (!found.length) onView({ ...back(x, y), r }); // the way to move the map without dragging

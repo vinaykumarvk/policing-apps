@@ -3,7 +3,7 @@
 import { askSources, type SourceConfigs, type SourceRecord, type SourceStatus } from "@puda/api-integrations";
 import { isWithinScope } from "@policing-platform/authz";
 import { inState, isKnownCategory, named, recordsOf } from "../geo/nearby";
-import { atLeast, DAY, events as merged, metresBetween } from "../geo/repeats";
+import { atLeast, DAY, metresBetween, PLACE_M, SAME_EVENT_MS } from "../geo/repeats";
 import type { RoadMap } from "../routing/roads";
 
 export const RECENT_DAYS = 14;
@@ -16,6 +16,10 @@ const LEAST = 3;
 export const LEAST_FOR_PERCENT = 3;
 const ALPHA = 0.01;
 const LISTED = 20;
+/** what all happened within half a day is one bad evening, not a rise */
+const LEAST_SPAN_MS = DAY / 2;
+/** people go on ringing about one event, but not for ever: at a busy place the calls never stop */
+const LONGEST_EVENT_MS = 3 * 3_600_000;
 const WOMEN = ["eve_teasing", "stalking", "sexual_harassment"];
 const SUSPICIOUS = ["suspicious_person", "suspicious_vehicle"];
 const BY_VEHICLE = ["chain_snatching", "robbery", "dacoity", "suspicious_vehicle"];
@@ -69,7 +73,19 @@ async function findCalmly(known: Known, now: number): Promise<Found> {
     await new Promise((r) => setImmediate(r));
   }
 }
-/** by kind: a robbery and a stalking on one evening are two events */
+/** Calls from one place, each within 15 minutes of the one before, tell of one event. The first stands for all. */
+function merged(all: Event[]): Event[] {
+  const out: Event[] = [];
+  let open: { first: Event; last: number }[] = [];
+  for (const x of [...all].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
+    open = open.filter((o) => x.at - o.last <= SAME_EVENT_MS && x.at - o.first.at <= LONGEST_EVENT_MS);
+    const same = open.find((o) => metresBetween(o.first, x) <= PLACE_M);
+    if (same) same.last = x.at;
+    else { out.push(x); open.push({ first: x, last: x.at }); }
+  }
+  return out;
+}
+/** first by kind, so that each kind is counted; where kinds are counted together, callers who name one event differently are joined too */
 const eachKindMerged = (all: Event[]) => [...new Set(all.map((e) => e.category))].flatMap((c) => merged(all.filter((e) => e.category === c)));
 const STEP = 50;
 /** degrees; more than 500 m both ways in this country */
@@ -102,12 +118,13 @@ function* search(known: Known, now: number): Generator<void, Found> {
       const mos = new Set(events.filter((e) => e.at > line).flatMap((e) => e.mo));
       const groups: [HotKind, string | undefined, Event[]][] = [["ALL", undefined, events], ["WOMEN", undefined, events.filter((e) => WOMEN.includes(e.category))], ["SUSPICIOUS", undefined, events.filter((e) => SUSPICIOUS.includes(e.category))], ...[...mos].map((mo): [HotKind, string, Event[]] => ["MO", mo, events.filter((e) => e.mo.includes(mo))])];
       return groups.flatMap(([kind, mo, some]) => {
-        const { recent, earlier } = split(some);
-        if (recent.length < LEAST) return [];
+        const one = merged(some);
+        const { recent, earlier } = split(one);
+        if (recent.length < LEAST || recent.at(-1)!.at - recent[0].at < LEAST_SPAN_MS) return [];
         tried++;
         // an area drawn around an event always holds that event, so it does not count as a sign
         const own = some.includes(middle) ? 1 : 0;
-        const chance = atLeast(recent.length - own, some.length - own, RECENT_DAYS / (RECENT_DAYS + pastDays));
+        const chance = atLeast(recent.length - own, one.length - own, RECENT_DAYS / (RECENT_DAYS + pastDays));
         return [{ source, kind, ...(mo ? { mo } : {}), ...levelOf(recent.length, earlier.length, pastDays), chance }];
       });
     }).filter((x) => x.chance <= ALPHA).sort((a, b) => a.chance - b.chance || b.recent - a.recent || (a.kind < b.kind ? -1 : 1));
@@ -118,7 +135,7 @@ function* search(known: Known, now: number): Generator<void, Found> {
   const kept: typeof places = [];
   for (const p of places) if (!kept.some((k) => metresBetween(k.middle, p.middle) < 2 * AREA_M)) kept.push(p);
   return kept.slice(0, LISTED).map(({ middle, here, signals }) => {
-    const level = (source: "calls" | "firs") => { const s = here.find((x) => x.source === source); if (!s) return null; const { recent, earlier } = split(s.events); return levelOf(recent.length, earlier.length, s.pastDays); };
+    const level = (source: "calls" | "firs") => { const s = here.find((x) => x.source === source); if (!s) return null; const { recent, earlier } = split(merged(s.events)); return levelOf(recent.length, earlier.length, s.pastDays); };
     const recent = here.flatMap((s) => split(s.events).recent.map((e) => ({ ...e, source: s.source })));
     const names = [...new Set(recent.map((e) => e.category))];
     const count = (category: string, source: string) => recent.filter((e) => e.category === category && e.source === source).length;
@@ -147,6 +164,7 @@ const KEEP_FAILED_MS = 20_000;
 const MOST_KEPT = 200;
 /** One answer holds 2 MB, so the time is asked in parts, and a part that is still too big in halves: at least this often, or twice for each part. */
 const PART_DAYS = 14;
+const OLD_PART_DAYS = 89; // looking back, one record is enough
 const LEAST_PART_MS = DAY / 4;
 const MOST_ASKED = 80;
 const MOST_RECORDS = 60_000;
@@ -170,15 +188,17 @@ export class HotspotFinder {
     return entry.answer;
   }
 
-  /** Every record of a source between two times, each once. */
-  private async read(source: "calls112" | "cctns", areas: string[], from: number, to: number, now: number): Promise<{ status: SourceStatus | "TOO_MANY"; rows: Row[]; rejected: number }> {
+  /** Every record of a source between two times, each once. `enough`: stop at the first record that is what was looked for. */
+  private async read(source: "calls112" | "cctns", areas: string[], from: number, to: number, now: number, enough?: (r: Row) => boolean): Promise<{ status: SourceStatus | "TOO_MANY"; rows: Row[]; rejected: number; found: boolean }> {
+    const days = (enough ? OLD_PART_DAYS : PART_DAYS) * DAY;
     const parts: { area: string; from: number; to: number }[] = [];
-    for (const area of areas) for (let end = to; end > from; end -= PART_DAYS * DAY) parts.push({ area, from: Math.max(from, end - PART_DAYS * DAY), to: end });
+    for (const area of areas) for (let end = to; end > from; end -= days) parts.push({ area, from: Math.max(from, end - days), to: end });
     const most = Math.max(MOST_ASKED, 2 * parts.length); // only parts that were too big lead past it
     const rows = new Map<string, Row>();
-    let [status, rejected, asked]: [SourceStatus | "TOO_MANY", number, number] = ["ok", 0, 0];
+    const unread: number[] = [];
+    let [status, asked, mine, found, timely]: [SourceStatus | "TOO_MANY", number, number, boolean, boolean] = ["ok", 0, 0, false, true];
     const work = async () => {
-      for (let p; status === "ok" && (p = parts.shift()); ) {
+      for (let p; status === "ok" && !found && (p = parts.shift()); ) {
         if (++asked > most) return void (status = "TOO_MANY");
         const [a] = await askSources(this.cfgs, [source], { incidentId: "command-centre", at: new Date(now).toISOString(), category: null, location: null, params: { area: p.area, since: new Date(p.from).toISOString(), until: new Date(p.to).toISOString() } });
         if (a.status === "too_big") {
@@ -187,14 +207,21 @@ export class HotspotFinder {
           parts.unshift({ ...p, from: middle }, { ...p, to: middle });
         } else if (a.status !== "ok") return void (status = a.status);
         else {
-          rejected += a.rejected;
-          for (const r of (recordsOf([a], source) ?? []) as Row[]) rows.set(r.id, r);
-          if (rows.size > MOST_RECORDS) return void (status = "TOO_MANY");
+          unread.push(a.rejected);
+          for (const r of (recordsOf([a], source) ?? []) as Row[]) {
+            const at = Date.parse(r.recordTime);
+            if (at < p.from || at > p.to) timely = false;
+            if (!rows.has(r.id) && r.data.stationPath && isWithinScope(r.data.stationPath, areas)) mine++; // what a source sends from elsewhere is no sign of a busy area
+            rows.set(r.id, r);
+            if (enough?.(r)) found = true;
+          }
+          if (mine > MOST_RECORDS) return void (status = "TOO_MANY");
         }
       }
     };
     await Promise.all(Array.from({ length: AT_ONCE }, work));
-    return { status, rows: [...rows.values()], rejected };
+    // a source that sends the same records for every part also repeats the unreadable ones
+    return { status, rows: [...rows.values()], rejected: timely ? unread.reduce((n, x) => n + x, 0) : Math.max(0, ...unread), found };
   }
 
   private async make(areas: string[], now: number): Promise<Hotspots> {
@@ -218,9 +245,10 @@ export class HotspotFinder {
       // for more, a record from further back tells
       if (pastDays >= PAST_DAYS - QUIET_DAYS) pastDays = PAST_DAYS;
       else if (events.length) {
-        const before = await this.read(source, areas, since - LOOK_BACK_DAYS * DAY, since, now);
-        if (before.status !== "ok" && before.status !== "TOO_MANY") return { source, status: before.status, rejected: 0, counted: 0, unplaced: 0, pastDays: 0 }; // else a guess would stand as the past
-        if (before.status === "TOO_MANY" || before.rows.some((x) => x.data.stationPath && isWithinScope(x.data.stationPath, areas) && Date.parse(x.recordTime) <= since)) pastDays = PAST_DAYS;
+        const before = await this.read(source, areas, since - LOOK_BACK_DAYS * DAY, since, now, (x) => !!x.data.stationPath && isWithinScope(x.data.stationPath, areas) && Date.parse(x.recordTime) <= since);
+        if (before.found) pastDays = PAST_DAYS;
+        else if (before.status !== "ok" && before.status !== "TOO_MANY") return { source, status: before.status, rejected: 0, counted: 0, unplaced: 0, pastDays: 0 }; // else a guess would stand as the past
+        // TOO_MANY without one of this area proves nothing: the shorter past stands, which makes a rise look smaller, not larger
       }
       known[source === "cctns" ? "firs" : "calls"] = { events, pastDays };
       return { source, status: pastDays < LEAST_PAST_DAYS ? "TOO_SHORT" : "ok", rejected, counted: events.length, unplaced: rows.filter((r) => !r.data.stationPath).length + mine.length - placed.length, pastDays };

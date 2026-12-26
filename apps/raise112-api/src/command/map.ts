@@ -4,19 +4,23 @@ import type { Pool } from "pg";
 import { COMMAND_ROLES, viewFor, type IncidentData } from "../access";
 import { inState, recordsOf, UNIT_FRESH_MS } from "../geo/nearby";
 import { metresBetween } from "../geo/repeats";
-import { countBands, visibleAreas, visibleIncidents, type Caller, type VisibleIncident } from "../incidents";
+import { countBands, countWithoutKind, visibleAreas, visibleIncidents, type Caller, type VisibleIncident } from "../incidents";
 import { chosenUnits } from "../patrol/advice";
 import type { Band } from "../risk/score";
 import type { Category } from "../understanding/vocabulary";
 
 export const PERIOD_HOURS = [1, 6, 24, 72, 168, 720] as const;
 export const MOST_SHOWN = 300;
+/** places kept for incidents without a score: nobody knows yet how urgent they are */
+export const UNSCORED_SHOWN = 100;
 /** the roles that see this map may ask for units and cameras near any incident of their area; the map shows no more than that */
 export const NEAR_M = 3000;
-/** incidents are asked about in groups, so that one far away does not make the question huge */
-const GROUP_M = 6000;
+/** incidents are asked about in groups, so that one far away does not make the question huge; smaller ones where an answer is too big */
+const GROUP_M = [6000, 2000, 500];
 const MOST_GROUPS = 8;
+const MOST_QUESTIONS = 40;
 const MOST_CAMERAS = 500;
+const M_PER_DEG = 111_195;
 
 export interface MapFilter { hours: number; area?: string; category?: Category; bands?: Band[] }
 type Point = { latitude: number; longitude: number };
@@ -28,6 +32,8 @@ export interface CommandMap {
   incidents: { incidentId: string; areaPath: string; receivedAt: string; category?: string; place?: IncidentData["place"]; band: Band | null; state: "NO_UNIT" | "UNIT" | "CLOSED"; unit: string | null; isDemo: boolean }[];
   /** of the area, kind and period, whichever colours are chosen; NONE: not scored yet */
   counts: Record<Band | "NONE", number>;
+  /** incidents that the chosen kind leaves out because theirs is not known yet */
+  withoutKind: number;
   /** more fit than are shown; the most urgent are */
   more: boolean;
   /** null: nobody was asked. left: incidents too far apart to ask around them too; the least urgent */
@@ -47,12 +53,20 @@ const pointOf = (i: VisibleIncident): Point | null => {
 
 export async function commandMap(pool: Pool, cfgs: SourceConfigs, who: Caller, f: MapFilter, now = Date.now()): Promise<CommandMap> {
   const c: Caller = { ...who, roles: who.roles.filter((r) => COMMAND_ROLES.includes(r)) };
-  const [rows, areas, counts] = await Promise.all([
-    visibleIncidents(pool, c, { limit: MOST_SHOWN + 1, filter: { since: new Date(now - f.hours * 3_600_000), area: f.area, category: f.category, bands: f.bands } }),
+  const which = { since: new Date(now - f.hours * 3_600_000), area: f.area, category: f.category };
+  const [scored, unscored, areas, counts, withoutKind] = await Promise.all([
+    visibleIncidents(pool, c, { limit: MOST_SHOWN + 1, filter: { ...which, bands: f.bands, unscored: false } }),
+    visibleIncidents(pool, c, { limit: MOST_SHOWN + 1, filter: { ...which, unscored: true } }), // whichever colours are chosen
     visibleAreas(pool, c),
-    countBands(pool, c, { since: new Date(now - f.hours * 3_600_000), area: f.area, category: f.category }),
+    countBands(pool, c, which),
+    f.category ? countWithoutKind(pool, c, which) : 0,
   ]);
-  const shown = rows.slice(0, MOST_SHOWN);
+  const all = scored.length + unscored.length;
+  const waiting = unscored.slice(0, Math.max(UNSCORED_SHOWN, MOST_SHOWN - scored.length));
+  const known = scored.slice(0, MOST_SHOWN - waiting.length);
+  const calm = known.findIndex((i) => i.band === "YELLOW" || i.band === "GREEN");
+  // without a score: after Red and Orange, before the rest
+  const shown = calm < 0 ? [...known, ...waiting] : [...known.slice(0, calm), ...waiting, ...known.slice(calm)];
   const ids = shown.map((i) => i.incidentId);
   const points = shown.flatMap((i) => pointOf(i) ?? []);
   const [units, closed, seen, around] = await Promise.all([
@@ -65,7 +79,7 @@ export async function commandMap(pool: Pool, cfgs: SourceConfigs, who: Caller, f
   ]);
   const over = new Set(closed.rows.map((x) => x.incident_id));
   return {
-    at: new Date(now).toISOString(), filter: f, areas, counts, more: rows.length > MOST_SHOWN, around,
+    at: new Date(now).toISOString(), filter: f, areas, counts, withoutKind, more: all > MOST_SHOWN, around,
     incidents: shown.map((i) => {
       const v = viewFor(i.via, { ...i.data, category: i.category ?? undefined }).data;
       const unit = units.get(i.incidentId);
@@ -77,20 +91,40 @@ export async function commandMap(pool: Pool, cfgs: SourceConfigs, who: Caller, f
 
 async function aroundOf(cfgs: SourceConfigs, points: Point[], now: number): Promise<CommandMap["around"]> {
   if (!points.length) return null;
-  const groups: Point[][] = [];
-  let left = 0;
-  for (const p of points) {
-    const near = groups.find((g) => metresBetween(g[0], p) <= GROUP_M);
-    if (near) near.push(p);
-    else if (groups.length < MOST_GROUPS) groups.push([p]);
-    else left++;
-  }
-  const asked = await Promise.all(groups.map((g) => askSources(cfgs, ["units", "cameras"], { incidentId: "command-centre", at: new Date(now).toISOString(), category: null, location: { ...g[0], radiusM: GROUP_M + NEAR_M } })));
-  const shown = groups.flat();
-  const nearest = (p: Point) => Math.min(...shown.map((q) => metresBetween(p, q)));
+  type Group = { middle: Point; points: Point[] };
+  const groupsOf = (all: Point[], reach: number) => {
+    const out: Group[] = [];
+    for (const p of all) {
+      const near = out.find((g) => metresBetween(g.middle, p) <= reach);
+      if (near) near.points.push(p);
+      else out.push({ middle: p, points: [p] });
+    }
+    return out;
+  };
+  const groups = groupsOf(points, GROUP_M[0]);
+  const left = groups.slice(MOST_GROUPS).reduce((n, g) => n + g.points.length, 0);
+  groups.length = Math.min(groups.length, MOST_GROUPS);
+  let questions = 0;
+  const ask = async (sources: ("units" | "cameras")[], g: Group, step: number): Promise<Awaited<ReturnType<typeof askSources>>> => {
+    questions++;
+    const got = await askSources(cfgs, sources, { incidentId: "command-centre", at: new Date(now).toISOString(), category: null, location: { ...g.middle, radiusM: GROUP_M[step] + NEAR_M } });
+    return (await Promise.all(got.map(async (a) => {
+      if (a.status !== "too_big" || step + 1 >= GROUP_M.length) return [a];
+      const smaller = groupsOf(g.points, GROUP_M[step + 1]);
+      if (questions + smaller.length > MOST_QUESTIONS) return [a];
+      return (await Promise.all(smaller.map((x) => ask([a.source as "units" | "cameras"], x, step + 1)))).flat();
+    }))).flat();
+  };
+  const answers = (await Promise.all(groups.map((g) => ask(["units", "cameras"], g, 0)))).flat();
+  // thousands of cameras against hundreds of incidents: flat earth is exact enough for 3 km and many times faster
+  const flat = groups.flatMap((g) => g.points).map((q) => ({ lat: q.latitude, lon: q.longitude, k: M_PER_DEG * Math.cos((q.latitude * Math.PI) / 180) }));
+  const nearest = (p: Point) => {
+    let least = Infinity;
+    for (const q of flat) { const y = (p.latitude - q.lat) * M_PER_DEG; const x = (p.longitude - q.lon) * q.k; const m = x * x + y * y; if (m < least) least = m; }
+    return Math.sqrt(least);
+  };
   // one group without an answer makes the whole not known: a smaller number would look like all there is
-  const told = (id: "units" | "cameras") => { const all = asked.map((a) => a.find((x) => x.source === id)!); return { status: all.find((a) => a.status !== "ok")?.status ?? ("ok" as const), rejected: all.reduce((n, a) => n + a.rejected, 0) }; };
-  const answers = asked.flat();
+  const told = (id: "units" | "cameras") => { const all = answers.filter((a) => a.source === id); return { status: all.find((a) => a.status !== "ok")?.status ?? ("ok" as const), rejected: all.reduce((n, a) => n + a.rejected, 0) }; };
   const once = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map((x) => [x.id, x])).values()];
   const rowsOf = <K extends "units" | "cameras">(id: K) => (told(id).status === "ok" ? once(answers.flatMap((a) => (a.source === id ? recordsOf([a], id) ?? [] : []))) : []);
   const units = rowsOf("units").filter((u) => nearest(u.data) <= NEAR_M);

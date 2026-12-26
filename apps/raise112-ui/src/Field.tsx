@@ -278,8 +278,8 @@ export function VehiclesView({ found, watched, onWatch }: { found: Vehicles; wat
                 <span><strong>{v.registration}</strong> {[v.colour, v.type].filter(Boolean).map((x) => words(x!)).join(" ")}</span>
                 {([["colour", v.colour], ["type", v.type]] as const).filter(([k, x]) => !x && found.asked[k]).map(([k]) => <span key={k} className="r-muted">{t(`vehicles.no_${k}`)}</span>)}
                 {v.linkedToCrime ? <strong className="r-tag">{t("vehicles.linked")}</strong> : <span className="r-muted">{t(v.linkedToCrime === null ? "vehicles.link_unknown" : "vehicles.not_linked")}</span>}
-                <span>{v.seenAt ? t("vehicles.seen", { time: when(v.seenAt) }) : t("vehicles.not_seen")}{v.from && `, ${from(v.from)}`}</span>
-                <span className="r-muted">{t("vehicles.record", { time: when(v.recordTime), n: Math.round(v.confidence * 100) })}</span>
+                <span>{v.seenAt ? t("vehicles.seen", { time: when(v.seenAt) }) : t(v.removed ? "vehicles.removed" : "vehicles.not_seen")}{v.from && `, ${from(v.from)}`}</span>
+                {v.recordTime && <span className="r-muted">{t("vehicles.record", { time: when(v.recordTime), n: Math.round(v.confidence * 100) })}</span>}
                 {onWatch && !watched.includes(v.registration) && <button type="button" className="r-btn" aria-label={`${t("watch.watch")}: ${v.registration}`} onClick={() => onWatch(v.registration)}>{t("watch.watch")}</button>}
               </li>
             ))}

@@ -17,7 +17,7 @@ BEGIN
     GRANT SELECT, INSERT (version, advice_days, sighting_days, reason, created_by) ON raise112.retention_version TO raise112_runtime;
     GRANT EXECUTE ON FUNCTION raise112.apply_retention(integer) TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.officer TO raise112_runtime;
-    GRANT SELECT, INSERT, UPDATE ON raise112.vehicle_watch TO raise112_runtime;
+    GRANT SELECT, INSERT, UPDATE (ask_at, ends_at, failing, answered_at) ON raise112.vehicle_watch TO raise112_runtime;
     GRANT SELECT, INSERT, UPDATE ON raise112.investigation_pack, raise112.investigation_task TO raise112_runtime;
     GRANT SELECT, INSERT ON raise112.investigation_evidence, raise112.incident_feedback TO raise112_runtime;
     GRANT SELECT ON raise112.llm_system_prompt TO raise112_runtime;

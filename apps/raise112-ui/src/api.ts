@@ -285,7 +285,7 @@ export interface Vehicles {
   asked: VehicleAsk;
   source: Asked;
   total: number;
-  vehicles: { id: string; registration: string; type: string | null; colour: string | null; linkedToCrime: boolean | null; seenAt: string | null; recordTime: string; confidence: number; from: FromScene }[];
+  vehicles: { id: string; registration: string; type: string | null; colour: string | null; linkedToCrime: boolean | null; seenAt: string | null; recordTime: string | null; confidence: number; from: FromScene; /** its sighting was deleted after the period set for that */ removed?: true }[];
 }
 const of = (id: string, what: string) => `/v1/incidents/${encodeURIComponent(id)}/${what}`;
 const way = (direction?: string | null) => (direction === undefined ? {} : { direction });
@@ -444,6 +444,8 @@ export interface CommandMap {
   incidents: { incidentId: string; areaPath: string; receivedAt: string; category?: string; place?: IncidentData["place"]; band: Band | null; state: "NO_UNIT" | "UNIT" | "CLOSED"; unit: string | null; isDemo: boolean }[];
   /** of the area, kind and period, whichever colours are chosen; NONE: not scored yet */
   counts: Record<Band | "NONE", number>;
+  /** left out by the chosen kind, because theirs is not known yet */
+  withoutKind: number;
   more: boolean;
   /** left: incidents too far from the others, around which nobody asked */
   around: null | {

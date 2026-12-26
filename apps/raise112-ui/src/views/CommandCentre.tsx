@@ -1,7 +1,7 @@
 // The command centre (FR-COMMAND, FR-HOTSPOT): incidents, units and cameras of the officer's own area, and places where crime rises.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BANDS, errorKey, fetchAreaNames, fetchChanges, fetchCommandMap, fetchHotspots, fetchRoads, type Band, type CommandMap, type Hotspot, type Hotspots, type Level, type MapFilter, type RoadLines } from "../api";
+import { ApiError, BANDS, errorKey, fetchAreaNames, fetchChanges, fetchCommandMap, fetchHotspots, fetchRoads, type Band, type CommandMap, type Hotspot, type Hotspots, type Level, type MapFilter, type RoadLines } from "../api";
 import { when } from "../i18n";
 import { placeText, useCategoryLabel, useWords } from "../IncidentDetail";
 import type { Live } from "../live";
@@ -9,7 +9,7 @@ import { Chip } from "../Score";
 import { CATEGORIES } from "../Understanding";
 import { useWatch } from "../watch";
 import { useSteadyRows } from "../still";
-import { AreaMap, metresApart, placed, readingKey, viewOf, zoomed, type Layers, type MapView, type Pick } from "./AreaMap";
+import { AreaMap, metresApart, placed, readingKey, spotKey, viewOf, zoomed, type Layers, type MapView, type Pick } from "./AreaMap";
 
 const HOURS = [1, 6, 24, 72, 168, 720] as const;
 const LISTED = 50;
@@ -53,6 +53,8 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const [layers, setLayers] = useState<Layers>({ units: true, cameras: false, hotspots: true });
   const [chosen, setChosen] = useState<Pick[]>([]);
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const [ignored, setIgnored] = useState(false);
   const [listed, setListed] = useState(LISTED);
   const [allPicked, setAllPicked] = useState(false);
   const key = keyOf(filter);
@@ -71,6 +73,17 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const box = useRef<HTMLUListElement>(null);
   const missed = useSteadyRows(box);
 
+  /** What an officer may no longer see goes from the screen, and nothing asks again by itself: each refusal is on record. */
+  const refusedBy = (e: unknown) => {
+    if (!(e instanceof ApiError) || e.status !== 403) return;
+    setRefused(true);
+    setError(errorKey(e));
+    setGot(null);
+    setGotSpots(null);
+    setChosen([]);
+  };
+  /** The officer has moved the map: from now on it stays there. */
+  const turnTo = (v: MapView | null) => { viewFor.current = key; setView(v); };
   /** Only the last question asked may answer. True when this was it. */
   const read = async (known?: string): Promise<CommandMap | null> => {
     const [mine, q] = [++turn.current, now.current];
@@ -85,13 +98,16 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
       setError(null);
       if (viewFor.current !== q.key) { // for a new filter, or once the first incident with a place is there; never else
         const v = viewOf(found.incidents.flatMap((i) => placed(i) ?? []));
-        setView(v);
-        if (v) viewFor.current = q.key;
+        if (v) {
+          setView(v);
+          viewFor.current = q.key;
+        }
       }
       return found;
     } catch (e) {
       if (mine !== turn.current) return null;
       setError(errorKey(e));
+      refusedBy(e);
       throw e;
     }
   };
@@ -99,6 +115,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const ask = async () => {
     asking.current = true;
     setBusy(true);
+    setRefused(false);
     const mine = turn.current + 1;
     const found = await read().catch(() => null);
     if (mine !== turn.current) return; // a later one is under way and will say so itself
@@ -120,6 +137,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
     } catch (e) {
       if (spotsFor.current !== mine) return;
       setSpotsError(errorKey(e));
+      refusedBy(e);
     }
     spotsFor.current = null;
     spotsAt.current = Date.now() + wait;
@@ -134,6 +152,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   latest.current = { ask, readSpots };
   const begun = useRef(false);
   useEffect(() => {
+    setView(null);
     setChosen([]);
     setListed(LISTED);
     setError(null);
@@ -147,12 +166,12 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   }, [key]);
   useEffect(() => { setSpotsError(null); if (online) void latest.current.readSpots(); }, [area]);
   useEffect(() => { if (!online) { asking.current = false; setBusy(false); } }, [online]);
-  const lost = useWatch({ on: online, everyMs: 5000, gapMs: 10_000, live }, async () => {
+  const lost = useWatch({ on: online && !refused, everyMs: 5000, gapMs: 10_000, live }, async () => {
     if (Date.now() >= extrasAt.current && (!roads || !names.size)) readExtras();
     if (Date.now() >= spotsAt.current) void readSpots();
     if (asking.current) return;
     const before = turn.current;
-    const m = await fetchChanges();
+    const m = await fetchChanges().catch((e) => { refusedBy(e); throw e; });
     if (before !== turn.current) return; // the officer has asked for something meanwhile
     if (!map || error || m !== mark.current || Date.now() - mapAt.current >= AGAIN_MS) await read(m);
   });
@@ -167,7 +186,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   };
   const pick = (marks: Pick[]) => { setChosen(marks); setAllPicked(false); };
   const go = (p: { latitude: number; longitude: number }, marks: Pick[]) => {
-    setView({ latitude: p.latitude, longitude: p.longitude, r: 1500 });
+    turnTo({ latitude: p.latitude, longitude: p.longitude, r: 1500 });
     pick(marks);
     figure.current?.scrollIntoView?.({ block: "nearest" });
     figure.current?.focus({ preventScroll: true });
@@ -201,11 +220,12 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
     const u = kind === "unit" && map?.around?.units.list.find((x) => x.id === id);
     const c = kind === "camera" && map?.around?.cameras.list.find((x) => x.id === id);
     const x = kind === "reading" && map?.readings.find((y) => readingKey(y) === k);
-    const h = kind === "spot" && spots?.hotspots[Number(id)];
+    const at = kind === "spot" ? spots?.hotspots.findIndex((y) => spotKey(y) === k) ?? -1 : -1;
+    const h = at >= 0 && spots!.hotspots[at];
     const text = u ? `${type(u)} · ${t(u.free ? "patrol.free" : "patrol.busy")} · ${t("patrol.position", { time: when(u.recordTime) })}`
       : c ? [t("command.camera", { name: c.name }), t(c.working ? "command.camera_on" : "command.camera_off"), c.anpr && t("command.camera_anpr")].filter(Boolean).join(" · ")
       : x ? t("watch.seen", { registration: x.registration, time: when(x.seenAt) })
-      : h ? `${t("command.spot", { n: Number(id) + 1 })}: ${h.roads.join(" × ") || t("hot.no_road")}` : null;
+      : h ? `${t("command.spot", { n: at + 1 })}: ${h.roads.join(" × ") || t("hot.no_road")}` : null;
     return text && <li key={k} className="r-card">{text}</li>;
   };
   const picked = chosen.flatMap((k) => told(k) ?? []);
@@ -238,6 +258,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
           {BANDS.map((b) => <button key={b} type="button" className="r-btn" aria-pressed={bands.includes(b)} disabled={!online || (bands.length === 1 && bands[0] === b)} onClick={() => flip(b)}>{t(`band.${b}`)}{map ? ` ${map.counts[b]}` : ""}</button>)}
         </div>
         {!!map?.counts.NONE && <p>{t("command.unscored", { n: map.counts.NONE })}</p>}
+        {!!map?.withoutKind && <p>{t("command.without_kind", { n: map.withoutKind })}</p>}
       </section>
       {(lost || error) && map && <p className="r-warning" role="alert">{error && error !== "error.network" ? `${t(error)} ` : ""}{t("app.lost")} {t("app.last_right", { time: when(map.at) })}</p>}
       {error && !map && <div className="r-card" role="alert"><p>{t(error)}</p><button type="button" className="r-btn" disabled={!online} aria-disabled={busy} onClick={() => { if (!busy) void ask(); }}>{t("app.retry")}</button></div>}
@@ -249,13 +270,13 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
           {map.more && <p className="r-warning">{t("command.more", { n: rows.length })}</p>}
           {bare > 0 && <p className="r-muted">{t("command.bare", { n: bare })}</p>}
           <figure ref={figure} tabIndex={-1} className="r-mapbox">
-            <AreaMap map={map} hotspots={spots?.hotspots ?? NONE} roads={roads ?? null} view={seen} layers={layers} chosen={chosen} onView={setView} onPick={pick} />
+            <AreaMap map={map} hotspots={spots?.hotspots ?? NONE} roads={roads ?? null} view={seen} layers={layers} chosen={chosen} onView={turnTo} onPick={pick} />
             <figcaption className="r-muted">{t("command.how")} {roads?.asOf ? t("command.roads", { time: when(roads.asOf) }) : roads === null ? t("command.no_roads") : ""}</figcaption>
           </figure>
           <div className="r-actions">
-            <button type="button" className="r-btn" onClick={() => setView(zoomed(seen, 0.5))}>{t("command.closer")}</button>
-            <button type="button" className="r-btn" onClick={() => setView(zoomed(seen, 2))}>{t("command.farther")}</button>
-            <button type="button" className="r-btn" onClick={() => setView(viewOf(rows.flatMap((i) => placed(i) ?? [])))}>{t("command.whole")}</button>
+            <button type="button" className="r-btn" onClick={() => turnTo(zoomed(seen, 0.5))}>{t("command.closer")}</button>
+            <button type="button" className="r-btn" onClick={() => turnTo(zoomed(seen, 2))}>{t("command.farther")}</button>
+            <button type="button" className="r-btn" onClick={() => turnTo(viewOf(rows.flatMap((i) => placed(i) ?? [])))}>{t("command.whole")}</button>
             {(["units", "cameras", "hotspots"] as const).map((l) => <button key={l} type="button" className="r-btn" aria-pressed={layers[l]} onClick={() => setLayers((x) => ({ ...x, [l]: !x[l] }))}>{t(`command.layer.${l}`)}</button>)}
           </div>
           <p role="status">{picked.length > 0 && t("command.picked", { n: picked.length })}</p>
@@ -266,13 +287,14 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
           <p className="r-muted">{t("command.no_drones")}</p>
         </section>
       )}
-      <Spots found={spots} error={spotsError} online={online} areaName={filter.area ? areaName(filter.area) : t("command.all_mine")} onRetry={() => void readSpots()} onShow={map ? (h, n) => go(h, [`spot:${n}`]) : undefined} />
+      <Spots found={spots} error={spotsError} online={online} areaName={filter.area ? areaName(filter.area) : t("command.all_mine")} onRetry={() => void readSpots()} onShow={map ? (h) => go(h, [spotKey(h)]) : undefined} />
       {map && (
         <section className="r-card">
           <h2>{t("command.list")}</h2>
           {rows.length === 0 && <p>{t("command.none")}</p>}
           {rows.length > listed && <p className="r-muted">{t("command.listed", { n: listed, of: rows.length })}</p>}
-          <ul ref={box} className="r-list" onClickCapture={(e) => { if (missed(e)) { e.preventDefault(); e.stopPropagation(); say(t("app.tap_ignored")); } }}>{rows.slice(0, listed).map((i) => row(i, "list"))}</ul>
+          {ignored && <p><strong>{t("app.tap_ignored")}</strong></p>}
+          <ul ref={box} className="r-list" onClickCapture={(e) => { if (missed(e)) { e.preventDefault(); e.stopPropagation(); setIgnored(true); say(t("app.tap_ignored")); } else setIgnored(false); }}>{rows.slice(0, listed).map((i) => row(i, "list"))}</ul>
           {rows.length > listed && <button type="button" className="r-btn r-go" onClick={() => setListed(listed + LISTED)}>{t("command.show_more", { n: Math.min(LISTED, rows.length - listed) })}</button>}
         </section>
       )}
@@ -285,7 +307,7 @@ function Around({ map, name }: { map: CommandMap; name: (u: { callSign: string; 
   const { t } = useTranslation();
   const category = useCategoryLabel();
   const a = map.around;
-  if (a === null) return map.incidents.length ? <p className="r-muted">{t("command.not_asked")}</p> : null;
+  if (a === null) return <p className="r-muted">{t(map.incidents.length ? "command.not_asked" : "command.nothing_asked")}</p>;
   const free = a.units.list.filter((u) => u.free).length;
   // where each unit is, for those who do not use the map
   const near = (u: { latitude: number; longitude: number }) => map.incidents.flatMap((i) => { const p = placed(i); return p ? [{ i, m: metresApart(u, p) }] : []; }).sort((x, y) => x.m - y.m)[0];
@@ -311,7 +333,7 @@ function Around({ map, name }: { map: CommandMap; name: (u: { callSign: string; 
   );
 }
 
-function Spots({ found, error, online, areaName, onRetry, onShow }: { found: Hotspots | null; error: string | null; online: boolean; areaName: string; onRetry: () => void; onShow?: (h: Hotspot, n: number) => void }) {
+function Spots({ found, error, online, areaName, onRetry, onShow }: { found: Hotspots | null; error: string | null; online: boolean; areaName: string; onRetry: () => void; onShow?: (h: Hotspot) => void }) {
   const { t, i18n } = useTranslation();
   const category = useCategoryLabel();
   const mo = (m: string) => (i18n.exists(`mo.${m}`) ? t(`mo.${m}`) : m);
@@ -346,7 +368,7 @@ function Spots({ found, error, online, areaName, onRetry, onShow }: { found: Hot
                 <p>{t("hot.rose")}:</p>
                 <ul>{h.signals.slice(0, 4).map((s) => <li key={s.source + s.kind + (s.mo ?? "")}>{t(s.source === "calls" ? "source.calls112" : "hot.firs")}, {t(`hot.kind.${s.kind}`, { mo: s.mo ? mo(s.mo) : "" })}: {change(s, s.source)}</li>)}</ul>
                 <p>{t("hot.suggest")}: {h.suggest.map((x) => t(`hot.do.${x}`)).join(", ")}</p>
-                {onShow && <button type="button" className="r-btn r-go" aria-label={`${t("command.show")}: ${t("command.spot", { n: n + 1 })}`} onClick={() => onShow(h, n)}>{t("command.show")}</button>}
+                {onShow && <button type="button" className="r-btn r-go" aria-label={`${t("command.show")}: ${t("command.spot", { n: n + 1 })}`} onClick={() => onShow(h)}>{t("command.show")}</button>}
               </li>
             );
           })}

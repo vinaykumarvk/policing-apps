@@ -37,6 +37,7 @@ let mark: string;
 let down: Set<string>;
 let hold: Promise<void> | null;
 let holdChanges: Promise<void> | null;
+let forbidden: boolean;
 const settle = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const text = () => box.querySelector("main")!.textContent!;
 const button = (name: string) => Array.from(box.querySelectorAll("button")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
@@ -54,6 +55,7 @@ const open = async (hash = "#/command") => {
     if (what === "live") return new Response("{}", { status: 503 });
     if (down.has(what)) return Response.json({ error: { code: "INTERNAL_ERROR" } }, { status: 500 });
     if (what === "changes" && holdChanges) await holdChanges;
+    if (forbidden && what.startsWith("command/")) return Response.json({ error: { code: "FORBIDDEN", message: "" } }, { status: 403 });
     if (what === "command/map") {
       const some = map.incidents ?? [call(1)];
       const answer = { at: T, areas: [PS], incidents: some, counts: Object.fromEntries(["RED", "ORANGE", "YELLOW", "GREEN", null].map((b) => [b ?? "NONE", some.filter((i) => i.band === b).length])), more: false, around: around(), readings: [], ...map };
@@ -66,7 +68,7 @@ const open = async (hash = "#/command") => {
   await settle(30);
 };
 beforeEach(() => {
-  [calls, map, spots, roles, mark, down, hold, holdChanges] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null, null];
+  [calls, map, spots, roles, mark, down, hold, holdChanges, forbidden] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null, null, false];
   document.body.innerHTML = '<div id="root"></div>';
   box = document.getElementById("root")!;
   root = createRoot(box);
@@ -268,6 +270,46 @@ describe("when things go wrong or come at a bad moment", () => {
     expect(text()).toContain("Place 1");
     expect(button("Refresh").getAttribute("aria-disabled")).toBe("false");
   });
+  it("in a quiet period the map stays where the officer moved it, also when the first incident comes", async () => {
+    map = { incidents: [], around: null };
+    const run = await clock();
+    expect(text()).toContain(en["command.nothing_asked"]);
+    await press("Show on the map: Hotspot 1");
+    await press("Closer");
+    const there = box.querySelector("svg.r-map")!.getAttribute("viewBox");
+    await run(41_000);
+    expect(box.querySelector("svg.r-map")!.getAttribute("viewBox")).toBe(there);
+    [map, mark] = [{ incidents: [call(1, { place: { text: "Far", latitude: 17.98, longitude: 79.6 } })] }, "2"];
+    await run(21_000);
+    expect(text()).toContain("Far");
+    expect(box.querySelector("svg.r-map")!.getAttribute("viewBox")).toBe(there);
+  });
+  it("when the right to see it is taken away everything goes, and nothing asks again by itself", async () => {
+    const run = await clock();
+    forbidden = true;
+    mark = "2";
+    await run(21_000);
+    expect(text()).toContain(en["error.forbidden"]);
+    for (const x of ["Place 1", "Demo Road"]) expect(text()).not.toContain(x);
+    expect(box.querySelector("svg.r-map")).toBeNull();
+    const n = calls.length;
+    await run(61_000);
+    expect(calls.slice(n).map((c) => c.what).filter((w) => w.startsWith("command/"))).toEqual([]);
+    forbidden = false;
+    await press("Refresh");
+    await run(100);
+    expect(text()).toContain("Place 1");
+  });
+  it("a chosen hotspot stays the same one when the order changes", async () => {
+    const run = await clock();
+    await press("Show on the map: Hotspot 1");
+    const here = () => box.querySelector(`[aria-label="${en["command.here"]}"]`)!.textContent;
+    expect(here()).toContain("Hotspot 1: Demo Road");
+    spots = { ...spots, hotspots: [spot({ latitude: 17.5, longitude: 78.5, roads: ["Other Road"] }), ...spots.hotspots] };
+    await press("Refresh");
+    await run(100);
+    expect(here()).toContain("Hotspot 2: Demo Road");
+  });
   it("a failed Refresh keeps the map and says so; without a map it tries again by itself", async () => {
     const run = await clock();
     down.add("command/map");
@@ -356,6 +398,9 @@ describe("what is chosen on the map", () => {
     map = { incidents: [call(1), call(2, { band: null })] };
     await open();
     expect(text()).toContain("Not scored yet: 1.");
+    map = { incidents: [call(1)], withoutKind: 4 };
+    await open();
+    expect(text()).toContain("Kind not known yet, so not among these: 4.");
     // the counts are the server's, not those of the rows shown
     map = { incidents: [call(1)], counts: { RED: 300, ORANGE: 7, YELLOW: 0, GREEN: 90, NONE: 0 }, more: true };
     await open();
@@ -373,11 +418,19 @@ describe("what is chosen on the map", () => {
       [map, mark] = [{ incidents: [call(9), call(1)] }, "2"];
       await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
       const link = Array.from(box.querySelectorAll<HTMLAnchorElement>("a.r-btn")).find((a) => a.href.endsWith(id(1)))!;
-      const tap = () => { const e = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }); link.dispatchEvent(e); return e.defaultPrevented; };
+      const tap = () => { // true: held back. Else the page behind the link is not opened either: this test is about the list
+        let through = false;
+        const end = (e: Event) => { through = !e.defaultPrevented; e.preventDefault(); };
+        document.addEventListener("click", end);
+        link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        document.removeEventListener("click", end);
+        return !through;
+      };
       [map, mark] = [{ incidents: [call(7), call(9), call(1)] }, "3"];
       for (let i = 0; i < 120 && !text().includes("Place 7"); i++) await act(async () => { await vi.advanceTimersByTimeAsync(100); });
       let early = false;
       await act(async () => { early = tap(); });
+      expect(text()).toContain(en["app.tap_ignored"]);
       await act(async () => { await vi.advanceTimersByTimeAsync(700); });
       let later = true;
       await act(async () => { later = tap(); });
