@@ -9,7 +9,7 @@ import { applyRetention } from "./retention";
 import { readRoads } from "./routing/roads";
 import { createRaiseLlm, startReading } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
-import { listen, newListening } from "./speech/listen";
+import { endSilent, listen, newListening } from "./speech/listen";
 import { createTranscriber } from "./speech/transcribe";
 import { startWatches } from "./vehicle/watch";
 
@@ -46,6 +46,7 @@ async function main(): Promise<void> {
       const o = { ...intake, transcribe: createTranscriber({ key: speechKey, model: process.env.GEMINI_SPEECH_MODEL, pool }) };
       stops.push(repeat("spoken calls", async () => ({ status: await listen(pool, o, listening), more: false }), 300, 2000));
     }
+    if (config.intake.demo) stops.push(repeat("spoken calls gone silent", async () => (await endSilent(pool), { status: "ok", more: false }), 5000, 5000));
   } else logWarn("RAISE112_FEED_BASE_URL is not set: no calls will arrive");
   stops.push(repeat("asking the sources", async () => ({ status: "ok", more: (await askPending(pool, config.sources)) > 0 }), 200, 5000));
   stops.push(repeat("investigation packs", async () => ({ status: "ok", more: (await makePacks(pool, config.sources, roads)) > 0 }), 1000, 5000));

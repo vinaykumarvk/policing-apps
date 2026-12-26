@@ -1,8 +1,9 @@
 // Finds where the caller pauses, so that whole phrases are turned into text and "he has not … hurt me" is not cut in two.
 export const PER_MS = 16; // 8000 a second, 16 bit
 const FRAME_MS = 20;
-/** Average loudness of a frame. A quiet telephone line lies well below, a voice well above. */
-const VOICE = 300;
+/** Average loudness of a frame that counts as a voice: well above the line's own noise, so that a whisper on a quiet line counts too. */
+const [LEAST_VOICE, SURE_VOICE] = [120, 300];
+const voiceLevel = (loud: number[]) => Math.min(SURE_VOICE, Math.max(LEAST_VOICE, 4 * ([...loud].sort((a, b) => a - b)[Math.floor(loud.length / 10)] ?? 0)));
 const PAUSE_MS = 700;
 const LONGEST_MS = 12_000;
 const MARGIN_MS = 200;
@@ -20,12 +21,13 @@ export function nextPhrase(sound: Buffer, over: boolean): { fromMs: number; toMs
     for (let i = at; i < at + size; i += 2) sum += Math.abs(sound.readInt16LE(i));
     loud.push(sum / (size / 2));
   }
+  const level = voiceLevel(loud);
   const phrase = (from: number, to: number) => ({ fromMs: Math.max(0, ms(from) - MARGIN_MS), toMs: Math.min(ms(loud.length), ms(to) + MARGIN_MS) });
   let from = -1;
   let last = -1;
   let voiced = 0;
   for (let i = 0; i < loud.length; i++) {
-    if (loud[i] > VOICE) {
+    if (loud[i] > level) {
       if (from < 0) from = i;
       last = i;
       voiced++;

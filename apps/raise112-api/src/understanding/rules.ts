@@ -61,16 +61,14 @@ export function understand(text: string): Understanding {
   // the owner's lock is taken out of the sentence, and what remains is looked at
   const held = said.find((s) => stated(L.OWNERS_LOCK.test(norm(s)) && !L.SOMEONE_THERE.test(norm(s)) ? norm(s).replace(L.LOCK, " ") : s, L.YES_WORDS.person_held!));
 
-  const burnsOrSinks = has(whole, L.BURNS_OR_SINKS);
   for (const [name, list] of Object.entries(L.YES_WORDS) as [FactName, string][]) {
-    // whoever "is still inside" a burning house is no offender near by
-    const s = name === "person_held" ? held : name === "offender_nearby" && burnsOrSinks ? said.find((x) => stated(x, list) && !stated(x, L.PEOPLE_INSIDE)) : first(list);
+    const s = name === "person_held" ? held : first(list);
     if (s) add(name, "yes", s);
   }
   const trapped = first(L.TRAPPED);
   if (trapped && has(whole, L.FIRE_OR_WATER)) add("serious_injury", "yes", trapped);
   const inside = first(L.PEOPLE_INSIDE);
-  if (inside && burnsOrSinks) add("serious_injury", "yes", inside);
+  if (inside && has(whole.replace(L.FIRE_SERVICE, " "), L.BURNS_OR_SINKS)) add("serious_injury", "yes", inside);
   if (facts.has("child_in_danger")) add("attack_in_progress", "yes", facts.get("child_in_danger")!.quote);
   const fled = first(L.FLED);
   if (fled && has(whole, L.JUST_NOW)) add("offender_fled_recently", "yes", fled);

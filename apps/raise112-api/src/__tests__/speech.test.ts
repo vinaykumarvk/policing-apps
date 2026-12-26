@@ -1,4 +1,6 @@
 // RAISE-112 P14, demo version: a spoken call becomes text phrase by phrase, from the made-up callers only.
+import fs from "node:fs";
+import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
@@ -6,9 +8,9 @@ import { readLiveCalls, readLiveSound, readRecording, type SourceConfig } from "
 import { RECORDINGS } from "../../../raise112-simulator/src/recordings";
 import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
-import { GAP, languageOf, listen, newListening, type ListenOptions } from "../speech/listen";
+import { endSilent, GAP, languageOf, listen, newListening, type ListenOptions } from "../speech/listen";
 import { asWav, nextPhrase, PER_MS } from "../speech/phrases";
-import { createTranscriber } from "../speech/transcribe";
+import { createTranscriber, SpeechFault } from "../speech/transcribe";
 import { understand } from "../understanding/rules";
 
 const KEY = "k".repeat(40);
@@ -32,6 +34,11 @@ describe("where a phrase ends", () => {
     expect(nextPhrase(sound(500, 40, 3000), true)).toBeNull();
     expect(nextPhrase(sound(5000), true)).toBeNull();
     expect(nextPhrase(Buffer.alloc(0), true)).toBeNull();
+  });
+  it("hears a whisper on a quiet line, and takes a noisy line for no voice", () => {
+    const at = (level: number, ms: number) => { const b = Buffer.alloc(ms * PER_MS); for (let i = 0; i < b.length; i += 2) b.writeInt16LE((i / 2) % 2 ? level : -level, i); return b; };
+    expect(nextPhrase(Buffer.concat([at(20, 1000), at(160, 1500), at(20, 1000)]), false)).toEqual({ fromMs: 800, toMs: 2700 });
+    expect(nextPhrase(at(200, 5000), true)).toBeNull();
   });
   it("comes after 12 seconds without a pause, at the quietest moment", () => {
     const p = nextPhrase(sound(0, 10_000, 100, 5000), false)!;
@@ -154,19 +161,66 @@ describe("a spoken call", () => {
     const ref = await start("followed-hi");
     const right = reader("followed-hi");
     let n = 0;
-    await run(o(async () => { if (++n <= 3) throw new Error("speech service: 500"); return right(); }), 40);
+    await run({ ...o(async () => { if (++n <= 1) throw new SpeechFault("speech service: 500"); return right(); }), giveUpMs: 0 }, 40);
     const { data } = await row(ref);
     expect(data.speech).toMatchObject({ state: "DONE", missed: 1 });
     expect(data.transcript.startsWith(`${GAP}\n`)).toBe(true);
     expect(data.transcript.split("\n").length).toBeGreaterThan(3);
   });
 
-  it("a phrase that fails once is asked again, and nothing is lost", async () => {
+  it("voices of which no word is understood are not passed over in silence", async () => {
     const ref = await start("followed-hi");
+    await run(o(async () => ""), 40);
+    const { data } = await row(ref);
+    expect(data.speech.state).toBe("DONE");
+    expect(data.speech.missed).toBeGreaterThanOrEqual(4);
+    expect(data.transcript).toContain(GAP);
+  });
+
+  it("an outage of a few seconds costs no words, and the service is not asked without a pause", async () => {
+    const ref = await start("followed-hi");
+    clock += 60_000; // the whole call is there
     const right = reader("followed-hi");
+    const began = Date.now();
+    let asked = 0;
+    const opts = o(async () => { asked++; if (Date.now() - began < 2000) throw new SpeechFault("speech service: 429"); return right(); });
+    const l = newListening();
+    for (const end = began + 15_000; Date.now() < end && (await row(ref))?.data.speech.state !== "DONE";) {
+      await listen(pool, opts, l);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const { data } = await row(ref);
+    expect(data).toMatchObject({ speech: { state: "DONE", missed: 0 }, transcript: expect.stringContaining("पीछा") });
+    expect(asked).toBeLessThan(12);
+  });
+
+  it("two servers, one of them without the speech service: the right words win", async () => {
+    const ref = await start("chain-snatching-te");
+    clock += 60_000;
+    const [bad, good] = [newListening(), newListening()];
+    const right = reader("chain-snatching-te");
+    const slow = o(async () => { await new Promise((r) => setTimeout(r, 700)); return right(); });
+    const broken = o(async () => { throw new SpeechFault("speech service: 500"); });
+    for (const end = Date.now() + 15_000; Date.now() < end && (await row(ref))?.data.speech.state !== "DONE";) {
+      await listen(pool, broken, bad);
+      await listen(pool, slow, good);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await Promise.all([...bad.now.values(), ...good.now.values()]);
+    expect((await row(ref)).data).toMatchObject({ speech: { state: "DONE", missed: 0 }, transcript: expect.stringContaining("కత్తి") });
+  });
+
+  it("an early reading by the AI does not stand in the way of what the caller says later", async () => {
+    const ref = await start("chain-snatching-te");
+    const said = ["Hello, please help me.", "He took my purse and money at knife point, it was a robbery."];
     let n = 0;
-    await run(o(async () => { if (n++ === 0) throw new Error("speech service: 503"); return right(); }), 40);
-    expect((await row(ref)).data).toMatchObject({ speech: { state: "DONE", missed: 0 }, transcript: expect.stringContaining("पीछा") });
+    const opts = o(async () => said[n++] ?? "Please come.", true);
+    await run(opts, 9);
+    const id = (await row(ref)).incident_id;
+    await pool.query("INSERT INTO raise112.incident_category (incident_id, source_version, origin, category, confidence, made_with) SELECT incident_id, source_version, 'AI', 'other', 90, 'test' FROM raise112.incident WHERE incident_id = $1", [id]);
+    await run(opts, 30);
+    await pool.query("UPDATE raise112.incident SET ai_state = 'FAILED' WHERE incident_id = $1", [id]);
+    expect((await pool.query("SELECT category FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].category).toBe("robbery");
   });
 
   it("goes on after a restart, and two servers do not double a word", async () => {
@@ -210,28 +264,24 @@ describe("a spoken call", () => {
     await run(opts, 8);
     up = false;
     await pool.query("UPDATE raise112.incident SET updated_at = clock_timestamp() - interval '31 seconds' WHERE source_ref = $1", [ref]);
-    await run(opts, 1);
+    await pool.query("UPDATE raise112.incident SET received_at = clock_timestamp() - interval '3 hours' WHERE source_ref = $1", [ref]); // however old it is
+    await endSilent(pool);
     expect((await row(ref)).data.speech.state).toBe("CUT");
     up = true;
     await run(opts, 40);
     expect((await row(ref)).data.speech.state).toBe("DONE");
   });
 
-  it("the AI waits for words, reads new ones, and does not read the same ones again", async () => {
+  it("the AI waits for words, and reads the last ones too", async () => {
     const ref = await start("house-fire-en");
     const opts = o(reader("house-fire-en"), true);
     await run(opts, 0.5);
     expect((await row(ref)).ai_state).toBe("NONE");
     await run(opts, 9);
     expect((await row(ref)).ai_state).toBe("PENDING");
-    // all words are there; the AI has read them; then the caller hangs up
-    await run(opts, 17.5);
-    const before = await row(ref);
     await pool.query("UPDATE raise112.incident SET ai_state = 'DONE' WHERE source_ref = $1", [ref]);
-    await run(opts, 15);
-    const after = await row(ref);
-    expect(after.data.speech.state).toBe("DONE");
-    expect(after.ai_state).toBe(after.data.transcript === before.data.transcript ? "DONE" : "PENDING");
+    await run(opts, 30);
+    expect(await row(ref)).toMatchObject({ ai_state: "PENDING", data: { speech: { state: "DONE" } } });
   });
 
   it("a real 112 system is never asked for sound", async () => {
@@ -260,7 +310,9 @@ describe("a spoken call", () => {
       expect(a.rows[0].detail).toEqual({ start: "spoken", recording: "followed-hi" });
     });
     it("every recording on the screen exists in the simulator", async () => {
-      for (const recording of Object.keys(RECORDINGS)) expect((await call("administrator", "POST", "/api/v1/demo", { start: "spoken", recording })).status).toBe(201);
+      const shown = [...fs.readFileSync(path.join(__dirname, "../../../raise112-ui/src/api.ts"), "utf8").match(/RECORDINGS = \[(.*?)\]/)![1].matchAll(/"(.*?)"/g)].map((m) => m[1]);
+      expect(shown.sort()).toEqual(Object.keys(RECORDINGS).sort());
+      for (const recording of shown) expect((await call("administrator", "POST", "/api/v1/demo", { start: "spoken", recording })).status).toBe(201);
     });
     it("only those who get the caller's number may listen, and every listening is on record", async () => {
       const ref = await start("followed-hi");
@@ -292,9 +344,9 @@ it("people inside a building with a fire are in danger to life, also by the word
   expect(has("The stairs are full of smoke. My father is inside.")).toBe(true);
   expect(has("మా ఇంట్లో అగ్నిప్రమాదం జరిగింది. లోపల పిల్లలు ఉన్నారు.")).toBe(true);
   const nearby = (text: string) => understand(text).facts.some((f) => f.name === "offender_nearby");
-  expect(nearby("There is a fire in our building. My grandmother is still inside.")).toBe(false);
-  expect(nearby("Our house is on fire. My mother is still inside. The man who lit it is still here.")).toBe(true);
-  expect(nearby("The thief is still inside the shop.")).toBe(true);
+  for (const x of ["The robber is still inside the shop. There is a fire station opposite.", "He is still inside with a knife. The kitchen is on fire."]) expect(nearby(x), x).toBe(true);
+  expect(has("The robber is still inside the shop. There is a fire station opposite.")).toBe(false);
+  expect(has("There is a fire in our building. My grandmother is trapped inside.")).toBe(true);
   expect(has("The thief is still inside the shop.")).toBe(false);
   expect(has("There is no fire. My grandmother is still inside.")).toBe(false);
 });

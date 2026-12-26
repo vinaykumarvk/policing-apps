@@ -17,10 +17,16 @@ export function Speech({ incident }: { incident: IncidentView }) {
   // another call, or away from this one: the voice must not go on
   useEffect(() => stop, [incident.incidentId]);
   if (!speech) return null;
-  const listen = async () => {
+  const listen = async (): Promise<void> => {
     setError(null);
     setState("loading");
-    const here = new AudioContext(); // made in the tap itself, or a phone keeps it silent
+    let here: AudioContext;
+    try {
+      here = new AudioContext(); // made in the tap itself, or a phone keeps it silent
+    } catch {
+      setState("off");
+      return setError("speech.unavailable");
+    }
     player.current = here;
     try {
       const { wav, atMs } = await fetchSound(incident.incidentId);

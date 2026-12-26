@@ -139,6 +139,7 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
     async (req, reply) => {
       const call = { ref: `DEMO-${randomUUID().slice(0, 8)}`, recording: req.body.recording, startedMs: now().getTime() };
       spoken.push(call);
+      if (spoken.length > 200) spoken.shift(); // this runs for weeks
       return reply.code(201).send({ ref: call.ref });
     },
   );

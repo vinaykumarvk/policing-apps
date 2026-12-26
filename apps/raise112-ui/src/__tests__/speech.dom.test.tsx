@@ -96,6 +96,12 @@ it("says when the sound does not come", async () => {
   await tap();
   expect([box.querySelector("[role=alert]")!.textContent, button().textContent]).toEqual([en["speech.unavailable"], en["speech.listen"]]);
 });
+it("a phone that gives no sound at all leaves the button usable", async () => {
+  (globalThis as { AudioContext?: unknown }).AudioContext = class { constructor() { throw new Error("no sound"); } };
+  await show(view({ state: "DONE", missed: 0 }));
+  await tap();
+  expect([box.querySelector("[role=alert]")!.textContent, button().textContent]).toEqual([en["speech.unavailable"], en["speech.listen"]]);
+});
 it("offers no listening to a role that may not, and nothing at all for a written call", async () => {
   await show(view({ state: "DONE", missed: 0 }, { can: { correct: false, note: false, sound: false } }));
   expect(box.querySelector("button")).toBeNull();

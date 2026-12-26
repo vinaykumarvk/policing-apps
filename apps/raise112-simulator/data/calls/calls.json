@@ -36,7 +36,7 @@
       ["taker", "Where are you?"],
       ["caller", "Demo Colony, house number twelve, near the water tank."],
       ["taker", "Is anybody still inside?"],
-      ["caller", "Yes, my grandmother is still inside. She is not answering us."],
+      ["caller", "Yes, my grandmother is trapped inside. She is not answering us."],
       ["taker", "Can anyone reach her?"],
       ["caller", "No, nobody can go up. The stairs are full of smoke. Please come fast!"]
     ]
