@@ -139,7 +139,7 @@ describe("reading the 112 feed", () => {
   it("a database connection lost in the middle of a read does not end the server, and reading goes on (review 2)", async () => {
     await simPost("/feeds/112", { ref: "L", version: 1, text: "Demo call" });
     const cut: SourceConfig = { ...feed, fetchImpl: async (u, i) => {
-      await pool.query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = 112001 AND granted");
+      await pool.query("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = 112001 AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
       await new Promise((r) => setTimeout(r, 50));
       return fetch(u, i);
     } };

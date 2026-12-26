@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)("@playwright/test");
 const { ok, end } = judge();
 const TAP = 500; // a tap within 0.4 s of a change on the page is ignored on purpose
 
-await withStack({ ui: true }, async ({ token, webUrl, api, sim, logs }) => {
+await withStack({ ui: true }, async ({ token, webUrl, api, logs }) => {
   const browser = await chromium.launch();
   try {
     const errors = [];
@@ -38,8 +38,11 @@ await withStack({ ui: true }, async ({ token, webUrl, api, sim, logs }) => {
     await responder.goto(webUrl);
     await responder.getByRole("heading", { level: 1 }).waitFor();
     ok("the first responder sees nothing before being sent", (await responder.locator(".r-row").count()) === 0);
-    const start = Date.now();
-    await sim("POST", "/scenarios/chain-snatching");
+    const admin = await made("administrator", 390);
+    await admin.goto(webUrl);
+    await admin.getByRole("button", { name: "Start the demo call" }).waitFor();
+    const start = Date.now() + TAP;
+    await press(admin, admin.getByRole("button", { name: "Start the demo call" }));
     await taker.locator(".r-row").first().waitFor();
     ok("the call is on the call taker's open list within 5 s", Date.now() - start < 5000, `${Date.now() - start} ms`);
     await press(taker, taker.locator(".r-row").first());
@@ -88,7 +91,7 @@ await withStack({ ui: true }, async ({ token, webUrl, api, sim, logs }) => {
     await vehicles.getByText("Watched vehicles").waitFor();
     await nap(1000);
     const seen = Date.now();
-    await sim("POST", "/scenarios/sighting", { registration: "TS09XX4587", latitude: 17.4531, longitude: 78.4603 });
+    await press(admin, admin.getByRole("button", { name: "Let a camera see the vehicle" }));
     await dispatcher.locator(".r-seen", { hasText: "TS09XX4587" }).waitFor();
     ok("a camera's sighting is on the dispatcher's screen within 5 s", Date.now() - seen < 5000, `${Date.now() - seen} ms`);
     ok("the dispatcher sees no suspects", !/Demo Person|Suspect leads/.test(await main(dispatcher)) && (await api("dispatcher", `/incidents/${id}/leads`, { purpose: "Release check" })).status === 403);

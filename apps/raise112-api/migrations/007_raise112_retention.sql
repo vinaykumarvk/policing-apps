@@ -53,11 +53,12 @@ BEGIN
     RETURNING a.incident_id)
   SELECT count(*), COALESCE(array_agg(DISTINCT g.incident_id), '{}') INTO advices, of_advice FROM gone g;
 
-  WITH gone AS (
-    DELETE FROM raise112.vehicle_sighting s USING raise112.vehicle_watch w WHERE w.watch_id = s.watch_id AND (s.watch_id, s.seen_at) IN (
+  WITH pick AS MATERIALIZED (
       SELECT x.watch_id, x.seen_at FROM raise112.vehicle_sighting x JOIN raise112.vehicle_watch y ON y.watch_id = x.watch_id JOIN raise112.incident_feedback f ON f.incident_id = y.incident_id
        WHERE x.used_at IS NULL AND y.ends_at < clock_timestamp() - keep_sighting * interval '1 day'
-       LIMIT batch FOR UPDATE OF x SKIP LOCKED)
+       LIMIT batch FOR UPDATE OF x SKIP LOCKED),
+  gone AS (
+    DELETE FROM raise112.vehicle_sighting s USING raise112.vehicle_watch w, pick p WHERE w.watch_id = s.watch_id AND s.watch_id = p.watch_id AND s.seen_at = p.seen_at
     RETURNING w.incident_id, w.registration, s.seen_at)
   SELECT count(*), COALESCE(array_agg(DISTINCT g.incident_id), '{}'), COALESCE(array_agg(g.incident_id), '{}'), COALESCE(array_agg(g.registration), '{}'), COALESCE(array_agg(g.seen_at), '{}') INTO sightings, of_sighting, gone_from, gone_plate, gone_at FROM gone g;
 

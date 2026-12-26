@@ -325,6 +325,9 @@ export interface RuleVersion {
 export const fetchRules = async () => (await request<{ versions: RuleVersion[] }>("/v1/score-rules")).versions;
 export const saveRules = (body: { basedOn: number; weights: Record<string, number>; bands: Record<string, number>; reason: string }) => request("/v1/score-rules", body);
 
+export const fetchDemo = async () => (await request<{ available: boolean }>("/v1/demo")).available;
+export const startDemo = (start: "call" | "sighting") => request("/v1/demo", { start });
+
 export interface RetentionVersion { version: number; adviceDays: number; sightingDays: number; reason: string; by: string; at: string }
 export const fetchRetention = async () => (await request<{ versions: RetentionVersion[] }>("/v1/retention")).versions;
 export const saveRetention = (body: { basedOn: number; adviceDays: number; sightingDays: number; reason: string }) => request("/v1/retention", body);
@@ -426,6 +429,7 @@ export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";
   if (e instanceof ApiError && e.code === "NO_SIGHTING") return "error.no_sighting";
+  if (e instanceof ApiError && e.code === "DEMO_NOT_STARTED") return "demo.failed";
   if (e instanceof ApiError && e.code === "STALE") return "error.stale";
   if (e instanceof ApiError && e.code === "SCORE_CHANGED") return "error.score_changed";
   if (e instanceof ApiError && e.code === "LIFE_DANGER") return "score.locked";

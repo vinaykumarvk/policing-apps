@@ -116,9 +116,9 @@ export async function makeContent(pool: Pool, cfgs: SourceConfigs, roads: RoadMa
 export async function makePacks(pool: Pool, cfgs: SourceConfigs, roads: RoadMap | null, batch = 12): Promise<number> {
   const due = await pool.query(
     `UPDATE raise112.investigation_pack SET make_at = clock_timestamp() + $2 * interval '1 second' * LEAST(attempts + 1, 15), attempts = attempts + 1
-      WHERE pack_id IN (SELECT p.pack_id FROM raise112.investigation_pack p JOIN raise112.incident i USING (incident_id)
+      WHERE pack_id = ANY(ARRAY(SELECT p.pack_id FROM raise112.investigation_pack p JOIN raise112.incident i USING (incident_id)
                          WHERE p.make_at <= clock_timestamp() AND (p.asked_by IS NOT NULL OR i.ai_state NOT IN ('PENDING', 'RUNNING') OR p.asked_at < clock_timestamp() - $3 * interval '1 second')
-                         ORDER BY p.attempts > 2, p.asked_by IS NULL, i.received_at DESC LIMIT $1 FOR UPDATE OF p SKIP LOCKED)
+                         ORDER BY p.attempts > 2, p.asked_by IS NULL, i.received_at DESC LIMIT $1 FOR UPDATE OF p SKIP LOCKED))
       RETURNING pack_id, incident_id, asked_by`,
     [batch, LEASE_S, AI_WAIT_S],
   );

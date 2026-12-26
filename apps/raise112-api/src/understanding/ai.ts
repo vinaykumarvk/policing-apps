@@ -115,9 +115,9 @@ export async function startReading(pool: Pool, llm: LlmProvider, running: Set<Pr
   await pool.query("UPDATE raise112.incident SET ai_state = 'FAILED' WHERE ai_state = 'RUNNING' AND ai_attempts >= $1 AND ai_started_at < clock_timestamp() - interval '1 minute'", [MAX_ATTEMPTS]);
   const r = await pool.query(
     `UPDATE raise112.incident SET ai_state = 'RUNNING', ai_started_at = clock_timestamp(), ai_attempts = ai_attempts + 1
-      WHERE incident_id IN (SELECT incident_id FROM raise112.incident
+      WHERE incident_id = ANY(ARRAY(SELECT incident_id FROM raise112.incident
                              WHERE ai_state = 'PENDING' OR (ai_state = 'RUNNING' AND ai_started_at < clock_timestamp() - interval '1 minute')
-                             ORDER BY received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED)
+                             ORDER BY received_at DESC LIMIT $1 FOR UPDATE SKIP LOCKED))
       RETURNING incident_id, source_version, data->>'transcript' AS text`,
     [room],
   );

@@ -110,7 +110,7 @@ export async function startWatches(pool: Pool, cfgs: SourceConfigs, running: Set
   // Several servers may run it: `ask_at` is a lease, longer than any one asking takes, and is set to the next time at its end
   const due = (await pool.query(
     `UPDATE raise112.vehicle_watch w SET ask_at = clock_timestamp() + $2 * interval '1 millisecond' FROM raise112.incident i
-      WHERE i.incident_id = w.incident_id AND w.watch_id IN (SELECT watch_id FROM raise112.vehicle_watch WHERE ask_at <= clock_timestamp() AND ends_at > clock_timestamp() ORDER BY ask_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+      WHERE i.incident_id = w.incident_id AND w.watch_id = ANY(ARRAY(SELECT watch_id FROM raise112.vehicle_watch WHERE ask_at <= clock_timestamp() AND ends_at > clock_timestamp() ORDER BY ask_at LIMIT $1 FOR UPDATE SKIP LOCKED))
       RETURNING w.watch_id, w.incident_id, w.registration, w.failing, w.answered_at, i.received_at`,
     [room, LEASE_MS],
   )).rows as Due[];

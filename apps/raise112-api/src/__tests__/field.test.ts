@@ -619,8 +619,13 @@ describe("watched vehicles (AC-VEH-1)", () => {
   it("is asked again a second later, not at once", async () => {
     const id = await incident();
     await post(id, "watches", WATCH);
-    expect([await askWatches(pool, cfgs), await askWatches(pool, cfgs)]).toEqual([1, 0]);
-    await new Promise((r) => setTimeout(r, 1050));
+    expect(await askWatches(pool, cfgs)).toBe(1);
+    const wait = async () => Number((await pool.query("SELECT extract(epoch FROM ask_at - clock_timestamp()) AS s FROM raise112.vehicle_watch")).rows[0].s); // by the database's own clock
+    const s = await wait();
+    expect(s).toBeGreaterThan(0);
+    expect(s).toBeLessThanOrEqual(1);
+    expect(await askWatches(pool, cfgs)).toBe(0);
+    while ((await wait()) > 0) await new Promise((r) => setTimeout(r, 50));
     expect(await askWatches(pool, cfgs)).toBe(1);
   });
   it("a watch ended while its answer is under way gets no sighting; one with sightings stays readable, and the look is on record", async () => {
