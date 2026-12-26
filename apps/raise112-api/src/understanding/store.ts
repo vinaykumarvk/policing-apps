@@ -1,5 +1,4 @@
 // What is known about a call and who said so. Suggestions never overwrite each other or an officer's decision.
-import { CATEGORY_ORDER } from "./order";
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "../audit";
 import { inTransaction } from "../db";
@@ -58,6 +57,10 @@ export interface Known {
   category: CategoryView | null;
   facts: FactView[];
 }
+
+/** Call taker first, then the newest call version, then AI over word rules over 112's own category. */
+const CATEGORY_ORDER = `(origin = 'CALL_TAKER') DESC, CASE WHEN origin = 'CALL_TAKER' THEN category_id END DESC, source_version DESC,
+  array_position(ARRAY['AI', 'RULES', 'SYSTEM_112'], origin), category_id DESC`;
 
 export async function readKnown(db: Db, ids: string[]): Promise<Map<string, Known>> {
   const out = new Map<string, Known>(ids.map((id) => [id, { category: null, facts: [] }]));

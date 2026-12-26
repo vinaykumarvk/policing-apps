@@ -104,6 +104,34 @@ it("sightings go 90 days after the watch ended, also from the timeline and the p
   expect(content.missing.length).toBeGreaterThan(0); // the rest of the pack is untouched
 });
 
+it("a decision saved while the deletion waits keeps its suggestion", async () => {
+  const id = await incident();
+  const a = await advice(id, 40);
+  await close(id);
+  const [c, d] = [await owner.connect(), await owner.connect()];
+  try {
+    // a decision is on its way when the deletion comes by
+    await c.query("BEGIN; SET LOCAL lock_timeout = 0");
+    await d.query("BEGIN");
+    await d.query("LOCK TABLE raise112.patrol_decision IN SHARE ROW EXCLUSIVE MODE");
+    await d.query("INSERT INTO raise112.patrol_decision (advice_id, slot, action, user_id) VALUES ($1, 'MAIN', 'REJECT', 'd')", [a]);
+    const gone = c.query("SELECT advices FROM raise112.apply_retention(10)"); // the suggestion is held by the decision being saved
+    await new Promise((r) => setTimeout(r, 200));
+    await d.query("COMMIT");
+    expect((await gone).rows[0].advices).toBe(0);
+    await c.query("COMMIT");
+  } finally { c.release(); d.release(); }
+  expect(await advices()).toEqual([a]);
+});
+
+it("a pack that cannot be read holds up nothing", async () => {
+  const id = await incident();
+  await watch(id, 100, [101]);
+  await owner.query("INSERT INTO raise112.investigation_pack (incident_id, asked_by, make_at, made_at, content) VALUES ($1, 'u', NULL, clock_timestamp(), $2)", [id, JSON.stringify({ watches: null, timeline: "x" })]);
+  await close(id);
+  expect(await all()).toBe(1);
+});
+
 it("a mark can be taken back, also after closing; both are on record and only those who may watch can do it", async () => {
   const id = await incident();
   const { w, times } = await watch(id, 100, [101]);
@@ -112,12 +140,13 @@ it("a mark can be taken back, also after closing; both are on record and only th
   await owner.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'u-investigating_officer', 'investigating_officer', 's')", [id]);
   expect([(await mark(true)).status, (await mark(true)).status]).toEqual([200, 200]);
   expect(await all()).toBe(0);
-  expect([(await mark(false, "command_centre")).status, (await mark(false, "supervisor", "2026-01-01T00:00:00.000Z")).status, (await mark(false, "supervisor", "x")).status]).toEqual([403, 409, 400]);
+  expect([(await mark(false, "command_centre")).status, (await mark(false, "supervisor", "2026-01-01T00:00:00.000Z")).status, (await mark(false, "supervisor", "x")).status, (await mark(true, "supervisor", "2026-02-30T00:00:00.000Z")).status, (await mark(true, "supervisor", "0000-01-01T00:00:00.000Z")).status]).toEqual([403, 409, 400, 409, 409]);
   const page = await call("POST", `incidents/${id}/view`, "supervisor", {});
   expect(page.body.watches[0].sightings).toMatchObject([{ seenAt: times[0], used: true }]);
   expect((await mark(false)).status).toBe(200);
   expect((await owner.query("SELECT action FROM raise112.audit_event WHERE entity_id = $1 AND action LIKE 'SIGHTING%' AND outcome = 'ALLOWED' ORDER BY position", [id])).rows.map((x) => x.action)).toEqual(["SIGHTING_USED", "SIGHTING_UNUSED"]);
   expect(await all()).toBe(1);
+  expect((await owner.query("SELECT 1 FROM raise112.incident_update WHERE incident_id = $1 AND kind = 'VEHICLE'", [id])).rowCount).toBe(0); // nor do the marks tell of it
   expect((await mark(true)).body.error.code).toBe("NO_SIGHTING");
 });
 
@@ -143,6 +172,7 @@ it("the service's own login cannot delete these records in any other way", async
   const id = await incident();
   await watch(id, 1, [2]);
   for (const table of ["patrol_advice", "patrol_decision", "vehicle_sighting", "vehicle_watch", "incident_update", "investigation_pack", "retention_version"]) await expect(pool.query(`DELETE FROM raise112.${table}`)).rejects.toThrow(/permission denied/);
+  await expect(pool.query("INSERT INTO raise112.retention_version (version, advice_days, sighting_days, reason, created_by, created_at) VALUES (9, 7, 7, 'x', 'x', '2020-01-01')")).rejects.toThrow(/permission denied/);
   await expect(pool.query("UPDATE raise112.retention_version SET advice_days = 7")).rejects.toThrow(/permission denied/);
 });
 

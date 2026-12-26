@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
-import { useSteadyTaps } from "./still";
+import { useSteadyRows, useSteadyTaps } from "./still";
 import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
 import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
@@ -120,7 +120,6 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
   );
 }
 
-const STILL_MS = 600;
 /** from here on the server names no units: the place is too rough (TOO_ROUGH_M there) */
 const ROUGH_M = 3000;
 function IncidentList({ online, list, show, onShow }: { online: boolean; list: Incidents; show: Show; onShow: (s: Show) => void }) {
@@ -130,14 +129,8 @@ function IncidentList({ online, list, show, onShow }: { online: boolean; list: I
   const over = watchesOver(rows);
   const shown = over ? rows?.filter(fits(show)) : rows;
   // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
-  const moved = useRef(0);
   const box = useRef<HTMLUListElement>(null);
-  const places = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const now = new Map(Array.from(box.current?.children ?? [] as Element[]).map((li) => [(li as HTMLElement).dataset.id!, (li as HTMLElement).offsetTop]));
-    if ([...now].some(([id, top]) => places.current.has(id) && places.current.get(id) !== top)) moved.current = Date.now();
-    places.current = now;
-  });
+  const missed = useSteadyRows(box);
   return (
     <>
       <div className="r-bar">
@@ -154,7 +147,7 @@ function IncidentList({ online, list, show, onShow }: { online: boolean; list: I
       <ul ref={box} className="r-list">
         {shown?.map((i) => (
           <li key={i.incidentId} data-id={i.incidentId}>
-            <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) e.preventDefault(); }}>
+            <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (missed(e)) e.preventDefault(); }}>
               {fresh.has(i.incidentId) && <span className="r-new">{t("incidents.new")}</span>}
               <strong>{category(i.data.category)}</strong>
               {i.data.score ? <ScoreLine score={i.data.score} /> : i.data.risk && <RiskLine risk={i.data.risk} />}

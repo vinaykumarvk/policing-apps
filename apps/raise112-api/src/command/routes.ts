@@ -46,7 +46,7 @@ export function registerCommandRoutes(app: FastifyInstance, d: { pool: Pool; sou
       return h;
     },
   );
-  // the roads that the screen draws its map from: nothing about any incident, and no map company is asked
+  // the roads that the screen draws its map from: nothing about any incident, and no map company is asked. Only a refusal is on record
   app.get("/api/v1/command/roads", async (request, reply) => {
     if (!(await allowed(request, reply, "COMMAND_ROADS"))) return reply;
     reply.header("cache-control", "private, max-age=86400");

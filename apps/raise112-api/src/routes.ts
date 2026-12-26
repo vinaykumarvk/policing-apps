@@ -47,6 +47,8 @@ const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: 
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
 /** Letters and digits, so that a reason of invisible characters is none. */
+/** 30 February has the form of a time but is none, and the database knows no year 0 */
+const isTime = (s: string) => { const d = new Date(s); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() > 0 && d.toISOString() === s; };
 const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5 && !CONTROL.test(s);
 
 /** The incident as 112 sent it, plus what was understood from it. A removed fact is no longer shown as true. */
@@ -410,7 +412,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       const w = await toChange(request, reply, "SIGHTING_USED", WATCH_ROLES);
       if (!w) return reply;
       const { seenAt, used } = request.body;
-      const r = Number.isNaN(Date.parse(seenAt)) ? "NO_SIGHTING" : await markUsed(d.pool, w.c, w.i.via.find((x) => WATCH_ROLES.includes(x))!, w.i.incidentId, request.params.watchId, seenAt, used);
+      const r = !isTime(seenAt) ? "NO_SIGHTING" : await markUsed(d.pool, w.c, w.i.via.find((x) => WATCH_ROLES.includes(x))!, w.i.incidentId, request.params.watchId, seenAt, used);
       return r === "OK" ? { ok: true } : reply.code(409).send({ error: { code: r, message: "This sighting is no longer kept" } });
     },
   );
@@ -467,7 +469,12 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     },
   );
 
-  app.get("/api/v1/retention", async (request, reply) => ((await adminOnly(request, reply, "RETENTION_VIEW", "retention")) ? { versions: await retentionHistory(d.pool) } : reply));
+  app.get("/api/v1/retention", async (request, reply) => {
+    const c = await adminOnly(request, reply, "RETENTION_VIEW", "retention");
+    if (!c) return reply;
+    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "RETENTION_VIEW", entityType: "retention", outcome: "ALLOWED" });
+    return { versions: await retentionHistory(d.pool) };
+  });
   const days = { type: "integer", minimum: LEAST_DAYS, maximum: MOST_DAYS };
   app.post<{ Body: Periods & { basedOn: number; reason: string } }>(
     "/api/v1/retention",

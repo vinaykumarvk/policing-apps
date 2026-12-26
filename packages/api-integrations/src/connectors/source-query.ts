@@ -13,7 +13,7 @@ export interface SourceQuery {
   location: { latitude: number; longitude: number; radiusM: number } | null;
   at: string;
   category: string | null;
-  /** with location null: `area`, a station or a unit above it, and `since`, a time; records from elsewhere or before may be left out */
+  /** with location null: `area`, a station or a unit above it, `since` and `until`, times of the record; records from elsewhere or other times may be left out */
   params?: Record<string, string | number | boolean>;
 }
 
@@ -79,8 +79,8 @@ export interface SourceRecord<K extends SourceId = SourceId> {
   data: SourceData[K];
 }
 
-/** timeout: no full answer in time. unavailable: no connection, 5xx or 429. refused: 4xx. malformed: not the contract. */
-export type SourceStatus = "ok" | "timeout" | "unavailable" | "refused" | "malformed";
+/** too_big: more than 2 MB; ask for less. timeout: no full answer in time. unavailable: no connection, 5xx or 429. refused: 4xx. malformed: not the contract. */
+export type SourceStatus = "ok" | "timeout" | "unavailable" | "refused" | "malformed" | "too_big";
 
 export interface SourceAnswer<K extends SourceId = SourceId> {
   source: K;
@@ -163,8 +163,9 @@ async function exchange(cfg: SourceConfig, path: string, body?: object): Promise
   } catch {
     return failed(signal?.aborted ? "timeout" : "unavailable");
   }
+  if (raw === null) return failed("too_big");
   try {
-    const json: unknown = JSON.parse(raw ?? "");
+    const json: unknown = JSON.parse(raw);
     return json && typeof json === "object" ? { status: "ok", body: json as Record<string, unknown> } : failed("malformed");
   } catch {
     return failed("malformed");

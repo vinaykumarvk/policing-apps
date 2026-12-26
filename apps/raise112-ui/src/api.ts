@@ -442,8 +442,12 @@ export interface CommandMap {
   at: string;
   areas: string[];
   incidents: { incidentId: string; areaPath: string; receivedAt: string; category?: string; place?: IncidentData["place"]; band: Band | null; state: "NO_UNIT" | "UNIT" | "CLOSED"; unit: string | null; isDemo: boolean }[];
+  /** of the area, kind and period, whichever colours are chosen; NONE: not scored yet */
+  counts: Record<Band | "NONE", number>;
   more: boolean;
-  around: null | "FAR" | {
+  /** left: incidents too far from the others, around which nobody asked */
+  around: null | {
+    left: number;
     units: { status: string; rejected: number; outOfDate: number; list: ({ id: string; callSign: string; type: string; free: boolean; recordTime: string } & At)[] };
     cameras: { status: string; rejected: number; total: number; working: number; list: ({ id: string; name: string; working: boolean; anpr: boolean } & At)[] };
   };

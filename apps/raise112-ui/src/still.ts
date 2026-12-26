@@ -1,6 +1,6 @@
 // A tap is aimed at what the officer saw a moment ago. When a button has just slid under the finger, the tap was meant for
 // something else: it is not carried out, and the page says so.
-import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from "react";
 
 const JUST_MS = 400; // about what it takes to see a change and hold the finger back
 const FAR_PX = 8;
@@ -45,4 +45,17 @@ export function useSteadyTaps(box: RefObject<HTMLElement | null>, there: boolean
     e.stopPropagation();
     onIgnored();
   };
+}
+
+const ROWS_STILL_MS = 600;
+/** For a list whose rows carry `data-id`: true when a tap comes just after the rows moved, so that it was meant for another one. */
+export function useSteadyRows(box: RefObject<HTMLElement | null>): (e: MouseEvent) => boolean {
+  const moved = useRef(0);
+  const places = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const now = new Map(Array.from(box.current?.children ?? ([] as Element[])).map((li) => [(li as HTMLElement).dataset.id!, (li as HTMLElement).offsetTop]));
+    if ([...now].some(([id, top]) => places.current.has(id) && places.current.get(id) !== top)) moved.current = Date.now();
+    places.current = now;
+  });
+  return (e) => e.detail > 0 && Date.now() - moved.current < ROWS_STILL_MS;
 }

@@ -15,7 +15,8 @@ const ZONE = "ts.com_demo.zon_1";
 const PS = `${ZONE}.sdv_11.ps_01`;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const call = (n: number, x: Partial<CommandMap["incidents"][number]> = {}): CommandMap["incidents"][number] => ({ incidentId: id(n), areaPath: PS, receivedAt: T, category: "robbery", place: { text: `Place ${n}`, latitude: 17.44, longitude: 78.45, accuracyM: 40 }, band: "RED", state: "NO_UNIT", unit: null, isDemo: true, ...x });
-const around = (): Exclude<CommandMap["around"], null | "FAR"> => ({
+const around = (): NonNullable<CommandMap["around"]> => ({
+  left: 0,
   units: { status: "ok", rejected: 0, outOfDate: 0, list: [{ id: "U1", callSign: "Demo 1", type: "car", free: true, recordTime: T, latitude: 17.441, longitude: 78.451 }] },
   cameras: { status: "ok", rejected: 0, total: 2, working: 1, list: [{ id: "K1", name: "a", working: true, anpr: false, latitude: 17.442, longitude: 78.45 }, { id: "K2", name: "b", working: false, anpr: false, latitude: 17.443, longitude: 78.45 }] },
 });
@@ -35,11 +36,13 @@ let roles: string[];
 let mark: string;
 let down: Set<string>;
 let hold: Promise<void> | null;
+let holdChanges: Promise<void> | null;
 const settle = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const text = () => box.querySelector("main")!.textContent!;
 const button = (name: string) => Array.from(box.querySelectorAll("button")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const press = async (name: string) => { await act(async () => button(name).click()); await settle(10); };
-const choose = async (sel: string, value: string) => { await act(async () => { const e = box.querySelector<HTMLSelectElement>(sel)!; e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(10); };
+/** the page waits 300 ms for more taps before it asks */
+const choose = async (sel: string, value: string, wait = 330) => { await act(async () => { const e = box.querySelector<HTMLSelectElement>(sel)!; e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(wait); };
 const asked = (what: string) => calls.filter((c) => c.what === what).map((c) => c.body);
 const marks = (kind: string) => box.querySelectorAll(`[data-mark="${kind}"]`).length;
 const open = async (hash = "#/command") => {
@@ -50,8 +53,10 @@ const open = async (hash = "#/command") => {
     calls.push({ what, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     if (what === "live") return new Response("{}", { status: 503 });
     if (down.has(what)) return Response.json({ error: { code: "INTERNAL_ERROR" } }, { status: 500 });
+    if (what === "changes" && holdChanges) await holdChanges;
     if (what === "command/map") {
-      const answer = { at: T, areas: [PS], incidents: [call(1)], more: false, around: around(), readings: [], ...map };
+      const some = map.incidents ?? [call(1)];
+      const answer = { at: T, areas: [PS], incidents: some, counts: Object.fromEntries(["RED", "ORANGE", "YELLOW", "GREEN", null].map((b) => [b ?? "NONE", some.filter((i) => i.band === b).length])), more: false, around: around(), readings: [], ...map };
       if (hold) await hold;
       return Response.json(answer);
     }
@@ -61,7 +66,7 @@ const open = async (hash = "#/command") => {
   await settle(30);
 };
 beforeEach(() => {
-  [calls, map, spots, roles, mark, down, hold] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null];
+  [calls, map, spots, roles, mark, down, hold, holdChanges] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null, null];
   document.body.innerHTML = '<div id="root"></div>';
   box = document.getElementById("root")!;
   root = createRoot(box);
@@ -89,14 +94,18 @@ describe("filters (AC-CMD-1)", () => {
     await choose("#c-kind", "stalking");
     await choose("#c-area", PS);
     await press("Green 0");
+    await settle(330);
     expect(asked("command/map").at(-1)).toEqual({ hours: 72, category: "stalking", area: PS, bands: ["YELLOW", "ORANGE", "RED"].sort((a, b) => ["RED", "ORANGE", "YELLOW"].indexOf(a) - ["RED", "ORANGE", "YELLOW"].indexOf(b)) });
     expect(asked("command/hotspots")).toEqual([{}, { area: PS }]); // the area alone changes them
-    await press("Green");
+    await press("Green 0");
+    await settle(330);
     expect(asked("command/map").at(-1)).not.toHaveProperty("bands");
   });
   it("the last colour cannot be taken away", async () => {
     await open();
-    for (const b of ["Green 0", "Yellow 0", "Orange 0"]) await press(b);
+    for (const b of ["Green", "Yellow", "Orange"]) { await act(async () => Array.from(box.querySelectorAll("button")).find((x) => x.textContent!.startsWith(b))!.click()); }
+    await settle(330);
+    expect(asked("command/map").map((x) => x!.bands)).toEqual([undefined, ["RED"]]); // three quick taps are one question
     expect(button("Red 1").disabled).toBe(true);
   });
   it("lists the units above each station, inside the posting only, with names or else codes", async () => {
@@ -116,6 +125,8 @@ describe("filters (AC-CMD-1)", () => {
     hold = new Promise((r) => { go = () => r(); });
     map = { incidents: [call(7)] };
     await choose("#c-hours", "6");
+    expect(text()).not.toContain("Place 1"); // nothing of another period stands under this one
+    expect(text()).toContain(en["app.loading"]);
     hold = null;
     map = { incidents: [call(8)] };
     await choose("#c-hours", "72");
@@ -155,9 +166,9 @@ describe("the map", () => {
     const tap = async (x: number, y: number) => { await act(async () => { for (const k of ["pointerdown", "pointerup"]) svg.dispatchEvent(new PointerEvent(k, { bubbles: true, isPrimary: true, button: 0, clientX: x, clientY: y } as PointerEventInit)); }); await settle(); };
     // the middle lies between 1+2 (south) and 3 (north): 556 m each way; 1725 m are 100 px, so 32 px
     await tap(212, 145); // 18 px beside it
-    const here = () => Array.from(box.querySelectorAll(`[aria-label="${en["command.here"]}"] > li`)).map((x) => /Place \d/.exec(x.textContent!)![0]);
+    const here = () => Array.from(box.querySelectorAll(`[aria-label="${en["command.here"]}"] > li`)).flatMap((x) => /Place \d/.exec(x.textContent!)?.[0] ?? []);
     expect(here()).toEqual(["Place 1", "Place 2"]);
-    expect(box.querySelectorAll(".r-map__chosen")).toHaveLength(2);
+    expect(box.querySelectorAll('[data-mark="incident"] .r-map__chosen')).toHaveLength(2);
     const before = svg.getAttribute("viewBox");
     await tap(10, 10);
     expect(here()).toEqual([]);
@@ -168,7 +179,7 @@ describe("the map", () => {
     const v = viewOf([{ latitude: 17.4, longitude: 78.4 }, { latitude: 17.5, longitude: 78.4 }])!;
     expect([v.latitude, Math.round(v.r)]).toEqual([17.45, Math.round(0.05 * 111_195 * 1.15)]);
     expect(viewOf([{ latitude: 17.4, longitude: 78.4 }])!.r).toBeCloseTo(1725);
-    expect([zoomed(v, 0.0001).r, zoomed(v, 1e6).r]).toEqual([300, 60_000]);
+    expect([zoomed(v, 0.0001).r, zoomed(v, 1e6).r]).toEqual([300, 700_000]);
   });
   it("a source that does not answer is not known, never zero", async () => {
     const a = around();
@@ -177,15 +188,21 @@ describe("the map", () => {
     await open();
     expect(text()).toContain("Not known: patrol units.");
     expect(text()).not.toMatch(/Patrol units within 3 km/);
-    map = { around: "FAR" };
+    map = { around: { ...around(), left: 3 } };
     await open();
-    expect(text()).toContain(en["command.far"]);
+    expect(text()).toContain("without units and cameras: 3.");
+    map = { around: null, incidents: [call(1, { place: { text: "Somewhere" } })] };
+    await open();
+    expect(text()).toContain(en["command.not_asked"]);
   });
   it("says when more fit than are shown, and that drones are not connected", async () => {
     map = { more: true, incidents: Array.from({ length: 60 }, (_, i) => call(i + 1)) };
     await open();
     expect(text()).toContain("These are the 60 most urgent.");
-    expect(text()).toContain("The list has the 50 most urgent of 60.");
+    expect(text()).toContain("The 50 most urgent of 60.");
+    expect(text()).not.toContain("Place 55");
+    await press("Show 10 more");
+    expect(text()).toContain("Place 55");
     expect(text()).toContain(en["command.no_drones"]);
   });
   it("a change is fetched without moving the map; when answers stop, the page says so", async () => {
@@ -195,19 +212,161 @@ describe("the map", () => {
     await run(100);
     const n = asked("command/map").length;
     const window0 = box.querySelector("svg.r-map")!.getAttribute("viewBox");
-    await run(6000);
+    await run(11_000);
     expect(asked("command/map")).toHaveLength(n); // nothing changed
     mark = "2";
     map = { incidents: [call(1), call(2, { place: { text: "Place 2", latitude: 17.5, longitude: 78.5 } })] };
-    await run(6000);
+    await run(11_000);
     expect(asked("command/map")).toHaveLength(n + 1);
     expect(marks("incident")).toBe(2);
     expect(box.querySelector("svg.r-map")!.getAttribute("viewBox")).toBe(window0);
-    await run(31_000); // units move though no incident changes
+    await run(41_000); // units move though no incident changes
     expect(asked("command/map")).toHaveLength(n + 2);
     down.add("changes");
-    await run(16_000);
+    await run(31_000);
     expect(text()).toContain(en["app.lost"]);
+  });
+});
+
+describe("when things go wrong or come at a bad moment", () => {
+  const clock = async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    await open();
+    return (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  };
+  it("a refresh that is under way when a filter is chosen neither overrules it nor blocks the page", async () => {
+    const run = await clock();
+    let go = () => undefined as void;
+    holdChanges = new Promise((done) => { go = () => done(); });
+    await run(11_000); // the automatic look waits for its answer
+    holdChanges = null;
+    map = { incidents: [call(8)] };
+    await choose("#c-hours", "1");
+    await act(async () => go());
+    await run(500);
+    expect(asked("command/map").at(-1)).toEqual({ hours: 1 });
+    expect(text()).toContain("Place 8");
+    expect(button("Refresh").getAttribute("aria-disabled")).toBe("false");
+    const n = asked("command/map").length;
+    await run(41_000);
+    expect(asked("command/map").length).toBeGreaterThan(n);
+    expect(asked("command/map").slice(n).every((x) => x!.hours === 1)).toBe(true);
+  });
+  it("a failed Refresh keeps the map and says so; without a map it tries again by itself", async () => {
+    const run = await clock();
+    down.add("command/map");
+    await press("Refresh");
+    expect(text()).toContain("Place 1");
+    expect(text()).toContain(en["app.lost"]);
+    await choose("#c-hours", "1");
+    expect(text()).not.toContain("Place 1");
+    expect(box.querySelector("svg.r-map")).toBeNull();
+    down.clear();
+    await run(25_000);
+    expect(text()).toContain("Place 1");
+    expect(text()).not.toContain(en["app.lost"]);
+  });
+  it("a hotspot answer that is slow is waited for, and a failed one leaves the last", async () => {
+    const run = await clock();
+    expect(asked("command/hotspots")).toHaveLength(1);
+    down.add("command/hotspots");
+    await press("Refresh");
+    await run(50);
+    expect(text()).toContain("Demo Road");
+    expect(asked("command/hotspots")).toHaveLength(2);
+  });
+  it("the roads are asked for again after a failure, and are not called missing while they load", async () => {
+    down.add("command/roads");
+    const run = await clock();
+    await run(500);
+    expect(text()).toContain(en["command.no_roads"]);
+    down.clear();
+    await run(41_000);
+    expect(text()).not.toContain(en["command.no_roads"]);
+    expect(box.querySelectorAll("path.r-map__road")).toHaveLength(4);
+  });
+  it("the first incident of a quiet area comes into view; later the view stays where the officer put it", async () => {
+    map = { incidents: [] };
+    const run = await clock();
+    const start = box.querySelector("svg.r-map")!.getAttribute("viewBox");
+    [map, mark] = [{ incidents: [call(1, { place: { text: "Far", latitude: 17.98, longitude: 79.6 } })] }, "2"];
+    await run(21_000);
+    const there = box.querySelector("svg.r-map")!.getAttribute("viewBox");
+    expect(there).not.toBe(start);
+    [map, mark] = [{ incidents: [call(1, { place: { text: "Far", latitude: 17.98, longitude: 79.6 } }), call(2)] }, "3"];
+    await run(21_000);
+    expect(box.querySelector("svg.r-map")!.getAttribute("viewBox")).toBe(there);
+    expect(text()).toContain("Incidents outside this view: 1");
+  });
+});
+
+describe("what is chosen on the map", () => {
+  const tapAt = async (type: "mouse" | "touch", steps: [string, number, number, number?][]) => {
+    const svg = box.querySelector<SVGSVGElement>("svg.r-map")!;
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 }) as DOMRect;
+    await act(async () => { for (const [k, x, y, buttons = 1] of steps) svg.dispatchEvent(new PointerEvent(k, { bubbles: true, isPrimary: true, button: 0, buttons, pointerType: type, clientX: x, clientY: y } as PointerEventInit)); });
+    await settle();
+    return svg.getAttribute("viewBox");
+  };
+  it("a unit and a camera say what they are; the units also stand in a list", async () => {
+    await open();
+    await press("Cameras");
+    // everything lies within 335 m of the middle, which is 20 px
+    await tapAt("mouse", [["pointerdown", 200, 100], ["pointerup", 200, 100]]);
+    const here = box.querySelector(`[aria-label="${en["command.here"]}"]`)!.textContent!;
+    for (const x of ["Place 1", "Unit Demo 1", "Camera a", "not working"]) expect(here).toContain(x);
+    expect(text()).toContain("Marks chosen on the map: 4");
+    expect(text()).toMatch(/Unit Demo 1, car · [^·]+ · 0\.2 km from: Robbery, Place 1/);
+  });
+  it("many at one place: the number is read out, ten are shown and the rest on demand", async () => {
+    map = { incidents: Array.from({ length: 40 }, (_, i) => call(i + 1)), around: null };
+    await open();
+    await tapAt("touch", [["pointerdown", 200, 100], ["pointerup", 200, 100]]);
+    const list = () => box.querySelectorAll(`[aria-label="${en["command.here"]}"] > li`).length;
+    expect(list()).toBe(10);
+    expect(Array.from(box.querySelectorAll(".r-command [role=status]")).map((x) => x.textContent)).toEqual(["Marks chosen on the map: 40"]);
+    await press("Show the other 30");
+    expect(list()).toBe(40);
+  });
+  it("dragging moves it; scrolling the page past it does not, nor a mouse whose button was let go outside", async () => {
+    await open();
+    const start = box.querySelector("svg.r-map")!.getAttribute("viewBox");
+    expect(await tapAt("touch", [["pointerdown", 200, 100], ["pointermove", 200, 120], ["pointercancel", 200, 120]])).toBe(start);
+    const moved = await tapAt("mouse", [["pointerdown", 200, 100], ["pointermove", 240, 100], ["pointerup", 240, 100]]);
+    expect(moved).not.toBe(start);
+    expect(await tapAt("mouse", [["pointerdown", 200, 100], ["pointermove", 300, 150, 0], ["pointermove", 320, 150, 0]])).toBe(moved);
+  });
+  it("calls that are not scored yet are counted, and shown whichever colours are chosen", async () => {
+    map = { incidents: [call(1), call(2, { band: null })] };
+    await open();
+    expect(text()).toContain("Not scored yet: 1.");
+    // the counts are the server's, not those of the rows shown
+    map = { incidents: [call(1)], counts: { RED: 300, ORANGE: 7, YELLOW: 0, GREEN: 90, NONE: 0 }, more: true };
+    await open();
+    expect([button("Orange 7"), button("Green 90")].every(Boolean)).toBe(true);
+  });
+  it("a tap just after the rows have moved opens nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    await open();
+    const list = box.querySelector<HTMLElement>("ul.r-list:last-of-type")!;
+    expect(list).not.toBeNull();
+    // the browser lays nothing out here, so the place of a row is given by its order
+    const spy = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return this.parentElement ? Array.from(this.parentElement.children).indexOf(this) * 100 : 0; });
+    try {
+      await press("Cameras"); // drawn anew: the places are known now
+      [map, mark] = [{ incidents: [call(9), call(1)] }, "2"];
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      const link = Array.from(box.querySelectorAll<HTMLAnchorElement>("a.r-btn")).find((a) => a.href.endsWith(id(1)))!;
+      const tap = () => { const e = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }); link.dispatchEvent(e); return e.defaultPrevented; };
+      [map, mark] = [{ incidents: [call(7), call(9), call(1)] }, "3"];
+      for (let i = 0; i < 120 && !text().includes("Place 7"); i++) await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      let early = false;
+      await act(async () => { early = tap(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+      let later = true;
+      await act(async () => { later = tap(); });
+      expect([early, later]).toEqual([true, false]);
+    } finally { spy.mockRestore(); }
   });
 });
 
@@ -215,7 +374,7 @@ describe("emerging hotspots (AC-HOT-1, AC-HOT-2)", () => {
   it("shows counts and percentage; without enough before, no percentage", async () => {
     await open();
     expect(text()).toContain("10 in the last 14 days, usually 1 (+900%)");
-    expect(text()).toContain("2 in the last 14 days, 0 in all the time before that was compared. Too few before for a percentage.");
+    expect(text()).toContain("2 in the last 14 days, 0 in the 84 days before. Too few before for a percentage.");
     expect(text()).toContain("Suspicious person (calls: 7); Chain snatching (FIRs: 2)");
     expect(text()).toContain("same method, asks for directions");
     expect(text()).toContain("To consider: more patrols, a temporary vehicle checking point");
@@ -232,6 +391,13 @@ describe("emerging hotspots (AC-HOT-1, AC-HOT-2)", () => {
     await open();
     expect(text()).toContain(en["hot.unknown"]);
     expect(text()).not.toContain(en["hot.none"]);
+    spots = { at: T, sources: [{ ...src()[0], rejected: 4000, counted: 0 }, src("ok", "timeout")[1]], hotspots: [] };
+    await open();
+    expect(text()).toContain("Records that could not be read: 4000");
+    expect(text()).toContain(en["hot.unknown"]);
+    spots = { at: T, sources: src("TOO_MANY", "ok"), hotspots: [] };
+    await open();
+    expect(text()).toContain("This area has too many records.");
     down.add("command/hotspots");
     await open();
     expect(text()).not.toContain(en["hot.none"]);
@@ -251,7 +417,7 @@ describe("emerging hotspots (AC-HOT-1, AC-HOT-2)", () => {
     spots = { at: T, sources: src("ok", "timeout"), hotspots: [spot({ roads: [] })] };
     await open();
     expect(text()).toContain("డెమో పోలీస్ స్టేషన్ 1");
-    const left = text().replace(/OpenStreetMap|ZON_1|SDV_11|CCTNS|am|pm/gi, "");
+    const left = text().replace(/OpenStreetMap|ZON_1|SDV_11|CCTNS|Demo 1|am|pm/gi, "");
     expect(left.match(/[A-Za-z]{3,}/g)).toBeNull();
   });
 });
