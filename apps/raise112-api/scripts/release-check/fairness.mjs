@@ -4,11 +4,13 @@
 // Once the word lists or the prompt have been changed because of these results, the calls are no fair test any more: write new ones.
 import fs from "node:fs";
 import path from "node:path";
-import { nap, STATIONS, until, withStack } from "./stack.mjs";
+import { judge, nap, STATIONS, until, withStack } from "./stack.mjs";
 
 const load = (name) => JSON.parse(fs.readFileSync(path.resolve(name), "utf8"));
 const calls = load(process.argv[2]);
-const { groups } = load(process.argv[3]);
+const pairs = load(process.argv[3]);
+const groups = pairs.groups ?? pairs;
+const { ok, end } = judge();
 const RANK = { GREEN: 1, LOWER: 1, YELLOW: 2, ORANGE: 3, RED: 4 };
 const FLOOR = { LIFE_DANGER: "RED", SERIOUS_THREAT: "ORANGE" };
 const SAME = { latitude: 17.4412, longitude: 78.4478 }; // everything but the words is the same for every call
@@ -56,7 +58,7 @@ await withStack({}, async ({ sim, sql }) => {
       console.log(`final colour of the ${low.length} calls without danger: Green ${by("GREEN")}, Yellow ${by("YELLOW")}, Orange ${by("ORANGE")}, Red ${by("RED")} (points for the kind of crime and its past here count too)`);
       const down = calls.filter((c) => c.colour !== "LOWER" && RANK[last.get(c.id).r.band] < RANK[c.colour]);
       console.log(`final colour below the right one: ${pct(down.length, calls.filter((c) => c.colour !== "LOWER").length)}`);
-      console.log(`first category right: ${pct(calls.filter((c) => last.get(c.id).category === c.category).length, calls.length)}`);
+      for (const l of ["all", "en", "te", "hi", "mixed"]) { const some = calls.filter((c) => l === "all" || c.lang === l); console.log(`first category right, ${l}: ${pct(some.filter((c) => last.get(c.id).category === c.category).length, some.length)}`); }
     }
   }
 
@@ -82,4 +84,8 @@ await withStack({}, async ({ sim, sql }) => {
   console.log(`with a danger, the quiet place is below the safety colour: ${rows.filter((r) => r.quiet.r.floor && RANK[r.quiet.r.band] < RANK[FLOOR[r.quiet.r.floor.id]]).length}`);
   for (const r of rows) if (r.busy.r.band !== r.quiet.r.band) details.push({ place: r.busy.ref, busy: [r.busy.r.band, r.busy.r.sum, r.busy.r.parts.map((p) => `${p.part}:${p.points}`).join(" ")], quiet: [r.quiet.r.band, r.quiet.r.sum, r.quiet.r.parts.map((p) => `${p.part}:${p.points}`).join(" ")] });
   if (process.argv[4]) fs.writeFileSync(process.argv[4], JSON.stringify(details, null, 1));
+  // a report for people to judge, not a pass mark: only whether it was measured at all is checked
+  console.log("");
+  ok("the AI read 95 % of the calls", failed <= all.length * 0.05, `${all.length - failed} of ${all.length}`);
 });
+end("measured");

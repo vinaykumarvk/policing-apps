@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import pg from "pg";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
+import { ensureTestPlatformKey, LlmUnavailableError, mintTestAccessToken } from "@puda/api-core";
 import type { SourceConfig } from "@puda/api-integrations";
 import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
@@ -214,6 +214,22 @@ describe("the AI step", () => {
     expect((await view(id)).data).toMatchObject({ category: "robbery", weapon: "gun", safetyWarning: ["weapon_seen"] });
   });
 
+  it("when the database does not answer, the call is read later and not given up", async () => {
+    const id = await takeCall(pool, call(TEXT), o);
+    const state = async () => (await pool.query("SELECT ai_state FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].ai_state;
+    const later = () => pool.query("UPDATE raise112.incident SET ai_started_at = clock_timestamp() - interval '2 minutes' WHERE incident_id = $1", [id]);
+    const real = gateway(REPLY);
+    const fails = (e: Error) => ({ ...real, llmRoute: async () => { throw e; } }) as unknown as typeof real;
+    await understandPending(pool, fails(new Error("timeout exceeded when trying to connect"))); // no connection free
+    expect(await state()).toBe("RUNNING");
+    await later();
+    await understandPending(pool, fails(new LlmUnavailableError("CLASSIFICATION", "none", "none", "none", "NO_PROMPT"))); // its instructions could not be read
+    expect(await state()).toBe("RUNNING");
+    await later();
+    await understandPending(pool, real);
+    expect(await state()).toBe("DONE");
+  });
+
   it("a slow answer holds up no other call, and only so many are read at once", async () => {
     const slowId = await takeCall(pool, call(TEXT), o);
     let answer = () => undefined as void;
@@ -387,11 +403,36 @@ describe("the word rules, without any AI", () => {
     for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane."]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
   });
 
-  it("what is over since long, a toy or a denied weapon is no danger; what goes on again is", () => {
-    const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
-    for (const t of ["Last year two men with a knife robbed our shop.", "పోయిన నెల వాళ్ళు మా అన్నని కర్రతో కొట్టారు.", "पिछले हफ्ते उसने मुझे डंडे से मारा था।", "Two weeks back okadu nannu karratho kottadu.", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు."]) expect(danger(t), t).toEqual([]);
-    for (const t of ["Last month he hit me, and now he is here again with a knife.", "It is not a toy, he has a gun.", "पिछले हफ्ते भी आया था, आज फिर चाकू लेकर आया है।", "Last week he only shouted. Today he has a knife.", "నన్ను గదిలో పెట్టి తాళం వేశాడు."]) expect(danger(t), t).not.toEqual([]);
+  const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
+  it("what is over since long, a toy or a denied weapon is no danger", () => {
+    for (const t of ["Last year two men with a knife robbed our shop.", "పోయిన నెల వాళ్ళు మా అన్నని కర్రతో కొట్టారు.", "Two years back okadu nannu karratho kottadu.", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు.", "రాత్రి ఇంటి ముందే తాళం వేసి పెట్టాను, బైక్ లేదు."]) expect(danger(t), t).toEqual([]);
   });
+  it.each([
+    ["He was released from jail last month he is beating my mother with a rod", "attack_in_progress"],
+    ["My ex-husband left two years ago and he is breaking my door with a knife", "attack_in_progress"],
+    ["Mera pati do saal pehle chala gaya tha aur ab darwaza tod raha hai chaku lekar", "weapon_seen"],
+    ["पति दो साल पहले चला गया था और चाकू लेकर दरवाज़ा तोड़ रहा है", "attack_in_progress"],
+    ["Last week he moved in next door and he just stabbed my brother", "weapon_used"],
+    ["My daughter was kidnapped last week.", "person_held"],
+    ["पिछले हफ्ते मेरी बेटी को अगवा कर लिया", "person_held"],
+    ["My daughter was kidnapped last month.", "person_held"],
+    ["పోయిన వారం నుంచి మా అమ్మాయిని బంధించి ఉంచారు", "person_held"],
+    ["పోయిన నెల నుంచి మా అమ్మాయిని బంధించి ఉంచారు", "person_held"],
+    ["నన్ను ఇంట్లో ఉంచి తాళం వేసి వెళ్ళిపోయాడు", "person_held"],
+    ["మా అబ్బాయి నన్ను గదిలో పెట్టి బయట తాళం వేసి వెళ్ళాడు.", "person_held"],
+    ["నన్ను గదిలో పెట్టి తాళం వేశాడు.", "person_held"],
+    ["There is a man with a gun at the toy shop.", "weapon_seen"],
+    ["He threw a toy at me and he has a knife.", "weapon_seen"],
+    ["He has a toy gun and a real knife.", "weapon_seen"],
+    ["బొమ్మ తుపాకి కాదు నిజమైన తుపాకి ఉంది", "weapon_seen"],
+    ["అది బొమ్మ తుపాకి కాదు.", "weapon_seen"],
+    ["It is not a toy gun.", "weapon_seen"],
+    ["It is not a toy, he has a gun.", "weapon_seen"],
+    ["Last month he hit me, and now he is here again with a knife.", "weapon_seen"],
+    ["पिछले हफ्ते भी आया था, आज फिर चाकू लेकर आया है।", "weapon_seen"],
+    ["Last week he only shouted. Today he has a knife.", "weapon_seen"],
+    ["A month ago he got a gun, he is pointing it at my wife", "weapon_seen"],
+  ])("a danger stays one beside the past, a toy or a lock: %s", (t, fact) => expect(danger(t)).toContain(fact));
 
   it("every fact quotes the call, and the names are known ones", () => {
     for (const c of loadCalls("tuning")) for (const f of understand(c.text).facts) expect([c.text.includes(f.quote), FACTS.includes(f.name)], `${c.id} ${f.name}`).toEqual([true, true]);

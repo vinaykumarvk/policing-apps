@@ -41,7 +41,7 @@ export async function withStack({ ui = false, env = {} }, check) {
   let tokens = {};
   const startApi = async () => {
     start("api", ["--import", "tsx", "apps/raise112-api/scripts/release-check/api.ts"], {
-      PORT: String(api), RAISE112_DATABASE_URL: url("r112_check", secret), CHECK_TOKENS: path.join(dir, "tokens.json"), RAISE112_INTAKE_AREA: "ts.com_demo",
+      PORT: String(api), RAISE112_DATABASE_URL: url("r112_check", secret), CHECK_TOKENS: path.join(dir, "tokens.json"), RAISE112_INTAKE_AREA: "ts.com_demo", CONNECTOR_MODE_DIAL112: "simulator",
       RAISE112_FEED_BASE_URL: `http://127.0.0.1:${sim}`, RAISE112_FEED_KEY: key, RAISE112_SOURCES_BASE_URL: `http://127.0.0.1:${sim}`, RAISE112_SOURCES_KEY: key, ...env,
     });
     await until("the service", async () => (await fetch(`http://127.0.0.1:${api}/health`)).ok);
@@ -82,8 +82,10 @@ export async function withStack({ ui = false, env = {} }, check) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+/** Words of a call or the caller's number (never just digits: they also occur in a response time). */
+export const NUMBER = /\+91[ %20]*00000[ %20]*00112/;
 /** Prints what was found; the check fails when one thing did. */
 export function judge() {
-  let bad = 0;
-  return { ok: (what, good, more = "") => { console.log(`${good ? "ok  " : "FAIL"} ${what}${more ? `: ${more}` : ""}`); if (!good) bad++; }, end: (name) => { console.log(bad ? `${name}: ${bad} FAILED` : `${name}: all passed`); process.exitCode = bad ? 1 : 0; } };
+  let [bad, all] = [0, 0];
+  return { ok: (what, good, more = "") => { console.log(`${good ? "ok  " : "FAIL"} ${what}${more ? `: ${more}` : ""}`); all++; if (!good) bad++; }, end: (name) => { console.log(!all ? `${name}: FAILED, nothing was checked` : bad ? `${name}: ${bad} FAILED` : `${name}: all ${all} passed`); process.exitCode = bad || !all ? 1 : 0; } };
 }

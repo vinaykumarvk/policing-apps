@@ -5,6 +5,7 @@ import { ensureTestPlatformKey, mintTestAccessToken } from "@puda/api-core";
 import type { SourceConfig } from "@puda/api-integrations";
 import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
+import { loadConfig } from "../config";
 
 const KEY = "k".repeat(40);
 const pool = new pg.Pool({ connectionString: process.env.RAISE112_DATABASE_URL });
@@ -22,7 +23,7 @@ const feed = (mode: SourceConfig["mode"]): SourceConfig => ({
 });
 const calls = async () => (await sim.inject({ url: "/feeds/112", headers: { authorization: `Bearer ${KEY}` } })).json().items.length;
 const ask = async (f: SourceConfig | undefined, role: string, body?: object) => {
-  const app = await buildRaiseApp({ pool, feed: f, logger: false });
+  const app = await buildRaiseApp({ pool, demo: f, logger: false });
   const token = await mintTestAccessToken({ audience: "raise112", sub: `u-${role}`, username: role, roles: [role], tenant: "telangana-police", nodes: ["ts.com_demo"] });
   const r = await app.inject({ method: body ? "POST" : "GET", url: "/api/v1/demo", headers: { authorization: `Bearer ${token}` }, ...(body ? { payload: body } : {}) });
   await app.close();
@@ -52,6 +53,10 @@ it("a real 112 system is never asked, nor when nothing is connected", async () =
     expect(await ask(f, "administrator", { start: "call" })).toMatchObject({ status: 404, body: { error: { code: "NO_DEMO" } } });
   }
   expect(asked).toBe(0);
+});
+it("is there only when the setting says simulator in so many words", () => {
+  const demo = (mode: object) => loadConfig({ RAISE112_DATABASE_URL: "x", RAISE112_FEED_BASE_URL: "https://real112.example", RAISE112_FEED_KEY: "k", RAISE112_INTAKE_AREA: "ts.com_demo", ...mode } as NodeJS.ProcessEnv).intake!.demo;
+  expect([demo({}), demo({ CONNECTOR_MODE_DIAL112: "" }), demo({ CONNECTOR_MODE_DIAL112: "real" }), demo({ CONNECTOR_MODE_DIAL112: "simulator" })]).toEqual([false, false, false, true]);
 });
 it("says so when the simulator does not answer", async () => {
   up = false;

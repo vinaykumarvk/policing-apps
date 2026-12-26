@@ -814,7 +814,7 @@ export default {
   "demo.sighting": "Let a camera see the vehicle",
   "demo.call_done": "The demo call was sent. It appears in the list within a few seconds.",
   "demo.sighting_done": "A camera has seen the vehicle. Whoever watches it is told within a few seconds.",
-  "demo.failed": "The simulator did not answer. Try again in a moment.",
+  "demo.failed": "The simulator did not answer in time. It may have started all the same: look at the list before you try again.",
   "keep.title": "How long records are kept",
   "keep.what": "These records are deleted by themselves once the incident is closed and the period is over. Nothing of an open incident is deleted. Suggestions with a decision and sightings marked as used stay with the incident.",
   "keep.adviceDays": "Unit suggestions nobody acted on: days after they were made",

@@ -1,6 +1,6 @@
 // NFR-3: every time target, for 95 % of calls, with 50 active incidents and 30 officers' screens open.
 //   GEMINI_API_KEY=... node apps/raise112-api/scripts/release-check/load.mjs
-import { judge, nap, percentile, STATIONS, until, withStack } from "./stack.mjs";
+import { judge, nap, NUMBER, percentile, STATIONS, until, withStack } from "./stack.mjs";
 
 const CALLS = 50;
 // every fifth is danger to life, so that packs are made while the rest goes on
@@ -49,6 +49,7 @@ await withStack({}, async ({ api, sim, sql, logs }) => {
   after("kind of incident", "SELECT i.source_ref, extract(epoch FROM min(c.created_at)) * 1000 FROM raise112.incident_category c JOIN raise112.incident i USING (incident_id) GROUP BY 1");
   const ai = rows("SELECT i.source_ref, extract(epoch FROM min(c.created_at)) * 1000 FROM raise112.incident_category c JOIN raise112.incident i USING (incident_id) WHERE c.origin = 'AI' GROUP BY 1");
   for (const [ref, ms] of ai) note("kind read by the AI", Number(ms) - ahead.by - sent.get(ref));
+  if (process.env.GEMINI_API_KEY) ok("the AI read 95 % of the calls", ai.length >= CALLS * 0.95 && Number(sql("SELECT count(*) FROM raise112.incident WHERE ai_state = 'FAILED'")) <= CALLS * 0.05, `${ai.length} of ${CALLS}`);
   const ids = rows("SELECT i.source_ref, i.incident_id FROM raise112.incident i ORDER BY i.received_at").map(([, id]) => id);
 
   // ten officers at once work through all of them
@@ -95,7 +96,7 @@ await withStack({}, async ({ api, sim, sql, logs }) => {
   for (const what of Object.keys(LIMITS)) if (!times[what] && (what !== "kind read by the AI" || process.env.GEMINI_API_KEY)) ok(`${what} was measured`, false);
   ok("nothing was refused or lost", failed === 0, `${failed}`);
   ok("ten packs, one for each call about danger to life", times["investigation pack"]?.length === CALLS / 5, `${times["investigation pack"]?.length}`);
-  const said = logs().split("\n").filter((l) => /00000 ?00112|iron rods|gold chain|ended with|\b4587\b/.test(l));
+  const said = logs().split("\n").filter((l) => NUMBER.test(l) || /iron rods|gold chain|ended with|\b4587\b/.test(l));
   ok("no number and no words of a call in the logs", said.length === 0, said[0]?.slice(0, 300));
 });
 end("load");

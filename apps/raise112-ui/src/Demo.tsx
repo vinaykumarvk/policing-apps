@@ -15,6 +15,7 @@ export function Demo({ online }: { online: boolean }) {
   }, []);
   useEffect(load, [load]);
   const start = async (what: "call" | "sighting") => {
+    if (busy) return;
     setBusy(true);
     setDone("");
     setError(null);
@@ -37,8 +38,8 @@ export function Demo({ online }: { online: boolean }) {
         <>
           <p>{t("demo.what")}</p>
           <div className="r-actions">
-            <button type="button" className="r-btn r-btn--primary" disabled={busy || !online} onClick={() => void start("call")}>{t("demo.call")}</button>
-            <button type="button" className="r-btn" disabled={busy || !online} onClick={() => void start("sighting")}>{t("demo.sighting")}</button>
+            <button type="button" className="r-btn r-btn--primary" disabled={!online} aria-disabled={busy} onClick={() => void start("call")}>{t("demo.call")}</button>
+            <button type="button" className="r-btn" disabled={!online} aria-disabled={busy} onClick={() => void start("sighting")}>{t("demo.sighting")}</button>
           </div>
         </>
       )}

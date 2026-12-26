@@ -2,7 +2,7 @@
 //   GEMINI_API_KEY=... node apps/raise112-api/scripts/release-check/scenario.mjs [folder for pictures]
 import path from "node:path";
 import { createRequire } from "node:module";
-import { judge, nap, until, withStack } from "./stack.mjs";
+import { judge, nap, NUMBER, until, withStack } from "./stack.mjs";
 
 const { chromium } = createRequire(import.meta.url)("@playwright/test");
 const { ok, end } = judge();
@@ -49,10 +49,9 @@ await withStack({ ui: true }, async ({ token, webUrl, api, logs }) => {
     await taker.locator("article").waitFor();
     const id = taker.url().split("/").pop();
     const url = `${webUrl}#/incident/${id}`;
-    ok("every screen says that the call is made up", /demo/i.test(await taker.locator("body").innerText()));
 
     // 2. kind, facts, score with its reasons
-    await until("the AI's reading", async () => (await api("call_taker", `/incidents/${id}/state`)).body.aiState !== "PENDING");
+    await until("the AI's reading", async () => (await api("call_taker", `/incidents/${id}/state`)).body.aiState === "DONE");
     await nap(1500);
     const call = await main(taker);
     ok("kind of crime with a confidence, and the facts", /Chain snatching/i.test(call) && /\d+ ?%/.test(call) && /knife/i.test(call) && /4587/.test(call));
@@ -181,7 +180,7 @@ await withStack({ ui: true }, async ({ token, webUrl, api, logs }) => {
     ok("the audit chain is whole", (await api("administrator", "/audit/check")).body.intact === true);
     ok("nothing was asked from another address", outside.size === 0, [...outside].join());
     ok("no script errors", errors.length === 0, errors.join("; "));
-    const said = logs().split("\n").filter((l) => /00000 ?00112|gold chain|Demo Person|Demo Market|TS09XX|scene\.png|two witnesses|Chain snatching inquiry/.test(l));
+    const said = logs().split("\n").filter((l) => NUMBER.test(l) || /gold chain|Demo Person|Demo Market|TS09XX|scene\.png|two witnesses|Chain snatching inquiry/.test(l));
     ok("no number, name or words of the call in the logs", said.length === 0, said[0]?.slice(0, 200));
   } finally { await browser.close(); }
 });

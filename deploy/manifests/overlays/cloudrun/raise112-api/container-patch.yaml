@@ -49,6 +49,12 @@
   value:
     name: OTEL_SERVICE_NAME
     value: raise112-api
+# the service looks for work several times a second: only traces that a request brought along are recorded
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_TRACES_SAMPLER
+    value: parentbased_always_off
 - op: replace
   path: /spec/template/spec/containers/0/args
   value:
@@ -60,6 +66,11 @@
   value:
     name: RAISE112_FEED_BASE_URL
     value: https://raise112-simulator-ik2uvb7epq-as.a.run.app
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: CONNECTOR_MODE_DIAL112
+    value: simulator
 - op: add
   path: /spec/template/spec/containers/0/env/-
   value:

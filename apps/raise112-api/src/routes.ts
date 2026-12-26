@@ -73,7 +73,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
 
-export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; feed?: SourceConfig; roads: RoadMap | null; live: LiveUpdates | null }): void {
+export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; demo?: SourceConfig; roads: RoadMap | null; live: LiveUpdates | null }): void {
   app.addHook("preHandler", async (request, reply) => {
     if (!request.routeOptions.url?.startsWith("/api/")) return; // /health and /ready have no user
     reply.header("cache-control", "no-store");
@@ -493,7 +493,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
   );
 
   // the demo's calls: there is a way to start them only while the simulator stands in for 112
-  const simulator = d.feed?.mode === "simulator" ? d.feed : null;
+  const simulator = d.demo?.mode === "simulator" ? d.demo : null;
   app.get("/api/v1/demo", async (request, reply) => ((await adminOnly(request, reply, "DEMO_VIEW", "demo")) ? { available: !!simulator } : reply));
   app.post<{ Body: { start: "call" | "sighting" } }>(
     "/api/v1/demo",

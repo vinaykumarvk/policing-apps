@@ -3,7 +3,7 @@
 import * as L from "./lexicon";
 import { sentences, type Category, type FactName, type StatedFact, type Understanding } from "./vocabulary";
 
-export const RULES_VERSION = "rules-2";
+export const RULES_VERSION = "rules-3";
 
 const LATIN = /^[\x20-\x7e]+$/;
 const START = "(?<![\\p{L}\\p{M}\\p{N}])";
@@ -41,6 +41,14 @@ function stated(sentence: string, list: string): boolean {
   return false;
 }
 
+/** The weapon is named, and it is a real one: "toy gun" is taken out first, unless the caller says that it is no toy. */
+function names(sentence: string, list: string): boolean {
+  const s = norm(sentence);
+  if (!has(s, L.TOY)) return stated(sentence, list);
+  const denied = !stated(sentence, L.TOY) || new RegExp(`(?:${pattern(L.TOY).source})[\\p{L}\\p{M}]*\\s+(?:కాదు|kaadu|kadu)`, "u").test(s);
+  return denied ? has(s, list) : stated(s.replace(pattern(L.TOY), " "), list);
+}
+
 const DIGITS = /(?<![\p{L}\p{N}])(?:([a-z]{2}\s?\d{1,2}\s?[a-z]{0,3})\s?)?(\d{4}|\d{2})(?![\p{N}])/gu;
 
 export function understand(text: string): Understanding {
@@ -48,11 +56,14 @@ export function understand(text: string): Understanding {
   const whole = norm(text);
   const facts = new Map<FactName, StatedFact>();
   const add = (name: FactName, value: string, quote: string) => void (facts.has(name) || facts.set(name, { name, value, quote }));
-  const danger = said.filter((s) => !has(norm(s), L.LONG_AGO) || has(norm(s), L.NOW_AGAIN)); // what is over since long is none
+  // what is over since long is no danger. In doubt it counts: a false alarm costs a look, a missed danger may cost a life
+  const danger = said.filter((s) => !has(norm(s), L.LONG_AGO) || has(norm(s), L.NOW_TOO) || L.GOING_ON.test(norm(s)));
   const first = (list: string) => danger.find((s) => stated(s, list));
+  // who was taken or locked in is held until the caller says otherwise, whatever the date
+  const held = said.find((s) => stated(s, L.YES_WORDS.person_held!) && !(L.LOCKED_BY_OWNER.test(norm(s)) && !L.LOCKED_IN.test(norm(s))));
 
   for (const [name, list] of Object.entries(L.YES_WORDS) as [FactName, string][]) {
-    const s = first(list);
+    const s = name === "person_held" ? held : first(list);
     if (s) add(name, "yes", s);
   }
   if (facts.has("child_in_danger")) add("attack_in_progress", "yes", facts.get("child_in_danger")!.quote);
@@ -60,7 +71,7 @@ export function understand(text: string): Understanding {
   if (fled && has(whole, L.JUST_NOW)) add("offender_fled_recently", "yes", fled);
 
   for (const [weapon, list] of Object.entries(L.WEAPONS)) {
-    const s = danger.find((x) => stated(x, list) && !has(norm(x), L.WEAPON_AS_GOODS) && !stated(x, L.TOY));
+    const s = danger.find((x) => names(x, list) && !has(norm(x), L.WEAPON_AS_GOODS));
     if (!s) continue;
     add("weapon_seen", "yes", s);
     add("weapon_type", weapon, s);

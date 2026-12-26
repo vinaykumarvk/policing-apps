@@ -100,7 +100,7 @@ export async function askAi(llm: LlmProvider, incidentId: string, text: string, 
 
 const MAX_ATTEMPTS = 3;
 /** The database was away, as against refusing the data: worth another try. */
-const databaseAway = (e: unknown) => /^(08|53|57|40)|^E[A-Z]+$/.test((e as { code?: string }).code ?? "") || /connection/i.test((e as Error).message ?? "");
+const databaseAway = (e: unknown) => /^(08|53|57|40)|^E[A-Z]+$/.test((e as { code?: string }).code ?? "") || /connect/i.test((e as Error).message ?? "");
 
 /** Calls read at the same moment: at about a second each, ten new calls a second are kept up with. */
 const AT_ONCE = 12;
@@ -139,7 +139,8 @@ export async function startReading(pool: Pool, llm: LlmProvider, running: Set<Pr
     } catch (e) {
       const ofAi = isLlmUnavailableError(e) || isLlmCallAbortedError(e);
       if (!ofAi) logWarn("call understanding failed", { incident_id: x.incident_id, error: (e as { code?: string }).code ?? (e as Error).name });
-      if (ofAi || !databaseAway(e)) await finish(x, "FAILED"); // else it stays RUNNING and is taken again
+      const noPrompt = isLlmUnavailableError(e) && e.cause === "NO_PROMPT"; // the gateway says so too when the database did not answer
+      if ((ofAi && !noPrompt) || !databaseAway(e) && !noPrompt) await finish(x, "FAILED"); // else it stays RUNNING and is taken again
     }
   };
   for (const x of r.rows) {

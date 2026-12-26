@@ -17,9 +17,11 @@ const ANSWERS = {
   view: { body: {}, limit: 3000, of: () => ({}) },
 };
 const { ok, end } = judge();
-const only = process.argv[2]; // one kind of fault, or "stop"
+const only = process.argv[2]; // one kind of fault, "stop", or "ai" (needs GEMINI_API_KEY; about 80 s, as an unfinished reading is taken again after a minute)
+if (only && !["down", "slow", "malformed", "stop", "ai"].includes(only)) throw new Error(`unknown: ${only}`);
+if (only === "ai" && !process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is needed");
 
-await withStack({ env: { GEMINI_API_KEY: "" } }, async ({ api, sim, sql, startApi, stopApi }) => {
+await withStack({ env: only === "ai" ? {} : { GEMINI_API_KEY: "" } }, async ({ api, sim, sql, startApi, stopApi }) => {
   let n = 0;
   const call = async (text, extra = {}) => {
     const ref = `F-${++n}`;
@@ -61,6 +63,17 @@ await withStack({ env: { GEMINI_API_KEY: "" } }, async ({ api, sim, sql, startAp
       ok(`${source} ${fault}`, wrong.length === 0, wrong.join("; ") || `first score after ${first} ms, confidence ${now.confidence} (${whole.confidence} with every source)`);
       await set([source], "none");
     }
+  }
+
+  if (only === "ai") { // killed while the AI reads: every call is read after all
+    await Promise.all(Array.from({ length: 12 }, () => call(SNATCH)));
+    const count = (state) => Number(sql(`SELECT count(*) FROM raise112.incident WHERE ai_state = '${state}'`));
+    await until("the reading to begin", () => count("RUNNING") > 0, 10_000, 20);
+    await stopApi("SIGKILL");
+    const cut = count("RUNNING");
+    await startApi();
+    await until("every call read", () => count("DONE") === n, 110_000, 500).catch(() => undefined);
+    ok("calls whose reading was cut off are read after the restart", cut > 0 && count("DONE") === n, `${cut} cut off, ${count("DONE")} of ${n} read`);
   }
 
   if (!only || only === "stop") {
