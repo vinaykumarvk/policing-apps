@@ -5,6 +5,7 @@ import { loadConfig } from "./config";
 import { pollFeed, repeat } from "./intake/intake";
 import { makePacks } from "./investigation/pack";
 import { askPending, rescoreOutdated } from "./risk/store";
+import { applyRetention } from "./retention";
 import { readRoads } from "./routing/roads";
 import { createRaiseLlm, understandPending } from "./understanding/ai";
 import { createRaisePool, plaintextInProduction } from "./db";
@@ -41,6 +42,7 @@ async function main(): Promise<void> {
   const watching = new Set<Promise<void>>();
   stops.push(repeat("watched vehicles", async () => (await startWatches(pool, config.sources, watching), { status: "ok", more: false }), 300, 1000));
   stops.push(repeat("new score rules", async () => ({ status: "ok", more: (await rescoreOutdated(pool)) > 0 }), 5000, 5000));
+  stops.push(repeat("retention", async () => ({ status: "ok", more: (await applyRetention(pool)) > 0 }), 3_600_000, 60_000));
   let closing = false;
   const stop = async () => {
     if (closing) return;

@@ -31,7 +31,7 @@ main:focus { outline: none; }
 
 .r-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font: inherit; text-decoration: none; cursor: pointer; }
 .r-btn:hover, .r-btn:active { background: var(--color-brand-soft); }
-.r-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.r-btn:disabled, .r-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .r-btn--primary { width: 100%; min-height: 3rem; border-color: var(--color-brand); background: var(--color-brand); color: #fff; }
 .r-btn--primary:hover, .r-btn--primary:active { background: var(--color-brand-hover); }
 
@@ -114,9 +114,36 @@ html:has(.r-seen) { scroll-padding-bottom: 9rem; }
 .r-sketch__route { fill: none; stroke: var(--color-text-muted); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .r-sketch__route--first { stroke: var(--color-brand); stroke-width: 4; }
 .r-sketch__scene { fill: var(--color-danger); }
+/* the command centre's map: never taller than the screen, so that a thumb beside it can always scroll the page */
+.r-mapbox { display: grid; gap: var(--space-2); margin: 0; min-width: 0; scroll-margin-top: var(--space-4); }
+.r-map { display: block; width: 100%; height: min(60dvh, 100vw); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: #eef2f7; touch-action: pan-y pinch-zoom; cursor: grab; user-select: none; }
+.r-map:active { cursor: grabbing; }
+.r-map__road { fill: none; stroke: #b3bfd0; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.r-map__road--0, .r-map__road--1 { stroke: #8596ad; stroke-width: 2.5; }
+.r-map__road--2 { stroke-width: 1.75; }
+.r-map__hot { fill: rgba(124, 58, 237, 0.14); stroke: #6d28d9; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.r-map__hot--early { stroke-dasharray: 6 5; }
+.r-map__text { fill: #4c1d95; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.r-map__camera { fill: #334155; stroke: #334155; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.r-map__camera--off { fill: #fff; }
+.r-map__unit { fill: var(--color-brand); stroke: var(--color-brand); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.r-map__unit--busy { fill: #fff; }
+.r-map__reading { fill: #fff; stroke: #0f1f33; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.r-map__call > circle { stroke: #0f1f33; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.r-map__call > text { text-anchor: middle; font-weight: 700; pointer-events: none; }
+.r-map__call--red > circle { fill: #b42318; } .r-map__call--red > text { fill: #fff; }
+.r-map__call--orange > circle { fill: #fb923c; } .r-map__call--orange > text { fill: #431407; }
+.r-map__call--yellow > circle { fill: #fde68a; } .r-map__call--yellow > text { fill: #4a3800; }
+.r-map__call--green > circle { fill: #067647; } .r-map__call--green > text { fill: #fff; }
+.r-map__call--none > circle { fill: #fff; }
+.r-map__call--rough > circle { stroke-dasharray: 3 3; }
+.r-map__call--closed { opacity: 0.5; }
+.r-map__call > .r-map__chosen { fill: none; stroke: var(--color-focus); stroke-width: 4; stroke-dasharray: none; }
+.r-command > * { min-width: 0; }
 .r-removed { text-decoration: line-through; }
 
 @media (min-width: 48rem) {
+  main:has(.r-command) { width: min(100%, 82rem); }
   .r-facts, .r-filter { grid-template-columns: repeat(2, 1fr); }
   .r-counts thead { position: static; width: auto; height: auto; clip-path: none; }
   .r-counts tr { display: table-row; }

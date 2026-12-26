@@ -10,6 +10,9 @@ const WEAPONS = ["knife", "rod", "stick"];
 const OWNERS = ["government", "community", "private"];
 const STATIONS = ["zon_1.sdv_11.ps_01", "zon_1.sdv_11.ps_02", "zon_1.sdv_12.ps_03", "zon_1.sdv_12.ps_04", "zon_2.sdv_21.ps_05", "zon_2.sdv_21.ps_06", "zon_2.sdv_22.ps_07", "zon_2.sdv_22.ps_08"];
 
+/** Where calls and FIRs have risen lately, over 3 km from the scene so that it changes nothing there. */
+export const RISING = offset(CENTRE, 5500, 300);
+
 /** Where the scripted chain snatching happens. */
 export const SCENE = { latitude: 17.4412, longitude: 78.4478 };
 
@@ -48,6 +51,15 @@ export function offset(p: { latitude: number; longitude: number }, m: number, de
   return { latitude: round(p.latitude + (m * Math.cos(r)) / 111_195), longitude: round(p.longitude + (m * Math.sin(r)) / (111_195 * Math.cos((p.latitude * Math.PI) / 180))) };
 }
 
+// The department's own example: 7 suspicious persons, 3 harassment complaints and 2 chain snatchings in 14 days, after few before.
+const rising = (id: string, i: number, days: number, category: string, mo: string, extra: object = {}): Rec => ({ id, ageMs: days * DAY, confidence: 0.9, data: { ...offset(RISING, 40 * (i % 7), i * 97), category, mo: [mo], stationPath: `ts.com_demo.${STATIONS[2]}`, ...extra } });
+const RISING_CALLS = [
+  ...Array.from({ length: 7 }, (_, i) => rising(`CALL-R${i + 1}`, i, 1 + i * 1.7, "suspicious_person", "follows from a bus stop")),
+  ...Array.from({ length: 3 }, (_, i) => rising(`CALL-R${i + 8}`, i + 7, 2 + i * 3, "eve_teasing", "follows from a bus stop")),
+  ...Array.from({ length: 6 }, (_, i) => rising(`CALL-R${i + 11}`, i + 10, 20 + i * 13, i % 2 ? "suspicious_person" : "robbery", "asks for directions")),
+];
+const RISING_FIRS = Array.from({ length: 2 }, (_, i) => rising(`FIR-R${i + 1}`, i, 3 + i * 5, "chain_snatching", "two on a motorcycle", { firNo: `DEMO/R${i + 1}/2026`, precision: "exact" }));
+
 export function buildCity(seed = 112): Record<string, Rec[]> {
   const rnd = mulberry32(seed);
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
@@ -57,10 +69,12 @@ export function buildCity(seed = 112): Record<string, Rec[]> {
   const conf = () => Math.round((0.6 + rnd() * 0.4) * 100) / 100;
   return {
     calls112: [
-      { id: "CALL-S1", ageMs: 40 * MIN, confidence: 0.9, data: { ...offset(SCENE, 700, 60), category: "chain_snatching", mo: ["two on a motorcycle"] } },
-      ...many(300, (i) => ({ id: `CALL-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)] } })),
+      { id: "CALL-S1", ageMs: 40 * MIN, confidence: 0.9, data: { ...offset(SCENE, 700, 60), category: "chain_snatching", mo: ["two on a motorcycle"], stationPath: `ts.com_demo.${STATIONS[0]}` } },
+      ...RISING_CALLS,
+      ...many(300, (i) => ({ id: `CALL-${no(i)}`, ageMs: rnd() * 365 * DAY, confidence: conf(), data: { ...near(9000), category: pick(CATEGORIES), mo: [pick(MOS)], stationPath: `ts.com_demo.${STATIONS[i % STATIONS.length]}` } })),
     ],
     cctns: [
+      ...RISING_FIRS,
       { id: "FIR-S1", ageMs: 12 * DAY, afterMs: 90 * MIN, confidence: 1, data: { ...offset(SCENE, 900, 200), firNo: "DEMO/S1/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle"] } },
       { id: "FIR-S2", ageMs: 33 * DAY, afterMs: 150 * MIN, confidence: 1, data: { ...offset(SCENE, 1600, 320), firNo: "DEMO/S2/2026", category: "chain_snatching", precision: "exact", stationPath: `ts.com_demo.${STATIONS[0]}`, mo: ["two on a motorcycle", "helmet kept on"] } },
       ...many(400, (i) => {

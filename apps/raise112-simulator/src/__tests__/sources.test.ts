@@ -119,7 +119,7 @@ describe("what a source may send", () => {
   it("a record from the future, another source's answer, a huge answer and a redirect are refused", async () => {
     expect((await reply(rec(person, new Date(Date.now() + 3_600_000).toISOString()))).status).toBe("malformed");
     expect((await reply(JSON.stringify({ source: "cctns", records: [] }))).status).toBe("malformed");
-    expect((await reply("x".repeat(3 * 1024 * 1024))).status).toBe("malformed");
+    expect((await reply("x".repeat(3 * 1024 * 1024))).status).toBe("too_big");
     expect((await reply("", { location: "http://127.0.0.1:9/" }, 302)).status).toBe("unavailable");
   });
   it("an empty answer is a real answer", async () => {

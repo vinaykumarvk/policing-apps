@@ -12,6 +12,8 @@ import { insights } from "./insights";
 import { registerInvestigationRoutes } from "./investigation/routes";
 import { tokenEnd, type LiveUpdates } from "./live";
 import { camerasAbout, findCameras } from "./leads/cameras";
+import { registerCommandRoutes } from "./command/routes";
+import { LEAST_DAYS, MOST_DAYS, retentionHistory, saveRetention, type Periods } from "./retention";
 import { DIRECTIONS, type Direction } from "./leads/direction";
 import { findSuspects, leadsAbout } from "./leads/suspects";
 import { advise, chosenUnits, decide, patrolAbout, readDecisions, readMeet, saveAdvice, takenElsewhere, SLOTS, type Decision } from "./patrol/advice";
@@ -25,7 +27,7 @@ import { assign, mayAssign, officersFor, readAssigned, rememberOfficer } from ".
 import { addNote, correctCategory, decideFact, readKnown, readTimeline, type Known } from "./understanding/store";
 import { CATEGORIES, FACTS, SAFETY_FACTS, type Category, type FactName } from "./understanding/vocabulary";
 import { findVehicles, plateOf, type VehicleAsk } from "./vehicle/search";
-import { countSightings, endWatch, lastSightings, readWatches, startWatch } from "./vehicle/watch";
+import { countSightings, endWatch, markUsed, lastSightings, readWatches, startWatch } from "./vehicle/watch";
 
 /** RAISE-112 serves one police force. platform-api refuses other tenants a token; this is the second barrier. */
 export const RAISE_AUDIENCE = "raise112";
@@ -44,6 +46,8 @@ const head = (i: VisibleIncident) => ({ incidentId: i.incidentId, areaPath: i.ar
 const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: i.incidentId, sourceRef: i.sourceRef, receivedAt: Date.parse(i.receivedAt), place: i.data.place, known });
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
+/** 30 February has the form of a time but is none, and the database knows no year 0 */
+const isTime = (s: string) => { const d = new Date(s); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() > 0 && d.toISOString() === s; };
 /** Letters and digits, so that a reason of invisible characters is none. */
 const isReason = (s: string) => (s.match(/[\p{L}\p{M}\p{N}]/gu)?.length ?? 0) >= 5 && !CONTROL.test(s);
 
@@ -77,6 +81,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     return deny(reply);
   });
 
+  registerCommandRoutes(app, { ...d, caller, deny });
   app.get("/api/v1/auth/me", async (request) => {
     const c = caller(request);
     await rememberOfficer(d.pool, c, request.authUser?.username ?? "");
@@ -400,6 +405,18 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
     },
   );
 
+  app.post<{ Params: { id: string; watchId: string }; Body: { seenAt: string; used: boolean } }>(
+    "/api/v1/incidents/:id/watches/:watchId/used",
+    { schema: { params: { type: "object", required: ["id", "watchId"], properties: { id: { type: "string", pattern: UUID }, watchId: { type: "string", pattern: UUID } } }, body: { type: "object", additionalProperties: false, required: ["seenAt", "used"], properties: { seenAt: { type: "string", pattern: "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$" }, used: { type: "boolean" } } } } },
+    async (request, reply) => {
+      const w = await toChange(request, reply, "SIGHTING_USED", WATCH_ROLES);
+      if (!w) return reply;
+      const { seenAt, used } = request.body;
+      const r = !isTime(seenAt) ? "NO_SIGHTING" : await markUsed(d.pool, w.c, w.i.via.find((x) => WATCH_ROLES.includes(x))!, w.i.incidentId, request.params.watchId, seenAt, used);
+      return r === "OK" ? { ok: true } : reply.code(409).send({ error: { code: r, message: "This sighting is no longer kept" } });
+    },
+  );
+
   app.post<{ Params: { id: string }; Body: { band: Band | null; reason: string; seen: { band: Band; inUse: Band; safety: string[] } } }>(
     "/api/v1/incidents/:id/colour",
     { schema: { params: ID_PARAMS, body: { type: "object", additionalProperties: false, required: ["band", "reason", "seen"], properties: { band: { enum: [...BANDS, null] }, reason: { type: "string", maxLength: 300 }, seen: { type: "object", additionalProperties: false, required: ["band", "inUse", "safety"], properties: { band: { enum: [...BANDS] }, inUse: { enum: [...BANDS] }, safety: { type: "array", maxItems: 20, items: { type: "string", maxLength: 40 } } } } } } } },
@@ -418,10 +435,10 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
 
   registerInvestigationRoutes(app, { pool: d.pool, uuid: UUID, idParams: ID_PARAMS, plain: (x) => !CONTROL.test(x), toChange });
 
-  const adminOnly = async (request: FastifyRequest, reply: FastifyReply, action: string): Promise<Caller | null> => {
+  const adminOnly = async (request: FastifyRequest, reply: FastifyReply, action: string, entityType = "score_rules"): Promise<Caller | null> => {
     const c = caller(request);
     if (c.roles.includes("administrator")) return c;
-    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action, entityType: "score_rules", outcome: "DENIED" });
+    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action, entityType, outcome: "DENIED" });
     deny(reply);
     return null;
   };
@@ -449,6 +466,27 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       if (r === "STALE") return reply.code(409).send({ error: { code: r, message: "Someone changed the rules meanwhile. Look at them again" } });
       if (typeof r === "string") return reply.code(400).send({ error: { code: r, message: r === "WEIGHTS_NOT_100" ? "The weights must add up to 100" : "The colours must start in order: Yellow, Orange, Red" } });
       return reply.code(201).send(r);
+    },
+  );
+
+  app.get("/api/v1/retention", async (request, reply) => {
+    const c = await adminOnly(request, reply, "RETENTION_VIEW", "retention");
+    if (!c) return reply;
+    await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "RETENTION_VIEW", entityType: "retention", outcome: "ALLOWED" });
+    return { versions: await retentionHistory(d.pool) };
+  });
+  const days = { type: "integer", minimum: LEAST_DAYS, maximum: MOST_DAYS };
+  app.post<{ Body: Periods & { basedOn: number; reason: string } }>(
+    "/api/v1/retention",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["basedOn", "adviceDays", "sightingDays", "reason"], properties: { basedOn: { type: "integer", minimum: 1 }, adviceDays: days, sightingDays: days, reason: { type: "string", maxLength: 300 } } } } },
+    async (request, reply) => {
+      const c = await adminOnly(request, reply, "RETENTION_SET", "retention");
+      if (!c) return reply;
+      const { basedOn, adviceDays, sightingDays } = request.body;
+      const reason = request.body.reason.trim();
+      if (!isReason(reason)) return reply.code(400).send({ error: { code: "REASON_INVALID", message: "Give a reason of at least 5 letters or digits" } });
+      const r = await saveRetention(d.pool, c, basedOn, { adviceDays, sightingDays }, reason);
+      return r === "STALE" ? reply.code(409).send({ error: { code: r, message: "Someone changed the periods meanwhile. Look at them again" } }) : reply.code(201).send(r);
     },
   );
 

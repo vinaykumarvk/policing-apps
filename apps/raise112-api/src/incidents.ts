@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isWithinScope } from "@policing-platform/authz";
 import type { Pool, PoolClient } from "pg";
 import { inTransaction } from "./db";
+import { BANDS, rankOf, type Band } from "./risk/score";
 import { AREA_ROLES, ASSIGNED_ROLES, type IncidentData, type RaiseRole } from "./access";
 
 export interface IncidentInput {
@@ -57,36 +58,82 @@ export interface VisibleIncident {
   isDemo: boolean;
   aiState: string;
   data: IncidentData;
+  /** with a filter only: the kind of incident as understood, and the colour in use */
+  category: string | null;
+  band: Band | null;
   /** the caller's roles that make this incident visible */
   via: RaiseRole[];
+}
+
+/** The areas a posting covers, as SQL: the node itself or anything below it, written as a range so that the area index serves ('/' follows '.'). */
+const areaSql = (scope: readonly string[], first: number) => scope.map((_, n) => `i.area_path = $${n + first} OR (i.area_path ~>=~ ($${n + first}::text || '.') AND i.area_path ~<~ ($${n + first}::text || '/'))`).join(" OR ");
+export interface IncidentFilter { since: Date; area?: string; category?: string; bands?: Band[]; /** true: only those without a score; false: only those with one */ unscored?: boolean }
+
+/** Areas that have incidents, inside the posting of a caller with an area role. */
+export async function visibleAreas(pool: Pool, c: Caller): Promise<string[]> {
+  if (!c.scope.length || !c.roles.some((r) => AREA_ROLES.includes(r))) return [];
+  const r = await pool.query(`SELECT DISTINCT i.area_path FROM raise112.incident i WHERE ${areaSql(c.scope, 1)} ORDER BY 1 LIMIT 2000`, [...c.scope]);
+  return r.rows.map((x) => x.area_path as string).filter((x) => isWithinScope(x, c.scope));
+}
+
+/** How many of each colour there are in an area, also of those that do not fit in a list. */
+export async function countBands(pool: Pool, c: Caller, f: Omit<IncidentFilter, "bands">): Promise<Record<Band | "NONE", number>> {
+  const n = { RED: 0, ORANGE: 0, YELLOW: 0, GREEN: 0, NONE: 0 };
+  if (!c.scope.length || !c.roles.some((r) => AREA_ROLES.includes(r))) return n;
+  const v: unknown[] = [...c.scope, f.since];
+  let where = `(${areaSql(c.scope, 1)}) AND i.received_at > $${v.length}`;
+  if (f.area) where += ` AND (${areaSql([f.area], v.push(f.area))})`;
+  if (f.category) where += ` AND i.category = $${v.push(f.category)}`;
+  const r = await pool.query(`SELECT i.risk_rank, count(*)::int AS n FROM raise112.incident i WHERE ${where} GROUP BY 1`, v);
+  for (const x of r.rows) n[x.risk_rank ? BANDS[x.risk_rank - 1] : "NONE"] = x.n;
+  return n;
+}
+/** How many in an area have no kind yet: a choice of kind leaves them out. */
+export async function countWithoutKind(pool: Pool, c: Caller, f: { since: Date; area?: string }): Promise<number> {
+  if (!c.scope.length || !c.roles.some((r) => AREA_ROLES.includes(r))) return 0;
+  const v: unknown[] = [...c.scope, f.since];
+  let where = `(${areaSql(c.scope, 1)}) AND i.received_at > $${v.length} AND i.category IS NULL`;
+  if (f.area) where += ` AND (${areaSql([f.area], v.push(f.area))})`;
+  return (await pool.query(`SELECT count(*)::int AS n FROM raise112.incident i WHERE ${where}`, v)).rows[0].n;
 }
 
 /**
  * Incidents the caller may open: inside their area, and either through an area role or through an assignment in a role
  * they still hold. `incidentId` narrows it to one, `incidentIds` to some.
  */
-export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; incidentIds?: readonly string[]; limit?: number; urgentFirst?: boolean; withoutData?: boolean } = {}): Promise<VisibleIncident[]> {
+export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: string; incidentIds?: readonly string[]; limit?: number; urgentFirst?: boolean; withoutData?: boolean; filter?: IncidentFilter } = {}): Promise<VisibleIncident[]> {
   const area = c.roles.filter((r) => AREA_ROLES.includes(r));
   const assigned = c.roles.filter((r) => ASSIGNED_ROLES.includes(r));
   if (c.scope.length === 0 || (area.length === 0 && assigned.length === 0)) return [];
-  // each posting is the node itself or anything below it, written as a range so that the area index serves ('/' follows '.')
-  const inArea = c.scope.map((_, n) => `i.area_path = $${n + 5} OR (i.area_path ~>=~ ($${n + 5}::text || '.') AND i.area_path ~<~ ($${n + 5}::text || '/'))`).join(" OR ");
+  const inArea = areaSql(c.scope, 5);
+  // a filter only ever narrows what the posting allows
+  const f = o.filter;
+  const more: unknown[] = [];
+  const add = (v: unknown) => `$${4 + c.scope.length + more.push(v)}`;
+  const byFilter = !f ? "" : [
+    `AND i.received_at > ${add(f.since)}`,
+    f.area ? `AND (${areaSql([f.area], 4 + c.scope.length + more.push(f.area))})` : "",
+    f.category ? `AND i.category = ${add(f.category)}` : "",
+    f.unscored === undefined ? "" : f.unscored ? "AND i.risk_rank = 0" : "AND i.risk_rank > 0",
+    f.bands ? `AND i.risk_rank = ANY(${add(f.bands.map(rankOf))}::int[])` : "",
+  ].join(" ");
   // the most urgent of the last day, then older ones by date: two reads by index instead of sorting every incident ever taken
   const read = async (when: string, order: string, limit: number) => (await pool.query(
-    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.changed_at, i.is_demo, ${o.withoutData ? "'{}'::jsonb AS data" : "i.data"}, i.ai_state, a.roles
+    `SELECT i.incident_id, i.source_ref, i.area_path, i.received_at, i.updated_at, i.changed_at, i.is_demo, ${o.withoutData ? "'{}'::jsonb AS data" : "i.data"}, i.ai_state, a.roles${f ? ", i.risk_rank, i.category" : ""}
        FROM raise112.incident i
        CROSS JOIN LATERAL (SELECT COALESCE(array_agg(role_key), '{}') AS roles FROM raise112.incident_assignment
                             WHERE incident_id = i.incident_id AND user_id = $1 AND role_key = ANY($2::text[])) a
       WHERE (${inArea})
         ${area.length ? "" : "AND i.incident_id IN (SELECT incident_id FROM raise112.incident_assignment WHERE user_id = $1 AND role_key = ANY($2::text[]))"}
         AND ($3::uuid[] IS NULL OR i.incident_id = ANY($3::uuid[]))
-        ${when}
+        ${when} ${byFilter}
       ORDER BY ${order} i.received_at DESC, i.incident_id LIMIT $4`,
-    [c.userId, assigned, o.incidentIds ?? (o.incidentId ? [o.incidentId] : null), limit, ...c.scope],
+    [c.userId, assigned, o.incidentIds ?? (o.incidentId ? [o.incidentId] : null), limit, ...c.scope, ...more],
   )).rows;
   const limit = o.limit ?? 50;
   let rows;
-  if (o.urgentFirst) {
+  if (f) rows = await read("", "i.risk_rank DESC,", limit);
+  else if (o.urgentFirst) {
     const line = new Date(Date.now() - 86_400_000).toISOString();
     rows = await read(`AND i.received_at > '${line}'`, "i.risk_rank DESC,", limit);
     if (rows.length < limit) rows.push(...(await read(`AND i.received_at <= '${line}'`, "", limit - rows.length)));
@@ -102,6 +149,8 @@ export async function visibleIncidents(pool: Pool, c: Caller, o: { incidentId?: 
     isDemo: x.is_demo,
     aiState: x.ai_state,
     data: x.data,
+    category: x.category ?? null,
+    band: x.risk_rank ? BANDS[x.risk_rank - 1] : null,
     via: [...area, ...(x.roles as RaiseRole[])],
   }));
 }

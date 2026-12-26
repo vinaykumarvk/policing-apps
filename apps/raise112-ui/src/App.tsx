@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { flushSync } from "react-dom";
 import { addNote, ApiError, BANDS, errorKey, fetchChanges, fetchIncidents, fetchSession, fetchState, openIncident, setCategory, setColour, setFact, signOut, type Incident, type IncidentView, type Session } from "./api";
 import { setLanguage, when } from "./i18n";
-import { useSteadyTaps } from "./still";
+import { useSteadyRows, useSteadyTaps } from "./still";
 import { LikelyRoutes, PatrolUnits, VehicleSearch } from "./Field";
 import { CameraLeads, SuspectLeads } from "./Leads";
 import { Nearby, nearbyKey } from "./Nearby";
 import { ScoreLine, RiskLine } from "./Score";
+import { Retention } from "./Retention";
 import { ScoreRules } from "./ScoreRules";
 import type { Change } from "./Understanding";
 import { IncidentDetail, placeText, useCategoryLabel } from "./IncidentDetail";
 import { useLive, type Live } from "./live";
+import { CommandCentre } from "./views/CommandCentre";
 import { Cards } from "./views/Cards";
 import { Head } from "./views/Head";
 import { fits, ListTools, UnitLine, watchesOver, type Show } from "./views/ListTools";
@@ -37,6 +39,8 @@ function useOnline(): boolean {
   return online;
 }
 
+/** the server decides; this only shows the way there */
+const COMMAND_ROLES = ["supervisor", "command_centre"];
 const EVERY_MS = 3000;
 /** between two looks when messages come in a row. The list costs two requests: two open windows must stay below 100 a minute, and a first score must show within 5 seconds */
 const GAP_MS = { list: 3000, incident: 1000 };
@@ -116,7 +120,6 @@ function Problem({ k, onRetry }: { k: string; onRetry?: () => void }) {
   );
 }
 
-const STILL_MS = 600;
 /** from here on the server names no units: the place is too rough (TOO_ROUGH_M there) */
 const ROUGH_M = 3000;
 function IncidentList({ online, list, show, onShow }: { online: boolean; list: Incidents; show: Show; onShow: (s: Show) => void }) {
@@ -126,14 +129,8 @@ function IncidentList({ online, list, show, onShow }: { online: boolean; list: I
   const over = watchesOver(rows);
   const shown = over ? rows?.filter(fits(show)) : rows;
   // a tap just after the rows moved was meant for the row that was there before; messages above the list move it too
-  const moved = useRef(0);
   const box = useRef<HTMLUListElement>(null);
-  const places = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const now = new Map(Array.from(box.current?.children ?? [] as Element[]).map((li) => [(li as HTMLElement).dataset.id!, (li as HTMLElement).offsetTop]));
-    if ([...now].some(([id, top]) => places.current.has(id) && places.current.get(id) !== top)) moved.current = Date.now();
-    places.current = now;
-  });
+  const missed = useSteadyRows(box);
   return (
     <>
       <div className="r-bar">
@@ -150,7 +147,7 @@ function IncidentList({ online, list, show, onShow }: { online: boolean; list: I
       <ul ref={box} className="r-list">
         {shown?.map((i) => (
           <li key={i.incidentId} data-id={i.incidentId}>
-            <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (e.detail > 0 && Date.now() - moved.current < STILL_MS) e.preventDefault(); }}>
+            <a className="r-card r-row" href={`#/incident/${i.incidentId}`} onClick={(e) => { if (missed(e)) e.preventDefault(); }}>
               {fresh.has(i.incidentId) && <span className="r-new">{t("incidents.new")}</span>}
               <strong>{category(i.data.category)}</strong>
               {i.data.score ? <ScoreLine score={i.data.score} /> : i.data.risk && <RiskLine risk={i.data.risk} />}
@@ -361,7 +358,8 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [incident, setIncident] = useState(idFromHash);
-  const [rulesPage, setRulesPage] = useState(() => window.location.hash === "#/rules");
+  const [hash, setHash] = useState(() => window.location.hash);
+  const rulesPage = hash === "#/rules";
   const main = useRef<HTMLElement>(null);
   const load = useCallback(() => {
     setError(null);
@@ -371,7 +369,7 @@ export default function App() {
   useEffect(() => {
     const f = () => {
       setIncident(idFromHash());
-      setRulesPage(window.location.hash === "#/rules");
+      setHash(window.location.hash);
       main.current?.focus();
     };
     window.addEventListener("hashchange", f);
@@ -379,8 +377,10 @@ export default function App() {
   }, []);
   const onlyAdmin = session?.roles.length === 1 && session.roles[0] === "administrator";
   const works = online && !!session?.roles.length && !onlyAdmin;
+  const mayCommand = !!session?.scope.length && session.roles.some((r) => COMMAND_ROLES.includes(r));
+  const command = mayCommand && !incident && hash === "#/command";
   const live = useLive(works);
-  const list = useIncidents(works, incident || rulesPage ? 10_000 : EVERY_MS, live);
+  const list = useIncidents(works, incident || rulesPage || command ? 10_000 : EVERY_MS, live);
   const [said, setSaid] = useState("");
   const [mark, setMark] = useState(""); // of the open incident, for the title of a page in the background; no number in it
   // emptied first: the same words twice are otherwise no change, and a screen reader stays silent
@@ -421,7 +421,8 @@ export default function App() {
           <button type="button" className="r-btn" aria-label={t("app.language")} onClick={() => setLanguage(i18n.language === "te" ? "en" : "te")}>
             {i18n.language === "te" ? "English" : "తెలుగు"}
           </button>
-          {session?.roles.includes("administrator") && !onlyAdmin && <a className="r-btn" href="#/rules">{t("rules.title")}</a>}
+          {mayCommand && <a className="r-btn" href="#/command" aria-current={command ? "page" : undefined}>{t("command.title")}</a>}
+          {session?.roles.includes("administrator") && !onlyAdmin && <a className="r-btn" href="#/rules">{t("settings.title")}</a>}
           <a className="r-btn" href="/">{t("app.all_apps")}</a>
           <button type="button" className="r-btn" onClick={() => void signOut()}>{t("app.sign_out")}</button>
         </nav>
@@ -430,13 +431,14 @@ export default function App() {
       {!online && <p className="r-warning" role="status">{t("app.offline")}</p>}
       <p className="r-sr" role="status">{said}</p>
       {newsText && <p className="r-warning r-actions r-news"><span>{newsText}</span> <a className="r-btn" href="#/" onClick={() => { setShow("ALL"); window.scrollTo(0, 0); }}>{t("incidents.show_urgent")}</a></p>}
-      {list.lost && (incident || rulesPage) && <p className="r-warning" role="alert">{t("app.lost_news")}</p>}
+      {list.lost && (incident || rulesPage || command) && <p className="r-warning" role="alert">{t("app.lost_news")}</p>}
       <main ref={main} tabIndex={-1}>
         {error ? <Problem k={error} onRetry={load} />
           : !session ? <p role="status">{t("app.loading")}</p>
           : session.roles.length === 0 ? <Problem k="app.no_role" />
-          : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <ScoreRules online={online} />
+          : onlyAdmin || (rulesPage && session.roles.includes("administrator")) ? <><ScoreRules online={online} /><Retention online={online} /></>
           : incident ? <IncidentPage key={incident} id={incident} online={online} live={live} say={say} onTitle={setMark} onSeen={list.known} />
+          : command ? <CommandCentre scope={session.scope} online={online} live={live} say={say} />
           : <IncidentList online={online} list={list} show={show} onShow={setShow} />}
       </main>
     </>

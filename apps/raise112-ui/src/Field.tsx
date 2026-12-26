@@ -1,7 +1,7 @@
 // What a dispatcher needs in the field: units that could go, likely roads out, and vehicles. Advice only: an officer decides.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, decidePatrol, endWatch, errorKey, fetchPatrol, fetchRoutes, fetchVehicles, startWatch, type Decision, type IncidentView, type Patrol, type Routes, type Slot, type Unit, type Vehicles, type Watch } from "./api";
+import { ApiError, decidePatrol, endWatch, errorKey, fetchPatrol, fetchRoutes, fetchVehicles, markUsed, startWatch, type Decision, type IncidentView, type Patrol, type Routes, type Slot, type Unit, type Vehicles, type Watch } from "./api";
 import { when } from "./i18n";
 import { useWords } from "./IncidentDetail";
 import { chosen, DirectionChoice, isReason, Panel, useAsk, type Now, type OnRefused } from "./Leads";
@@ -278,8 +278,8 @@ export function VehiclesView({ found, watched, onWatch }: { found: Vehicles; wat
                 <span><strong>{v.registration}</strong> {[v.colour, v.type].filter(Boolean).map((x) => words(x!)).join(" ")}</span>
                 {([["colour", v.colour], ["type", v.type]] as const).filter(([k, x]) => !x && found.asked[k]).map(([k]) => <span key={k} className="r-muted">{t(`vehicles.no_${k}`)}</span>)}
                 {v.linkedToCrime ? <strong className="r-tag">{t("vehicles.linked")}</strong> : <span className="r-muted">{t(v.linkedToCrime === null ? "vehicles.link_unknown" : "vehicles.not_linked")}</span>}
-                <span>{v.seenAt ? t("vehicles.seen", { time: when(v.seenAt) }) : t("vehicles.not_seen")}{v.from && `, ${from(v.from)}`}</span>
-                <span className="r-muted">{t("vehicles.record", { time: when(v.recordTime), n: Math.round(v.confidence * 100) })}</span>
+                <span>{v.seenAt ? t("vehicles.seen", { time: when(v.seenAt) }) : t(v.removed ? "vehicles.removed" : "vehicles.not_seen")}{v.from && `, ${from(v.from)}`}</span>
+                {v.recordTime && <span className="r-muted">{t("vehicles.record", { time: when(v.recordTime), n: Math.round(v.confidence * 100) })}</span>}
                 {onWatch && !watched.includes(v.registration) && <button type="button" className="r-btn" aria-label={`${t("watch.watch")}: ${v.registration}`} onClick={() => onWatch(v.registration)}>{t("watch.watch")}</button>}
               </li>
             ))}
@@ -291,20 +291,30 @@ export function VehiclesView({ found, watched, onWatch }: { found: Vehicles; wat
   );
 }
 
-function Watches({ watches, may, disabled, onEnd }: { watches: Watch[]; may: boolean; disabled: boolean; onEnd: (w: Watch) => void }) {
+/** as many as are read at a glance; the others are folded away */
+const NEWEST = 5;
+function Watches({ watches, may, disabled, onEnd, onUsed }: { watches: Watch[]; may: boolean; disabled: boolean; onEnd: (w: Watch) => void; onUsed: (w: Watch, s: Watch["sightings"][number]) => void }) {
   const { t } = useTranslation();
   const from = useFrom();
+  const line = (w: Watch) => (s: Watch["sightings"][number], n: number) => (
+    <li key={s.seenAt}>
+      <span>{t(n ? "watch.earlier" : "vehicles.seen", { time: when(s.seenAt) })}{s.from && `, ${from(s.from)}`}</span> {s.used && <strong>{t("watch.used")}</strong>}{" "}
+      {may && <button type="button" className="r-btn" disabled={disabled} aria-label={`${t(s.used ? "watch.unuse" : "watch.use")}: ${w.registration}, ${when(s.seenAt)}`} onClick={() => onUsed(w, s)}>{t(s.used ? "watch.unuse" : "watch.use")}</button>}
+    </li>
+  );
   if (!watches.length) return null;
   return (
     <section className="r-form">
       <h3>{t("watch.title")}</h3>
+      {may && watches.some((w) => w.sightings.length > 0) && <p className="r-muted">{t("watch.keep")}</p>}
       <ul className="r-lines">
         {watches.map((w) => (
           <li key={w.watchId}>
             <strong>{w.registration}</strong>
             <span className="r-muted">{t(w.ended ? "watch.ended" : "watch.until", { time: when(w.until), reason: w.reason })}</span>
             {w.failing && <p className="r-warning" role="alert">{t("watch.failing")}</p>}
-            {w.sightings.length === 0 ? !w.failing && <span>{t(w.checked ? "watch.none" : "watch.not_yet")}</span> : <ul>{w.sightings.map((s, n) => <li key={s.seenAt}>{t(n ? "watch.earlier" : "vehicles.seen", { time: when(s.seenAt) })}{s.from && `, ${from(s.from)}`}</li>)}</ul>}
+            {w.sightings.length === 0 ? !w.failing && <span>{t(w.checked ? "watch.none" : "watch.not_yet")}</span> : <ul className="r-lines">{w.sightings.slice(0, NEWEST).map(line(w))}</ul>}
+            {w.sightings.length > NEWEST && <details className="r-fold"><summary>{t("watch.older", { n: w.sightings.length - NEWEST })}</summary><ul className="r-lines">{w.sightings.slice(NEWEST).map((s) => line(w)(s, 1))}</ul></details>}
             {may && !w.ended && <button type="button" className="r-btn" disabled={disabled} aria-label={`${t("watch.end")}: ${w.registration}`} onClick={() => onEnd(w)}>{t("watch.end")}</button>}
           </li>
         ))}
@@ -366,7 +376,7 @@ export function VehicleSearch({ id, online, incident, onRefused, onChanged, say 
   };
   const form = (
     <>
-      <div ref={list} tabIndex={-1} className="r-result"><Watches watches={incident.watches ?? []} may={may} disabled={saving || !online} onEnd={(w) => void save(endWatch(id, w.watchId), "", t("timeline.VEHICLE_UNWATCH", { registration: w.registration }))} /></div>
+      <div ref={list} tabIndex={-1} className="r-result"><Watches watches={incident.watches ?? []} may={may} disabled={saving || !online} onEnd={(w) => void save(endWatch(id, w.watchId), "", t("timeline.VEHICLE_UNWATCH", { registration: w.registration }))} onUsed={(w, s) => void save(markUsed(id, w.watchId, s.seenAt, !s.used), "", t(s.used ? "watch.unused_done" : "watch.used_done"))} /></div>
       {notSaved && <p className="r-warning" role="alert">{t(notSaved)}</p>}
       <form className="r-form" onSubmit={submit}>
         <label htmlFor="vehicle-number">{t("vehicles.number")}</label>

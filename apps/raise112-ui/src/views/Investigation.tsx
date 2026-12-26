@@ -1,5 +1,6 @@
 // The investigating officer's work: the pack, its tasks, evidence, and the seven questions at the end.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ANSWERS, ApiError, askPack, changeTask, closeIncident, errorKey, fetchInvestigation, openEvidence, QUESTIONS, sendEvidence, type Answer, type IncidentView, type Investigation as Found, type Pack, type Question, type Task, type TaskAction } from "../api";
 import { follow, maybe, RoutesView, VehiclesView } from "../Field";
@@ -240,7 +241,7 @@ export function Investigation({ id, incident, online, active: shown, onRefused, 
     setLast(told);
     if (changes) await load();
     if (!here.current) return ok;
-    setBusy(false);
+    flushSync(() => setBusy(false)); // on a slow device the button would else still be disabled when the focus is given back
     if (changes) onChanged();
     // a button that was disabled meanwhile has lost the focus; one that is gone hands it to the message
     setTimeout(() => {
