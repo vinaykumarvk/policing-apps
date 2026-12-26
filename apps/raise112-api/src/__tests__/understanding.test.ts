@@ -404,8 +404,8 @@ describe("the word rules, without any AI", () => {
   });
 
   const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
-  it("what is over since long, a toy or a denied weapon is no danger", () => {
-    for (const t of ["Last year two men with a knife robbed our shop.", "పోయిన నెల వాళ్ళు మా అన్నని కర్రతో కొట్టారు.", "Two years back okadu nannu karratho kottadu.", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు.", "రాత్రి ఇంటి ముందే తాళం వేసి పెట్టాను, బైక్ లేదు."]) expect(danger(t), t).toEqual([]);
+  it("a toy, a denied weapon or the owner's own lock is no danger", () => {
+    for (const t of ["మా ఇంటికి తాళం వేసి ఉండగా దొంగలు పడ్డారు", "తాళం వేసి ఉన్న ఇంట్లో దొంగతనం జరిగింది", "మేము తాళం వేసి పెళ్ళికి వెళ్ళాం, వచ్చేసరికి టీవీ లేదు", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు.", "రాత్రి ఇంటి ముందే తాళం వేసి పెట్టాను, బైక్ లేదు."]) expect(danger(t), t).toEqual([]);
   });
   it.each([
     ["He was released from jail last month he is beating my mother with a rod", "attack_in_progress"],
@@ -421,6 +421,21 @@ describe("the word rules, without any AI", () => {
     ["నన్ను ఇంట్లో ఉంచి తాళం వేసి వెళ్ళిపోయాడు", "person_held"],
     ["మా అబ్బాయి నన్ను గదిలో పెట్టి బయట తాళం వేసి వెళ్ళాడు.", "person_held"],
     ["నన్ను గదిలో పెట్టి తాళం వేశాడు.", "person_held"],
+    ["తాళం వేసిన ఇంట్లో మా అమ్మ ఒక్కతే ఉంది, పిలిస్తే పలకట్లేదు", "person_held"],
+    ["తాళం వేసిన ఇంట్లో పాప ఏడుస్తోంది", "person_held"],
+    ["నేను ఇంటికి తాళం వేసి వెళ్ళాను వాళ్ళు మా అమ్మాయిని కిడ్నాప్ చేశారు", "person_held"],
+    ["ఇంటికి తాళం వేసి వెళ్ళాను తిరిగి వస్తే మా నాన్నని బంధించి కొట్టారు", "person_held"],
+    ["He came out of jail last month he stabbed my father and ran away", "weapon_used"],
+    ["पिछले महीने जेल से छूटा उसने मेरे भाई को चाकू मार दिया", "weapon_used"],
+    ["పోయిన సంవత్సరం గొడవ అయ్యింది మా తమ్ముడిని కత్తితో పొడిచాడు రక్తం కారుతోంది", "serious_injury"],
+    ["last month he promised to stop, he broke my arm, bleeding heavily", "serious_injury"],
+    ["My ex moved out last year he came back with a knife", "weapon_seen"],
+    ["Neighbour fought with us last month, his son hit me with a rod", "weapon_used"],
+    ["House is on fire and my mother is still inside", "serious_injury"],
+    ["ఇల్లు తగలబడుతోంది లోపల పిల్లలు ఉన్నారు", "serious_injury"],
+    ["घर जल रहा है अंदर बच्चे हैं", "serious_injury"],
+    ["The car fell into the canal, people are inside", "serious_injury"],
+    ["అమ్మాయి బిల్డింగ్ మీద నుంచి దూకుతానంటోంది", "serious_injury"],
     ["There is a man with a gun at the toy shop.", "weapon_seen"],
     ["He threw a toy at me and he has a knife.", "weapon_seen"],
     ["He has a toy gun and a real knife.", "weapon_seen"],
