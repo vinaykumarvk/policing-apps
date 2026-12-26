@@ -17,6 +17,7 @@ import { SAFETY_FACTS } from "../understanding/vocabulary";
 const AREA = "ts.com_demo";
 const SCENE = { latitude: 17.44, longitude: 78.45 };
 const NOON = (() => { const d = Math.floor(Date.now() / DAY) * DAY + 6.5 * 3_600_000; return d > Date.now() ? d - DAY : d; })(); // 12:00 in India, within the last day
+const EARLIER = new Date(NOON - 60_000).toISOString(); // before the others; the list holds 24 hours, and NOON can be nearly that long ago
 let pool: pg.Pool;
 let app: FastifyInstance;
 let rules: Rules;
@@ -302,7 +303,7 @@ describe("the score of a call", () => {
 
   it("two workers share the work, and Red goes first", async () => {
     await call("There is a parked car I do not know.");
-    const red = await call(ATTACK, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
+    const red = await call(ATTACK, { receivedAt: EARLIER });
     const seen: string[] = [];
     during = async () => { seen.push((await pool.query("SELECT incident_id FROM raise112.incident WHERE ask_attempts = 1 ORDER BY risk_rank DESC")).rows.map((x) => x.incident_id).join()); };
     await askPending(pool, cfgs, 1);
@@ -358,7 +359,7 @@ describe("who sees and changes what", () => {
   });
 
   it("the list puts the most urgent first and notices changes", async () => {
-    const red = await call(ATTACK, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
+    const red = await call(ATTACK, { receivedAt: EARLIER });
     const calm = await call("There is a parked car I do not know.");
     expect((await send("dispatcher", "GET", "/incidents")).body.incidents.map((i: { incidentId: string }) => i.incidentId)).toEqual([red, calm]);
     const mark = async () => (await send("dispatcher", "GET", "/changes")).body.mark;
@@ -421,7 +422,7 @@ describe("who sees and changes what", () => {
 
   it("only dispatcher and supervisor may set a colour, and the list follows it", async () => {
     const calm = await call("There is a parked car I do not know.");
-    const id = await call(SNATCH, { receivedAt: new Date(NOON - 3_600_000).toISOString() });
+    const id = await call(SNATCH, { receivedAt: EARLIER });
     const body = { band: "GREEN", reason: "It was a toy knife", seen: { band: "ORANGE", inUse: "ORANGE", safety: ["weapon_seen"] } };
     await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'user-investigating_officer', 'investigating_officer', 'x')", [id]);
     for (const role of ["command_centre", "investigating_officer", "call_taker"]) expect((await send(role, "POST", `/incidents/${id}/colour`, body)).status).toBe(403);

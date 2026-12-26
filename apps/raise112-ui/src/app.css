@@ -77,7 +77,7 @@ html:has(.r-news) { scroll-padding-top: 9rem; }
 main:has(.r-seen) { padding-bottom: 9rem; }
 html:has(.r-seen) { scroll-padding-bottom: 9rem; }
 /* on a low screen, or above a keyboard, there is no room to spare: then it stands at the end of the page */
-@media (max-height: 25rem) { .r-seen { position: static; box-shadow: none; } }
+@media (max-height: 25rem) { .r-seen:not(.r-seen--line) { position: static; box-shadow: none; } }
 .r-result:focus { outline: none; }
 .r-news { position: sticky; top: 0; z-index: 1; align-items: center; padding-top: max(var(--space-2), env(safe-area-inset-top)); border-bottom: 1px solid var(--color-border-strong); }
 .r-tag { justify-self: start; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-danger-soft); color: var(--color-danger); }

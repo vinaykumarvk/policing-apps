@@ -39,6 +39,8 @@ DECLARE
   gone_plate text[];
   gone_at timestamptz[];
 BEGIN
+  -- one round at a time: two at once would each still see the sighting that the other is deleting, and both leave its copies
+  PERFORM pg_advisory_xact_lock(7112008);
   SELECT max(v.advice_days), max(v.sighting_days) INTO keep_advice, keep_sighting FROM raise112.retention_version v
    WHERE v.version >= COALESCE((SELECT max(o.version) FROM raise112.retention_version o WHERE o.created_at <= clock_timestamp() - interval '1 day'), 1);
 

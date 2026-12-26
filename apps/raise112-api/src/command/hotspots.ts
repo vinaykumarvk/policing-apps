@@ -73,15 +73,19 @@ async function findCalmly(known: Known, now: number): Promise<Found> {
     await new Promise((r) => setImmediate(r));
   }
 }
-/** Calls from one place, each within 15 minutes of the one before, tell of one event. The first stands for all. */
+/** Calls from one place, each within 15 minutes of the one before, tell of one event. The first stands for all; what it was
+ *  is taken from the first who could name it, and how it was done from everyone. */
 function merged(all: Event[]): Event[] {
   const out: Event[] = [];
-  let open: { first: Event; last: number }[] = [];
+  let open: { first: Event; last: number; n: number }[] = [];
   for (const x of [...all].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))) {
     open = open.filter((o) => x.at - o.last <= SAME_EVENT_MS && x.at - o.first.at <= LONGEST_EVENT_MS);
     const same = open.find((o) => metresBetween(o.first, x) <= PLACE_M);
-    if (same) same.last = x.at;
-    else { out.push(x); open.push({ first: x, last: x.at }); }
+    if (!same) { open.push({ first: x, last: x.at, n: out.push(x) - 1 }); continue; }
+    same.last = x.at;
+    const e = out[same.n];
+    const more = x.mo.filter((m) => !e.mo.includes(m));
+    if (more.length || (e.category === "other" && x.category !== "other")) out[same.n] = { ...e, category: e.category === "other" ? x.category : e.category, mo: [...e.mo, ...more] };
   }
   return out;
 }
@@ -137,6 +141,7 @@ function* search(known: Known, now: number): Generator<void, Found> {
   return kept.slice(0, LISTED).map(({ middle, here, signals }) => {
     const level = (source: "calls" | "firs") => { const s = here.find((x) => x.source === source); if (!s) return null; const { recent, earlier } = split(merged(s.events)); return levelOf(recent.length, earlier.length, s.pastDays); };
     const recent = here.flatMap((s) => split(merged(s.events)).recent.map((e) => ({ ...e, source: s.source })));
+    const told = here.flatMap((s) => split(s.events).recent); // every kind that was named, also by a later caller
     const names = [...new Set(recent.map((e) => e.category))];
     const count = (category: string, source: string) => recent.filter((e) => e.category === category && e.source === source).length;
     return {
@@ -144,7 +149,7 @@ function* search(known: Known, now: number): Generator<void, Found> {
       strength: signals[0].chance <= ALPHA / tried ? "CLEAR" as const : "EARLY" as const, // the more places tried, the more luck finds
       calls: level("calls"), firs: level("firs"), signals: signals.map(({ chance: _c, ...s }) => s),
       categories: names.map((category) => ({ category, calls: count(category, "calls"), firs: count(category, "firs") })).sort((a, b) => b.calls + b.firs - a.calls - a.firs || (a.category < b.category ? -1 : 1)),
-      suggest: ["PATROL", "CAMERAS", ...(recent.some((e) => BY_VEHICLE.includes(e.category) || e.mo.some((m) => /motorcycle|scooter|bike|\bcar\b|vehicle/i.test(m))) ? ["VEHICLE_CHECK" as const] : [])] as Hotspot["suggest"],
+      suggest: ["PATROL", "CAMERAS", ...(told.some((e) => BY_VEHICLE.includes(e.category) || e.mo.some((m) => /motorcycle|scooter|bike|\bcar\b|vehicle/i.test(m))) ? ["VEHICLE_CHECK" as const] : [])] as Hotspot["suggest"],
     };
   });
 }
