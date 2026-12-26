@@ -59,7 +59,7 @@ export function AreaMap({ map, hotspots, roads, view, layers, chosen, onView, on
   const { r } = view;
   const back = (x: number, y: number): Place => ({ latitude: origin.latitude - y / M, longitude: origin.longitude + x / (M * Math.cos((origin.latitude * Math.PI) / 180)) });
   const around = map.around && map.around !== "FAR" ? map.around : null;
-  const s = r / 20;
+  const s = r / 17;
   const rect = () => svg.current!.getBoundingClientRect();
   const perPx = (b: DOMRect) => (2 * r) / Math.max(1, Math.min(b.width, b.height));
 

@@ -154,7 +154,7 @@ describe("the map", () => {
     svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200 }) as DOMRect;
     const tap = async (x: number, y: number) => { await act(async () => { for (const k of ["pointerdown", "pointerup"]) svg.dispatchEvent(new PointerEvent(k, { bubbles: true, isPrimary: true, button: 0, clientX: x, clientY: y } as PointerEventInit)); }); await settle(); };
     // the middle lies between 1+2 (south) and 3 (north): 556 m each way; 1725 m are 100 px, so 32 px
-    await tap(200, 132);
+    await tap(212, 145); // 18 px beside it
     const here = () => Array.from(box.querySelectorAll(`[aria-label="${en["command.here"]}"] > li`)).map((x) => /Place \d/.exec(x.textContent!)![0]);
     expect(here()).toEqual(["Place 1", "Place 2"]);
     expect(box.querySelectorAll(".r-map__chosen")).toHaveLength(2);

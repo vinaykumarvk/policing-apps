@@ -157,7 +157,8 @@ describe("the map (AC-CMD-1)", () => {
     for (const area of ["ts", "ts.com_demo", OTHER, "ts.com_demo.zon_1x", "ts.com_demo.zon_10.ps_1"]) for (const what of ["map", "hotspots"]) expect([area, what, (await call(what, { ...(what === "map" ? { hours: 24 } : {}), area }, "command_centre")).status]).toEqual([area, what, 403]);
     const denied = await pool.query("SELECT detail FROM raise112.audit_event WHERE action = 'COMMAND_MAP' AND outcome = 'DENIED' AND actor_id = 'u-command_centre'");
     expect(denied.rows.map((x) => x.detail.area)).toContain(OTHER);
-    // no posting, no map; another role beside it widens nothing
+    // no posting, no map; another role beside it widens nothing, nor does work assigned elsewhere
+    await pool.query("INSERT INTO raise112.incident_assignment (incident_id, user_id, role_key, assigned_by) VALUES ($1, 'u-command_centre', 'investigating_officer', 's')", [other]);
     expect((await call("map", { hours: 24 }, "command_centre", [])).status).toBeGreaterThanOrEqual(401);
     expect(ids(await call("map", { hours: 24 }, "command_centre", [ZONE], ["command_centre", "investigating_officer", "administrator"]))).toEqual([mine]);
   });
@@ -256,6 +257,16 @@ describe("hotspots over the sources", () => {
     expect(quiet.hotspots).toMatchObject([{ calls: { recent: 8, earlier: 0 } }]);
     expect(quiet.sources[0]).toMatchObject({ status: "ok", pastDays: 84 });
     expect((await call("hotspots", { area: `${ZONE}.sdv_12` }, "command_centre")).body.hotspots).toEqual([]);
+  });
+  it("a few quiet days at the start do not shorten the past; records that only start later do", async () => {
+    const first = (days: number) => rec("first", 9000, { category: "robbery", stationPath: PS1 }, days * DAY);
+    const past = async () => (await new HotspotFinder(cfgs, null).find([ZONE])).sources[0];
+    for (const [days, pastDays, status] of [[97.5, 84, "ok"], [91.5, 84, "ok"], [90.5, 76, "ok"], [42.5, 28, "ok"], [41.5, 27, "TOO_SHORT"]] as const) {
+      rows = { calls112: [first(days), ...recordsAt(3, 1, PS1)] };
+      expect(await past()).toMatchObject({ pastDays, status });
+    }
+    rows.calls112.push(rec("older", 9000, { category: "robbery", stationPath: PS1 }, 150 * DAY));
+    expect(await past()).toMatchObject({ pastDays: 84, status: "ok" });
   });
   it("a silent source is told, the other still counts, and it is asked again soon", async () => {
     rows = { calls112: [old(PS1), ...recordsAt(6, 1, PS1)] };

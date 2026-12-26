@@ -111,6 +111,7 @@ export interface Hotspots {
   hotspots: Hotspot[];
 }
 const LOOK_BACK_DAYS = 365;
+const QUIET_DAYS = 7;
 const KEEP_MS = 5 * 60_000;
 const KEEP_FAILED_MS = 20_000;
 const MOST_KEPT = 200;
@@ -152,8 +153,10 @@ export class HotspotFinder {
       }).filter((e) => e.at <= now && e.at > since);
       const oldest = events.reduce((m, e) => Math.min(m, e.at), now);
       let pastDays = Math.max(0, Math.min(PAST_DAYS, Math.floor((now - oldest) / DAY) - RECENT_DAYS));
-      // no old record: was the area quiet, or do the records only start here? One from further back tells them apart
-      if (pastDays < LEAST_PAST_DAYS && events.length) {
+      // no record from the first days: were they quiet, or do the records only start here? A week without one is quiet;
+      // for more, a record from further back tells
+      if (pastDays >= PAST_DAYS - QUIET_DAYS) pastDays = PAST_DAYS;
+      else if (events.length) {
         const before = (await ask([source], now - LOOK_BACK_DAYS * DAY)).flatMap((a) => (recordsOf(a, source) ?? []) as SourceRecord<"calls112" | "cctns">[]);
         if (before.some((r) => r.data.stationPath && isWithinScope(r.data.stationPath, areas) && Date.parse(r.recordTime) <= since)) pastDays = PAST_DAYS;
       }
