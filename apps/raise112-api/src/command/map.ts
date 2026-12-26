@@ -60,7 +60,7 @@ export async function commandMap(pool: Pool, cfgs: SourceConfigs, who: Caller, f
     pool.query("SELECT incident_id FROM raise112.incident_feedback WHERE incident_id = ANY($1::uuid[])", [ids]),
     pool.query(
       `SELECT DISTINCT ON (w.watch_id) w.incident_id, w.registration, s.seen_at, s.sighting FROM raise112.vehicle_watch w JOIN raise112.vehicle_sighting s USING (watch_id)
-        WHERE w.incident_id = ANY($1::uuid[]) AND w.ends_at > clock_timestamp() AND s.sighting->>'latitude' IS NOT NULL ORDER BY w.watch_id, s.seen_at DESC`, [ids]),
+        WHERE w.incident_id = ANY($1::uuid[]) AND w.ends_at > clock_timestamp() AND s.sighting->>'latitude' IS NOT NULL AND s.sighting->>'longitude' IS NOT NULL ORDER BY w.watch_id, s.seen_at DESC`, [ids]),
     aroundOf(cfgs, points, now),
   ]);
   const over = new Set(closed.rows.map((x) => x.incident_id));

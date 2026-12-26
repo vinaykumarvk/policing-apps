@@ -241,6 +241,7 @@ describe("the map (AC-CMD-1)", () => {
     await startWatch(pool, { userId: "s", roles: ["supervisor"], scope: [ZONE] }, "supervisor", id, "TS09XX4587", "Seen near the scene");
     const w = (await pool.query("SELECT watch_id FROM raise112.vehicle_watch WHERE incident_id = $1", [id])).rows[0].watch_id;
     for (const [min, lat] of [[5, 17.41], [1, 17.42]]) await pool.query("INSERT INTO raise112.vehicle_sighting (watch_id, seen_at, sighting) VALUES ($1, clock_timestamp() - $2 * interval '1 minute', $3)", [w, min, JSON.stringify({ latitude: lat, longitude: 78.4 })]);
+    await pool.query("INSERT INTO raise112.vehicle_sighting (watch_id, seen_at, sighting) VALUES ($1, clock_timestamp(), $2)", [w, JSON.stringify({ latitude: 17.43, longitude: null })]); // half a place is none
     const m = (await call("map", { hours: 24 }, "command_centre")).body;
     expect([ids({ body: m }), m.readings]).toMatchObject([[id], [{ registration: "TS09XX4587", latitude: 17.42 }]]);
     expect(m.readings).toHaveLength(1);

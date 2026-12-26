@@ -1,4 +1,5 @@
 // RAISE-112 P11: what is deleted after the set periods, and what never is. The service works with its restricted login here.
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
@@ -51,10 +52,12 @@ beforeAll(async () => {
   await ensureTestPlatformKey();
   process.env.RATE_LIMIT_MAX = process.env.RATE_LIMIT_MUTATION_MAX = "100000";
   owner = new pg.Pool({ connectionString: process.env.RAISE112_DATABASE_URL });
-  await owner.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raise112_runtime') THEN CREATE ROLE raise112_runtime NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'r112_serving') THEN CREATE ROLE r112_serving LOGIN PASSWORD 'test' IN ROLE raise112_runtime; END IF; END $$");
+  await owner.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raise112_runtime') THEN CREATE ROLE raise112_runtime NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'r112_serving') THEN CREATE ROLE r112_serving LOGIN IN ROLE raise112_runtime; END IF; END $$");
   await owner.query(readFileSync(path.resolve(__dirname, "../../migrations-grants/grants.sql"), "utf8"));
+  const once = randomBytes(16).toString("hex"); // for this run only
+  await owner.query(`ALTER ROLE r112_serving PASSWORD '${once}'`);
   const url = new URL(process.env.RAISE112_DATABASE_URL!);
-  [url.username, url.password] = ["r112_serving", "test"];
+  [url.username, url.password] = ["r112_serving", once];
   pool = new pg.Pool({ connectionString: url.href });
   app = await buildRaiseApp({ pool, sources: cfgs, logger: false });
 });
