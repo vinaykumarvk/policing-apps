@@ -8,11 +8,15 @@ export type RaiseRole = (typeof RAISE_ROLES)[number];
 
 export interface Meet { callSign: string; roads: string[]; soonest: string; at: string; /** the call has changed since it was chosen */ changed: boolean }
 
+/** A spoken call that is turned into text. missed: phrases that could not be understood. CUT: the sound stopped coming */
+export interface Speech { state: "LISTENING" | "DONE" | "CUT"; heardMs: number; missed: number }
+
 /** `data` of an incident. Every key must have a row in FIELD_ROLES. */
 export interface IncidentData {
   category?: string;
   callerPhone?: string;
   transcript?: string;
+  speech?: Speech;
   callTakerNotes?: string;
   place?: { text: string; latitude?: number; longitude?: number; accuracyM?: number };
   description?: string;
@@ -43,6 +47,7 @@ export const FIELD_ROLES: Readonly<Record<keyof IncidentData, readonly RaiseRole
   category: EVERYONE,
   callerPhone: DESK, // masked unless a role is in FULL_PHONE_ROLES
   transcript: DESK,
+  speech: DESK,
   callTakerNotes: DESK,
   place: EVERYONE,
   description: EVERYONE,
@@ -64,6 +69,8 @@ export const ASSIGNED_ROLES: readonly RaiseRole[] = ["first_responder", "investi
 /** Who may correct what the system understood (AC-03-2, AC-04-3), and who may add to the timeline (AC-01-3). */
 export const CORRECT_ROLES: readonly RaiseRole[] = ["call_taker"];
 export const NOTE_ROLES: readonly RaiseRole[] = [...CONTROL_ROOM, "first_responder", "investigating_officer", "supervisor"];
+/** Who may listen to a spoken call: a voice tells more than its words, so only those who also get the caller's number. */
+export const SOUND_ROLES: readonly RaiseRole[] = FULL_PHONE_ROLES;
 /** Who may ask what else happened nearby. The call taker sees the score and its reasons; the first responder never sees history. */
 export const NEARBY_ROLES: readonly RaiseRole[] = ["dispatcher", "investigating_officer", "supervisor", "command_centre"];
 /** Who may set another colour than the calculated one (AC-RISK-8). */

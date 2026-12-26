@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { logInfo } from "@puda/api-core";
-import { startDemo, type SourceConfig, type SourceConfigs } from "@puda/api-integrations";
-import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, INVESTIGATION_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
+import { readRecording, startDemo, type SourceConfig, type SourceConfigs } from "@puda/api-integrations";
+import { ASSIGN_ROLES, CAMERA_ROLES, CORRECT_ROLES, DISPATCH_ROLES, FIELD_ROLES, INSIGHT_ROLES, INVESTIGATION_ROLES, knownRoles, LEAD_ROLES, LINE_ROLES, NEARBY_ROLES, NOTE_ROLES, OVERRIDE_ROLES, ROUTE_ROLES, SOUND_ROLES, TEAM_ROLES, VEHICLE_ROLES, viewFor, WATCH_ROLES, type AssignedRole, type IncidentData, type RaiseRole } from "./access";
 import { verifyAudit, writeAudit } from "./audit";
 import { findNearby, MAX_DAYS, PERIOD_DAYS } from "./geo/nearby";
 import { DAY } from "./geo/repeats";
@@ -47,6 +47,9 @@ const subjectOf = (i: VisibleIncident, known: Known): Subject => ({ incidentId: 
 const ID_PARAMS = { type: "object", required: ["id"], properties: { id: { type: "string", pattern: UUID } } } as const;
 /** The motorcycle of the made-up call, read by a camera north of the scene. */
 const DEMO_SIGHTING = { registration: "TS09XX4587", latitude: 17.4531, longitude: 78.4603 };
+/** The made-up telephone calls that the simulator can play. */
+const RECORDED = ["chain-snatching-te", "followed-hi", "house-fire-en", "loud-music-mixed"] as const;
+type Recorded = (typeof RECORDED)[number];
 const CONTROL = /[\u0000-\u0008\u000e-\u001f\u007f]/;
 /** 30 February has the form of a time but is none, and the database knows no year 0 */
 const isTime = (s: string) => { const d = new Date(s); return !Number.isNaN(d.getTime()) && d.getUTCFullYear() > 0 && d.toISOString() === s; };
@@ -73,7 +76,7 @@ function withKnown(i: VisibleIncident, k: Known, score: ScoreView | undefined): 
   return { ...i.data, ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) };
 }
 
-export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; demo?: SourceConfig; roads: RoadMap | null; live: LiveUpdates | null }): void {
+export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sources: SourceConfigs; demo?: SourceConfig; roads: RoadMap | null; speech: boolean; live: LiveUpdates | null }): void {
   app.addHook("preHandler", async (request, reply) => {
     if (!request.routeOptions.url?.startsWith("/api/")) return; // /health and /ready have no user
     reply.header("cache-control", "no-store");
@@ -160,7 +163,7 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
         actorId: c.userId, roles: c.roles, action: "INCIDENT_VIEW", entityType: "incident", entityId: i.incidentId, outcome: "ALLOWED",
         detail: { via: i.via, fields: Object.keys(view.data).sort(), ...(cards ? { cards: cards.cards.map((x) => x.kind) } : {}), ...(watches?.length ? { watches: watches.map((w) => w.watchId) } : {}) },
       });
-      return { ...head(i), ...view, via: i.via, insights: cards, team, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES), assign: mayAssign(i.via), investigate: may(i, INVESTIGATION_ROLES) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
+      return { ...head(i), ...view, via: i.via, insights: cards, team, decisions, watches, sightings, can: { correct: may(i, CORRECT_ROLES), note: may(i, NOTE_ROLES), sound: !!i.data.speech && may(i, SOUND_ROLES), nearby: may(i, NEARBY_ROLES), override: may(i, OVERRIDE_ROLES), leads: may(i, LEAD_ROLES), cameras: may(i, CAMERA_ROLES), routes: may(i, ROUTE_ROLES), dispatch: may(i, DISPATCH_ROLES), vehicles: may(i, VEHICLE_ROLES), watch: may(i, WATCH_ROLES), assign: mayAssign(i.via), investigate: may(i, INVESTIGATION_ROLES) }, about: { ...(may(i, LEAD_ROLES) ? { leads: leadsAbout(subject) } : {}), ...(may(i, CAMERA_ROLES) ? { cameras: camerasAbout(subject) } : {}), ...(may(i, ROUTE_ROLES) ? { routes: routesAbout(subject), patrol: patrolAbout(subject) } : {}) } };
     },
   );
 
@@ -218,6 +221,16 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
       return reply.code(201).send({ ok: true });
     },
   );
+
+  // The call itself, to compare with the text. It is fetched each time and never stored here. Recorded first, like every look.
+  app.post<{ Params: { id: string }; Body: object | null }>("/api/v1/incidents/:id/sound", { schema: { params: ID_PARAMS, body: { type: ["object", "null"], additionalProperties: false, properties: {} } } }, async (request, reply) => {
+    const w = await toChange(request, reply, "SOUND_HEARD", SOUND_ROLES);
+    if (!w) return reply;
+    if (!w.i.data.speech || d.demo?.mode !== "simulator") return reply.code(404).send({ error: { code: "NO_SOUND", message: "This call has no sound" } });
+    await writeAudit(d.pool, { actorId: w.c.userId, roles: w.c.roles, action: "SOUND_HEARD", entityType: "incident", entityId: w.i.incidentId, outcome: "ALLOWED" });
+    const r = await readRecording(d.demo, w.i.sourceRef);
+    return r.status === "ok" ? { wav: r.wav, atMs: r.atMs } : reply.code(503).send({ error: { code: "SOUND_UNAVAILABLE", message: "The sound did not come" } });
+  });
 
   // The officers who could be put on this incident. Names of colleagues: on record as a look, like every other name.
   app.post<{ Params: { id: string }; Body: object | null }>("/api/v1/incidents/:id/officers", { schema: { params: ID_PARAMS, body: { type: ["object", "null"], additionalProperties: false, properties: {} } } }, async (request, reply) => {
@@ -494,17 +507,18 @@ export function registerRaiseRoutes(app: FastifyInstance, d: { pool: Pool; sourc
 
   // the demo's calls: there is a way to start them only while the simulator stands in for 112
   const simulator = d.demo?.mode === "simulator" ? d.demo : null;
-  app.get("/api/v1/demo", async (request, reply) => ((await adminOnly(request, reply, "DEMO_VIEW", "demo")) ? { available: !!simulator } : reply));
-  app.post<{ Body: { start: "call" | "sighting" } }>(
+  app.get("/api/v1/demo", async (request, reply) => ((await adminOnly(request, reply, "DEMO_VIEW", "demo")) ? { available: !!simulator, speech: !!simulator && d.speech } : reply));
+  app.post<{ Body: { start: "call" | "sighting" | "spoken"; recording?: Recorded } }>(
     "/api/v1/demo",
-    { schema: { body: { type: "object", additionalProperties: false, required: ["start"], properties: { start: { enum: ["call", "sighting"] } } } } },
+    { schema: { body: { type: "object", additionalProperties: false, required: ["start"], properties: { start: { enum: ["call", "sighting", "spoken"] }, recording: { enum: [...RECORDED] } }, if: { properties: { start: { const: "spoken" } } }, then: { required: ["recording"] } } } },
     async (request, reply) => {
       const c = await adminOnly(request, reply, "DEMO_START", "demo");
       if (!c) return reply;
       if (!simulator) return reply.code(404).send({ error: { code: "NO_DEMO", message: "Real calls arrive here. No demo can be started" } });
-      const { start } = request.body;
-      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "DEMO_START", entityType: "demo", outcome: "ALLOWED", detail: { start } });
-      const status = start === "call" ? await startDemo(simulator, "chain-snatching") : await startDemo(simulator, "sighting", DEMO_SIGHTING);
+      const { start, recording } = request.body;
+      if (start === "spoken" && !d.speech) return reply.code(409).send({ error: { code: "NO_SPEECH", message: "Speech cannot be turned into text here" } });
+      await writeAudit(d.pool, { actorId: c.userId, roles: c.roles, action: "DEMO_START", entityType: "demo", outcome: "ALLOWED", detail: { start, ...(start === "spoken" ? { recording } : {}) } });
+      const status = start === "call" ? await startDemo(simulator, "chain-snatching") : start === "spoken" ? await startDemo(simulator, "spoken-call", { recording }) : await startDemo(simulator, "sighting", DEMO_SIGHTING);
       return status === "ok" ? reply.code(201).send({ started: start }) : reply.code(503).send({ error: { code: "DEMO_NOT_STARTED", message: "The simulator did not answer" } });
     },
   );

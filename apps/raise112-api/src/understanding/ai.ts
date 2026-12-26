@@ -67,7 +67,7 @@ export function readReply(reply: AiReply, said: string[]): Understanding {
     const value = String(f.value ?? "").replace(/[\u0000-\u001f\u007f\ud800-\udfff]/g, " ").trim().toLowerCase().slice(0, 100);
     // a hidden word is not a value
     if (!quote || !value || /\[[A-Z]+_\d+\]|#/i.test(value) || (isYesFact(f.name as string) ? value !== "yes" : ["unknown", "not known", "none", "null"].includes(value))) continue;
-    const checked = supported(f.name as FactName, value, quote);
+    const checked = supported(f.name as FactName, f.name === "vehicle_type" && /^(motor ?bike|bike)$/.test(value) ? "motorcycle" : value, quote);
     if (checked && !facts.has(f.name as FactName)) facts.set(f.name as FactName, { name: f.name as FactName, value: checked, quote });
   }
   // the law's own line between the two: five or more robbers

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { IncidentData, IncidentView } from "./api";
 import { when } from "./i18n";
 import { ScoreCard } from "./Score";
+import { Speech } from "./Speech";
 import { Notes, Understanding, type Change } from "./Understanding";
 import type { ScreenName } from "./views/Screen";
 
@@ -37,6 +38,7 @@ export function IncidentDetail({ incident, busy, onChange, under }: { incident: 
   return (
     <article className="r-card r-detail">
       <h2>{under ? t("call.title") : category(data.category)}</h2>
+      {!withheld.includes("speech") && <Speech incident={incident} />}
       {/* a call taker's work is to check what was understood while the caller is on the line */}
       {under === "call_taker" ? understood : score}
       {!under && !!data.safetyWarning?.length && (
@@ -49,7 +51,7 @@ export function IncidentDetail({ incident, busy, onChange, under }: { incident: 
           <dt>{t("incidents.received")}</dt>
           <dd>{when(incident.receivedAt)}</dd>
         </div>
-        {ORDER.filter((f) => !withheld.includes(f)).map((f) => (
+        {ORDER.filter((f) => !withheld.includes(f) && !(f === "transcript" && data.speech)).map((f) => (
           <div key={f}>
             <dt>{t(`field.${f}`)}</dt>
             <dd className={text(f) ? undefined : "r-muted"}>{text(f) ?? t("field.not_known")}</dd>

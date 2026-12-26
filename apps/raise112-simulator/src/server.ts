@@ -2,6 +2,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import { buildCity, metresBetween, SCENE, type Rec } from "./data";
+import { callerFrom, lengthMs, RECORDINGS, readWav } from "./recordings";
 
 export const FAULTS = ["none", "slow", "down", "refused", "malformed", "bad_records"] as const;
 type Fault = (typeof FAULTS)[number];
@@ -128,6 +129,40 @@ export function buildSimulator(o: { key: string; seed?: number; now?: () => Date
       }),
     ),
   );
+
+  // A spoken call: the recording plays from now on, and whoever listens hears only what has been said so far.
+  const spoken: { ref: string; recording: string; startedMs: number }[] = [];
+  const spokenCall = (ref: string) => spoken.find((s) => s.ref === ref);
+  app.post<{ Body: { recording: string } }>(
+    "/scenarios/spoken-call",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["recording"], properties: { recording: { enum: Object.keys(RECORDINGS) } } } } },
+    async (req, reply) => {
+      const call = { ref: `DEMO-${randomUUID().slice(0, 8)}`, recording: req.body.recording, startedMs: now().getTime() };
+      spoken.push(call);
+      return reply.code(201).send({ ref: call.ref });
+    },
+  );
+  app.get("/live/112", async () => ({
+    calls: spoken.filter((s) => now().getTime() - s.startedMs < 10 * 60_000).map((s) => ({ ref: s.ref, receivedAt: new Date(s.startedMs).toISOString(), callerPhone: "+91 00000 00112", place: RECORDINGS[s.recording].place, stationPath: RECORDINGS[s.recording].stationPath })),
+  }));
+  app.get<{ Params: { ref: string }; Querystring: { fromMs: number } }>(
+    "/live/112/:ref/caller",
+    { schema: { querystring: { type: "object", required: ["fromMs"], properties: { fromMs: { type: "integer", minimum: 0 } } } } },
+    async (req, reply) => {
+      const s = spokenCall(req.params.ref);
+      if (!s) return reply.code(404).send({ error: "UNKNOWN_CALL" });
+      const wav = readWav(s.recording);
+      const at = now().getTime() - s.startedMs;
+      return { sound: callerFrom(wav, req.query.fromMs, at).toString("base64"), over: at >= lengthMs(wav) };
+    },
+  );
+  app.get<{ Params: { ref: string } }>("/live/112/:ref/recording", async (req, reply) => {
+    const s = spokenCall(req.params.ref);
+    if (!s) return reply.code(404).send({ error: "UNKNOWN_CALL" });
+    const wav = readWav(s.recording);
+    const at = now().getTime() - s.startedMs;
+    return { wav: wav.toString("base64"), atMs: at < lengthMs(wav) ? at : null };
+  });
 
   // A camera reads a number plate: the vehicle's record moves there, seen now.
   app.post<{ Body: { registration: string; latitude: number; longitude: number } }>(

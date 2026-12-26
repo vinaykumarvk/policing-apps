@@ -286,9 +286,44 @@ function readCall(raw: unknown): CallItem | null {
 }
 
 /** Starts something made up. Only a simulator is ever asked, never a real system. */
-export async function startDemo(cfg: SourceConfig, scenario: "chain-snatching" | "sighting", body: object = {}): Promise<SourceStatus> {
+export async function startDemo(cfg: SourceConfig, scenario: "chain-snatching" | "sighting" | "spoken-call", body: object = {}): Promise<SourceStatus> {
   if (cfg.mode !== "simulator") return "refused";
   return (await exchange(cfg, `/scenarios/${scenario}`, body)).status;
+}
+
+// ── Spoken calls of the demo ─────────────────────────────────────────────────
+// Sound cannot be masked before a cloud service hears it, so only a simulator, whose callers are made up, is ever asked for it.
+
+export type LiveCall = Pick<CallItem, "ref" | "receivedAt" | "callerPhone" | "stationPath" | "place">;
+
+/** Calls that are being spoken, or were a few minutes ago. */
+export async function readLiveCalls(cfg: SourceConfig): Promise<{ status: SourceStatus; calls: LiveCall[] }> {
+  if (cfg.mode !== "simulator") return { status: "refused", calls: [] };
+  const { status, body } = await exchange(cfg, "/live/112");
+  if (status !== "ok") return { status, calls: [] };
+  if (!Array.isArray(body.calls)) return { status: "malformed", calls: [] };
+  // the contract of a call, with the parts that only a written one has filled in
+  return { status, calls: body.calls.map((c) => readCall({ ...(c as object), seq: 1, version: 1, text: "-" })).filter((c) => c !== null) };
+}
+
+/** The caller's side alone, from `fromMs` to now: 16 bit, 8000 a second. `over`: the caller has hung up and this is the rest. */
+export async function readLiveSound(cfg: SourceConfig, ref: string, fromMs: number): Promise<{ status: SourceStatus; sound: Buffer; over: boolean }> {
+  const none = { sound: Buffer.alloc(0), over: false };
+  if (cfg.mode !== "simulator") return { status: "refused", ...none };
+  const { status, body } = await exchange(cfg, `/live/112/${encodeURIComponent(ref)}/caller?fromMs=${fromMs}`);
+  if (status !== "ok") return { status, ...none };
+  if (typeof body.sound !== "string" || typeof body.over !== "boolean") return { status: "malformed", ...none };
+  return { status, sound: Buffer.from(body.sound, "base64"), over: body.over };
+}
+
+/** The whole recording with both sides, for an officer to listen to. atMs: how far the call has got; null when it is over. */
+export async function readRecording(cfg: SourceConfig, ref: string): Promise<{ status: SourceStatus; wav: string; atMs: number | null }> {
+  const none = { wav: "", atMs: null };
+  if (cfg.mode !== "simulator") return { status: "refused", ...none };
+  const { status, body } = await exchange(cfg, `/live/112/${encodeURIComponent(ref)}/recording`);
+  if (status !== "ok") return { status, ...none };
+  if (typeof body.wav !== "string" || !(body.atMs === null || typeof body.atMs === "number")) return { status: "malformed", ...none };
+  return { status, wav: body.wav, atMs: body.atMs };
 }
 
 export async function readCallFeed(cfg: SourceConfig, after: number, limit = 50): Promise<CallPage> {

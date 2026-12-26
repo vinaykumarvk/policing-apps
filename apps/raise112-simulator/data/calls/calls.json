@@ -1,0 +1,56 @@
+{
+  "chain-snatching-te": {
+    "place": { "text": "Demo Market, gate 2", "latitude": 17.4412, "longitude": 78.4478, "accuracyM": 40 }, "stationPath": "ts.com_demo.zon_1.sdv_11.ps_01",
+    "voices": { "caller": "Leda", "taker": "Charon" },
+    "lines": [
+      ["taker", "నమస్కారం, 112. ఏం జరిగింది చెప్పండి?"],
+      ["caller", "హలో సార్, ఇద్దరు మనుషులు నల్ల బైక్ మీద వచ్చి నా బంగారు గొలుసు లాక్కుని పోయారు!"],
+      ["taker", "మీరు ఎక్కడ ఉన్నారు?"],
+      ["caller", "డెమో మార్కెట్ రెండో గేటు దగ్గర ఉన్నాను. వాళ్ళు ఫ్లైఓవర్ వైపు వెళ్ళారు."],
+      ["taker", "బండి నంబర్ చూశారా?"],
+      ["caller", "చివరి నంబర్లు నాలుగు ఐదు ఎనిమిది ఏడు."],
+      ["taker", "వాళ్ళ దగ్గర ఏమైనా ఆయుధాలు ఉన్నాయా?"],
+      ["caller", "అవును, ఒకడి చేతిలో కత్తి ఉంది. నాకు దెబ్బలు తగల్లేదు."]
+    ]
+  },
+  "followed-hi": {
+    "place": { "text": "Demo Bus Stop", "latitude": 17.4458, "longitude": 78.4395, "accuracyM": 60 }, "stationPath": "ts.com_demo.zon_1.sdv_11.ps_02",
+    "voices": { "caller": "Kore", "taker": "Orus" },
+    "lines": [
+      ["taker", "नमस्कार, 112. बताइए क्या हुआ?"],
+      ["caller", "हेलो, प्लीज़ मदद कीजिए। एक आदमी काफ़ी देर से मेरा पीछा कर रहा है।"],
+      ["taker", "आप कहाँ हैं?"],
+      ["caller", "मैं डेमो बस स्टॉप से घर की तरफ़ पैदल जा रही हूँ। मैं अकेली हूँ।"],
+      ["taker", "क्या वह अभी भी आपके पीछे है?"],
+      ["caller", "हाँ, वह अभी भी मेरे पीछे आ रहा है। उसने लाल शर्ट पहनी है।"],
+      ["taker", "क्या उसने कुछ कहा?"],
+      ["caller", "उसने बोला कि चिल्लाई तो जान से मार दूँगा।"]
+    ]
+  },
+  "house-fire-en": {
+    "place": { "text": "Demo Colony, house 12", "latitude": 17.4343, "longitude": 78.4562, "accuracyM": 25 }, "stationPath": "ts.com_demo.zon_1.sdv_12.ps_03",
+    "voices": { "caller": "Puck", "taker": "Aoede" },
+    "lines": [
+      ["taker", "Hello, 112. What is your emergency?"],
+      ["caller", "Hello, there is a fire in our building, on the second floor!"],
+      ["taker", "Where are you?"],
+      ["caller", "Demo Colony, house number twelve, near the water tank."],
+      ["taker", "Is anybody still inside?"],
+      ["caller", "Yes, my grandmother is still inside. She is not answering us."],
+      ["taker", "Can anyone reach her?"],
+      ["caller", "No, nobody can go up. The stairs are full of smoke. Please come fast!"]
+    ]
+  },
+  "loud-music-mixed": {
+    "place": { "text": "Demo Nagar, street 3", "latitude": 17.4487, "longitude": 78.4611, "accuracyM": 50 }, "stationPath": "ts.com_demo.zon_1.sdv_12.ps_04",
+    "voices": { "caller": "Fenrir", "taker": "Aoede" },
+    "lines": [
+      ["taker", "నమస్కారం, 112. ఏం జరిగింది చెప్పండి?"],
+      ["caller", "హలో మేడమ్, మా పక్కింట్లో function జరుగుతోంది. చాలా loud music పెట్టారు."],
+      ["taker", "ఎక్కడ అండి?"],
+      ["caller", "Demo Nagar, third street లో. పిల్లలు నిద్రపోలేకపోతున్నారు."],
+      ["taker", "అక్కడ గొడవ ఏమైనా జరుగుతోందా?"],
+      ["caller", "లేదు మేడమ్, గొడవ ఏమీ లేదు. Volume తగ్గించమని చెప్పండి, చాలు."]
+    ]
+  }
+}

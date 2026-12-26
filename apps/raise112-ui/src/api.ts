@@ -52,6 +52,8 @@ export interface IncidentData {
   category?: string;
   callerPhone?: string;
   transcript?: string;
+  /** a spoken call, turned into text. missed: phrases that could not be understood */
+  speech?: { state: "LISTENING" | "DONE" | "CUT"; missed: number };
   callTakerNotes?: string;
   place?: { text: string; latitude?: number; longitude?: number; accuracyM?: number };
   description?: string;
@@ -90,7 +92,7 @@ export interface Incident {
 
 export interface IncidentView extends Incident {
   withheld: string[];
-  can?: { correct: boolean; note: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean; assign?: Officer["role"][]; investigate?: boolean };
+  can?: { correct: boolean; note: boolean; sound?: boolean; nearby?: boolean; override?: boolean; leads?: boolean; cameras?: boolean; routes?: boolean; dispatch?: boolean; vehicles?: boolean; watch?: boolean; assign?: Officer["role"][]; investigate?: boolean };
   /** the roles that make this incident visible: they decide which screen it is */
   via?: string[];
   insights?: Insights;
@@ -325,8 +327,12 @@ export interface RuleVersion {
 export const fetchRules = async () => (await request<{ versions: RuleVersion[] }>("/v1/score-rules")).versions;
 export const saveRules = (body: { basedOn: number; weights: Record<string, number>; bands: Record<string, number>; reason: string }) => request("/v1/score-rules", body);
 
-export const fetchDemo = async () => (await request<{ available: boolean }>("/v1/demo")).available;
-export const startDemo = (start: "call" | "sighting") => request("/v1/demo", { start });
+export const RECORDINGS = ["chain-snatching-te", "followed-hi", "house-fire-en", "loud-music-mixed"] as const;
+export type Recording = (typeof RECORDINGS)[number];
+export const fetchDemo = () => request<{ available: boolean; speech?: boolean }>("/v1/demo");
+export const startDemo = (start: "call" | "sighting" | "spoken", recording?: Recording) => request("/v1/demo", { start, ...(recording ? { recording } : {}) });
+/** wav: the recording in base64. atMs: how far the call has got, null when it is over */
+export const fetchSound = (id: string) => request<{ wav: string; atMs: number | null }>(`/v1/incidents/${encodeURIComponent(id)}/sound`, {});
 
 export interface RetentionVersion { version: number; adviceDays: number; sightingDays: number; reason: string; by: string; at: string }
 export const fetchRetention = async () => (await request<{ versions: RetentionVersion[] }>("/v1/retention")).versions;
@@ -424,7 +430,7 @@ export async function openEvidence(id: string, e: Investigation["evidence"][numb
   return file;
 }
 
-const BY_CODE: Record<string, string> = { ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned", MAKING: "pack.making", TASK_CHANGED: "error.assigned", TASK_UNKNOWN: "error.assigned", OWNER_UNKNOWN: "error.officer", FILE_INVALID: "error.file_broken", FILE_TOO_BIG: "error.file_big", FILE_TYPE: "error.file_type", FILE_KNOWN: "error.file_known", TOO_MANY_FILES: "error.file_many", CLOSED: "error.closed", TASKS_OPEN: "error.tasks_open", NOTE_NEEDED: "error.note", HAS_TASKS: "error.has_tasks", EVIDENCE_UNKNOWN: "error.file_gone" };
+const BY_CODE: Record<string, string> = { SOUND_UNAVAILABLE: "speech.unavailable", NO_SOUND: "speech.unavailable", ADVICE_OLD: "error.advice_old", ADVICE_UNKNOWN: "error.advice_old", ADVICE_CHANGED: "patrol.changed", ALREADY_DECIDED: "error.decided", UNIT_TAKEN: "error.unit_taken", UNIT_UNKNOWN: "error.advice_old", PLATE_INVALID: "error.plate", WATCHED: "error.watched", TOO_MANY_WATCHES: "error.watches", NOT_WATCHED: "error.not_watched", OFFICER_UNKNOWN: "error.officer", ASSIGNED: "error.assigned", NOT_ASSIGNED: "error.assigned", MAKING: "pack.making", TASK_CHANGED: "error.assigned", TASK_UNKNOWN: "error.assigned", OWNER_UNKNOWN: "error.officer", FILE_INVALID: "error.file_broken", FILE_TOO_BIG: "error.file_big", FILE_TYPE: "error.file_type", FILE_KNOWN: "error.file_known", TOO_MANY_FILES: "error.file_many", CLOSED: "error.closed", TASKS_OPEN: "error.tasks_open", NOTE_NEEDED: "error.note", HAS_TASKS: "error.has_tasks", EVIDENCE_UNKNOWN: "error.file_gone" };
 export function errorKey(e: unknown): string {
   if (e instanceof ApiError && Object.hasOwn(BY_CODE, e.code)) return BY_CODE[e.code];
   if (e instanceof ApiError && e.code === "PERIOD_INVALID") return "error.period";

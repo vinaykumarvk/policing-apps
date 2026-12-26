@@ -34,7 +34,7 @@ beforeAll(ensureTestPlatformKey);
 afterAll(async () => { await sim.close(); await pool.end(); });
 
 it("an administrator starts the call and the sighting, and both are on record", async () => {
-  expect((await ask(feed("simulator"), "administrator")).body).toEqual({ available: true });
+  expect((await ask(feed("simulator"), "administrator")).body).toEqual({ available: true, speech: false });
   expect((await ask(feed("simulator"), "administrator", { start: "call" })).status).toBe(201);
   expect(await calls()).toBe(1);
   expect((await ask(feed("simulator"), "administrator", { start: "sighting" })).status).toBe(201);
@@ -49,7 +49,7 @@ it("no other role can, and the attempt is on record", async () => {
 it("a real 112 system is never asked, nor when nothing is connected", async () => {
   asked = 0;
   for (const f of [feed("real"), undefined]) {
-    expect((await ask(f, "administrator")).body).toEqual({ available: false });
+    expect((await ask(f, "administrator")).body).toEqual({ available: false, speech: false });
     expect(await ask(f, "administrator", { start: "call" })).toMatchObject({ status: 404, body: { error: { code: "NO_DEMO" } } });
   }
   expect(asked).toBe(0);

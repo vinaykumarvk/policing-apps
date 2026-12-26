@@ -38,5 +38,5 @@ export { createEvidencePackager } from "./evidence/evidence-packager";
 // Dashboard (Phase 5)
 export { buildFilterClauses } from "./dashboard/filters";
 export type { DashboardFilters, FilterResult } from "./dashboard/filters";
-export { askSource, askSources, checkSourceConfig, readCallFeed, SOURCE_IDS, SOURCE_TIMEOUT_MS, startDemo } from "./connectors/source-query";
-export type { CallItem, CallPage, SourceAnswer, SourceConfig, SourceConfigs, SourceData, SourceId, SourceQuery, SourceRecord, SourceStatus } from "./connectors/source-query";
+export { askSource, askSources, checkSourceConfig, readCallFeed, readLiveCalls, readLiveSound, readRecording, SOURCE_IDS, SOURCE_TIMEOUT_MS, startDemo } from "./connectors/source-query";
+export type { CallItem, CallPage, LiveCall, SourceAnswer, SourceConfig, SourceConfigs, SourceData, SourceId, SourceQuery, SourceRecord, SourceStatus } from "./connectors/source-query";

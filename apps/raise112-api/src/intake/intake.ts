@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { isWithinScope } from "@policing-platform/authz";
 import { logError, logInfo, logWarn } from "@puda/api-core";
 import { readCallFeed, type CallItem, type SourceConfig, type SourceStatus } from "@puda/api-integrations";
-import type { IncidentData } from "../access";
+import type { IncidentData, Speech } from "../access";
 import { withClient } from "../db";
 import { saveIncident } from "../incidents";
 import { rescore } from "../risk/store";
@@ -23,9 +23,10 @@ export interface IntakeOptions {
 }
 
 /** One call: saved, understood by the word rules and put on the timeline together, or not at all. */
-export async function takeCall(pool: Pool, call: CallItem, o: Pick<IntakeOptions, "area" | "ai">): Promise<string> {
+export async function takeCall(pool: Pool, call: CallItem & { speech?: Speech }, o: Pick<IntakeOptions, "area" | "ai">): Promise<string> {
   const data: IncidentData = {
     transcript: call.text,
+    ...(call.speech ? { speech: call.speech } : {}),
     ...(call.callerPhone ? { callerPhone: call.callerPhone } : {}),
     ...(call.notes ? { callTakerNotes: call.notes } : {}),
     ...(call.place ? { place: call.place } : {}),
@@ -38,10 +39,15 @@ export async function takeCall(pool: Pool, call: CallItem, o: Pick<IntakeOptions
       if ((CATEGORIES as readonly string[]).includes(call.category ?? "")) {
         await c.query("INSERT INTO raise112.incident_category (incident_id, source_version, origin, category) VALUES ($1, $2, 'SYSTEM_112', $3)", [incidentId, call.version, call.category]);
       }
-      await saveUnderstanding(c, incidentId, call.version, "RULES", understand(call.text), RULES_VERSION);
-      await addUpdate(c, incidentId, "CALL", { version: call.version, channel: call.channel });
+      const said = understand(call.text);
+      // a spoken call grows every few seconds: the AI's kind of incident stays until it has read the new words, or it would jump to and fro
+      const byAi = !!call.speech && !!(await c.query("SELECT 1 FROM raise112.incident_category WHERE incident_id = $1 AND origin = 'AI' LIMIT 1", [incidentId])).rowCount;
+      await saveUnderstanding(c, incidentId, call.version, "RULES", byAi ? { ...said, first: null, second: null } : said, RULES_VERSION);
+      if (!call.speech || call.version === 1) await addUpdate(c, incidentId, "CALL", { version: call.version, channel: call.channel });
+      else await c.query("UPDATE raise112.incident SET changed_at = clock_timestamp() WHERE incident_id = $1", [incidentId]);
       await rescore(c, incidentId, "CALL"); // the first score is there with the call, before any source or AI (AC-RISK-1)
-      if (o.ai) await c.query("UPDATE raise112.incident SET ai_state = 'PENDING', ai_started_at = NULL, ai_attempts = 0 WHERE incident_id = $1", [incidentId]);
+      // at the end of a spoken call there are no new words: a finished reading still holds
+      if (o.ai && call.text) await c.query("UPDATE raise112.incident SET ai_state = 'PENDING', ai_started_at = NULL, ai_attempts = 0 WHERE incident_id = $1 AND NOT ($2 AND ai_state = 'DONE')", [incidentId, call.speech?.state === "DONE"]);
     },
   );
   return saved.incidentId;

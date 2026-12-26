@@ -11,18 +11,18 @@ import { saveIncident } from "../incidents";
 const N = "ts.com_demo.zon_1";
 const STATION = `${N}.sdv_11.ps_01`;
 // The approved requirements, section 1, written out by hand: full | masked | - (not shown).
-const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "classification", "facts", "timeline", "risk", "score", "direction", "meet"] as const;
+const COLS = ["category", "callerPhone", "transcript", "callTakerNotes", "place", "description", "vehicle", "weapon", "safetyWarning", "classification", "facts", "timeline", "risk", "score", "direction", "meet", "speech"] as const;
 const TABLE: Record<RaiseRole, string> = {
-  call_taker: "full full full full full full full full full full full full full full full -",
-  dispatcher: "full full full full full full full full full full full full full full full -",
-  first_responder: "full - - - full full full full full - - - full - full full",
-  investigating_officer: "full full full full full full full full full full full full full full full -",
-  supervisor: "full masked full full full full full full full full full full full full full -",
-  command_centre: "full masked full full full full full full full full full full full full full -",
+  call_taker: "full full full full full full full full full full full full full full full - full",
+  dispatcher: "full full full full full full full full full full full full full full full - full",
+  first_responder: "full - - - full full full full full - - - full - full full -",
+  investigating_officer: "full full full full full full full full full full full full full full full - full",
+  supervisor: "full masked full full full full full full full full full full full full full - full",
+  command_centre: "full masked full full full full full full full full full full full full full - full",
   administrator: "",
 };
 const DATA: Required<IncidentData> = {
-  category: "chain_snatching", callerPhone: "+91 90000 12345", transcript: "made-up call text", callTakerNotes: "note", place: { text: "Demo Market" },
+  category: "chain_snatching", callerPhone: "+91 90000 12345", transcript: "made-up call text", speech: { state: "DONE", heardMs: 1000, missed: 0 }, callTakerNotes: "note", place: { text: "Demo Market" },
   description: "two people on a motorcycle", vehicle: "black motorcycle", weapon: "knife", safetyWarning: ["weapon_seen"],
   classification: { category: "chain_snatching", origin: "RULES", confidence: 80, second: null, suggested: null }, facts: [], timeline: [],
   risk: { band: "ORANGE", calculated: null, safetyRule: null, confidenceBand: "LOW" }, score: { score: 60 } as IncidentData["score"] & object,
