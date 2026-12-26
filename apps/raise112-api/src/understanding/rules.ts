@@ -3,7 +3,7 @@
 import * as L from "./lexicon";
 import { sentences, type Category, type FactName, type StatedFact, type Understanding } from "./vocabulary";
 
-export const RULES_VERSION = "rules-1";
+export const RULES_VERSION = "rules-2";
 
 const LATIN = /^[\x20-\x7e]+$/;
 const START = "(?<![\\p{L}\\p{M}\\p{N}])";
@@ -27,7 +27,7 @@ function pattern(list: string): RegExp {
 
 const has = (text: string, list: string) => pattern(list).test(text);
 export const says = (text: string, list: string): boolean => has(norm(text), list);
-const NEGATED_AFTER = new RegExp(`^[\\p{L}\\p{M}]*(?:[\\s]+[\\p{L}\\p{M}]+){0,2}?[\\s]+${pattern(L.NOT_AFTER).source}`, "u");
+const NEGATED_AFTER = new RegExp(`^[\\p{L}\\p{M}]*(?:-[\\p{L}\\p{M}]+)?(?:[\\s]+[\\p{L}\\p{M}]+){0,2}?[\\s]+${pattern(L.NOT_AFTER).source}`, "u");
 const NEGATED_BEFORE = new RegExp(`${pattern(L.NOT_BEFORE).source}(?:\\s+[\\p{L}\\p{M}']+){0,2}\\s+$`, "u");
 
 /** Matches that are not denied ("no knife", "కత్తి లేదు", "चोट नहीं"). Only words of the same clause can deny. */
@@ -48,7 +48,8 @@ export function understand(text: string): Understanding {
   const whole = norm(text);
   const facts = new Map<FactName, StatedFact>();
   const add = (name: FactName, value: string, quote: string) => void (facts.has(name) || facts.set(name, { name, value, quote }));
-  const first = (list: string) => said.find((s) => stated(s, list));
+  const danger = said.filter((s) => !has(norm(s), L.LONG_AGO) || has(norm(s), L.NOW_AGAIN)); // what is over since long is none
+  const first = (list: string) => danger.find((s) => stated(s, list));
 
   for (const [name, list] of Object.entries(L.YES_WORDS) as [FactName, string][]) {
     const s = first(list);
@@ -59,13 +60,13 @@ export function understand(text: string): Understanding {
   if (fled && has(whole, L.JUST_NOW)) add("offender_fled_recently", "yes", fled);
 
   for (const [weapon, list] of Object.entries(L.WEAPONS)) {
-    const s = said.find((x) => stated(x, list) && !has(norm(x), L.WEAPON_AS_GOODS));
+    const s = danger.find((x) => stated(x, list) && !has(norm(x), L.WEAPON_AS_GOODS) && !stated(x, L.TOY));
     if (!s) continue;
     add("weapon_seen", "yes", s);
     add("weapon_type", weapon, s);
   }
   const means = (s: string) => /(తో|tho|से|\bse|\bwith)(?![\p{L}\p{M}])/u.test(norm(s));
-  const used = first(L.WEAPON_USED) ?? said.find((s) => stated(s, Object.values(L.WEAPONS).join("|")) && means(s) && stated(s, L.HIT));
+  const used = first(L.WEAPON_USED) ?? danger.find((s) => stated(s, Object.values(L.WEAPONS).join("|")) && means(s) && stated(s, L.HIT));
   if (used && (facts.has("weapon_seen") || has(norm(used), "stabbed|slashed|shot him|shot her|పొడిచ|నరికి|నరికే|podich*|nariki*|गोली मार|goli maar*"))) {
     add("weapon_seen", "yes", used);
     add("weapon_used", "yes", used);

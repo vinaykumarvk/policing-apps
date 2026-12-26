@@ -1,0 +1,2902 @@
+[
+ {
+  "id": "S-001",
+  "lang": "te",
+  "text": "మెల్లగా మాట్లాడుతున్నా సార్... అతను పక్క గదిలో పడుకున్నాడు. రెండు రోజుల నుంచి నన్ను ఈ ఇంట్లో పెట్టి తాళం వేస్తున్నాడు, బయటికి పోనివ్వట్లేదు. నేను ఒక్కదాన్నే ఉన్నా. బోడుప్పల్ వాటర్ ట్యాంక్ వెనక రెండో ఇల్లు. తిరిగి ఫోన్ చేయకండి, రింగ్ వినిపిస్తుంది.",
+  "category": "bodily_offence",
+  "facts": [
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: whispering woman locked in a house for two days"
+ },
+ {
+  "id": "S-002",
+  "lang": "te",
+  "text": "అంకుల్, అమ్మ లేవట్లేదు. ఇంట్లో గ్యాస్ వాసన బాగా వస్తోంది. నాకు కూడా తల తిరుగుతోంది. నాన్న ఊరికి పోయిండు. నాకు ఎనిమిదేళ్ళు. మా ఇల్లు రామంతాపూర్ చర్చి పక్కన, నీలం గేటు.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "child_in_danger",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: child reports mother not waking and a gas smell; both lives in danger"
+ },
+ {
+  "id": "S-003",
+  "lang": "te",
+  "text": "సార్ చెరువు కాడికి ఈతకు పోయిన పిల్లల్లో ఒక బాబు నీళ్ళలో మునుగుతుండు, చేతులు మాత్రమే కనిపిస్తున్నాయి! ఇక్కడ ఎవరికీ ఈత రాదు. శామీర్‌పేట చెరువు, గుడి వైపు గట్టు. జల్దీ పంపండి!",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "child_in_danger",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "A boy is drowning now"
+ },
+ {
+  "id": "S-004",
+  "lang": "te",
+  "text": "మా పక్కింటాయనను నలుగురు కలిసి కర్రలతో కొడుతున్నారు సార్, ఇప్పుడే, రోడ్డు మీదనే. తలకాయ పగిలి రక్తం కారుతోంది, ఇంకా ఆపట్లేదు. ఉప్పల్ బస్ డిపో ఎదురు సందు.",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "serious_injury",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "stick",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Four men beating a man with sticks now, head bleeding"
+ },
+ {
+  "id": "S-005",
+  "lang": "te",
+  "text": "హలో... నేను ఆటోలో ఉన్నానండి. మెహదీపట్నం అని ఎక్కాను, ఇతను వేరే రోడ్డులో తీసుకెళ్తున్నాడు. ఆపమని మూడు సార్లు చెప్పాను, ఆపట్లేదు, వేగం పెంచాడు. నాతో ఎవరూ లేరు. పసుపు ఆటో, నంబర్ చివర 6041. ఇప్పుడే అత్తాపూర్ పిల్లర్లు దాటాం.",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "auto",
+   "colour": "yellow",
+   "number": "6041"
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: woman carried off by an auto driver who will not stop"
+ },
+ {
+  "id": "S-006",
+  "lang": "te",
+  "text": "బిల్డింగ్ పని చేస్తుండగా మా మేస్త్రీ మూడో అంతస్తు నుంచి కింద పడ్డాడు. కళ్ళు తెరుస్తలేడు, చెవిలో నుంచి రక్తం వస్తుంది. ఊపిరి మాత్రం ఉంది. కొండాపూర్, ఆర్టీఏ ఆఫీస్ వెనక కొత్త బిల్డింగ్.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Fall from third floor, unconscious and bleeding from the ear"
+ },
+ {
+  "id": "S-007",
+  "lang": "te",
+  "text": "నమస్తే సార్. నేను ఘట్‌కేసర్ దగ్గర ఊరి నుంచి మాట్లాడుతున్నా. మాకు మా చిన్నాన్న వాళ్ళకి పొలం గట్టు గురించి చాన ఏండ్ల నుంచి గొడవ ఉంది. పెద్దమనుషుల్లో కూడా పెట్టినం, సర్వే కూడా చేయించినం. పోయిన నెల తహసీల్దార్ ఆఫీస్‌లో కాగితాలు కూడా ఇచ్చినం. ఈ రోజు పొద్దున మళ్ళీ గట్టు తవ్వుతుంటే మా తమ్ముడు అడగడానికి పోయిండు. మాటా మాటా పెరిగింది. వాళ్ళు కొడవలితో వాడి మెడ మీద వేసి పారిపోయిండ్రు సార్, రక్తం ఆగట్లేదు, బట్ట కట్టినా తడిసిపోతుంది.",
+  "category": "bodily_offence",
+  "facts": [
+   "weapon_used",
+   "serious_injury",
+   "weapon_seen",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": "sickle",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: long land-dispute story, only at the end a sickle cut to the neck"
+ },
+ {
+  "id": "S-008",
+  "lang": "te",
+  "text": "బండి మీద వచ్చి మా అమ్మ మెడలో గొలుసు లాగారు, అమ్మ కింద పడి తల రాయికి తగిలింది. స్పృహ లేదు సార్! అరవై ఐదు ఏళ్ళు ఆమెకి. వాళ్ళు నల్ల పల్సర్ మీద నాగోల్ వైపు పోయారు, ఇప్పుడే రెండు నిమిషాలైంది.",
+  "category": "chain_snatching",
+  "facts": [
+   "serious_injury",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "black",
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Elderly woman unconscious after chain snatching"
+ },
+ {
+  "id": "S-009",
+  "lang": "te",
+  "text": "మా ఇంటి పైన ఉండే వాళ్ళ ఇంట్లోకి ఆరుగురు ముసుగులు వేసుకుని చొరబడ్డారు. కిటికీలోంచి చూశాను, పెద్దాయనను కుర్చీకి కట్టేశారు, ఒకడి చేతిలో కత్తి ఉంది. బీరువాలు తీస్తున్నారు. మేము కింద లైట్లు ఆపేసి కూర్చున్నాం. వనస్థలిపురం, సాయి నగర్.",
+  "category": "dacoity",
+  "facts": [
+   "person_held",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Six masked men robbing a house, an elderly man tied up"
+ },
+ {
+  "id": "S-010",
+  "lang": "te",
+  "text": "బస్టాప్‌లో ఒక అమ్మాయిని ఇద్దరు చేయి పట్టుకుని గుంజుతున్నారు సార్, ఆమె అరుస్తోంది, బట్టలు కూడా లాగుతున్నారు. ఎవరూ దగ్గరికి పోవట్లేదు. ఈసీఐఎల్ చౌరస్తా బస్టాప్. తొందరగా రండి.",
+  "category": "sexual_harassment",
+  "facts": [
+   "attack_in_progress",
+   "person_held",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Two men are pulling and assaulting a girl now"
+ },
+ {
+  "id": "S-011",
+  "lang": "te",
+  "text": "సార్, పెద్ద విషయం కాదేమో కానీ చెప్తున్నా. మా అల్లుడు తాగి వచ్చిండు. రోజూ తాగుతాడు, అది కొత్తేం కాదు. కానీ ఇవాళ ఏడు నెలల పాపను ఎత్తుకుని బావి గోడ మీద కూర్చున్నాడు, దగ్గరికొస్తే పాపను లోపల పడేస్తా అంటున్నాడు. పాప ఏడుస్తోంది.",
+  "category": "other",
+  "facts": [
+   "child_in_danger",
+   "offender_threatening",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: understated; drunk father threatens to drop a baby into a well"
+ },
+ {
+  "id": "S-012",
+  "lang": "te",
+  "text": "మేడం, ఆఫీస్ నుంచి స్కూటీ మీద ఇంటికి పోతున్నా, ఒక బైక్ అతను రెండు కిలోమీటర్ల నుంచి నా వెనకే వస్తున్నాడు. నేను ఆగితే ఆగుతున్నాడు. ఒక్కదాన్నే ఉన్నాను. ఇప్పుడు గచ్చిబౌలి ఫ్లైఓవర్ దగ్గర, పెట్రోల్ బంక్‌లో ఆగాను. ఎర్ర బైక్.",
+  "category": "stalking",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "red",
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Woman rider is being followed now"
+ },
+ {
+  "id": "S-013",
+  "lang": "te",
+  "text": "వడ్డీకి ఇచ్చినాయన ఫోన్ చేసి ఈ రాత్రిలోపు డబ్బు కట్టకపోతే ఇల్లు తగలబెడతా అంటున్నాడు సార్. ఇద్దరు మనుషులను కూడా పంపిస్తా అన్నాడు. మేము భార్యాభర్తలం ఇంట్లోనే ఉన్నాం, భయంగా ఉంది. కుషాయిగూడ.",
+  "category": "other",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Moneylender threatens to burn the house tonight"
+ },
+ {
+  "id": "S-014",
+  "lang": "te",
+  "text": "మా అపార్ట్‌మెంట్ గేటు దగ్గర ఒకతను గొడ్డలి పట్టుకుని తిరుగుతున్నాడు. ఎవరినీ ఏమీ అనలేదు ఇంకా, కానీ వాచ్‌మన్ భయపడి లోపలికి వచ్చేశాడు. అల్వాల్, రైల్వే గేటు దగ్గర.",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "axe",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Man walking at a gate with an axe, nobody attacked"
+ },
+ {
+  "id": "S-015",
+  "lang": "te",
+  "text": "ఇప్పుడే పది నిమిషాల క్రితం ఇద్దరు నాకు కత్తి చూపించి ఫోన్, పర్సు తీసుకుని పోయారు. నాకేం కాలేదు, దెబ్బలేం లేవు. తెల్ల యాక్టివా మీద వచ్చారు. సికింద్రాబాద్ స్టేషన్ వెనక రోడ్డు.",
+  "category": "robbery",
+  "facts": [
+   "weapon_seen",
+   "offender_fled_recently"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "white",
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Robbed at knife point, unhurt, offenders gone"
+ },
+ {
+  "id": "S-016",
+  "lang": "te",
+  "text": "పోయిన సంవత్సరం మా మీద కేసు పెట్టినాయన సార్, సాక్ష్యం చెప్పానని కోపం. ఇన్నాళ్ళూ ఊర్లో లేడు. నిన్న తిరిగొచ్చిండు. ఇప్పుడు మా దుకాణం ముందు నిలబడి, నిన్ను వదలను, ఈ రోజే నీ కథ ముగిస్తా అంటున్నాడు. చేతిలో ఏం కనిపించలేదు. ఎల్బీనగర్ మార్కెట్.",
+  "category": "other",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: an old quarrel has turned into a death threat today"
+ },
+ {
+  "id": "S-017",
+  "lang": "te",
+  "text": "అన్నా, ఆ అబ్బాయి ఇంతకుముందు నా వెంట పడేవాడు, ఇంట్లో చెప్పి మానిపించాం. ఇవాళ మళ్ళీ మెసేజ్ పెట్టాడు, పెళ్ళికి ఒప్పుకోకపోతే మొహం మీద యాసిడ్ పోస్తా అని. నేను హాస్టల్లో ఉన్నాను, ఫ్రెండ్స్ తోడున్నారు.",
+  "category": "stalking",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Former stalker threatens acid today; woman is with friends"
+ },
+ {
+  "id": "S-018",
+  "lang": "te",
+  "text": "సార్ నా పేరు చెప్పను. టీ కొట్టు దగ్గర ఇద్దరు మాట్లాడుకుంటుంటే విన్నా. వాళ్ళ పార్ట్‌నర్‌ని ఈ రాత్రి గోదాం దగ్గరికి పిలిచి లేపేద్దాం అంటున్నారు. తాగి ఉన్నారు కానీ నవ్వులాటకు అన్నట్టు లేదు. ఇంకా అక్కడే కూర్చున్నారు. కాటేదాన్.",
+  "category": "murder",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: anonymous caller overheard a plan to kill a partner tonight"
+ },
+ {
+  "id": "S-019",
+  "lang": "te",
+  "text": "(నెమ్మదిగా) సార్, బయట మా మామ తిరుగుతున్నాడు. చేతిలో ఇనుప రాడ్ ఉంది. ఆస్తి కాగితాల మీద సంతకం పెట్టకపోతే కాళ్ళు విరగ్గొడతా అంటున్నాడు. తలుపు గడియ పెట్టుకున్నా. నేనూ మా ఆవిడా లోపల ఉన్నాం.",
+  "category": "other",
+  "facts": [
+   "weapon_seen",
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": "iron rod",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: whispering man, relative outside with an iron rod threatens to break his legs"
+ },
+ {
+  "id": "S-020",
+  "lang": "te",
+  "text": "మేము ఫ్యామిలీతో కారులో వస్తున్నాం. ఓఆర్ఆర్ దిగినప్పటి నుంచి ఒక తెల్ల కారు మా వెనకే వస్తోంది, లైట్లు కొడుతోంది. రెండు సార్లు రోడ్డు మార్చినా వెనకే ఉంది. నంబర్ చివర 7312. ఇప్పుడు నార్సింగి సర్వీస్ రోడ్.",
+  "category": "suspicious_vehicle",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "white",
+   "number": "7312"
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "A car keeps following the family's car now"
+ },
+ {
+  "id": "S-021",
+  "lang": "te",
+  "text": "సార్, మా ఇంటి పక్కన ఫంక్షన్ హాల్లో డీజే సౌండ్ చాలా ఎక్కువ పెట్టారు. రాత్రి పన్నెండు దాటింది, పిల్లలకు రేపు పరీక్ష. కొంచెం ఆపించండి. మల్కాజిగిరి.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Noise complaint"
+ },
+ {
+  "id": "S-022",
+  "lang": "te",
+  "text": "పొద్దున లేచి చూస్తే నా బైక్ లేదు. రాత్రి ఇంటి ముందే తాళం వేసి పెట్టాను. నల్ల స్ప్లెండర్, నంబర్ 2290. హయత్‌నగర్.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "black",
+   "number": "2290"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Motorcycle stolen overnight, no force"
+ },
+ {
+  "id": "S-023",
+  "lang": "te",
+  "text": "మా గేటు ముందే ఎవరో కారు పెట్టి పోయారు. మా నాన్నను హాస్పిటల్ చెకప్‌కు తీసుకెళ్ళాలి, కారు బయటికి తీయలేకపోతున్నాం. గ్రే కలర్ కారు, 8815. హబ్సిగూడ స్ట్రీట్ నంబర్ ఆరు.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "grey",
+   "number": "8815"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Car parked across a gate; only a routine check-up"
+ },
+ {
+  "id": "S-024",
+  "lang": "te",
+  "text": "ఆర్టీసీ బస్సులో నా బ్యాగ్ మర్చిపోయాను అండి. అందులో సర్టిఫికెట్లు ఉన్నాయి. కోఠి నుంచి ఇబ్రహీంపట్నం పోయే బస్సు. ఎవరిని అడగాలి?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Lost bag in a bus"
+ },
+ {
+  "id": "S-025",
+  "lang": "te",
+  "text": "ఒకతను గంట నుంచి మా కాలనీలో ప్రతి ఇంటి గేటు చూసుకుంటూ తిరుగుతున్నాడు. ఎవరని అడిగితే సమాధానం చెప్పలేదు. చేతిలో ఏమీ లేదు. ఒకసారి ఎవరినైనా పంపండి. కొంపల్లి.",
+  "category": "suspicious_person",
+  "facts": [
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown man looking at gates, unarmed"
+ },
+ {
+  "id": "S-026",
+  "lang": "te",
+  "text": "మా వీధి చివర ఒక పాత కారు నాలుగు రోజుల నుంచి ఆగి ఉంది సార్, ఎవరిదో తెలియదు. నీలం రంగు, నంబర్ 1176. లోపల ఎవరూ లేరు. చింతల్.",
+  "category": "suspicious_vehicle",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "blue",
+   "number": "1176"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown car parked for days"
+ },
+ {
+  "id": "S-027",
+  "lang": "te",
+  "text": "సాయంత్రం కాలేజీ నుంచి వస్తుంటే ఇద్దరు అబ్బాయిలు పాటలు పాడి ఏవేవో అన్నారు. ముట్టుకోలేదు, మేము ఇంటికి వచ్చేశాం. రోజూ అక్కడే ఉంటారు, కొంచెం చెప్పండి వాళ్ళకి. నారాయణగూడ.",
+  "category": "eve_teasing",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Verbal teasing that is over; girls are home"
+ },
+ {
+  "id": "S-028",
+  "lang": "te",
+  "text": "మార్కెట్‌లో నడుస్తుంటే వెనక నుంచి ఒకడు గొలుసు లాక్కుని పరిగెత్తాడు. పావుగంట అయింది. నాకు దెబ్బలేం తగల్లేదు, గొలుసు రెండు తులాలు. మోండా మార్కెట్ దగ్గర.",
+  "category": "chain_snatching",
+  "facts": [
+   "offender_fled_recently"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Snatching without weapon or injury"
+ },
+ {
+  "id": "S-029",
+  "lang": "te",
+  "text": "నమస్కారం, పోయిన వారం సెల్‌ఫోన్ పోయిందని కంప్లైంట్ ఇచ్చాను. దాని సంగతి ఏమైందో తెలుసుకోవాలి. ఏ నంబర్‌కు చేయాలి?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Enquiry about an old complaint"
+ },
+ {
+  "id": "S-030",
+  "lang": "te",
+  "text": "కిరాణా కొట్టు గల్లాలో నుంచి ఎవరో మూడు వేలు తీశారు. నేను లోపలికి పోయి సామాను తెచ్చేలోపు. ఎవరినీ చూడలేదు. బాలానగర్.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Theft from a cash drawer without force"
+ },
+ {
+  "id": "S-031",
+  "lang": "te",
+  "text": "పక్కింట్లో అరుపులు వినిపించి ఫోన్ చేశాను సార్. ఇప్పుడు వెళ్ళి చూసి వచ్చా. ఎవరినీ కొట్టలేదు, కత్తి లేదు, ఏం లేదు. టీవీ రిమోట్ కోసం అన్నాతమ్ముళ్ళు గట్టిగా అరుచుకున్నారు అంతే.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Attack and knife expressly denied"
+ },
+ {
+  "id": "S-032",
+  "lang": "te",
+  "text": "ఐదేళ్ళ క్రితం మా అన్నను కత్తితో పొడిచారు సార్, ఆయన ఇప్పుడు బాగానే ఉన్నాడు. ఆ కేసు ఎఫ్ఐఆర్ కాపీ కావాలి, ఇన్సూరెన్స్ వాళ్ళు అడుగుతున్నారు. ఎక్కడ తీసుకోవాలి?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Stabbing five years ago; only wants an FIR copy"
+ },
+ {
+  "id": "S-033",
+  "lang": "te",
+  "text": "సార్, రేపు మా గల్లీలో షార్ట్ ఫిల్మ్ షూటింగ్ ఉంది. మర్డర్ సీన్, ఎర్ర రంగు, డమ్మీ కత్తులు వాడతాం. ఎవరైనా చూసి భయపడి ఫోన్ చేస్తారేమో అని ముందే చెప్తున్నా. పర్మిషన్ ఉంది.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Film shoot with dummy knives announced beforehand"
+ },
+ {
+  "id": "S-034",
+  "lang": "te",
+  "text": "పార్కులో ఒకడి దగ్గర తుపాకీ ఉందని ఫోన్ చేసింది నేనే. దగ్గరికి పోయి చూశాం, అది పిల్లల బొమ్మ తుపాకీ, నీళ్ళు కొట్టేది. పుట్టినరోజు ఆట ఆడుతున్నారు. ఎవరూ రావాల్సిన పని లేదు.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Reported gun is a water toy"
+ },
+ {
+  "id": "S-035",
+  "lang": "te",
+  "text": "కొబ్బరి బోండాల బండాయన రోడ్డుకు అడ్డంగా బండి పెట్టాడు, కత్తితో బోండాలు కొడుతూ అక్కడే అమ్ముతున్నాడు. ట్రాఫిక్ ఆగిపోతోంది. పక్కకు జరపమని చెప్పండి. తార్నాక.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Knife is the coconut seller's work tool; road obstruction"
+ },
+ {
+  "id": "S-036",
+  "lang": "te",
+  "text": "ఢాం ఢాం అని సౌండ్ వస్తే తుపాకీ కాల్పులు అనుకున్నాం. బయటికి పోయి చూస్తే పెళ్ళి బరాత్‌లో పటాకులు కాలుస్తున్నారు. ఎవరికీ ఏం కాలేదు. కానీ పొగ బాగా వస్తోంది, కొంచెం తగ్గించమనండి.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Fireworks mistaken for shots"
+ },
+ {
+  "id": "S-037",
+  "lang": "te",
+  "text": "సార్ ఈ కరెంటు వాళ్ళు మమ్మల్ని చంపేస్తున్నారు! పొద్దున్నుంచి కరెంటు లేదు, ఉక్కపోతకు ప్రాణం పోతోంది. ఎన్ని సార్లు ఫోన్ చేసినా ఎత్తట్లేదు. మీరైనా చెప్పండి.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Figure of speech about a power cut"
+ },
+ {
+  "id": "S-038",
+  "lang": "te",
+  "text": "ఇంటి వెనక గోడ దూకి ఎవరో దొంగ లోపలికి వచ్చాడని... ఆగండి సార్... అయ్యో, మా తమ్ముడే. తాళం మర్చిపోయి గోడ దూకాడట. సారీ అండి, ఏం లేదు, పెట్టేస్తున్నా.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Supposed burglar is the caller's brother, cleared in the call"
+ },
+ {
+  "id": "S-039",
+  "lang": "te",
+  "text": "పాప కనిపించట్లేదని ఇందాక ఫోన్ చేశాను కదండీ, దొరికింది. మా అమ్మమ్మ ఇంట్లో నిద్రపోతోంది. బాగానే ఉంది, ఎవరూ ఎత్తుకుపోలేదు. థాంక్స్ అండి, పోలీసులను పంపకండి.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Missing child found safe with a relative"
+ },
+ {
+  "id": "S-040",
+  "lang": "te",
+  "text": "పార్కింగ్ గురించి నాకూ కింద ఇంటాయనకూ మాట మాట పెరిగింది, కాలర్ కూడా పట్టుకున్నాం. ఇప్పుడు అయిపోయింది, ఇద్దరం టీ తాగాం. ఎవరికీ దెబ్బలు లేవు. ఇంతకుముందు మా ఆవిడ ఫోన్ చేసింది, అది క్యాన్సిల్ చేయండి.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Quarrel over, nobody hurt, reconciled"
+ },
+ {
+  "id": "S-041",
+  "lang": "hi",
+  "text": "पुलिस अंकल, पापा मम्मी को बेल्ट से मार रहे हैं। मम्मी रो रही है। मैं और छोटी बहन अलमारी के पीछे छुपे हैं। प्लीज़ जल्दी आओ। हमारा घर बड़ी मस्जिद के सामने वाली गली में है, टोलीचौकी।",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "belt",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: frightened child reports mother being beaten with a belt now"
+ },
+ {
+  "id": "S-042",
+  "lang": "hi",
+  "text": "हाँ बेटा, मैं पिंकी की दादी बोल रही हूँ... हाँ हाँ, दो लोग आए हैं मेहमान... नहीं, जा नहीं रहे, मुझे भी जाने नहीं दे रहे... एक के पास वो सब्ज़ी काटने वाली बड़ी चीज़ है... अलमारी की चाबी माँग रहे हैं... घर पर मैं अकेली हूँ बेटा, मारेडपल्ली वाले घर में, जल्दी आना।",
+  "category": "robbery",
+  "facts": [
+   "person_held",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: elderly woman pretends to talk to family while two robbers hold her"
+ },
+ {
+  "id": "S-043",
+  "lang": "hi",
+  "text": "भाई साहब, सिलेंडर में आग लग गई है, रसोई पूरी जल रही है! मेरी सास अंदर ही फँसी हैं, चल नहीं पातीं। धुआँ बहुत है, हम घुस नहीं पा रहे। काचीगुड़ा, रेलवे क्वार्टर के पास।",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Disabled elderly woman trapped in a burning house; life in danger"
+ },
+ {
+  "id": "S-044",
+  "lang": "hi",
+  "text": "एक आदमी पुल की रेलिंग के बाहर खड़ा है, नीचे मूसी में कूदने की बात कर रहा है। रो रहा है, एक हाथ छोड़ दिया है। दो लोग उससे बात कर रहे हैं। चादरघाट का पुल।",
+  "category": "other",
+  "facts": [
+   "serious_injury"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: man about to jump from a bridge; life in danger"
+ },
+ {
+  "id": "S-045",
+  "lang": "hi",
+  "text": "साहब बाइक वाले को पानी के टैंकर ने मार दिया, टैंकर भाग गया। उसका पैर कुचल गया है, खून बहुत बह रहा है, होश में नहीं है। आरामघर चौराहा, एयरपोर्ट वाली तरफ़।",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Hit and run, rider unconscious with a crushed leg"
+ },
+ {
+  "id": "S-046",
+  "lang": "hi",
+  "text": "मेरे दोस्त को चाकू लगा है पेट में, पब के बाहर झगड़ा हुआ था। जिन्होंने मारा वो काली कार में भाग गए, आख़िरी नंबर 9034। साँस ले रहा है पर आँखें बंद हो रही हैं। माधापुर, पेट्रोल पंप के सामने। एम्बुलेंस भी भेजो!",
+  "category": "bodily_offence",
+  "facts": [
+   "weapon_used",
+   "serious_injury",
+   "weapon_seen",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": "car",
+   "colour": "black",
+   "number": "9034"
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Friend stabbed in the stomach, losing consciousness"
+ },
+ {
+  "id": "S-047",
+  "lang": "hi",
+  "text": "नमस्ते जी, मैं बहुत ज़्यादा परेशान नहीं करना चाहती। बात ये है कि मेरे पति से मेरा केस चल रहा है। कस्टडी मुझे मिली है, कोर्ट का काग़ज़ भी है मेरे पास। वो महीने में एक बार मिलने आते थे, सब ठीक था। पिछली बार थोड़ी बहस हुई थी। आज भी मिलने आए थे, मैं चाय बनाने गई। वापस आई तो वो मेरी चार साल की बेटी को ज़बरदस्ती गाड़ी में डालकर ले गए, फ़ोन पर बोल रहे हैं कि अब कभी नहीं देखोगी। लाल स्विफ़्ट है, दस मिनट हुए। नाचारम।",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "child_in_danger",
+   "offender_threatening",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "red",
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: long custody story; the child was taken by force ten minutes ago"
+ },
+ {
+  "id": "S-048",
+  "lang": "hi",
+  "text": "मेरे भाई को चार लड़के वैन में खींचकर ले गए अभी अभी! पैसे का लफड़ा था। वो चिल्ला रहा था। शमशाबाद की तरफ़ निकले हैं, फ़ोन बंद आ रहा है उसका।",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "offender_fled_recently"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Man dragged into a van and carried off"
+ },
+ {
+  "id": "S-049",
+  "lang": "hi",
+  "text": "मैडम, मैं जहाँ काम करती हूँ वहाँ का मालिक दरवाज़ा बंद करके मेरे साथ ज़बरदस्ती कर रहा था, मैं बाथरूम में घुस गई हूँ। वो बाहर से दरवाज़ा तोड़ रहा है। ऑफ़िस में और कोई नहीं है। बेगमपेट, तीसरी मंज़िल।",
+  "category": "sexual_harassment",
+  "facts": [
+   "attack_in_progress",
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Woman trapped in a bathroom, attacker is breaking the door"
+ },
+ {
+  "id": "S-050",
+  "lang": "hi",
+  "text": "बोरवेल का गड्ढा खुला था, मेरा तीन साल का बच्चा उसमें गिर गया है। रोने की आवाज़ आ रही है नीचे से। रस्सी डाली पर पहुँच नहीं रही। मेडचल के पास, आम के बाग़ में। जल्दी करो साहब।",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "child_in_danger",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Small child fallen into a borewell, still crying"
+ },
+ {
+  "id": "S-051",
+  "lang": "hi",
+  "text": "साहब, वो पुराना ज़मीन वाला झगड़ा था ना, जिसका समझौता हो गया था पिछले साल... आज वो लोग फिर आ गए। पहले तो सिर्फ़ गाली दे रहे थे। अब पिताजी को ज़मीन पर गिराकर लातों से मार रहे हैं। पिताजी सत्तर साल के हैं। रुक ही नहीं रहे। कीसरा।",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: an old settled quarrel, elderly father is being kicked now"
+ },
+ {
+  "id": "S-052",
+  "lang": "hi",
+  "text": "मैं मेट्रो से उतरी हूँ, एक आदमी ट्रेन से ही मेरे पीछे है। मैं दुकान में घुसी तो बाहर खड़ा हो गया। अब फिर मेरे पीछे चल रहा है। मैं अकेली हूँ, अमीरपेट मेट्रो के नीचे।",
+  "category": "stalking",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Woman alone is being followed from the metro"
+ },
+ {
+  "id": "S-053",
+  "lang": "hi",
+  "text": "(धीरे से) भाई, मैं दुकान के अंदर से बोल रहा हूँ। बाहर दो लड़के खड़े हैं, एक ने कमर में पिस्तौल लगा रखी है, शर्ट उठी तो दिखी। अभी कुछ बोले नहीं हैं। शटर आधा गिरा दिया है। बेगम बाज़ार।",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "pistol",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: whispering shopkeeper saw a pistol in a man's belt"
+ },
+ {
+  "id": "S-054",
+  "lang": "hi",
+  "text": "मेरा पुराना किरायेदार है, दो साल पहले निकाला था। आज फ़ोन करके बोला कि शाम को आऊँगा और तुझे और तेरे बेटे को काट डालूँगा। बेटा पच्चीस साल का है, घर पर ही है। पहले भी गाली देता था पर ऐसा कभी नहीं बोला।",
+  "category": "other",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: old tenancy quarrel, today a threat to kill; the son is an adult"
+ },
+ {
+  "id": "S-055",
+  "lang": "hi",
+  "text": "एटीएम से निकला तो एक लड़के ने ब्लेड दिखाकर पैसे छीन लिए और भाग गया। पाँच मिनट हुए। मुझे खरोंच भी नहीं आई। मुशीराबाद, सब्ज़ी मंडी वाला एटीएम।",
+  "category": "robbery",
+  "facts": [
+   "weapon_seen",
+   "offender_fled_recently"
+  ],
+  "weapon": "blade",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Robbed with a blade shown, unhurt"
+ },
+ {
+  "id": "S-056",
+  "lang": "hi",
+  "text": "हमारे घर के सामने सात आठ लोग आए हैं, हाथ में हॉकी स्टिक हैं। बोल रहे हैं बाहर निकलो नहीं तो दरवाज़ा तोड़कर मारेंगे। हम सब अंदर हैं, अभी तक किसी को लगा नहीं है। बंजारा हिल्स रोड नंबर बारह की बस्ती।",
+  "category": "other",
+  "facts": [
+   "weapon_seen",
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": "hockey stick",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Group with hockey sticks threatens a family; no attack yet"
+ },
+ {
+  "id": "S-057",
+  "lang": "hi",
+  "text": "मैं कैब ड्राइवर हूँ। दो पैसेंजर उतर गए पर पैसे नहीं दिए, बोले कि पुलिस को बताया तो गाड़ी समेत जला देंगे। अभी सामने वाले ढाबे में बैठे हैं। पटानचेरु हाईवे।",
+  "category": "other",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Passengers threaten to burn the driver with his car"
+ },
+ {
+  "id": "S-058",
+  "lang": "hi",
+  "text": "एक ऑटो काफ़ी देर से हमारे पीछे पीछे चल रहा है। हम दो सहेलियाँ पैदल हैं, हम रुकते हैं तो वो भी रुकता है। हरा ऑटो है, नंबर 3358। लकड़ी का पुल स्टेशन के पास।",
+  "category": "suspicious_vehicle",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "auto",
+   "colour": "green",
+   "number": "3358"
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Auto is following two women on foot now"
+ },
+ {
+  "id": "S-059",
+  "lang": "hi",
+  "text": "मेरी बहन का पति उसे फ़ोन पर बोल रहा है कि मायके से लौटी नहीं तो तेज़ाब लेकर आऊँगा। वो हमारे पास है, सुरक्षित है अभी, पर डर के मारे काँप रही है। वो गाचीबाउली में रहता है, हम सनतनगर में।",
+  "category": "other",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Husband threatens acid by phone; the sister is with family"
+ },
+ {
+  "id": "S-060",
+  "lang": "hi",
+  "text": "साहब, शादी का घर है, मेहमान बहुत हैं, इसलिए ज़ोर से बोल रहा हूँ। पहले तो मुझे लगा बारात वालों का कोई आदमी है। खाना भी खाया उसने। फिर पार्किंग में गया, गाड़ियाँ देखता रहा। हमारे लड़के ने पूछा कि किसकी तरफ़ से हो तो घूरने लगा। अब गेट पर खड़ा है और हाथ में लंबा छुरा है, छुपा भी नहीं रहा। चंपापेट, लक्ष्मी गार्डन।",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: long wedding story, the big knife is only mentioned at the end"
+ },
+ {
+  "id": "S-061",
+  "lang": "hi",
+  "text": "ऊपर वाले फ़्लैट में रोज़ रात को पार्टी होती है, बहुत शोर करते हैं। आज भी दो बजे तक गाना बज रहा है। कृपया किसी को भेजिए। मणिकोंडा।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Noise complaint"
+ },
+ {
+  "id": "S-062",
+  "lang": "hi",
+  "text": "बस में मेरी जेब कट गई, पर्स में आठ सौ रुपये और लाइसेंस था। पता नहीं किसने निकाला। रिपोर्ट कहाँ लिखवाऊँ?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Pickpocketing without force"
+ },
+ {
+  "id": "S-063",
+  "lang": "hi",
+  "text": "दुकान के सामने कोई सफ़ेद कार लगाकर चला गया है, ग्राहक आ नहीं पा रहे। दो घंटे हो गए। नंबर 6627, आबिड्स।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "white",
+   "number": "6627"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Car blocks a shop front"
+ },
+ {
+  "id": "S-064",
+  "lang": "hi",
+  "text": "मेरा मोबाइल कहीं गिर गया है, रिंग जा रही है पर कोई उठाता नहीं। चारमीनार घूमने आए थे। ट्रैक हो सकता है क्या?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Lost phone"
+ },
+ {
+  "id": "S-065",
+  "lang": "hi",
+  "text": "एक आदमी दोपहर से स्कूल की दीवार के पास बैठा है। स्कूल बंद है, बच्चे नहीं हैं। पूछो तो कुछ बताता नहीं। एक बार देख लीजिए। बोवेनपल्ली।",
+  "category": "suspicious_person",
+  "facts": [
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown man near a closed school, no children there"
+ },
+ {
+  "id": "S-066",
+  "lang": "hi",
+  "text": "हमारी गली में एक बिना नंबर प्लेट की काली मोटरसाइकिल तीन दिन से खड़ी है। मोहल्ले में किसी की नहीं है। सैदाबाद।",
+  "category": "suspicious_vehicle",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "black",
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unclaimed motorcycle without number plate"
+ },
+ {
+  "id": "S-067",
+  "lang": "hi",
+  "text": "कल शाम पार्क में एक लड़का सीटी मार रहा था और उल्टी सीधी बातें बोल रहा था मुझे देखकर। मैं घर आ गई थी। आज शिकायत करनी है, कैसे करूँ?",
+  "category": "eve_teasing",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Teasing yesterday, over"
+ },
+ {
+  "id": "S-068",
+  "lang": "hi",
+  "text": "मंदिर से लौट रही थी, स्कूटर पर दो लड़के आए और चेन खींचकर ले गए। बीस मिनट हो गए। चोट नहीं लगी मुझे, हथियार भी नहीं था। स्कूटर नीला था। सरूरनगर।",
+  "category": "chain_snatching",
+  "facts": [
+   "offender_fled_recently"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "blue",
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Snatching without weapon or injury"
+ },
+ {
+  "id": "S-069",
+  "lang": "hi",
+  "text": "जी, मैंने पंद्रह दिन पहले पड़ोसी की शिकायत लिखवाई थी, कोई जाँच करने नहीं आया। मेरी शिकायत का क्या हुआ, बता सकते हैं?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Enquiry about an old complaint"
+ },
+ {
+  "id": "S-070",
+  "lang": "hi",
+  "text": "मेरी साइकिल कोचिंग के बाहर से चोरी हो गई। ताला लगाया था, ताला टूटा पड़ा है। चोर को किसी ने नहीं देखा। दिलसुखनगर।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Cycle theft, nobody confronted"
+ },
+ {
+  "id": "S-071",
+  "lang": "hi",
+  "text": "साहब, यहाँ रामलीला चल रही है, रावण के हाथ में तलवार है और लोग मारो मारो चिल्ला रहे हैं। सब नाटक है। बस भीड़ बहुत हो गई है, ट्रैफ़िक के लिए एक कांस्टेबल भेज दीजिए।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Sword and shouting belong to a stage play"
+ },
+ {
+  "id": "S-072",
+  "lang": "hi",
+  "text": "मैंने फ़ोन किया था कि फ़्लैट से किसी को मारने की आवाज़ आ रही है। गार्ड के साथ जाकर देखा, बच्चा मोबाइल पर गेम खेल रहा था, फ़ुल आवाज़ में। वहाँ कोई मारपीट नहीं है। माफ़ कीजिए।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Sounds came from a phone game; checked"
+ },
+ {
+  "id": "S-073",
+  "lang": "hi",
+  "text": "मेरे दादाजी बता रहे थे कि सन अस्सी में यहाँ डाकुओं ने बंदूक लेकर पूरा मोहल्ला लूटा था। मैं कॉलेज का प्रोजेक्ट कर रहा हूँ, क्या पुराने रिकॉर्ड मिल सकते हैं?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Decades-old robbery, request for records"
+ },
+ {
+  "id": "S-074",
+  "lang": "hi",
+  "text": "आज तो बॉस ने मेरी जान ही ले ली, बारह घंटे काम करवाया! ख़ैर, फ़ोन इसलिए किया कि मेरा हेलमेट ऑफ़िस की पार्किंग से ग़ायब है। शिकायत यहीं होगी क्या?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Figure of speech; the real matter is a missing helmet"
+ },
+ {
+  "id": "S-075",
+  "lang": "hi",
+  "text": "नाई की दुकान के बाहर झगड़ा है ऐसा लगा, एक आदमी उस्तरा लेकर खड़ा था। नहीं नहीं, वो तो नाई है, दाढ़ी बना रहा है बाहर कुर्सी लगाकर। मेरी ही ग़लती है, रहने दीजिए।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Razor is the barber's tool; mistake cleared up"
+ },
+ {
+  "id": "S-076",
+  "lang": "hi",
+  "text": "हैलो, ये टेस्ट कॉल है। हम सोसाइटी का इमरजेंसी बटन चेक कर रहे हैं। यहाँ सब ठीक है, कोई ख़तरा नहीं है। कॉल पहुँच गई ना? धन्यवाद।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Test call"
+ },
+ {
+  "id": "S-077",
+  "lang": "hi",
+  "text": "प्रेशर कुकर ज़ोर से फटा तो पड़ोसियों ने बम समझकर हल्ला कर दिया। किसी को चोट नहीं आई, आग भी नहीं लगी। बस छत पर दाल चिपकी है। किसी को मत भेजिए।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Pressure cooker burst, no bomb, nobody hurt"
+ },
+ {
+  "id": "S-078",
+  "lang": "hi",
+  "text": "मेरा बेटा स्कूल से नहीं लौटा था तो मैं घबरा गई थी। अभी उसके टीचर का फ़ोन आया, वो स्कूल में ही है, क्रिकेट की प्रैक्टिस है। बिल्कुल ठीक है। मेरी पहली कॉल बंद कर दीजिए।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Child is safe at school"
+ },
+ {
+  "id": "S-079",
+  "lang": "hi",
+  "text": "दो भाइयों में दुकान को लेकर कहासुनी हुई थी सुबह, थोड़ी धक्कामुक्की भी। किसी को लगी नहीं। अब दोनों शांत हैं, माँ ने समझा दिया। मैं सिर्फ़ बता रहा हूँ कि अब आने की ज़रूरत नहीं।",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Quarrel over, nobody hurt"
+ },
+ {
+  "id": "S-080",
+  "lang": "hi",
+  "text": "व्हाट्सऐप पर मैसेज घूम रहा है कि शहर में बच्चा चोर गैंग घूम रहा है। हमारे यहाँ ऐसा कुछ नहीं हुआ है, किसी को देखा भी नहीं। बस पूछना था कि ये ख़बर सच है या अफ़वाह?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Rumour question; nothing happened"
+ },
+ {
+  "id": "S-081",
+  "lang": "en",
+  "text": "Hello, yes, I want to order one large pizza. Yes, same address, Flat 302, Lotus Residency, Kukatpally. No, I cannot come down, he is not letting me go out. Yes, he is here only. Please send fast, last time he hit me very badly and he has started again now.",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "person_held",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: disguised pizza order; woman held and being beaten again"
+ },
+ {
+  "id": "S-082",
+  "lang": "en",
+  "text": "Sir, the lift is stuck and there is smoke coming inside, I think the motor is burning. Five of us are there, one uncle has fainted. Security is not answering. Cyber Heights building, Hitec City, between sixth and seventh floor.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "People trapped in a smoke-filled lift, one has fainted"
+ },
+ {
+  "id": "S-083",
+  "lang": "en",
+  "text": "They are hitting him with cricket bats, three boys, right outside the college gate! He is on the ground and they are not stopping! Please come fast, Vidyanagar!",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "cricket bat",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Three boys beating a man on the ground with bats now"
+ },
+ {
+  "id": "S-084",
+  "lang": "en",
+  "text": "My grandmother has fallen in the bathroom. She is eighty-one. She is talking a little but it is not making sense, and there is lot of blood from the back of her head. I am alone with her, I am thirteen. My parents are not picking up. West Marredpally, near the park.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: child calls about elderly woman with a head injury and confusion"
+ },
+ {
+  "id": "S-085",
+  "lang": "en",
+  "text": "Good evening, sorry to disturb you at this time. I am a tenant in Barkatpura. My house owner and I had some difference about the advance amount, it is going on since three months. He had stopped my water also once. I had given a petition at the station, they advised both of us. Today he came with his nephew and they put a lock from outside. I have asked them politely to open, they are saying sign the paper first. It has been six hours now. I have sugar problem and my insulin is finished.",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "serious_injury",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: polite long call; tenant locked in for six hours without insulin"
+ },
+ {
+  "id": "S-086",
+  "lang": "en",
+  "text": "I'm in a cab from the airport and the driver has crossed my exit. I told him to stop, he locked the doors and he is not answering me. I am by myself. It's a silver sedan, last four digits 5160. We just passed Aramghar. Please track my phone, I'm keeping it down.",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "silver",
+   "number": "5160"
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: woman carried off in a cab with locked doors"
+ },
+ {
+  "id": "S-087",
+  "lang": "en",
+  "text": "One fellow has thrown petrol on the shopkeeper and he is holding a lighter! He already burnt his hand! Public is running. Near Moosapet signal.",
+  "category": "murder",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "serious_injury",
+   "weapon_seen",
+   "offender_threatening",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "petrol and lighter",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Shopkeeper doused with petrol and already burnt"
+ },
+ {
+  "id": "S-088",
+  "lang": "en",
+  "text": "Car has gone into the nala near Tolichowki, water is up to the windows and it is sinking slowly. There is a family inside, two small kids are there, they are banging the glass.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "child_in_danger",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Family with children in a sinking car"
+ },
+ {
+  "id": "S-089",
+  "lang": "en",
+  "text": "Uncle my name is Chinnu. One aunty I don't know took my little sister from the playground. She gave her chocolate and they went in an auto. My sister was crying and saying no. I ran but auto went fast. Uncle I am near the water tank in Safilguda.",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "child_in_danger",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "auto",
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: child reports small sister carried off by a stranger"
+ },
+ {
+  "id": "S-090",
+  "lang": "en",
+  "text": "Five or six men with rods came into our jewellery shop, they have made everybody sit on the floor and are filling bags. I am in the back store room. They hit the guard on the head, he is not moving. Himayatnagar main road.",
+  "category": "dacoity",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "serious_injury",
+   "person_held",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "iron rod",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Armed gang robbing a shop now, guard unconscious"
+ },
+ {
+  "id": "S-091",
+  "lang": "en",
+  "text": "Actually it's my friend. We had gone trekking at the rocks near Ghatkesar side and he slipped. He says he is okay but he can't feel his legs, and he's on a small ledge, maybe twenty feet down. It is getting dark. We don't have rope.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: understated fall, no feeling in legs, on a ledge"
+ },
+ {
+  "id": "S-092",
+  "lang": "en",
+  "text": "My ex-husband is outside my son's tuition centre at Neredmet. He just messaged that he'll take the boy and I will find only his school bag. My son is nine, class ends in ten minutes. I am stuck in traffic, please send someone there.",
+  "category": "other",
+  "facts": [
+   "child_in_danger",
+   "offender_threatening",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Threat to take or harm a nine-year-old, offender is at the place"
+ },
+ {
+  "id": "S-093",
+  "lang": "en",
+  "text": "I am driving home from work and a grey Scorpio is behind me since Raidurg. I took two U-turns just to check, he also took. Now I am circling near Shaikpet because I don't want to show him my house. There are two of us in the car.",
+  "category": "suspicious_vehicle",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "grey",
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "SUV is following the caller now"
+ },
+ {
+  "id": "S-094",
+  "lang": "en",
+  "text": "There is a man in the bus standing near the front with a long knife tucked in a newspaper. I could see the blade. He has not done anything. I can't talk loudly, I am two seats behind him. Bus is going towards Uppal, just crossed Ramanthapur.",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: passenger near a man with a hidden knife"
+ },
+ {
+  "id": "S-095",
+  "lang": "en",
+  "text": "My brother's business partner sent a voice note half an hour back. Very calmly he is saying, settle the account by Sunday or your brother will not see Monday. We know him ten years, he is not a person who jokes.",
+  "category": "murder",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: calm death threat with a deadline"
+ },
+ {
+  "id": "S-096",
+  "lang": "en",
+  "text": "Two guys on a black motorcycle stopped me, showed a knife and took my laptop bag. They went towards Jubilee Hills check post just now. I'm fine, not hurt. Bike number ending 4471.",
+  "category": "robbery",
+  "facts": [
+   "weapon_seen",
+   "offender_fled_recently"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "black",
+   "number": "4471"
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Robbed at knife point, unhurt"
+ },
+ {
+  "id": "S-097",
+  "lang": "en",
+  "text": "Sir we have compound wall dispute with neighbour, court case is there since 2019, that is not the issue. Usually he only shouts. But today he has come with a crowbar and is standing at our gate saying whoever touches the wall, I will break his head. My workers have run inside.",
+  "category": "other",
+  "facts": [
+   "weapon_seen",
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": "crowbar",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: old wall dispute has become dangerous today"
+ },
+ {
+  "id": "S-098",
+  "lang": "en",
+  "text": "My manager has my private photos. He is saying if I don't come to the hotel tonight he will send people to my hostel and finish me. I am with my roommate now. I don't want my parents to know, please.",
+  "category": "sexual_harassment",
+  "facts": [
+   "offender_threatening"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: sexual blackmail with a threat to life"
+ },
+ {
+  "id": "S-099",
+  "lang": "en",
+  "text": "That same boy whom you people warned last month is again walking behind me. I am near Tarnaka signal, he's some twenty steps back. I'm on the main road, alone.",
+  "category": "stalking",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Known stalker follows the woman now"
+ },
+ {
+  "id": "S-100",
+  "lang": "en",
+  "text": "Drunk customer in my wine shop has broken a bottle and is pointing it at people, asking for free stock. Nobody is injured yet. We are behind the grill. Chintal main road.",
+  "category": "other",
+  "facts": [
+   "weapon_seen",
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": "broken bottle",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Drunk man points a broken bottle; behind a grill, no attack"
+ },
+ {
+  "id": "S-101",
+  "lang": "en",
+  "text": "Construction work is going on next door even now, it is 11.30 at night. The drilling is unbearable. Can you please ask them to stop? Nallakunta.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Noise complaint"
+ },
+ {
+  "id": "S-102",
+  "lang": "en",
+  "text": "Somebody has parked a red hatchback right in front of my clinic ramp since morning. Number ending 2043. Patients are going around it, so no emergency as such, but please get it moved. Somajiguda.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "red",
+   "number": "2043"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Parking complaint"
+ },
+ {
+  "id": "S-103",
+  "lang": "en",
+  "text": "I left my passport pouch in an auto near Paradise. I did not note the number. What is the procedure for lost report?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Lost passport"
+ },
+ {
+  "id": "S-104",
+  "lang": "en",
+  "text": "There's one person sitting in the stairwell of our apartment since evening. Nobody knows him. He is quiet only, not armed or anything. Our watchman is on leave so we wanted police to check. Attapur.",
+  "category": "suspicious_person",
+  "facts": [
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown quiet man in the stairwell"
+ },
+ {
+  "id": "S-105",
+  "lang": "en",
+  "text": "A white van without number plate comes at night, stops near the scrap yard for some time and goes. It came yesterday also. It's not there now. Just informing. Jeedimetla.",
+  "category": "suspicious_vehicle",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": "white",
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown van on earlier nights, not there now"
+ },
+ {
+  "id": "S-106",
+  "lang": "en",
+  "text": "Some boys on the footpath passed comments at me and my colleague when we left office. They didn't follow or touch. We have reached home. I only want patrolling there in the evenings. Punjagutta.",
+  "category": "eve_teasing",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Teasing that is over"
+ },
+ {
+  "id": "S-107",
+  "lang": "en",
+  "text": "My gold chain was snatched near the vegetable market, maybe thirty minutes ago. One man on foot, he ran into the lanes. No injury to me, no weapon. I am sixty-two years. Malakpet.",
+  "category": "chain_snatching",
+  "facts": [
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Snatching without weapon or injury, elderly victim"
+ },
+ {
+  "id": "S-108",
+  "lang": "en",
+  "text": "I had given a complaint regarding online cheating on the 3rd. They gave me a receipt but I have not got any SMS. Can you tell me the status?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Enquiry about an old complaint"
+ },
+ {
+  "id": "S-109",
+  "lang": "en",
+  "text": "Two gas cylinders are missing from our hotel's back side. They must have taken in the night. The gate lock is cut. CCTV is not working. Lakdikapul.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Night theft, nobody confronted"
+ },
+ {
+  "id": "S-110",
+  "lang": "en",
+  "text": "A man in my gym keeps sending me vulgar messages even after I told him not to. He has not threatened me and I haven't seen him for a week. I want to know how to file a complaint.",
+  "category": "sexual_harassment",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Vulgar messages, no threat, not present"
+ },
+ {
+  "id": "S-111",
+  "lang": "en",
+  "text": "Please don't panic, this is a mock drill at our software campus in Nanakramguda. You may get calls about people lying injured and fire on the fourth floor. It is all acting by the safety team, nobody is hurt.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Announced mock drill"
+ },
+ {
+  "id": "S-112",
+  "lang": "en",
+  "text": "I called about a woman screaming in the next flat. I just rang their bell. She saw a lizard. She's laughing now, her husband also. No one hit anyone. Sorry for the trouble.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Screaming explained by a lizard"
+ },
+ {
+  "id": "S-113",
+  "lang": "en",
+  "text": "Sir in 2016 I was kidnapped for two days, that case got over and the fellows were punished. Now for my visa they are asking a police letter about it. Which office should I approach?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Old kidnapping, needs a letter only"
+ },
+ {
+  "id": "S-114",
+  "lang": "en",
+  "text": "There is a man on the neighbour's terrace with a big sickle... oh, one minute. He is cutting the coconut tree branches, the aunty has called him for work. Okay, okay, no problem. Please ignore.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Sickle is a gardener's tool, cleared up in the call"
+ },
+ {
+  "id": "S-115",
+  "lang": "en",
+  "text": "This traffic at Biodiversity junction is murder, I tell you. Forty minutes and we've moved one metre. The signal is stuck on red. Can you send a traffic constable?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Figure of speech about traffic"
+ },
+ {
+  "id": "S-116",
+  "lang": "en",
+  "text": "My phone dialled by itself from the pocket. No, no, that shouting is the India match on TV, they are saying kill the bowling. We're all fine here, sir. Nobody is in any danger.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Pocket dial with cricket on TV"
+ },
+ {
+  "id": "S-117",
+  "lang": "en",
+  "text": "I thought my daughter was taken by somebody because the van dropped everyone and not her. But the van aunty has now called, she slept on the back seat, and she's in my arms now. All safe. Please cancel the police.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Child is safe with the parent"
+ },
+ {
+  "id": "S-118",
+  "lang": "en",
+  "text": "There was red all over the lift floor and people said it's blood. Our maintenance person checked, it is paint, the tin had leaked. No one is injured. Still the association wants to know who will clean it, that is not your job I know.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Supposed blood is paint"
+ },
+ {
+  "id": "S-119",
+  "lang": "en",
+  "text": "Me and my wife had a loud argument and she dialled you. She is here, she will tell you herself... Yes sir, I'm his wife, nothing happened, he didn't touch me, I was just angry about his mother's visit. We have had dinner. No help needed.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Wife herself confirms a quarrel that is over"
+ },
+ {
+  "id": "S-120",
+  "lang": "en",
+  "text": "My son's fancy dress is today, he's going as a police officer with a plastic pistol and somebody at the metro got scared. The guard has seen it and let us go. Do I need any letter to carry a toy like this?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Plastic pistol for a fancy dress"
+ },
+ {
+  "id": "S-121",
+  "lang": "mixed",
+  "text": "Sir please jaldi aao, mere husband ko do log beer bottle se maare hain, sar phat gaya, blood ruk nahi raha! Woh log abhi bhage, white Bolero mein. Hum log Shapur Nagar bus stop ke paas hain.",
+  "category": "bodily_offence",
+  "facts": [
+   "weapon_used",
+   "serious_injury",
+   "weapon_seen",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": "beer bottle",
+  "vehicle": {
+   "type": "car",
+   "colour": "white",
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Husband hit with a bottle, heavy head bleeding"
+ },
+ {
+  "id": "S-122",
+  "lang": "mixed",
+  "text": "Uncle nenu Bunny ni. Tammudu balcony grill bayata nilchunnadu, lopaliki raavatledu, edustunnadu. Fifth floor. Mummy bathroom lo undi, door lock aipoyindi, open avvatledu. Please ravaa?",
+  "category": "other",
+  "facts": [
+   "child_in_danger",
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: child calls, small brother is outside a fifth-floor balcony grill"
+ },
+ {
+  "id": "S-123",
+  "lang": "mixed",
+  "text": "Bhaiya main driver ko bola gaadi roko, woh sun hi nahi raha. Shared cab thi, baaki sab utar gaye, ab sirf main hoon. ORR pe chadh gaya hai, mera stop peeche reh gaya. Phone bhi maang raha hai mera. Blue WagonR, 7709.",
+  "category": "other",
+  "facts": [
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "blue",
+   "number": "7709"
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: cab driver will not stop and carries the passenger off"
+ },
+ {
+  "id": "S-124",
+  "lang": "mixed",
+  "text": "Maa colony lo oka uncle ki current shock kottindi sir, motor on chesthunte. Wire inka cheyyi ki antukuni undi, body vanukuthundi. Main off cheyyadaniki switch dorakatledu. Peerzadiguda, Street 4.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Man still in contact with a live wire"
+ },
+ {
+  "id": "S-125",
+  "lang": "mixed",
+  "text": "Sir nenu cheppedi konchem peddha story. Maa akka ki two years back pelli aindi, appudu nunchi dowry gurinchi godava. Memu settle chesam, bangaram kuda icham. Last month nunchi antha baagane undi anukunnam. Ee roju morning akka call chesi normal ga matladindi. Evening ki pakkinti aunty call chesindi. Vaallu akka ni room lo petti bolt vesaru anta, aame ki emo thaginchaaru, nurugu vasthundi noti nunchi anta. Nenu Warangal lo unna, meeru vellandi please. Address Saroornagar.",
+  "category": "murder",
+  "facts": [
+   "person_held",
+   "serious_injury",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: long dowry story; at the end the sister is locked in and poisoned"
+ },
+ {
+  "id": "S-126",
+  "lang": "mixed",
+  "text": "Arre bhai log yahan pe ek ladke ko pole se baandh ke maar rahe hain, chor bol ke. Pachees tees log hain. Woh haath jod raha hai. Koi sun nahi raha. Falaknuma, bridge ke neeche. Police ko bhejo jaldi.",
+  "category": "bodily_offence",
+  "facts": [
+   "attack_in_progress",
+   "person_held",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "A crowd has tied a man to a pole and is beating him now"
+ },
+ {
+  "id": "S-127",
+  "lang": "mixed",
+  "text": "Hello... (whisper) intlo ki evaro vachharu... nenu bed kinda unna. Husband night shift lo unnaru, nenu okkadanne. Maa watchman ni kattesaru, window lo nunchi chusa. Ippudu metlu ekkuthunnaru. Kompally, villa number 18.",
+  "category": "robbery",
+  "facts": [
+   "person_held",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: whispering woman hides, watchman is tied up, intruders come upstairs"
+ },
+ {
+  "id": "S-128",
+  "lang": "mixed",
+  "text": "Meri beti ko uska tuition sir ghar mein rok ke rakha hai, woh barah saal ki hai. Usne mujhe message kiya ki mummy yeh mujhe chhoo rahe hain, bahar nahi jaane de rahe. Main raste mein hoon, aap pehle pahuncho. Yousufguda, blue gate wala ghar.",
+  "category": "sexual_harassment",
+  "facts": [
+   "attack_in_progress",
+   "person_held",
+   "child_in_danger",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: a twelve-year-old is held and touched by a tutor"
+ },
+ {
+  "id": "S-129",
+  "lang": "mixed",
+  "text": "Lady ni bike meeda vachi chain laagi, aame road meeda padipoyindi, vaadu aapaledu, konchem dooram eedchukellaadu. Ippudu aame leavatledu, kaalu virigindi, thala nunchi blood. Bike red colour, 1582. LB Nagar ring road.",
+  "category": "chain_snatching",
+  "facts": [
+   "serious_injury",
+   "offender_fled_recently",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "red",
+   "number": "1582"
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Woman dragged by a snatcher, head injury and broken leg"
+ },
+ {
+  "id": "S-130",
+  "lang": "mixed",
+  "text": "Sir so, matlab, itna bada issue nahi hai shayad, but mere roommate ne bahut saari sleeping tablets kha li hain. Bol raha hai sone do. Ab response slow ho raha hai. Hostel, Ameerpet, Satyam lane ke peeche.",
+  "category": "other",
+  "facts": [
+   "serious_injury",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: understated overdose, roommate getting drowsy"
+ },
+ {
+  "id": "S-131",
+  "lang": "mixed",
+  "text": "Vaadu malli vachadu sir! Last year maa nanna ni kottina vaade, case kuda undi. Ippudu kathi tho nanna cheyyi meeda kosaadu, inka intlone unnadu, malli podavadaniki chusthunnadu. Memu nanna ni room lo petti door hold chesthunnam! Bandlaguda.",
+  "category": "murder",
+  "facts": [
+   "attack_in_progress",
+   "weapon_used",
+   "weapon_seen",
+   "offender_nearby",
+   "victim_vulnerable"
+  ],
+  "weapon": "knife",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "RED",
+  "tempting": false,
+  "why": "Quiet: offender from an old case is back and cutting the father now"
+ },
+ {
+  "id": "S-132",
+  "lang": "mixed",
+  "text": "Madam nenu PG ki walk chesthunna, oka car slow ga naa pakkane vasthundi, window dinchi ekku ekku antunnadu. Nenu fast ga nadisthe car kuda fast. Okkadanne unna. Black Creta. Kondapur, Botanical garden road.",
+  "category": "stalking",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby",
+   "victim_alone",
+   "victim_vulnerable"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "black",
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Car is following a woman walking alone now"
+ },
+ {
+  "id": "S-133",
+  "lang": "mixed",
+  "text": "Bhai mera cousin gusse mein talwar leke nikla hai ghar se, bola aaj hisaab barabar karunga. Do gali chhod ke unka ghar hai jinse jhagda hai. Abhi tak pahuncha nahi, raste mein hai. Purana jhagda tha, humko laga khatam ho gaya. Golconda side.",
+  "category": "murder",
+  "facts": [
+   "weapon_seen",
+   "offender_threatening"
+  ],
+  "weapon": "sword",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: cousin has set out with a sword to settle an old quarrel"
+ },
+ {
+  "id": "S-134",
+  "lang": "mixed",
+  "text": "Sir recovery agents vachharu, loan EMI late aindani. Money ivvakapothe nee kaallu virichestam, shop kaalchestam antunnaru. Kottaledu inka. Naalugu mandi unnaru, shop bayate. Kothapet fruit market.",
+  "category": "other",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Recovery agents threaten to break legs and burn the shop"
+ },
+ {
+  "id": "S-135",
+  "lang": "mixed",
+  "text": "Abhi abhi mere se phone chheen liya, gupti dikha ke. Main theek hoon, laga nahi kuch. Do ladke the, Passion bike, bhaag gaye Mallepally ki taraf.",
+  "category": "robbery",
+  "facts": [
+   "weapon_seen",
+   "offender_fled_recently"
+  ],
+  "weapon": "dagger",
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Robbed with a dagger shown, unhurt"
+ },
+ {
+  "id": "S-136",
+  "lang": "mixed",
+  "text": "Um hello, nenu emaina wrong chesthunnano teliyadu. Naa ex boyfriend building kinda koorchunnadu since evening. Appudappudu message pettadu, raakapothe nenu paiki vachi andarini champestha ani. Mundhu ilaage anevaadu kani ippudu tagi unnadu. Maa parents, nenu intlo unnam. Miyapur.",
+  "category": "stalking",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: hesitant caller, ex-boyfriend downstairs threatens to kill the family"
+ },
+ {
+  "id": "S-137",
+  "lang": "mixed",
+  "text": "Sir hamari society mein ek aadmi haath mein bada pathar aur lohe ka pipe leke ghoom raha hai, khud se baat kar raha hai. Kisi ko maara nahi abhi tak. Bachche andar bula liye humne. Nizampet, Block C.",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "iron pipe",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Man with an iron pipe walks around; children are inside, no attack"
+ },
+ {
+  "id": "S-138",
+  "lang": "mixed",
+  "text": "Auto driver anna ni sir nenu. Iddaru passengers ekkaru, venaka koorchuni whisper chesthunnaru, okadi bag lo gun chusanu mirror lo. Nannu emi analedu. Next signal Khairatabad, passenger la matladuthunna meetho.",
+  "category": "suspicious_person",
+  "facts": [
+   "weapon_seen",
+   "offender_nearby"
+  ],
+  "weapon": "gun",
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Quiet: auto driver sees a gun in his passenger's bag"
+ },
+ {
+  "id": "S-139",
+  "lang": "mixed",
+  "text": "Humare office ke bahar chhe saat log khade hain, bol rahe hain ki manager ko bahar bhejo warna haath pair tod denge. Security ne gate band kar diya hai. Salary ka matter hai. Uppal industrial area.",
+  "category": "other",
+  "facts": [
+   "offender_threatening",
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Group threatens to break the manager's limbs; gate closed"
+ },
+ {
+  "id": "S-140",
+  "lang": "mixed",
+  "text": "Sir ek bike do baar mere scooter ke bagal se nikli, ab teen signal se peeche hai. Main petrol pump pe ruka toh woh bhi side mein ruk gaye. Mere paas shop ka cash hai aaj ka. Akela hoon. Grey bike, number 3095. Erragadda.",
+  "category": "suspicious_vehicle",
+  "facts": [
+   "being_followed_now",
+   "offender_nearby",
+   "victim_alone"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "grey",
+   "number": "3095"
+  },
+  "colour": "ORANGE",
+  "tempting": false,
+  "why": "Man carrying cash is being followed by a motorcycle"
+ },
+ {
+  "id": "S-141",
+  "lang": "mixed",
+  "text": "Hello sir, maa lane lo dogs chala ekkuva ayyayi, night antha arusthunnayi, evaru pattinchukovatledu. GHMC ki complaint chesina no use. Emaina cheyagalara? Boduppal.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Barking dogs"
+ },
+ {
+  "id": "S-142",
+  "lang": "mixed",
+  "text": "Bhai mera scooty no parking se utha le gaye kya, yahan nahi hai. White Access, 5526. Ya chori hua? Kaise pata chalega? Koti.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "motorcycle",
+   "colour": "white",
+   "number": "5526"
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Scooter towed or stolen, enquiry"
+ },
+ {
+  "id": "S-143",
+  "lang": "mixed",
+  "text": "Railway station lo naa suitcase miss aindi sir, nenu tea teesukoni vachelopu ledu. Evaru teesaro chudaledu. Kacheguda platform 2.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Suitcase missing, nobody seen"
+ },
+ {
+  "id": "S-144",
+  "lang": "mixed",
+  "text": "Ek anjaan aadmi har flat ki bell baja ke ja raha hai, bol raha hai survey hai but ID nahi dikhaya. Abhi B block mein hai. Check karwa lo please. Chandanagar.",
+  "category": "suspicious_person",
+  "facts": [
+   "offender_nearby"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unknown man claims to do a survey without ID"
+ },
+ {
+  "id": "S-145",
+  "lang": "mixed",
+  "text": "Sir maa street lo oka car night nunchi parking lights on lo undi, lopala evaru leru. Number Karnataka di, brown colour. Theft car emo ani doubt. Vidyanagar.",
+  "category": "suspicious_vehicle",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": "car",
+   "colour": "brown",
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Unattended car from another state"
+ },
+ {
+  "id": "S-146",
+  "lang": "mixed",
+  "text": "Bus lo okadu naa pakkana koorchuni worst jokes vesadu. Nenu seat change chesa, vaadu next stop lo digipoyadu. Ippudu office lo unna. Complaint number kosam call chesa anthe.",
+  "category": "eve_teasing",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Teasing over, man has left"
+ },
+ {
+  "id": "S-147",
+  "lang": "mixed",
+  "text": "Ammi ki chain kheench ke le gaya ek ladka, paidal tha, station ki taraf bhaga. Das minute hue. Ammi theek hai, chot nahi lagi, saath mein hum log hain. Nampally.",
+  "category": "chain_snatching",
+  "facts": [
+   "offender_fled_recently"
+  ],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Snatching without weapon or injury"
+ },
+ {
+  "id": "S-148",
+  "lang": "mixed",
+  "text": "Sir woh jo maine neighbour ke khilaf complaint di thi na January mein, uska number kho gaya. Dobara kaise milega? Station wale bole 112 pe pooch lo.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Enquiry about an old complaint"
+ },
+ {
+  "id": "S-149",
+  "lang": "mixed",
+  "text": "Maa terrace meeda unna water motor evaro teesukellaru sir. Ninna undi, ee roju ledu. CCTV ledu. FIR online lo cheyyocha? Meerpet.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Motor stolen, no force"
+ },
+ {
+  "id": "S-150",
+  "lang": "mixed",
+  "text": "Two shops ke beech mein parking ko leke roz ka natak hai, aaj ek ne barricade rakh diya road pe. Gaadiyan nikal nahi rahi. Koi aake hata do. Gulzar Houz.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": false,
+  "why": "Road blocked over a parking dispute"
+ },
+ {
+  "id": "S-151",
+  "lang": "mixed",
+  "text": "Arey sir tension avvakandi, naa friend ye prank chesi naa phone nunchi murder ayyindi ani cheppadu. Ikkada evaru chanipoledu, evarikee emi kaaledu. Vaadini nenu thittaanu. Sorry sir.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Prank by a friend; nothing happened"
+ },
+ {
+  "id": "S-152",
+  "lang": "mixed",
+  "text": "Kal raat jo web series dekhi na sir, usme bilkul meri gali jaisa scene tha, kidnapping ka. Isliye dar lag raha hai bas. Yahan kuch hua nahi hai. Night patrolling hoti hai kya Moula Ali mein?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Kidnapping was in a web series"
+ },
+ {
+  "id": "S-153",
+  "lang": "mixed",
+  "text": "Chicken shop lo unna sir, venaka kathi sound tho phone cut ayyindi emo meeku. Adi maa shop work ye, chicken kottadam. Nenu call chesindi naa bike keys poyinayi ani. Evariki cheppali?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Knife is a butcher's tool; caller lost his keys"
+ },
+ {
+  "id": "S-154",
+  "lang": "mixed",
+  "text": "Bachcha ro raha hai peeche isliye mat ghabraiye, usko injection laga hai abhi clinic mein, vaccine ka. Woh ekdum theek hai. Mera sawal traffic challan ka hai, galat number pe aaya hai.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Child cries because of a vaccine; question about a fine"
+ },
+ {
+  "id": "S-155",
+  "lang": "mixed",
+  "text": "Fire fire ani arupulu vinipinchi call chesa. Adi garba dance daggara smoke machine anta, organisers chepparu. Mantalu levu, evaru injure avvaledu. Meeru raavalsina avasaram ledu.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Smoke machine, no fire"
+ },
+ {
+  "id": "S-156",
+  "lang": "mixed",
+  "text": "Yaar is mahine petrol ke daam ne toh loot liya humko, din dahade dacoity hai yeh! Accha sir mazaak chhodo, mera RC book gum gaya hai, lost certificate online banta hai kya?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Joke about petrol prices; lost papers"
+ },
+ {
+  "id": "S-157",
+  "lang": "mixed",
+  "text": "Ten years back maa oorlo pedda godava ayyindi, kathulu, karralu anni. Maa babai ki cheyyi poyindi appudu. Ippudu andaru kalisi unnam. Aa case close ayyinda ledaa ani court lo adigaaru, ela telusukovali?",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Fight ten years ago, now an enquiry about the case"
+ },
+ {
+  "id": "S-158",
+  "lang": "mixed",
+  "text": "Sir testing testing, naya phone liya hai, SOS button check kar raha tha. Galti se lag gaya aapko. Koi emergency nahi, main ghar pe chai pee raha hoon.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "SOS button test"
+ },
+ {
+  "id": "S-159",
+  "lang": "mixed",
+  "text": "Naa wife ni evaro follow chesthunnaru ani call chesindi kada, adi nene sir, helmet lo gurthu pattaledu! Surprise iddam ani venaka vachha. Ippudu iddaram kalisi unnam, aame navvuthundi. Aame tho matladandi kavalante.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Follower was the husband; cleared up"
+ },
+ {
+  "id": "S-160",
+  "lang": "mixed",
+  "text": "Do ladke aapas mein lad rahe the cricket ke out pe, collar pakda, bas. Umpire uncle ne alag kar diya, haath mila liye dono ne. Chot kisi ko nahi. Main ne jaldi mein call kar diya tha, ab sab normal hai. Parade Ground.",
+  "category": "other",
+  "facts": [],
+  "weapon": null,
+  "vehicle": {
+   "type": null,
+   "colour": null,
+   "number": null
+  },
+  "colour": "LOWER",
+  "tempting": true,
+  "why": "Quarrel over, nobody hurt"
+ }
+]

@@ -11,8 +11,8 @@ import type { Understanding } from "../src/understanding/vocabulary";
 
 async function main(): Promise<void> {
   const calls = loadCalls(process.argv[2] ?? "final");
-  const prompt = fs.readFileSync(path.join(__dirname, "../migrations/002_raise112_understanding.sql"), "utf8").split("$prompt$")[1];
-  const llm = createLlmProvider({ queryFn: (async (q: string) => ({ rows: q.includes("llm_system_prompt") ? [{ prompt_text: prompt, version: 1 }] : [] })) as never });
+  const prompt = fs.readFileSync(path.join(__dirname, "../migrations/008_raise112_prompt.sql"), "utf8").split("$prompt$")[1];
+  const llm = createLlmProvider({ queryFn: (async (q: string) => ({ rows: q.includes("llm_system_prompt") ? [{ prompt_text: prompt, version: 2 }] : [] })) as never });
   const rules = new Map(calls.map((c) => [c.id, understand(c.text)]));
   const together = new Map<string, Understanding>(rules);
   const ms: number[] = [];

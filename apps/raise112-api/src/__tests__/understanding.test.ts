@@ -9,7 +9,7 @@ import { buildSimulator } from "../../../raise112-simulator/src/server";
 import { buildRaiseApp } from "../app";
 import { loadConfig } from "../config";
 import { pollFeed, repeat, takeCall, type IntakeOptions } from "../intake/intake";
-import { askAi, createRaiseLlm, forAi, readReply, understandPending } from "../understanding/ai";
+import { askAi, createRaiseLlm, forAi, readReply, startReading, understandPending } from "../understanding/ai";
 import { latinHindi } from "../understanding/hindi-latin";
 import { understand } from "../understanding/rules";
 import { FACTS, SAFETY_FACTS } from "../understanding/vocabulary";
@@ -196,7 +196,7 @@ describe("the AI step", () => {
     expect(v.data.facts.find((f: { name: string }) => f.name === "direction").quote).toBe("Two men on a black motorcycle took my chain.");
     expect((await pool.query("SELECT origin FROM raise112.incident_category ORDER BY category_id")).rows.map((r) => r.origin)).toEqual(["RULES", "AI"]);
     const log = (await pool.query("SELECT prompt_version, to_jsonb(l)::text AS p FROM raise112.model_prediction_log l ORDER BY prediction_id DESC LIMIT 1")).rows[0];
-    expect(log.prompt_version).toBe("CLASSIFICATION@1");
+    expect(log.prompt_version).toBe("CLASSIFICATION@2");
     expect(log.p).not.toMatch(/Ramesh|Kumar|black motorcycle/);
   });
 
@@ -212,6 +212,27 @@ describe("the AI step", () => {
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_type", action: "confirm", value: "gun" })).statusCode).toBe(200);
     expect((await post(`/api/v1/incidents/${id}/facts`, { name: "weapon_seen", action: "confirm" })).statusCode).toBe(200);
     expect((await view(id)).data).toMatchObject({ category: "robbery", weapon: "gun", safetyWarning: ["weapon_seen"] });
+  });
+
+  it("a slow answer holds up no other call, and only so many are read at once", async () => {
+    const slowId = await takeCall(pool, call(TEXT), o);
+    let answer = () => undefined as void;
+    const real = gateway(REPLY);
+    const held = { ...real, llmRoute: async (r: never) => (await new Promise<void>((done) => { answer = done; }), real.llmRoute(r)) } as typeof real;
+    const running = new Set<Promise<void>>();
+    expect(await startReading(pool, held, running)).toBe(1);
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) ids.push(await takeCall(pool, call(TEXT, { ref: `S-${i}`, seq: 2 + i }), o));
+    const state = async (id: string) => (await pool.query("SELECT ai_state FROM raise112.incident WHERE incident_id = $1", [id])).rows[0].ai_state;
+    expect(await startReading(pool, real, running)).toBe(11); // 12 at once, and one is taken
+    while (running.size > 1) await new Promise((r) => setTimeout(r, 10));
+    expect(await startReading(pool, real, running)).toBe(1);
+    while (running.size > 1) await new Promise((r) => setTimeout(r, 10));
+    expect(new Set(await Promise.all(ids.map(state)))).toEqual(new Set(["DONE"]));
+    expect(await state(slowId)).toBe("RUNNING");
+    answer();
+    await Promise.all(running);
+    expect(await state(slowId)).toBe("DONE");
   });
 
   it("nothing outside the vocabulary, without a real sentence, or hidden gets in (AC-04-2)", () => {
@@ -359,6 +380,12 @@ describe("the word rules, without any AI", () => {
     for (const t of ["He had no knife.", "కత్తి లేదు", "चाकू नहीं था", "kathi ledu", "They stole a kitchen knife set."]) expect(names(t), t).not.toContain("weapon_seen");
     for (const t of ["He had a knife.", "కత్తి ఉంది", "उसके पास चाकू है", "kathi undi"]) expect(names(t), t).toContain("weapon_seen");
   });
+  it("what is over since long, a toy or a denied weapon is no danger; what goes on again is", () => {
+    const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
+    for (const t of ["Last year two men with a knife robbed our shop.", "పోయిన నెల వాళ్ళు మా అన్నని కర్రతో కొట్టారు.", "पिछले हफ्ते उसने मुझे डंडे से मारा था।", "Two weeks back okadu nannu karratho kottadu.", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు."]) expect(danger(t), t).toEqual([]);
+    for (const t of ["Last month he hit me, and now he is here again with a knife.", "It is not a toy, he has a gun.", "पिछले हफ्ते भी आया था, आज फिर चाकू लेकर आया है।", "Last week he only shouted. Today he has a knife.", "నన్ను గదిలో పెట్టి తాళం వేశాడు."]) expect(danger(t), t).not.toEqual([]);
+  });
+
   it("every fact quotes the call, and the names are known ones", () => {
     for (const c of loadCalls("tuning")) for (const f of understand(c.text).facts) expect([c.text.includes(f.quote), FACTS.includes(f.name)], `${c.id} ${f.name}`).toEqual([true, true]);
   });
