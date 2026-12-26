@@ -54,7 +54,12 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const [chosen, setChosen] = useState<Pick[]>([]);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
-  const [ignored, setIgnored] = useState(false);
+  const [ignored, setIgnored] = useState(0);
+  useEffect(() => {
+    if (!ignored) return;
+    const timer = setTimeout(() => setIgnored(0), 4000);
+    return () => clearTimeout(timer);
+  }, [ignored]);
   const [listed, setListed] = useState(LISTED);
   const [allPicked, setAllPicked] = useState(false);
   const key = keyOf(filter);
@@ -74,16 +79,21 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const missed = useSteadyRows(box);
 
   /** What an officer may no longer see goes from the screen, and nothing asks again by itself: each refusal is on record. */
-  const refusedBy = (e: unknown) => {
-    if (!(e instanceof ApiError) || e.status !== 403) return;
+  const refusedBy = (e: unknown): boolean => {
+    if (!(e instanceof ApiError) || e.status !== 403) return false;
+    turn.current++; // nor may an answer that is still on its way be shown
+    [asking.current, spotsFor.current, spotsAt.current] = [false, null, 0];
+    setBusy(false);
     setRefused(true);
     setError(errorKey(e));
+    setSpotsError(errorKey(e));
     setGot(null);
     setGotSpots(null);
     setChosen([]);
+    return true;
   };
   /** The officer has moved the map: from now on it stays there. */
-  const turnTo = (v: MapView | null) => { viewFor.current = key; setView(v); };
+  const turnTo = (v: MapView | null) => { if (v) viewFor.current = key; setView(v); };
   /** Only the last question asked may answer. True when this was it. */
   const read = async (known?: string): Promise<CommandMap | null> => {
     const [mine, q] = [++turn.current, now.current];
@@ -135,9 +145,8 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
       setGotSpots({ area: mine, found });
       setSpotsError(null);
     } catch (e) {
-      if (spotsFor.current !== mine) return;
+      if (spotsFor.current !== mine || refusedBy(e)) return;
       setSpotsError(errorKey(e));
-      refusedBy(e);
     }
     spotsFor.current = null;
     spotsAt.current = Date.now() + wait;
@@ -153,6 +162,7 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
   const begun = useRef(false);
   useEffect(() => {
     setView(null);
+    viewFor.current = "";
     setChosen([]);
     setListed(LISTED);
     setError(null);
@@ -293,11 +303,12 @@ export function CommandCentre({ scope, online, live, say }: { scope: string[]; o
           <h2>{t("command.list")}</h2>
           {rows.length === 0 && <p>{t("command.none")}</p>}
           {rows.length > listed && <p className="r-muted">{t("command.listed", { n: listed, of: rows.length })}</p>}
-          {ignored && <p><strong>{t("app.tap_ignored")}</strong></p>}
-          <ul ref={box} className="r-list" onClickCapture={(e) => { if (missed(e)) { e.preventDefault(); e.stopPropagation(); setIgnored(true); say(t("app.tap_ignored")); } else setIgnored(false); }}>{rows.slice(0, listed).map((i) => row(i, "list"))}</ul>
+          <ul ref={box} className="r-list" onClickCapture={(e) => { if (missed(e)) { e.preventDefault(); e.stopPropagation(); setIgnored(Date.now()); say(t("app.tap_ignored")); } }}>{rows.slice(0, listed).map((i) => row(i, "list"))}</ul>
           {rows.length > listed && <button type="button" className="r-btn r-go" onClick={() => setListed(listed + LISTED)}>{t("command.show_more", { n: Math.min(LISTED, rows.length - listed) })}</button>}
         </section>
       )}
+      {/* at the bottom edge, so that it is seen wherever the officer is on the page and moves nothing */}
+      {ignored > 0 && <div className="r-seen"><p><strong>{t("app.tap_ignored")}</strong></p></div>}
     </>
   );
 }
@@ -314,9 +325,9 @@ function Around({ map, name }: { map: CommandMap; name: (u: { callSign: string; 
   return (
     <>
       <ul className="r-lines">
-        <li>{a.units.status === "ok" ? t("command.units", { n: a.units.list.length, free }) : <span className="r-warning">{t("command.unknown", { what: t("source.units") })}</span>}
+        <li>{a.units.status === "ok" ? t("command.units", { n: a.units.list.length, free }) : <span className="r-warning">{t(a.units.status === "too_big" ? "command.too_dense" : "command.unknown", { what: t("source.units") })}</span>}
           {a.units.outOfDate > 0 && <span className="r-muted">{t("nearby.units_old", { n: a.units.outOfDate })}</span>}</li>
-        <li>{a.cameras.status === "ok" ? t("command.cameras", { n: a.cameras.total, working: a.cameras.working }) : <span className="r-warning">{t("command.unknown", { what: t("source.cameras") })}</span>}
+        <li>{a.cameras.status === "ok" ? t("command.cameras", { n: a.cameras.total, working: a.cameras.working }) : <span className="r-warning">{t(a.cameras.status === "too_big" ? "command.too_dense" : "command.unknown", { what: t("source.cameras") })}</span>}
           {a.cameras.total > a.cameras.list.length && <span className="r-muted">{t("command.cameras_drawn", { n: a.cameras.list.length })}</span>}</li>
         {a.units.rejected + a.cameras.rejected > 0 && <li className="r-warning">{t("command.unreadable", { n: a.units.rejected + a.cameras.rejected })}</li>}
         {a.left > 0 && <li className="r-warning">{t("command.left", { n: a.left })}</li>}

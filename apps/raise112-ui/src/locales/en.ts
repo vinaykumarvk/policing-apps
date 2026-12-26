@@ -844,7 +844,8 @@ export default {
   "command.camera_off": "not working",
   "command.camera_anpr": "reads number plates",
   "hot.too_many": "Not compared: {{source}}. This area has too many records. Choose a smaller one.",
-  "command.without_kind": "Kind not known yet, so not among these: {{n}}. Choose all kinds to see them.",
+  "command.without_kind": "Kind not known yet, so not among these: {{n}}. Choose “Every kind” to see them.",
   "command.nothing_asked": "Units and cameras are looked up only around incidents, and there are none here.",
   "vehicles.removed": "When and where it was seen is no longer kept",
+  "command.too_dense": "Too many in this area to show: {{what}}. Choose a smaller area.",
 } as const;

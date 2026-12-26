@@ -19,6 +19,11 @@ BEGIN
   RETURN t::timestamptz;
 EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END $$;
+CREATE FUNCTION raise112.uuid_or_null(t text) RETURNS uuid LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  RETURN t::uuid;
+EXCEPTION WHEN OTHERS THEN RETURN NULL;
+END $$;
 
 -- The only way in which the service can delete these records: it holds no right to delete from the tables. Nothing of an
 -- incident that is still open goes. A shorter period counts only after a day, because what is deleted does not come back.
@@ -30,6 +35,7 @@ DECLARE
   picked uuid[];
   of_advice uuid[];
   of_sighting uuid[];
+  gone_from uuid[];
   gone_plate text[];
   gone_at timestamptz[];
 BEGIN
@@ -51,7 +57,7 @@ BEGIN
        WHERE x.used_at IS NULL AND y.ends_at < clock_timestamp() - keep_sighting * interval '1 day'
        LIMIT batch FOR UPDATE OF x SKIP LOCKED)
     RETURNING w.incident_id, w.registration, s.seen_at)
-  SELECT count(*), COALESCE(array_agg(DISTINCT g.incident_id), '{}'), COALESCE(array_agg(g.registration), '{}'), COALESCE(array_agg(g.seen_at), '{}') INTO sightings, of_sighting, gone_plate, gone_at FROM gone g;
+  SELECT count(*), COALESCE(array_agg(DISTINCT g.incident_id), '{}'), COALESCE(array_agg(g.incident_id), '{}'), COALESCE(array_agg(g.registration), '{}'), COALESCE(array_agg(g.seen_at), '{}') INTO sightings, of_sighting, gone_from, gone_plate, gone_at FROM gone g;
 
   -- the timeline and the packs repeat them: what has no sighting any more goes there too
   DELETE FROM raise112.incident_update u WHERE u.incident_id = ANY(of_sighting) AND u.kind = 'VEHICLE' AND u.body->>'action' IN ('SEEN', 'USED', 'UNUSED')
@@ -60,7 +66,7 @@ BEGIN
   UPDATE raise112.investigation_pack p SET content = p.content || jsonb_build_object(
     'watches', (SELECT COALESCE(jsonb_agg(w.x || jsonb_build_object('sightings', (
         SELECT COALESCE(jsonb_agg(s.x ORDER BY s.n), '[]') FROM jsonb_array_elements(CASE jsonb_typeof(w.x->'sightings') WHEN 'array' THEN w.x->'sightings' ELSE '[]' END) WITH ORDINALITY s(x, n)
-         WHERE EXISTS (SELECT 1 FROM raise112.vehicle_sighting k WHERE k.watch_id::text = w.x->>'watchId' AND k.seen_at = raise112.time_or_null(s.x->>'seenAt')))) ORDER BY w.n), '[]')
+         WHERE EXISTS (SELECT 1 FROM raise112.vehicle_sighting k WHERE k.watch_id = raise112.uuid_or_null(w.x->>'watchId') AND k.seen_at = raise112.time_or_null(s.x->>'seenAt')))) ORDER BY w.n), '[]')
       FROM jsonb_array_elements(CASE jsonb_typeof(p.content->'watches') WHEN 'array' THEN p.content->'watches' ELSE '[]' END) WITH ORDINALITY w(x, n)),
     'timeline', (SELECT COALESCE(jsonb_agg(l.x ORDER BY l.n), '[]') FROM jsonb_array_elements(CASE jsonb_typeof(p.content->'timeline') WHEN 'array' THEN p.content->'timeline' ELSE '[]' END) WITH ORDINALITY l(x, n)
       WHERE NOT (l.x->>'kind' = 'VEHICLE' AND l.x->'body'->>'action' IN ('SEEN', 'USED', 'UNUSED')) OR EXISTS (
@@ -68,7 +74,10 @@ BEGIN
          WHERE w.incident_id = p.incident_id AND w.registration = l.x->'body'->>'registration' AND s.seen_at = raise112.time_or_null(l.x->'body'->>'seenAt'))),
     -- the vehicle search of the pack can hold the same sighting: the vehicle stays, when and where it was seen goes
     'vehicles', CASE WHEN jsonb_typeof(p.content->'vehicles'->'vehicles') = 'array' THEN jsonb_set(p.content->'vehicles', '{vehicles}', (
-        SELECT COALESCE(jsonb_agg(CASE WHEN EXISTS (SELECT 1 FROM unnest(gone_plate, gone_at) g(plate, at) WHERE g.plate = v.x->>'registration' AND g.at = raise112.time_or_null(v.x->>'seenAt'))
+        SELECT COALESCE(jsonb_agg(CASE WHEN EXISTS (SELECT 1 FROM unnest(gone_from, gone_plate, gone_at) g(incident, plate, at) WHERE g.incident = p.incident_id AND g.plate = v.x->>'registration'
+              -- a watch keeps milliseconds, the pack what the source wrote; the same sighting may be kept by another watch
+              AND date_trunc('milliseconds', g.at) = date_trunc('milliseconds', raise112.time_or_null(v.x->>'seenAt'))
+              AND NOT EXISTS (SELECT 1 FROM raise112.vehicle_sighting s JOIN raise112.vehicle_watch y ON y.watch_id = s.watch_id WHERE y.incident_id = p.incident_id AND y.registration = g.plate AND s.seen_at = g.at))
             THEN v.x || '{"seenAt": null, "recordTime": null, "from": null, "removed": true}' ELSE v.x END ORDER BY v.n), '[]')
           FROM jsonb_array_elements(p.content->'vehicles'->'vehicles') WITH ORDINALITY v(x, n))) ELSE p.content->'vehicles' END)
    WHERE p.incident_id = ANY(of_sighting) AND p.content IS NOT NULL;

@@ -68,6 +68,8 @@ describe("which places are flagged", () => {
     expect(only(ring(5, 1, five))).toEqual([]);
     expect(only([...ring(5, 1, five), ev(9), ev(6)])).toEqual([]); // three events, not seven
     expect(only([ev(9), ev(7), ev(6), ev(4)])).toHaveLength(1);
+    const [h] = only([...ring(5, 1, five), ev(9), ev(7), ev(6), ev(5)]);
+    expect([h.calls!.recent, h.categories.reduce((n, c) => n + c.calls, 0)]).toEqual([5, 5]); // the kinds add up to the whole
     expect(only([...Array.from({ length: 40 }, (_, i) => ev(5 - (i * 14) / 1440)), ev(9), ev(1)])[0].calls!.recent).toBe(6); // an event lasts three hours at most
   });
   it("the event that an area is drawn around is no sign by itself", () => {

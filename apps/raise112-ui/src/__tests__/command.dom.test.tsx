@@ -37,7 +37,7 @@ let mark: string;
 let down: Set<string>;
 let hold: Promise<void> | null;
 let holdChanges: Promise<void> | null;
-let forbidden: boolean;
+let forbidden: string; // what the server refuses: the beginning of its path
 const settle = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const text = () => box.querySelector("main")!.textContent!;
 const button = (name: string) => Array.from(box.querySelectorAll("button")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
@@ -55,7 +55,7 @@ const open = async (hash = "#/command") => {
     if (what === "live") return new Response("{}", { status: 503 });
     if (down.has(what)) return Response.json({ error: { code: "INTERNAL_ERROR" } }, { status: 500 });
     if (what === "changes" && holdChanges) await holdChanges;
-    if (forbidden && what.startsWith("command/")) return Response.json({ error: { code: "FORBIDDEN", message: "" } }, { status: 403 });
+    if (forbidden && what.startsWith(forbidden)) return Response.json({ error: { code: "FORBIDDEN", message: "" } }, { status: 403 });
     if (what === "command/map") {
       const some = map.incidents ?? [call(1)];
       const answer = { at: T, areas: [PS], incidents: some, counts: Object.fromEntries(["RED", "ORANGE", "YELLOW", "GREEN", null].map((b) => [b ?? "NONE", some.filter((i) => i.band === b).length])), more: false, around: around(), readings: [], ...map };
@@ -68,7 +68,7 @@ const open = async (hash = "#/command") => {
   await settle(30);
 };
 beforeEach(() => {
-  [calls, map, spots, roles, mark, down, hold, holdChanges, forbidden] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null, null, false];
+  [calls, map, spots, roles, mark, down, hold, holdChanges, forbidden] = [[], {}, { at: T, sources: src(), hotspots: [spot()] }, ["command_centre"], "1", new Set(), null, null, ""];
   document.body.innerHTML = '<div id="root"></div>';
   box = document.getElementById("root")!;
   root = createRoot(box);
@@ -190,6 +190,9 @@ describe("the map", () => {
     await open();
     expect(text()).toContain("Not known: patrol units.");
     expect(text()).not.toMatch(/Patrol units within 3 km/);
+    map = { around: { ...around(), cameras: { ...around().cameras, status: "too_big", list: [] } } };
+    await open();
+    expect(text()).toContain("Choose a smaller area.");
     map = { around: { ...around(), left: 3 } };
     await open();
     expect(text()).toContain("without units and cameras: 3.");
@@ -286,7 +289,7 @@ describe("when things go wrong or come at a bad moment", () => {
   });
   it("when the right to see it is taken away everything goes, and nothing asks again by itself", async () => {
     const run = await clock();
-    forbidden = true;
+    forbidden = "command/";
     mark = "2";
     await run(21_000);
     expect(text()).toContain(en["error.forbidden"]);
@@ -295,10 +298,54 @@ describe("when things go wrong or come at a bad moment", () => {
     const n = calls.length;
     await run(61_000);
     expect(calls.slice(n).map((c) => c.what).filter((w) => w.startsWith("command/"))).toEqual([]);
-    forbidden = false;
+    forbidden = "";
     await press("Refresh");
     await run(100);
     expect(text()).toContain("Place 1");
+  });
+  it("a filter changed and changed back shows its incidents again, and an empty view is nobody's choice", async () => {
+    const far = { incidents: [call(1, { place: { text: "Far", latitude: 17.98, longitude: 79.6 } })] };
+    map = far;
+    const run = await clock();
+    await press("Green 0");
+    await press("Green");
+    await run(500);
+    expect(text()).toContain("Far");
+    expect(text()).not.toContain("outside this view");
+    [map, mark] = [{ incidents: [], around: null }, "2"];
+    await choose("#c-hours", "1");
+    await press("Show all incidents");
+    [map, mark] = [far, "3"];
+    await run(21_000);
+    expect(text()).toContain("Far");
+    expect(text()).not.toContain("outside this view");
+  });
+  it("an answer still on its way does not undo a refusal, and the hotspots say what is wrong until access is back", async () => {
+    const run = await clock();
+    let answer = () => undefined as void;
+    hold = new Promise((done) => { answer = () => done(); });
+    await choose("#c-hours", "1"); // the map is asked for and waits
+    forbidden = "command/";
+    await choose("#c-area", PS); // the hotspots of another area are refused
+    await act(async () => { hold = null; answer(); });
+    await run(500);
+    expect(box.querySelector("svg.r-map")).toBeNull();
+    expect(text()).not.toContain("Place 1");
+    expect(text()).not.toContain(en["app.loading"]);
+    forbidden = "";
+    await press("Refresh");
+    await run(12_000);
+    expect(text()).toContain("Place 1");
+    expect(text()).toContain("Demo Road");
+    // only the hotspots are refused, and the map was asked for before that
+    hold = new Promise((done) => { answer = () => done(); });
+    forbidden = "command/hotspots";
+    await press("Refresh");
+    await run(50);
+    await act(async () => { hold = null; answer(); });
+    await run(500);
+    expect(text()).toContain(en["error.forbidden"]);
+    expect(text()).not.toContain("Place 1");
   });
   it("a chosen hotspot stays the same one when the order changes", async () => {
     const run = await clock();
@@ -430,11 +477,13 @@ describe("what is chosen on the map", () => {
       for (let i = 0; i < 120 && !text().includes("Place 7"); i++) await act(async () => { await vi.advanceTimersByTimeAsync(100); });
       let early = false;
       await act(async () => { early = tap(); });
-      expect(text()).toContain(en["app.tap_ignored"]);
+      expect(box.querySelector(".r-seen")!.textContent).toBe(en["app.tap_ignored"]);
       await act(async () => { await vi.advanceTimersByTimeAsync(700); });
       let later = true;
       await act(async () => { later = tap(); });
       expect([early, later]).toEqual([true, false]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(box.querySelector(".r-seen")).toBeNull();
     } finally { spy.mockRestore(); }
   });
 });

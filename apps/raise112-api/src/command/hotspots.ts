@@ -136,7 +136,7 @@ function* search(known: Known, now: number): Generator<void, Found> {
   for (const p of places) if (!kept.some((k) => metresBetween(k.middle, p.middle) < 2 * AREA_M)) kept.push(p);
   return kept.slice(0, LISTED).map(({ middle, here, signals }) => {
     const level = (source: "calls" | "firs") => { const s = here.find((x) => x.source === source); if (!s) return null; const { recent, earlier } = split(merged(s.events)); return levelOf(recent.length, earlier.length, s.pastDays); };
-    const recent = here.flatMap((s) => split(s.events).recent.map((e) => ({ ...e, source: s.source })));
+    const recent = here.flatMap((s) => split(merged(s.events)).recent.map((e) => ({ ...e, source: s.source })));
     const names = [...new Set(recent.map((e) => e.category))];
     const count = (category: string, source: string) => recent.filter((e) => e.category === category && e.source === source).length;
     return {
