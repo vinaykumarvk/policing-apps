@@ -380,6 +380,13 @@ describe("the word rules, without any AI", () => {
     for (const t of ["He had no knife.", "కత్తి లేదు", "चाकू नहीं था", "kathi ledu", "They stole a kitchen knife set."]) expect(names(t), t).not.toContain("weapon_seen");
     for (const t of ["He had a knife.", "కత్తి ఉంది", "उसके पास चाकू है", "kathi undi"]) expect(names(t), t).toContain("weapon_seen");
   });
+  it("a life in danger without an offender is found: drowning, or about to jump", () => {
+    for (const s of ["A boy is drowning in the lake near the temple.", "A man is standing on the bridge, he is going to jump.", "చెరువులో బాబు మునిగిపోతున్నాడు.", "పుల్ మీద ఒకడు దూకేస్తానంటున్నాడు.", "नहर में एक लड़का डूब रहा है।", "छत पर एक आदमी कूदने वाला है।", "Ek ladka talab mein doob raha hai.", "Cheruvu lo babu munigipothunnadu."]) {
+      expect(understand(s).facts.map((f) => f.name), s).toContain("serious_injury");
+    }
+    for (const s of ["Nobody is drowning, the boy is safe.", "The tap is leaking and water stands in our lane."]) expect(understand(s).facts.map((f) => f.name), s).not.toContain("serious_injury");
+  });
+
   it("what is over since long, a toy or a denied weapon is no danger; what goes on again is", () => {
     const danger = (t: string) => understand(t).facts.map((f) => f.name).filter((f) => (SAFETY_FACTS as readonly string[]).includes(f));
     for (const t of ["Last year two men with a knife robbed our shop.", "పోయిన నెల వాళ్ళు మా అన్నని కర్రతో కొట్టారు.", "पिछले हफ्ते उसने मुझे डंडे से मारा था।", "Two weeks back okadu nannu karratho kottadu.", "My nephew is on the roof with a toy gun.", "उसके पास चाकू-वाकू कुछ नहीं है।", "తాళం వేసిన ఇంటి ముందు ఒకతను నిలబడ్డాడు."]) expect(danger(t), t).toEqual([]);
